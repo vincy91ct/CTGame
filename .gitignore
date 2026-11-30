@@ -1,0 +1,31 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# Editor and operating-system metadata
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+
+# Runtime caches and temporary files
+.cache/
+unsloth-tmp/
+npm-cache/
+.tmp.*
+*.tsbuildinfo
+*.tmp.*
+
+# Local browser profiles, downloaded attachments and generated debugging output
+Google/
+Microsoft/
+.unsloth_attachments/
+shot*.png
+crop*.png
+shot*.cjs
+result*.txt
+
+# One-off geometry/calculation experiments, not part of the game source
+/gunmath*.cjs
+/proj*.cjs
