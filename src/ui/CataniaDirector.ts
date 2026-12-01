@@ -376,7 +376,7 @@ export class CataniaDirector {
 
     this.mapCanvas = document.createElement('canvas');
     this.mapCanvas.width = 344;
-    this.mapCanvas.height = 192;
+    this.mapCanvas.height = 164;
     this.mapCanvas.className = 'ct-map-canvas';
     this.mapCanvas.title = 'Clicca un punto o un segnaposto per spostarti subito lì';
     this.mapCtx = this.mapCanvas.getContext('2d')!;
@@ -696,7 +696,7 @@ export class CataniaDirector {
       }
       .ct-input:focus { border-color: #ffd166; }
 
-      .ct-preset-list { display: flex; flex-direction: column; gap: 5px; max-height: 218px; overflow-y: auto; padding-right: 2px; }
+      .ct-preset-list { display: flex; flex-direction: column; gap: 5px; min-height: 118px; max-height: 224px; overflow-y: auto; padding-right: 2px; flex: 1 1 130px; }
       .ct-preset-item {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09);
@@ -1039,12 +1039,29 @@ export class CataniaDirector {
         ctx.stroke();
 
         ctx.font = `${isSel ? '800' : '600'} 9px "Space Grotesk", system-ui, sans-serif`;
-        const lx = pt.px > w - 74 ? pt.px - 7 : pt.px + 7;
-        ctx.textAlign = pt.px > w - 74 ? 'right' : 'left';
+        const lx =
+          mon.id === 'porta_garibaldi'
+            ? pt.px + 7
+            : pt.px > w - 78
+              ? pt.px - 7
+              : pt.px + 7;
+        ctx.textAlign = mon.id !== 'porta_garibaldi' && pt.px > w - 78 ? 'right' : 'left';
+        const lyOff =
+          mon.id === 'castello_ursino'
+            ? 10
+            : mon.id === 'benedettini'
+              ? -7
+              : mon.id === 'porta_garibaldi'
+                ? -6
+                : mon.id === 'teatro_massimo'
+                  ? 9
+                  : mon.id === 'le_ciminiere'
+                    ? -6
+                    : 4;
         ctx.fillStyle = '#080d15';
-        ctx.fillText(mon.shortName, lx + 1, pt.py + 3 + 1);
+        ctx.fillText(mon.shortName, lx + 1, pt.py + lyOff + 1);
         ctx.fillStyle = isSel ? '#ffffff' : '#ffe394';
-        ctx.fillText(mon.shortName, lx, pt.py + 3);
+        ctx.fillText(mon.shortName, lx, pt.py + lyOff);
         ctx.restore();
       }
     } else {

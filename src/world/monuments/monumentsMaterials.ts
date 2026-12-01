@@ -70,7 +70,7 @@ export function createMonumentMaterials(): MonumentMaterialPalette {
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = '#3b3d44';
+      ctx.fillStyle = '#4e525d';
       ctx.fillRect(0, 0, w, h);
       const rows = 8;
       const rowH = h / rows;
@@ -80,8 +80,8 @@ export function createMonumentMaterials(): MonumentMaterialPalette {
         for (let c = -1; c <= cols; c++) {
           const bx = c * (w / cols) + offset;
           const by = r * rowH;
-          const v = 54 + Math.floor(hash2d(c + 13, r + 7) * 26);
-          ctx.fillStyle = `rgb(${v}, ${v + 1}, ${v + 5})`;
+          const v = 96 + Math.floor(hash2d(c + 13, r + 7) * 32);
+          ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 7})`;
           ctx.fillRect(bx + 2, by + 2, w / cols - 4, rowH - 4);
         }
       }
@@ -89,7 +89,7 @@ export function createMonumentMaterials(): MonumentMaterialPalette {
       for (let i = 0; i < 650; i++) {
         const px = hash2d(i, 1) * w;
         const py = hash2d(i, 2) * h;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(18,20,24,0.35)' : 'rgba(128,132,140,0.22)';
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(26,28,34,0.34)' : 'rgba(162,166,176,0.24)';
         ctx.fillRect(px, py, 2, 2);
       }
     },
@@ -417,20 +417,20 @@ export function createMonumentMaterials(): MonumentMaterialPalette {
 
   return {
     lavaAshlar: new THREE.MeshStandardMaterial({
-      color: 0x5d6069,
+      color: 0x868a96,
       map: lavaTex,
-      roughness: 0.91,
+      roughness: 0.89,
       metalness: 0.04,
     }),
     darkBasalt: new THREE.MeshStandardMaterial({
-      color: 0x383b43,
+      color: 0x4b4f5a,
       map: lavaTex,
-      roughness: 0.94,
+      roughness: 0.93,
       metalness: 0.05,
     }),
     lavaFlow1669: new THREE.MeshStandardMaterial({
-      color: 0x26282e,
-      roughness: 0.96,
+      color: 0x454954,
+      roughness: 0.94,
       metalness: 0.06,
     }),
     syracuseLimestone: new THREE.MeshStandardMaterial({
@@ -533,12 +533,14 @@ export function createMonumentMaterials(): MonumentMaterialPalette {
       metalness: 0.02,
     }),
     fountainWater: new THREE.MeshStandardMaterial({
-      color: 0x6ad6e6,
+      color: 0x5fd8ea,
+      emissive: 0x16647a,
+      emissiveIntensity: 0.48,
       map: waterTex,
-      roughness: 0.12,
-      metalness: 0.22,
+      roughness: 0.14,
+      metalness: 0.24,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
     }),
     swabianEaglePlaque: new THREE.MeshStandardMaterial({
       map: eagleTex,

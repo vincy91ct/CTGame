@@ -120,10 +120,12 @@ export function buildStazioneCiminiereModule(
     // --- Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) in Piazza Papa Giovanni XXIII ---
     const proX = m.proserpinaWorldX - origin.x; // 0
     const proZ = m.proserpinaWorldZ - origin.z; // -23.8
-    // Wide stepped circular limestone & lava basin
+    // Wide stepped circular limestone & lava basin with sculpted torus coping rim
     batch.addCyl(mats.lavaAshlar, 7.6, 7.9, 0.35, proX, m.plazaY, proZ, 24);
-    batch.addCyl(mats.syracuseLimestone, 6.9, 7.1, 0.82, proX, m.plazaY + 0.32, proZ, 24);
-    batch.addCyl(mats.darkBasalt, 6.25, 6.25, 0.2, proX, m.plazaY + 0.4, proZ, 24);
+    batch.addCyl(mats.syracuseLimestone, 6.9, 7.1, 0.68, proX, m.plazaY + 0.32, proZ, 24);
+    const rimGeo = new THREE.TorusGeometry(6.72, 0.28, 10, 28);
+    rimGeo.rotateX(Math.PI / 2);
+    batch.add(rimGeo, mats.warmMarble, proX, m.plazaY + 1.12, proZ);
     // Dramatic central volcanic rockwork pinnacle
     const rockBase = new THREE.DodecahedronGeometry(2.65, 1);
     rockBase.scale(1.1, 0.92, 1.1);
@@ -191,10 +193,10 @@ export function buildStazioneCiminiereModule(
 
     batch.flush(g, isSoftwareGl, 'stazione-centrale');
 
-    // Animated water disc inside Fontana del Ratto di Proserpina
-    const wGeo = new THREE.CylinderGeometry(6.35, 6.35, 0.14, 24);
+    // Animated shimmering turquoise water disc inside Fontana del Ratto di Proserpina
+    const wGeo = new THREE.CylinderGeometry(6.48, 6.48, 0.12, 24);
     waterMesh = new THREE.Mesh(wGeo, mats.fountainWater);
-    waterMesh.position.set(proX, m.plazaY + 0.96, proZ);
+    waterMesh.position.set(proX, m.plazaY + 1.08, proZ);
     waterMesh.name = 'proserpina-fountain-water';
     g.add(waterMesh);
 
