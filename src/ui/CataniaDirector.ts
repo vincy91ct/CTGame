@@ -6,10 +6,23 @@ import { LUNGOMARE_CAMERA_PRESETS, LUNGOMARE_STATIONS } from '../world/lungomare
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
 import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
 import { CIBALI_CAMERA_PRESETS, CIBALI_POLYLINES } from '../world/cibali/cibaliLayout';
+import { MONUMENT_CAMERA_PRESETS } from '../world/monuments/monumentsLayout';
+import type {
+  CoverageManifest,
+  MonumentCoverageEntry,
+  ScanDistrictId,
+  StreetScanEntry,
+} from '../world/streetScannerDiff';
 import { latLonToWorld, worldToLatLon } from '../world/geoProjection';
 import type { CataniaDistrictEntry, StreamerTelemetry } from '../world/osmCataniaStreamer';
 
 export type DirectorMode = 'standard' | 'freefly' | 'tour';
+
+export type MapViewMode = 'standard' | 'coverage';
+
+export type CoverageDistrictFilter = 'all' | ScanDistrictId;
+
+export type CoverageStatusFilter = 'all' | 'missing' | 'covered' | 'monuments';
 
 export type PresetCategory = 'Tutti' | 'Centro' | 'Lungomare' | 'Stadio & Nord' | 'Porto & Sud';
 
@@ -50,9 +63,7 @@ function buildBuiltInPresets(): CameraPreset[] {
   const verga = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
   const metroItalia = corsoPoint(655, 0);
   const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
-  const ursino = LANDMARK_BY_ID.castello_ursino;
   const porto = LANDMARK_BY_ID.porto_catania;
-  const teatro = LANDMARK_BY_ID.teatro_massimo;
 
   const lungomareTeleports: Record<string, [number, number]> = {
     piazza_europa: [europa.x - 12, europa.z + 10],
@@ -141,15 +152,15 @@ function buildBuiltInPresets(): CameraPreset[] {
       target: [...p.target] as [number, number, number],
       teleportPos: [...p.teleportPos] as [number, number],
     })),
-    {
-      id: 'teatro_massimo',
-      name: 'Teatro Massimo Bellini',
-      shortName: 'Teatro',
-      category: 'Centro',
-      pos: [teatro.x + 36, 26, teatro.z + 46],
-      target: [teatro.x, 10, teatro.z],
-      teleportPos: [teatro.x, teatro.z + 34],
-    },
+    ...MONUMENT_CAMERA_PRESETS.map((p) => ({
+      id: p.id,
+      name: p.name,
+      shortName: p.shortName,
+      category: p.category,
+      pos: [...p.pos] as [number, number, number],
+      target: [...p.target] as [number, number, number],
+      teleportPos: [...p.teleportPos] as [number, number],
+    })),
     ...BENEDETTINI_CAMERA_PRESETS.map((p) => ({
       id: p.id,
       name: p.name,
@@ -159,15 +170,6 @@ function buildBuiltInPresets(): CameraPreset[] {
       target: [...p.target] as [number, number, number],
       teleportPos: [...p.teleportPos] as [number, number],
     })),
-    {
-      id: 'castello_ursino',
-      name: 'Castello Ursino',
-      shortName: 'C. Ursino',
-      category: 'Porto & Sud',
-      pos: [ursino.x - 36, 28, ursino.z - 44],
-      target: [ursino.x, 8, ursino.z],
-      teleportPos: [ursino.x, ursino.z - 34],
-    },
     {
       id: 'porto_catania',
       name: 'Porto di Catania',
@@ -210,12 +212,20 @@ export class CataniaDirector {
   private customPresets: CameraPreset[] = [];
   private activeCategory: PresetCategory = 'Tutti';
 
-  // Interactive 2D map state
+  // Interactive 2D map & Street Scanner Coverage state
   private mapCanvas: HTMLCanvasElement;
   private mapCtx: CanvasRenderingContext2D;
   private mapSelection: { name: string; x: number; z: number; preset?: CameraPreset } | null = null;
   private hoveredPinId: string | null = null;
   private mapActionBarEl: HTMLDivElement;
+  private mapViewMode: MapViewMode = 'standard';
+  private coverageData: CoverageManifest | null = null;
+  private coverageLoading = false;
+  private coverageError: string | null = null;
+  private covDistrictFilter: CoverageDistrictFilter = 'all';
+  private covStatusFilter: CoverageStatusFilter = 'all';
+  private selectedCoverageStreetId: string | null = null;
+  private selectedCoverageMonumentId: string | null = null;
 
   // Free-fly camera state
   private flyPos = new THREE.Vector3();
@@ -252,7 +262,14 @@ export class CataniaDirector {
   private panelEl: HTMLElement;
   private zoneSubtitleEl: HTMLDivElement;
   private modeBtns: Record<DirectorMode, HTMLButtonElement>;
+  private viewModeBtns: Record<MapViewMode, HTMLButtonElement>;
+  private catRowEl: HTMLDivElement;
   private catBtns = new Map<PresetCategory, HTMLButtonElement>();
+  private covControlsEl: HTMLDivElement;
+  private covMetricsEl: HTMLDivElement;
+  private covLegendEl: HTMLDivElement;
+  private covDistBtns = new Map<CoverageDistrictFilter, HTMLButtonElement>();
+  private covStatBtns = new Map<CoverageStatusFilter, HTMLButtonElement>();
   private presetListEl: HTMLDivElement;
   private searchInput: HTMLInputElement;
   private latLonInput: HTMLInputElement;
@@ -335,9 +352,27 @@ export class CataniaDirector {
     };
     this.panelEl.appendChild(modeRow);
 
-    // 3. Interactive 2D Catania Map for Instant Fast Travel
+    // 3. Interactive 2D Catania Map with Segmented Mappa / Copertura Vie Layer Toggle
     const mapWrap = document.createElement('div');
     mapWrap.className = 'ct-map-wrap';
+
+    const mapLayerBar = document.createElement('div');
+    mapLayerBar.className = 'ct-view-seg';
+    const makeViewBtn = (vm: MapViewMode, label: string) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ct-seg-btn' + (vm === this.mapViewMode ? ' active' : '');
+      b.textContent = label;
+      b.dataset.mapView = vm;
+      b.addEventListener('click', () => this.setMapViewMode(vm));
+      mapLayerBar.appendChild(b);
+      return b;
+    };
+    this.viewModeBtns = {
+      standard: makeViewBtn('standard', 'Mappa Mete'),
+      coverage: makeViewBtn('coverage', 'Copertura Vie'),
+    };
+    mapWrap.appendChild(mapLayerBar);
 
     this.mapCanvas = document.createElement('canvas');
     this.mapCanvas.width = 344;
@@ -347,6 +382,20 @@ export class CataniaDirector {
     this.mapCtx = this.mapCanvas.getContext('2d')!;
     mapWrap.appendChild(this.mapCanvas);
 
+    // Compact coverage legend (shown only in Copertura Vie mode — zero pills, plain text + line swatch)
+    this.covLegendEl = document.createElement('div');
+    this.covLegendEl.className = 'ct-cov-legend';
+    this.covLegendEl.style.display = 'none';
+    this.covLegendEl.innerHTML =
+      `<span class="ct-leg-item"><i class="ct-leg-line ct-leg-hero"></i>Hero</span>` +
+      `<span class="ct-leg-sep">·</span>` +
+      `<span class="ct-leg-item"><i class="ct-leg-line ct-leg-sec"></i>Settore</span>` +
+      `<span class="ct-leg-sep">·</span>` +
+      `<span class="ct-leg-item"><i class="ct-leg-line ct-leg-miss"></i>Mancanti</span>` +
+      `<span class="ct-leg-sep">·</span>` +
+      `<span class="ct-leg-item"><i class="ct-leg-dia">◆</i>Monumenti</span>`;
+    mapWrap.appendChild(this.covLegendEl);
+
     this.mapActionBarEl = document.createElement('div');
     this.mapActionBarEl.className = 'ct-map-bar';
     this.mapActionBarEl.innerHTML = `<span class="ct-map-bar-hint">Clicca un punto sulla mappa o scegli una meta qui sotto</span>`;
@@ -355,9 +404,9 @@ export class CataniaDirector {
 
     this.bindMapInteractions();
 
-    // 4. Category Filters + Search Bar
-    const catRow = document.createElement('div');
-    catRow.className = 'ct-cat-row';
+    // 4A. Standard Category Filters (shown in Mappa Mete mode)
+    this.catRowEl = document.createElement('div');
+    this.catRowEl.className = 'ct-cat-row';
     const cats: PresetCategory[] = ['Tutti', 'Centro', 'Lungomare', 'Stadio & Nord', 'Porto & Sud'];
     for (const c of cats) {
       const btn = document.createElement('button');
@@ -371,18 +420,78 @@ export class CataniaDirector {
         this.drawInteractiveMap();
       });
       this.catBtns.set(c, btn);
-      catRow.appendChild(btn);
+      this.catRowEl.appendChild(btn);
     }
-    this.panelEl.appendChild(catRow);
+    this.panelEl.appendChild(this.catRowEl);
+
+    // 4B. Coverage Scanner Filters & Tabular Summary Strip (shown only in Copertura Vie mode)
+    this.covControlsEl = document.createElement('div');
+    this.covControlsEl.className = 'ct-cov-controls';
+    this.covControlsEl.style.display = 'none';
+
+    this.covMetricsEl = document.createElement('div');
+    this.covMetricsEl.className = 'ct-cov-metrics';
+    this.covMetricsEl.textContent = 'Caricamento indice copertura vie...';
+    this.covControlsEl.appendChild(this.covMetricsEl);
+
+    const distRow = document.createElement('div');
+    distRow.className = 'ct-cov-row';
+    const distOptions: [CoverageDistrictFilter, string][] = [
+      ['all', 'Tutti'],
+      ['centro_storico', 'Centro Storico'],
+      ['est_picanello', 'Est · Picanello'],
+      ['nord', 'Nord'],
+    ];
+    for (const [id, label] of distOptions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ct-cat-btn' + (id === this.covDistrictFilter ? ' active' : '');
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        this.covDistrictFilter = id;
+        this.covDistBtns.forEach((el, k) => el.classList.toggle('active', k === id));
+        this.renderCoverageSummary();
+        this.renderPresetList();
+        this.drawInteractiveMap();
+      });
+      this.covDistBtns.set(id, btn);
+      distRow.appendChild(btn);
+    }
+    this.covControlsEl.appendChild(distRow);
+
+    const statRow = document.createElement('div');
+    statRow.className = 'ct-cov-row';
+    const statOptions: [CoverageStatusFilter, string][] = [
+      ['all', 'Tutte'],
+      ['missing', 'Mancanti'],
+      ['covered', 'Coperte'],
+      ['monuments', 'Monumenti'],
+    ];
+    for (const [id, label] of statOptions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ct-cat-btn' + (id === this.covStatusFilter ? ' active' : '');
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        this.covStatusFilter = id;
+        this.covStatBtns.forEach((el, k) => el.classList.toggle('active', k === id));
+        this.renderPresetList();
+        this.drawInteractiveMap();
+      });
+      this.covStatBtns.set(id, btn);
+      statRow.appendChild(btn);
+    }
+    this.covControlsEl.appendChild(statRow);
+    this.panelEl.appendChild(this.covControlsEl);
 
     this.searchInput = document.createElement('input');
     this.searchInput.type = 'text';
     this.searchInput.className = 'ct-input';
-    this.searchInput.placeholder = 'Cerca piazza, stadio, spiaggia o quartiere...';
+    this.searchInput.placeholder = 'Cerca piazza, via, monumento o quartiere...';
     this.searchInput.addEventListener('input', () => this.renderPresetList());
     this.panelEl.appendChild(this.searchInput);
 
-    // 5. Destination Cards with One-Click Fast Travel ("Vai") & Scenic Camera ("Vola")
+    // 5. Destination / Scanned Street Cards with One-Click Fast Travel ("Vai") & Scenic Camera ("Vola")
     this.presetListEl = document.createElement('div');
     this.presetListEl.className = 'ct-preset-list';
     this.panelEl.appendChild(this.presetListEl);
@@ -634,6 +743,38 @@ export class CataniaDirector {
         padding: 7px 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
         line-height: 1.48; color: #b7c8df;
       }
+      .ct-view-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+      .ct-seg-btn {
+        background: rgba(255,255,255,0.05); color: #9eb3cc; border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 6px; padding: 5px 6px; font-size: 11px; font-weight: 700; cursor: pointer;
+        transition: background 0.12s, color 0.12s, border-color 0.12s;
+      }
+      .ct-seg-btn:hover { color: #fff; background: rgba(255,255,255,0.1); }
+      .ct-seg-btn.active { background: rgba(255, 209, 102, 0.2); border-color: rgba(255, 209, 102, 0.6); color: #ffd87a; }
+      .ct-cov-legend {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 5px;
+        font-size: 10px; color: #a9bdd6; padding: 1px 2px;
+        font-variant-numeric: tabular-nums;
+      }
+      .ct-leg-item { display: inline-flex; align-items: center; gap: 4px; }
+      .ct-leg-sep { color: rgba(255,255,255,0.28); }
+      .ct-leg-line { display: inline-block; width: 12px; height: 2px; }
+      .ct-leg-hero { background: #ffd166; }
+      .ct-leg-sec { background: #4cc9f0; }
+      .ct-leg-miss { border-top: 2px dashed #ff7b54; height: 0; }
+      .ct-leg-dia { font-style: normal; color: #ffd166; font-size: 10px; line-height: 1; }
+      .ct-cov-controls { display: flex; flex-direction: column; gap: 5px; }
+      .ct-cov-metrics {
+        font-size: 11px; color: #d5e2f2; font-variant-numeric: tabular-nums;
+        padding: 2px 1px; line-height: 1.4;
+      }
+      .ct-cov-metrics strong { color: #ffd166; font-weight: 700; }
+      .ct-cov-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+      .ct-cov-status-miss { color: #ff8c69; font-weight: 700; }
+      .ct-cov-status-hero { color: #ffd166; font-weight: 700; }
+      .ct-cov-status-sec { color: #67d6f7; font-weight: 700; }
+      .ct-cov-status-mon { color: #f6e09a; font-weight: 700; }
+      .ct-preset-item.selected { border-color: #ffd166; background: rgba(255, 209, 102, 0.12); }
       .ct-status-note { font-size: 11px; color: #ffd166; min-height: 14px; font-weight: 600; }
     `;
     document.head.appendChild(style);
@@ -850,48 +991,112 @@ export class CataniaDirector {
       drawArtery(poly.points as [number, number][], 'rgba(239, 71, 111, 0.48)', 1.5);
     }
 
-    // 3. Landmark Pins
-    ctx.textAlign = 'left';
-    for (const p of this.builtInPresets) {
-      if (p.id === 'stadio_murales_cifali' || p.id === 'stadio_campo' || p.id === 'panoramica_etna') continue;
-      const pt = this.worldToMap(p.teleportPos[0], p.teleportPos[1]);
-      const col = CATEGORY_COLORS[p.category] ?? '#ffd166';
-      const isHovered = this.hoveredPinId === p.id;
-      const isSelected = this.mapSelection?.preset?.id === p.id;
-      const dimmed = this.activeCategory !== 'Tutti' && p.category !== this.activeCategory;
-
-      ctx.save();
-      ctx.globalAlpha = dimmed ? 0.32 : 1;
-
-      if (isHovered || isSelected) {
+    // 2B. Street Scanner Coverage Layer (rendered when "Copertura Vie" mode is active)
+    if (this.mapViewMode === 'coverage' && this.coverageData) {
+      const streets = this.getFilteredCoverageStreets();
+      for (const st of streets) {
+        if (st.points.length < 2) continue;
+        const isSel = st.id === this.selectedCoverageStreetId;
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(pt.px, pt.py, 8.5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 209, 102, 0.28)';
-        ctx.fill();
+        st.points.forEach(([wx, wz], idx) => {
+          const p = this.worldToMap(wx, wz);
+          if (idx === 0) ctx.moveTo(p.px, p.py);
+          else ctx.lineTo(p.px, p.py);
+        });
+        if (st.status === 'missing') {
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = isSel ? '#ffffff' : '#ff7b54';
+          ctx.lineWidth = isSel ? 3.0 : 2.0;
+        } else if (st.status === 'hero') {
+          ctx.strokeStyle = isSel ? '#ffffff' : 'rgba(255, 209, 102, 0.88)';
+          ctx.lineWidth = isSel ? 3.2 : 2.1;
+        } else {
+          ctx.strokeStyle = isSel ? '#ffffff' : 'rgba(76, 201, 240, 0.72)';
+          ctx.lineWidth = isSel ? 2.8 : 1.5;
+        }
+        ctx.stroke();
+        ctx.restore();
       }
 
-      ctx.beginPath();
-      ctx.arc(pt.px, pt.py, isHovered || isSelected ? 4.8 : 3.6, 0, Math.PI * 2);
-      ctx.fillStyle = col;
-      ctx.fill();
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = '#080d15';
-      ctx.stroke();
+      // Draw diamond pins for all scanned monumental complexes
+      const mons = this.getFilteredCoverageMonuments();
+      for (const mon of mons) {
+        const pt = this.worldToMap(mon.x, mon.z);
+        const isSel = mon.id === this.selectedCoverageMonumentId;
+        const r = isSel ? 6.2 : 4.8;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pt.px, pt.py - r);
+        ctx.lineTo(pt.px + r, pt.py);
+        ctx.lineTo(pt.px, pt.py + r);
+        ctx.lineTo(pt.px - r, pt.py);
+        ctx.closePath();
+        ctx.fillStyle = isSel ? '#ffffff' : '#ffd166';
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#080d15';
+        ctx.stroke();
 
-      // Always label key anchors or hovered/selected pin
-      const keyIds = new Set(['duomo_etnea', 'piazza_europa', 'ognina', 'stadio_massimino', 'porto_catania', 'san_giovanni_li_cuti']);
-      if (isHovered || isSelected || keyIds.has(p.id)) {
-        const label = p.shortName ?? p.name;
-        ctx.font = `${isHovered || isSelected ? '800' : '600'} 9.5px "Space Grotesk", system-ui, sans-serif`;
+        ctx.font = `${isSel ? '800' : '600'} 9px "Space Grotesk", system-ui, sans-serif`;
         const lx = pt.px > w - 74 ? pt.px - 7 : pt.px + 7;
-        const lyOff = p.id === 'piazza_europa' ? -5 : p.id === 'san_giovanni_li_cuti' ? 7 : 3;
         ctx.textAlign = pt.px > w - 74 ? 'right' : 'left';
         ctx.fillStyle = '#080d15';
-        ctx.fillText(label, lx + 1, pt.py + lyOff + 1);
-        ctx.fillStyle = isHovered || isSelected ? '#ffffff' : '#d6e3f3';
-        ctx.fillText(label, lx, pt.py + lyOff);
+        ctx.fillText(mon.shortName, lx + 1, pt.py + 3 + 1);
+        ctx.fillStyle = isSel ? '#ffffff' : '#ffe394';
+        ctx.fillText(mon.shortName, lx, pt.py + 3);
+        ctx.restore();
       }
-      ctx.restore();
+    } else {
+      // 3. Standard Landmark Pins
+      ctx.textAlign = 'left';
+      for (const p of this.builtInPresets) {
+        if (p.id === 'stadio_murales_cifali' || p.id === 'stadio_campo' || p.id === 'panoramica_etna') continue;
+        const pt = this.worldToMap(p.teleportPos[0], p.teleportPos[1]);
+        const col = CATEGORY_COLORS[p.category] ?? '#ffd166';
+        const isHovered = this.hoveredPinId === p.id;
+        const isSelected = this.mapSelection?.preset?.id === p.id;
+        const dimmed = this.activeCategory !== 'Tutti' && p.category !== this.activeCategory;
+
+        ctx.save();
+        ctx.globalAlpha = dimmed ? 0.32 : 1;
+
+        if (isHovered || isSelected) {
+          ctx.beginPath();
+          ctx.arc(pt.px, pt.py, 8.5, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.28)';
+          ctx.fill();
+        }
+
+        ctx.beginPath();
+        ctx.arc(pt.px, pt.py, isHovered || isSelected ? 4.8 : 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#080d15';
+        ctx.stroke();
+
+        const keyIds = new Set([
+          'duomo_etnea',
+          'piazza_europa',
+          'ognina',
+          'stadio_massimino',
+          'porta_garibaldi',
+          'stazione_centrale',
+        ]);
+        if (isHovered || isSelected || keyIds.has(p.id)) {
+          const label = p.shortName ?? p.name;
+          ctx.font = `${isHovered || isSelected ? '800' : '600'} 9.5px "Space Grotesk", system-ui, sans-serif`;
+          const lx = pt.px > w - 74 ? pt.px - 7 : pt.px + 7;
+          const lyOff = p.id === 'piazza_europa' ? -5 : p.id === 'san_giovanni_li_cuti' ? 7 : 3;
+          ctx.textAlign = pt.px > w - 74 ? 'right' : 'left';
+          ctx.fillStyle = '#080d15';
+          ctx.fillText(label, lx + 1, pt.py + lyOff + 1);
+          ctx.fillStyle = isHovered || isSelected ? '#ffffff' : '#d6e3f3';
+          ctx.fillText(label, lx, pt.py + lyOff);
+        }
+        ctx.restore();
+      }
     }
 
     // 4. Custom clicked point crosshair (if not a preset pin)
@@ -920,6 +1125,89 @@ export class CataniaDirector {
     ctx.lineWidth = 1.4;
     ctx.strokeStyle = '#091119';
     ctx.stroke();
+  }
+
+  // ————— Street Scanner Coverage Layer Controls —————
+
+  setMapViewMode(mode: MapViewMode): void {
+    this.mapViewMode = mode;
+    this.viewModeBtns.standard.classList.toggle('active', mode === 'standard');
+    this.viewModeBtns.coverage.classList.toggle('active', mode === 'coverage');
+    const isCov = mode === 'coverage';
+    this.catRowEl.style.display = isCov ? 'none' : 'grid';
+    this.covControlsEl.style.display = isCov ? 'flex' : 'none';
+    this.covLegendEl.style.display = isCov ? 'flex' : 'none';
+    if (isCov && !this.coverageData && !this.coverageLoading) {
+      void this.loadCoverageManifest();
+    }
+    this.renderCoverageSummary();
+    this.renderPresetList();
+    this.drawInteractiveMap();
+  }
+
+  private async loadCoverageManifest(): Promise<void> {
+    this.coverageLoading = true;
+    this.coverageError = null;
+    this.renderCoverageSummary();
+    try {
+      const res = await fetch('/data/catania/coverage.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this.coverageData = (await res.json()) as CoverageManifest;
+    } catch {
+      this.coverageError = 'Indice copertura non trovato (esegui npm run scan:catania).';
+    } finally {
+      this.coverageLoading = false;
+      this.renderCoverageSummary();
+      this.renderPresetList();
+      this.drawInteractiveMap();
+    }
+  }
+
+  private getFilteredCoverageStreets(): StreetScanEntry[] {
+    if (!this.coverageData) return [];
+    const q = this.searchInput.value.trim().toLowerCase();
+    return this.coverageData.streets.filter((s) => {
+      if (this.covDistrictFilter !== 'all' && s.district !== this.covDistrictFilter) return false;
+      if (this.covStatusFilter === 'monuments') return false;
+      if (this.covStatusFilter === 'missing' && s.status !== 'missing') return false;
+      if (this.covStatusFilter === 'covered' && s.status === 'missing') return false;
+      if (q && !s.name.toLowerCase().includes(q) && !(s.note ?? '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  private getFilteredCoverageMonuments(): MonumentCoverageEntry[] {
+    if (!this.coverageData) return [];
+    const q = this.searchInput.value.trim().toLowerCase();
+    return this.coverageData.monuments.filter((m) => {
+      if (this.covDistrictFilter !== 'all' && m.district !== this.covDistrictFilter) return false;
+      if (q && !m.name.toLowerCase().includes(q) && !m.summary.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  private renderCoverageSummary(): void {
+    if (this.coverageLoading) {
+      this.covMetricsEl.textContent = 'Caricamento copertura stradale di Catania...';
+      return;
+    }
+    if (this.coverageError || !this.coverageData) {
+      this.covMetricsEl.textContent = this.coverageError ?? 'Indice copertura non ancora caricato.';
+      return;
+    }
+    if (this.covDistrictFilter === 'all') {
+      const s = this.coverageData.summary;
+      this.covMetricsEl.innerHTML =
+        `<strong>${s.coveragePercent}%</strong> coperte · ${s.coveredStreets}/${s.totalStreets} vie · ` +
+        `<span class="ct-cov-status-miss">${s.missingStreets} mancanti</span> · ${s.detailedMonuments}/${s.totalMonuments} monumenti`;
+    } else {
+      const d = this.coverageData.districts.find((x) => x.id === this.covDistrictFilter);
+      if (d) {
+        this.covMetricsEl.innerHTML =
+          `<strong>${d.coveragePercent}%</strong> ${d.label} · ${d.heroCount} hero · ${d.sectorCount} settore · ` +
+          `<span class="ct-cov-status-miss">${d.missingCount} mancanti</span>`;
+      }
+    }
   }
 
   // ————— Fast Travel & Camera Control —————
@@ -1101,9 +1389,164 @@ export class CataniaDirector {
     });
   }
 
+  private renderCoverageList(): void {
+    if (this.coverageLoading) {
+      this.presetListEl.innerHTML = `<div class="ct-map-bar-hint" style="padding:8px 4px">Scansione indice copertura in corso...</div>`;
+      return;
+    }
+    if (!this.coverageData) {
+      this.presetListEl.innerHTML = `<div class="ct-map-bar-hint" style="padding:8px 4px">${this.coverageError ?? 'Nessun dato copertura disponibile.'}</div>`;
+      return;
+    }
+
+    const districtShort: Record<ScanDistrictId, string> = {
+      centro_storico: 'Centro Storico',
+      est_picanello: 'Est · Picanello',
+      nord: 'Nord',
+      ovest_sud: 'Ovest · Sud',
+    };
+
+    const showMonuments = this.covStatusFilter === 'monuments' || this.covStatusFilter === 'all';
+    if (showMonuments) {
+      const mons = this.getFilteredCoverageMonuments();
+      for (const mon of mons) {
+        const row = document.createElement('div');
+        row.className = 'ct-preset-item' + (this.selectedCoverageMonumentId === mon.id ? ' selected' : '');
+        row.dataset.coverageMonument = mon.id;
+
+        const info = document.createElement('div');
+        info.className = 'ct-preset-info';
+        info.innerHTML =
+          `<div class="ct-preset-name">◆ ${mon.name}</div>` +
+          `<div class="ct-preset-cat"><span class="ct-cov-status-mon">Dettagliato</span> · ${districtShort[mon.district]}</div>`;
+
+        const actions = document.createElement('div');
+        actions.className = 'ct-preset-actions';
+
+        const goBtn = document.createElement('button');
+        goBtn.type = 'button';
+        goBtn.className = 'ct-btn-xs ct-btn-go';
+        goBtn.textContent = 'Vai';
+        goBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.fastTravelTo(mon.teleportPos[0], mon.teleportPos[1], mon.name);
+        });
+
+        const flyBtn = document.createElement('button');
+        flyBtn.type = 'button';
+        flyBtn.className = 'ct-btn-xs';
+        flyBtn.textContent = 'Vola';
+        flyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.startTransitionToPreset({
+            id: `cov_mon_${mon.id}`,
+            name: mon.name,
+            category: 'Centro',
+            pos: mon.cameraPos,
+            target: mon.cameraTarget,
+            teleportPos: mon.teleportPos,
+          });
+        });
+
+        row.addEventListener('click', () => {
+          this.selectedCoverageMonumentId = mon.id;
+          this.selectedCoverageStreetId = null;
+          this.mapSelection = { name: mon.name, x: mon.teleportPos[0], z: mon.teleportPos[1] };
+          this.renderMapActionBar();
+          this.renderCoverageList();
+          this.drawInteractiveMap();
+        });
+
+        actions.append(goBtn, flyBtn);
+        row.append(info, actions);
+        this.presetListEl.appendChild(row);
+      }
+    }
+
+    if (this.covStatusFilter !== 'monuments') {
+      const streets = this.getFilteredCoverageStreets().slice(0, 60);
+      for (const st of streets) {
+        const row = document.createElement('div');
+        row.className = 'ct-preset-item' + (this.selectedCoverageStreetId === st.id ? ' selected' : '');
+        row.dataset.coverageStreet = st.id;
+
+        const statusClass =
+          st.status === 'missing'
+            ? 'ct-cov-status-miss'
+            : st.status === 'hero'
+              ? 'ct-cov-status-hero'
+              : 'ct-cov-status-sec';
+        const statusLabel =
+          st.status === 'missing'
+            ? 'Mancante'
+            : st.status === 'hero'
+              ? 'Hero'
+              : st.status === 'sector'
+                ? 'Settore'
+                : 'OSM';
+
+        const info = document.createElement('div');
+        info.className = 'ct-preset-info';
+        info.innerHTML =
+          `<div class="ct-preset-name">${st.name}</div>` +
+          `<div class="ct-preset-cat"><span class="${statusClass}">${statusLabel}</span> · ${districtShort[st.district]} · ${st.lengthMeters} m</div>`;
+
+        const actions = document.createElement('div');
+        actions.className = 'ct-preset-actions';
+
+        const goBtn = document.createElement('button');
+        goBtn.type = 'button';
+        goBtn.className = 'ct-btn-xs ct-btn-go';
+        goBtn.textContent = 'Vai';
+        goBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.fastTravelTo(st.inspectPoint[0], st.inspectPoint[1], st.name);
+        });
+
+        const flyBtn = document.createElement('button');
+        flyBtn.type = 'button';
+        flyBtn.className = 'ct-btn-xs';
+        flyBtn.textContent = 'Vola';
+        flyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.startTransitionToPreset({
+            id: `cov_st_${st.id}`,
+            name: st.name,
+            category: 'Centro',
+            pos: [st.inspectPoint[0] + 34, 34, st.inspectPoint[1] + 42],
+            target: [st.inspectPoint[0], 4, st.inspectPoint[1]],
+            teleportPos: st.inspectPoint,
+          });
+        });
+
+        row.addEventListener('click', () => {
+          this.selectedCoverageStreetId = st.id;
+          this.selectedCoverageMonumentId = null;
+          this.mapSelection = { name: st.name, x: st.inspectPoint[0], z: st.inspectPoint[1] };
+          this.renderMapActionBar();
+          this.renderCoverageList();
+          this.drawInteractiveMap();
+        });
+
+        actions.append(goBtn, flyBtn);
+        row.append(info, actions);
+        this.presetListEl.appendChild(row);
+      }
+    }
+
+    if (this.presetListEl.children.length === 0) {
+      this.presetListEl.innerHTML = `<div class="ct-map-bar-hint" style="padding:8px 4px">Nessuna via trovata con questo filtro.</div>`;
+    }
+  }
+
   private renderPresetList(): void {
     const q = this.searchInput.value.trim().toLowerCase();
     this.presetListEl.innerHTML = '';
+
+    if (this.mapViewMode === 'coverage') {
+      this.renderCoverageList();
+      return;
+    }
 
     const allPresets = [...this.customPresets, ...this.builtInPresets];
     for (const preset of allPresets) {

@@ -419,6 +419,84 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
       [-212.7, -299.1],
     ],
   },
+  // Newly scanned Centro Storico connectors (Via Garibaldi Est, Castello Ursino ring, Via Gisira, San Cristoforo & Fortino)
+  {
+    id: 'plebiscito_via_garibaldi_centro',
+    name: 'Via Giuseppe Garibaldi · Piazza Mazzini',
+    width: 7.4,
+    roadClass: 'center',
+    major: true,
+    customRender: true,
+    points: [
+      [-38.0, -58.0],
+      [-76.2, -66.2],
+      PT_PIAZZA_MAZZINI,
+    ],
+  },
+  {
+    id: 'plebiscito_via_gisira',
+    name: 'Via Gisira · Pescheria / Castello Ursino',
+    width: 5.6,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      [-76.2, -66.2],
+      [-98.0, -34.0],
+      PT_FEDERICO_SVEVIA,
+    ],
+  },
+  {
+    id: 'plebiscito_via_castello_ursino_ring',
+    name: 'Piazza Federico di Svevia · Anello Castello Ursino',
+    width: 6.2,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      PT_FEDERICO_SVEVIA,
+      [-150.0, 12.0],
+      [-150.0, 62.0],
+      [-131.5, 93.9],
+    ],
+  },
+  {
+    id: 'plebiscito_via_auteri_castello',
+    name: 'Via Auteri · Castello Ursino Est',
+    width: 5.8,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      PT_FEDERICO_SVEVIA,
+      [-86.0, 12.0],
+      [-86.0, 62.0],
+      [-83.6, 68.0],
+    ],
+  },
+  {
+    id: 'plebiscito_via_san_cristoforo',
+    name: 'Via San Cristoforo · Via Cordai',
+    width: 6.0,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      [-183.7, 67.7],
+      [-248.0, 46.0],
+      [-318.0, 12.0],
+      [-371.3, -32.2],
+      [-398.0, -56.9],
+    ],
+  },
+  {
+    id: 'plebiscito_via_fortino_vecchio',
+    name: 'Via Fortino Vecchio · Piazza Palestro Nord',
+    width: 6.0,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      PT_PALESTRO_W,
+      [-462.0, -138.0],
+      [-434.7, -191.9],
+    ],
+  },
 ];
 
 function distSqToSegment(

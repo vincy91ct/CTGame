@@ -40,6 +40,14 @@ export const EST_PICANELLO_JUNCTIONS: readonly RoadJunctionSpec[] = [
     kind: 'plaza',
   },
   {
+    id: 'piazza_vincenzo_bellini',
+    name: 'Piazza Vincenzo Bellini · Teatro Massimo',
+    x: 259.8,
+    z: -112.0,
+    radius: 14.0,
+    kind: 'plaza',
+  },
+  {
     id: 'piazza_repubblica',
     name: 'Piazza della Repubblica · San Berillo',
     x: 282.0,
@@ -184,7 +192,7 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
       cp(408.0, 44.0),
     ],
   },
-  // 7. Via Monsignor Ventimiglia (Porto / Dusmet -> Piazza della Repubblica -> Piazza Trento s=245)
+  // 7. Via Monsignor Ventimiglia (Porto / Dusmet -> East flank of Teatro Massimo -> Piazza della Repubblica -> Piazza Trento s=245)
   {
     id: 'est_via_monsignor_ventimiglia',
     name: 'Via Monsignor Ventimiglia',
@@ -194,8 +202,8 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       [268.0, 22.0],
-      [256.5, -107.5],
-      [267.1, -191.5],
+      [296.5, -96.0],
+      [296.5, -188.0],
       [282.0, -372.0],
       [298.0, -475.0],
       [308.0, -542.0],
@@ -457,10 +465,115 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
       [880.0, -864.0],
     ],
   },
+  // 23. Via Teatro Massimo (Civita -> Piazza Vincenzo Bellini -> Via Monsignor Ventimiglia)
+  {
+    id: 'est_via_teatro_massimo',
+    name: 'Via Teatro Massimo · Piazza Vincenzo Bellini',
+    width: 6.8,
+    roadClass: 'center',
+    major: true,
+    customRender: true,
+    points: [
+      [158.0, -129.5],
+      [216.0, -116.0],
+      [259.8, -112.0],
+      [296.5, -110.0],
+    ],
+  },
+  // 24. Via Landolina / Via Michele Rapisardi (San Berillo -> West flank of Teatro Massimo -> Piazza Bellini)
+  {
+    id: 'est_via_landolina_rapisardi',
+    name: 'Via Landolina · Via Michele Rapisardi',
+    width: 6.2,
+    roadClass: 'center',
+    major: false,
+    customRender: true,
+    points: [
+      [160.0, -214.0],
+      [220.0, -196.0],
+      [221.0, -144.5],
+      [216.0, -116.0],
+    ],
+  },
+  // 25. Via Perrotta / Civita Sud (Piazza Vincenzo Bellini -> Piazza Cutelli -> Via Dusmet / Porto)
+  {
+    id: 'est_via_perrotta_civita',
+    name: 'Via Perrotta · Civita',
+    width: 6.0,
+    roadClass: 'center',
+    major: false,
+    customRender: true,
+    points: [
+      [216.0, -116.0],
+      [216.0, -52.0],
+      [268.0, 22.0],
+    ],
+  },
+  // 26. Via Archimede (Via Francesco Crispi -> Viale della Libertà -> Viale Ionio / San Berillo Est)
+  {
+    id: 'est_via_archimede',
+    name: 'Via Archimede',
+    width: 7.4,
+    roadClass: 'center',
+    major: true,
+    customRender: true,
+    points: [
+      [351.1, -285.6],
+      [428.0, -356.0],
+      [506.0, -425.0],
+      [576.0, -460.0],
+      [645.0, -496.0],
+    ],
+  },
+  // 27. Via Conte di Torino / Via Don Luigi Sturzo (Viale della Libertà -> Le Ciminiere / Viale Africa)
+  {
+    id: 'est_via_conte_di_torino',
+    name: 'Via Conte di Torino · Le Ciminiere',
+    width: 6.8,
+    roadClass: 'center',
+    major: false,
+    customRender: true,
+    points: [
+      [496.0, -340.0],
+      [548.0, -344.0],
+      [598.0, -348.0],
+    ],
+  },
+  // 28. Via Fiume / Via Luigi Sturzo (Via Francesco Crispi -> Stazione Centrale)
+  {
+    id: 'est_via_fiume_stazione',
+    name: 'Via Fiume · Stazione Centrale',
+    width: 6.8,
+    roadClass: 'center',
+    major: false,
+    customRender: true,
+    points: [
+      [343.0, -175.2],
+      [432.0, -186.0],
+      [508.0, -238.0],
+    ],
+  },
+  // 29. Via Picanello / Via Messina Nord-Ovest (Viale Vittorio Veneto -> Via Duca degli Abruzzi -> Via Timoleone -> Via Messina)
+  {
+    id: 'est_via_picanello_trasversa',
+    name: 'Via Picanello · Via del Rotolo',
+    width: 6.6,
+    roadClass: 'center',
+    major: false,
+    customRender: true,
+    points: [
+      [582.0, -1080.0],
+      [660.0, -1064.0],
+      [748.0, -1062.0],
+      [836.0, -1060.0],
+      [894.0, -1045.0],
+    ],
+  },
 ] as const;
 
 export const EST_PICANELLO_LANDMARKS: readonly { name: string; x: number; z: number }[] = [
   { name: 'Piazza Giovanni XXIII · Stazione Centrale', x: 535.0, z: -250.0 },
+  { name: 'Piazza Vincenzo Bellini · Teatro Massimo', x: 259.8, z: -112.0 },
   { name: 'Piazza della Repubblica · San Berillo', x: 282.0, z: -372.0 },
   { name: 'Piazza Jolanda', x: 514.0, z: -506.0 },
   { name: 'Piazza Galatea · Metro Galatea', x: 744.4, z: -485.7 },

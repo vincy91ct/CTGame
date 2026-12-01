@@ -1,0 +1,6436 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-01T15:00:22.477Z",
+  "source": "Stradario Calibrato Catania (OSM ODbL offline · usa --live per refresh Overpass)",
+  "priorityDistricts": [
+    "centro_storico",
+    "est_picanello"
+  ],
+  "summary": {
+    "totalStreets": 137,
+    "coveredStreets": 125,
+    "missingStreets": 12,
+    "coveragePercent": 91.2,
+    "detailedMonuments": 6,
+    "totalMonuments": 6
+  },
+  "districts": [
+    {
+      "id": "centro_storico",
+      "label": "Centro Storico",
+      "totalStreets": 42,
+      "heroCount": 11,
+      "sectorCount": 25,
+      "osmCount": 0,
+      "missingCount": 6,
+      "totalMeters": 25070,
+      "coveredMeters": 23636,
+      "coveragePercent": 85.7
+    },
+    {
+      "id": "est_picanello",
+      "label": "Est · Picanello & Stazione",
+      "totalStreets": 35,
+      "heroCount": 3,
+      "sectorCount": 26,
+      "osmCount": 0,
+      "missingCount": 6,
+      "totalMeters": null,
+      "coveredMeters": null,
+      "coveragePercent": 82.9
+    },
+    {
+      "id": "nord",
+      "label": "Nord · Cibali & Borgo",
+      "totalStreets": 35,
+      "heroCount": 8,
+      "sectorCount": 27,
+      "osmCount": 0,
+      "missingCount": 0,
+      "totalMeters": 40033,
+      "coveredMeters": 40033,
+      "coveragePercent": 100
+    },
+    {
+      "id": "ovest_sud",
+      "label": "Ovest & Porto Sud",
+      "totalStreets": 25,
+      "heroCount": 0,
+      "sectorCount": 25,
+      "osmCount": 0,
+      "missingCount": 0,
+      "totalMeters": 53102,
+      "coveredMeters": 53102,
+      "coveragePercent": 100
+    }
+  ],
+  "streets": [
+    {
+      "id": "net_undefined",
+      "name": "Corso Italia",
+      "normalizedName": "corso italia",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "hero",
+      "lengthMeters": 1515,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        565.9,
+        -591.5
+      ],
+      "points": [
+        [
+          242.6,
+          -636.9
+        ],
+        [
+          404,
+          -614.2
+        ],
+        [
+          524.8,
+          -597.2
+        ],
+        [
+          648.6,
+          -579.8
+        ],
+        [
+          767.5,
+          -563.1
+        ],
+        [
+          889.3,
+          -546
+        ]
+      ]
+    },
+    {
+      "id": "hero_corso_italia",
+      "name": "Corso Italia · Viale XX Settembre",
+      "normalizedName": "corso italia viale xx settembre",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "hero",
+      "lengthMeters": 2084,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        444.6,
+        -608.5
+      ],
+      "points": [
+        [
+          0,
+          -671
+        ],
+        [
+          178.2,
+          -645.9
+        ],
+        [
+          356.5,
+          -620.9
+        ],
+        [
+          534.7,
+          -595.8
+        ],
+        [
+          713,
+          -570.8
+        ],
+        [
+          889.3,
+          -546
+        ]
+      ],
+      "note": "Piazza Roma -> Piazza Trento -> Piazza Verga -> Piazza Europa"
+    },
+    {
+      "id": "hero_via_sangiuliano",
+      "name": "Via Antonino di Sangiuliano",
+      "normalizedName": "via antonino di sangiuliano",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 747,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        -1,
+        -250
+      ],
+      "points": [
+        [
+          -162,
+          -250
+        ],
+        [
+          0,
+          -250
+        ],
+        [
+          160,
+          -250
+        ]
+      ],
+      "note": "Salita di Sangiuliano & Quattro Canti"
+    },
+    {
+      "id": "hero_via_dusmet",
+      "name": "Via Cardinale Dusmet",
+      "normalizedName": "via cardinale dusmet",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 855,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        84,
+        10.3
+      ],
+      "points": [
+        [
+          -100,
+          0
+        ],
+        [
+          80,
+          10
+        ],
+        [
+          268,
+          22
+        ]
+      ],
+      "note": "Archi della Marina · Pescheria -> Porto"
+    },
+    {
+      "id": "net_porto_sud_via_dusmet_est",
+      "name": "Via Cardinale Dusmet Est / SS114 Porto",
+      "normalizedName": "via cardinale dusmet est ss114 porto",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 981,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        230.7,
+        35.5
+      ],
+      "points": [
+        [
+          28,
+          58
+        ],
+        [
+          36,
+          68
+        ],
+        [
+          105,
+          64
+        ],
+        [
+          185,
+          52
+        ],
+        [
+          268,
+          22
+        ],
+        [
+          335,
+          -35
+        ],
+        [
+          360,
+          -115
+        ]
+      ]
+    },
+    {
+      "id": "hero_via_etnea",
+      "name": "Via Etnea",
+      "normalizedName": "via etnea",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 3028,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        0,
+        -592.5
+      ],
+      "points": [
+        [
+          0,
+          60
+        ],
+        [
+          0,
+          -320
+        ],
+        [
+          0,
+          -680
+        ],
+        [
+          0,
+          -1245
+        ]
+      ],
+      "note": "Asse monumentale Piazza Duomo -> Piazza Stesicoro -> Borgo -> Tondo Gioeni"
+    },
+    {
+      "id": "net_plebiscito_via_garibaldi_ovest",
+      "name": "Via Giuseppe Garibaldi Ovest · Via Palermo",
+      "normalizedName": "via giuseppe garibaldi ovest via palermo",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 1095,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        -342,
+        -77
+      ],
+      "points": [
+        [
+          -106.5,
+          -92
+        ],
+        [
+          -260.9,
+          -81.6
+        ],
+        [
+          -409.6,
+          -73.1
+        ],
+        [
+          -453.5,
+          -74.5
+        ],
+        [
+          -577.1,
+          -88.7
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_plebiscito",
+      "name": "Via Plebiscito",
+      "normalizedName": "via plebiscito",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 2602,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        -423.9,
+        -118.5
+      ],
+      "points": [
+        [
+          15.9,
+          -14.9
+        ],
+        [
+          -30.8,
+          19.3
+        ],
+        [
+          -42.4,
+          28.4
+        ],
+        [
+          -66.2,
+          50.7
+        ],
+        [
+          -83.6,
+          68
+        ],
+        [
+          -93.5,
+          76.7
+        ],
+        [
+          -119.3,
+          92.3
+        ],
+        [
+          -126.4,
+          93.8
+        ],
+        [
+          -131.5,
+          93.9
+        ],
+        [
+          -136.5,
+          92.7
+        ],
+        [
+          -139.2,
+          91.7
+        ],
+        [
+          -183.7,
+          67.7
+        ],
+        [
+          -232.2,
+          40
+        ],
+        [
+          -276.7,
+          15.5
+        ],
+        [
+          -304.4,
+          1
+        ],
+        [
+          -367.8,
+          -29.9
+        ],
+        [
+          -371.3,
+          -32.2
+        ],
+        [
+          -380.4,
+          -39.9
+        ],
+        [
+          -398,
+          -56.9
+        ],
+        [
+          -405.9,
+          -66.2
+        ],
+        [
+          -409.6,
+          -73.1
+        ],
+        [
+          -423.1,
+          -116.4
+        ],
+        [
+          -434.2,
+          -147.1
+        ],
+        [
+          -435.9,
+          -153.5
+        ],
+        [
+          -436.2,
+          -159.4
+        ],
+        [
+          -434.7,
+          -191.9
+        ],
+        [
+          -437.5,
+          -222.8
+        ],
+        [
+          -437,
+          -232.1
+        ],
+        [
+          -435.2,
+          -245
+        ],
+        [
+          -429.2,
+          -273.7
+        ],
+        [
+          -426.8,
+          -276.9
+        ],
+        [
+          -423.3,
+          -279
+        ],
+        [
+          -369,
+          -292.3
+        ],
+        [
+          -324.7,
+          -303.7
+        ],
+        [
+          -321.8,
+          -305
+        ],
+        [
+          -302.1,
+          -321.9
+        ],
+        [
+          -280.1,
+          -341.9
+        ],
+        [
+          -228.4,
+          -400.6
+        ],
+        [
+          -223.1,
+          -403.6
+        ],
+        [
+          -207.1,
+          -409.6
+        ],
+        [
+          -203.5,
+          -409.4
+        ],
+        [
+          -202,
+          -408.8
+        ],
+        [
+          -191.7,
+          -400
+        ],
+        [
+          -168.6,
+          -378.7
+        ],
+        [
+          -150.8,
+          -365.9
+        ],
+        [
+          -148.9,
+          -365.1
+        ],
+        [
+          -119.9,
+          -362.7
+        ],
+        [
+          -90.6,
+          -361.8
+        ]
+      ]
+    },
+    {
+      "id": "hero_via_vittorio_emanuele",
+      "name": "Via Vittorio Emanuele II",
+      "normalizedName": "via vittorio emanuele ii",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 882,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        -30,
+        -63
+      ],
+      "points": [
+        [
+          -220,
+          -63
+        ],
+        [
+          -7,
+          -63
+        ],
+        [
+          160,
+          -63
+        ]
+      ],
+      "note": "Decumano storico Piazza Dante -> Duomo -> Piazza Cutelli"
+    },
+    {
+      "id": "net_plebiscito_via_vittorio_emanuele_ovest",
+      "name": "Via Vittorio Emanuele II Ovest",
+      "normalizedName": "via vittorio emanuele ii ovest",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 858,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        -390.1,
+        -250.6
+      ],
+      "points": [
+        [
+          -220,
+          -190
+        ],
+        [
+          -329.6,
+          -208.4
+        ],
+        [
+          -380,
+          -242
+        ],
+        [
+          -423.3,
+          -279
+        ],
+        [
+          -490,
+          -315
+        ],
+        [
+          -545.8,
+          -349.2
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_belfiore",
+      "name": "Via Belfiore",
+      "normalizedName": "via belfiore",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 897,
+      "matchedRatio": 1,
+      "priorityScore": 71,
+      "inspectPoint": [
+        -400.5,
+        168.8
+      ],
+      "points": [
+        [
+          -496.6,
+          336.6
+        ],
+        [
+          -304.4,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_zurria",
+      "name": "Via Zurria · San Cristoforo Sud",
+      "normalizedName": "via zurria san cristoforo sud",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 1074,
+      "matchedRatio": 1,
+      "priorityScore": 71,
+      "inspectPoint": [
+        -114.5,
+        130
+      ],
+      "points": [
+        [
+          71.2,
+          90.3
+        ],
+        [
+          28,
+          98
+        ],
+        [
+          -74.8,
+          174.3
+        ],
+        [
+          -145,
+          96
+        ],
+        [
+          -232.2,
+          40
+        ],
+        [
+          -304.4,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_teatro_greco",
+      "name": "Via Teatro Greco",
+      "normalizedName": "via teatro greco",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 615,
+      "matchedRatio": 1,
+      "priorityScore": 70,
+      "inspectPoint": [
+        -198.8,
+        -187.5
+      ],
+      "points": [
+        [
+          -67.5,
+          -171.2
+        ],
+        [
+          -134.6,
+          -177.2
+        ],
+        [
+          -212.9,
+          -189.7
+        ],
+        [
+          -230.5,
+          -192.5
+        ],
+        [
+          -329.6,
+          -208.4
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_cristoforo_colombo",
+      "name": "Via Cristoforo Colombo · Porto Sud",
+      "normalizedName": "via cristoforo colombo porto sud",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 431,
+      "matchedRatio": 1,
+      "priorityScore": 68,
+      "inspectPoint": [
+        75.7,
+        120.3
+      ],
+      "points": [
+        [
+          28,
+          58
+        ],
+        [
+          50.2,
+          56
+        ],
+        [
+          71.2,
+          90.3
+        ],
+        [
+          83.9,
+          174.2
+        ],
+        [
+          73,
+          211
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_san_cristoforo",
+      "name": "Via San Cristoforo · Via Cordai",
+      "normalizedName": "via san cristoforo via cordai",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 583,
+      "matchedRatio": 1,
+      "priorityScore": 68,
+      "inspectPoint": [
+        -300,
+        20.8
+      ],
+      "points": [
+        [
+          -183.7,
+          67.7
+        ],
+        [
+          -248,
+          46
+        ],
+        [
+          -318,
+          12
+        ],
+        [
+          -371.3,
+          -32.2
+        ],
+        [
+          -398,
+          -56.9
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_gesuiti_dante",
+      "name": "Via Gesuiti · Piazza Dante Nord",
+      "normalizedName": "via gesuiti piazza dante nord",
+      "category": "piazza",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 345,
+      "matchedRatio": 1,
+      "priorityScore": 67,
+      "inspectPoint": [
+        -169.2,
+        -257.9
+      ],
+      "points": [
+        [
+          -166.5,
+          -184
+        ],
+        [
+          -165.5,
+          -242
+        ],
+        [
+          -178,
+          -296.5
+        ],
+        [
+          -212.7,
+          -299.1
+        ]
+      ]
+    },
+    {
+      "id": "hero_corso_sicilia_centro",
+      "name": "Corso Sicilia (Centro)",
+      "normalizedName": "corso sicilia centro",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 394,
+      "matchedRatio": 1,
+      "priorityScore": 66,
+      "inspectPoint": [
+        85,
+        -425
+      ],
+      "points": [
+        [
+          0,
+          -425
+        ],
+        [
+          170,
+          -425
+        ]
+      ],
+      "note": "Piazza Stesicoro -> San Berillo"
+    },
+    {
+      "id": "net_plebiscito_via_fortino_vecchio",
+      "name": "Via Fortino Vecchio · Piazza Palestro Nord",
+      "normalizedName": "via fortino vecchio piazza palestro nord",
+      "category": "piazza",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 289,
+      "matchedRatio": 1,
+      "priorityScore": 64,
+      "inspectPoint": [
+        -461.8,
+        -136.2
+      ],
+      "points": [
+        [
+          -453.5,
+          -74.5
+        ],
+        [
+          -462,
+          -138
+        ],
+        [
+          -434.7,
+          -191.9
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_corso_indipendenza",
+      "name": "Corso Indipendenza · Piazza Risorgimento · Piazza Eroi d'Ungheria",
+      "normalizedName": "corso indipendenza piazza risorgimento piazza eroi d ungheria",
+      "category": "piazza",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1918,
+      "matchedRatio": 1,
+      "priorityScore": 63,
+      "inspectPoint": [
+        -1021.7,
+        -343.2
+      ],
+      "points": [
+        [
+          -635,
+          -216
+        ],
+        [
+          -649.3,
+          -216.9
+        ],
+        [
+          -730.6,
+          -224.5
+        ],
+        [
+          -803.4,
+          -241.5
+        ],
+        [
+          -827.6,
+          -249.1
+        ],
+        [
+          -927.5,
+          -284.2
+        ],
+        [
+          -975.3,
+          -310
+        ],
+        [
+          -1025.5,
+          -345.9
+        ],
+        [
+          -1200.5,
+          -526.1
+        ],
+        [
+          -1273,
+          -618.2
+        ],
+        [
+          -1295,
+          -652
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_castello_ursino_ring",
+      "name": "Piazza Federico di Svevia · Anello Castello Ursino",
+      "normalizedName": "piazza federico di svevia anello castello ursino",
+      "category": "piazza",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 276,
+      "matchedRatio": 1,
+      "priorityScore": 63,
+      "inspectPoint": [
+        -150,
+        39.4
+      ],
+      "points": [
+        [
+          -118,
+          10
+        ],
+        [
+          -150,
+          12
+        ],
+        [
+          -150,
+          62
+        ],
+        [
+          -131.5,
+          93.9
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_via_castaldi",
+      "name": "Via Sabato Martelli Castaldi · Piazza Bonadies",
+      "normalizedName": "via sabato martelli castaldi piazza bonadies",
+      "category": "piazza",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1121,
+      "matchedRatio": 1,
+      "priorityScore": 63,
+      "inspectPoint": [
+        -640,
+        -1003.5
+      ],
+      "points": [
+        [
+          -640,
+          -762
+        ],
+        [
+          -640,
+          -942
+        ],
+        [
+          -640,
+          -1095
+        ],
+        [
+          -640,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_santa_maddalena",
+      "name": "Via Santa Maddalena",
+      "normalizedName": "via santa maddalena",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 460,
+      "matchedRatio": 1,
+      "priorityScore": 62,
+      "inspectPoint": [
+        -90.9,
+        -355.9
+      ],
+      "points": [
+        [
+          -94.9,
+          -453.1
+        ],
+        [
+          -90.2,
+          -437.1
+        ],
+        [
+          -87.2,
+          -405.2
+        ],
+        [
+          -87.9,
+          -364.3
+        ],
+        [
+          -90.6,
+          -361.8
+        ],
+        [
+          -92,
+          -333
+        ],
+        [
+          -104.9,
+          -257.9
+        ]
+      ]
+    },
+    {
+      "id": "hero_via_crociferi",
+      "name": "Via dei Crociferi",
+      "normalizedName": "via dei crociferi",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 457,
+      "matchedRatio": 1,
+      "priorityScore": 61,
+      "inspectPoint": [
+        -70,
+        -161.5
+      ],
+      "points": [
+        [
+          -70,
+          -63
+        ],
+        [
+          -70,
+          -260
+        ]
+      ],
+      "note": "Via barocca patrimonio UNESCO"
+    },
+    {
+      "id": "net_plebiscito_via_osservatorio_benedettini",
+      "name": "Via Osservatorio · Monastero dei Benedettini",
+      "normalizedName": "via osservatorio monastero dei benedettini",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 425,
+      "matchedRatio": 1,
+      "priorityScore": 60,
+      "inspectPoint": [
+        -304,
+        -296.3
+      ],
+      "points": [
+        [
+          -308,
+          -205
+        ],
+        [
+          -308.5,
+          -264
+        ],
+        [
+          -304,
+          -296.5
+        ],
+        [
+          -212.7,
+          -299.1
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_asse_dei_servizi",
+      "name": "Asse dei Servizi (SP70I · Tangenziale)",
+      "normalizedName": "asse dei servizi sp70i tangenziale",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 5074,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1121.3,
+        1089.6
+      ],
+      "points": [
+        [
+          -159.9,
+          655.1
+        ],
+        [
+          -271.6,
+          630.8
+        ],
+        [
+          -376.9,
+          666.6
+        ],
+        [
+          -784.5,
+          837.4
+        ],
+        [
+          -1113.3,
+          1093.8
+        ],
+        [
+          -1463.3,
+          910
+        ],
+        [
+          -1820.4,
+          758.8
+        ],
+        [
+          -2097.9,
+          600.5
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_corso_indipendenza_nord",
+      "name": "Corso Indipendenza Nord · Via Michele Scammacca (Nesima)",
+      "normalizedName": "corso indipendenza nord via michele scammacca nesima",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1016,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1226.3,
+        -860
+      ],
+      "points": [
+        [
+          -1295,
+          -652
+        ],
+        [
+          -1250,
+          -790
+        ],
+        [
+          -1202,
+          -932
+        ],
+        [
+          -1152,
+          -1066
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_librino_raccordo_nitta",
+      "name": "Stradale Cravone · Raccordo Librino",
+      "normalizedName": "stradale cravone raccordo librino",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1497,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1238.3,
+        476.9
+      ],
+      "points": [
+        [
+          -992.6,
+          664.9
+        ],
+        [
+          -1054.4,
+          592.2
+        ],
+        [
+          -1151.9,
+          570.2
+        ],
+        [
+          -1306.4,
+          403.3
+        ],
+        [
+          -1397.2,
+          606.2
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_acquicella",
+      "name": "Via Acquicella",
+      "normalizedName": "via acquicella",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1139,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -578.6,
+        61.6
+      ],
+      "points": [
+        [
+          -448.7,
+          -78.4
+        ],
+        [
+          -562,
+          -69.2
+        ],
+        [
+          -593.3,
+          177.8
+        ],
+        [
+          -598.6,
+          219.4
+        ],
+        [
+          -628.1,
+          300.6
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_acquicella_porto",
+      "name": "Via Acquicella Porto",
+      "normalizedName": "via acquicella porto",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1054,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -432.7,
+        369.4
+      ],
+      "points": [
+        [
+          -598.6,
+          219.4
+        ],
+        [
+          -496.6,
+          336.6
+        ],
+        [
+          -412,
+          380
+        ],
+        [
+          -245.1,
+          497
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_domenico_tempio",
+      "name": "Via Domenico Tempio",
+      "normalizedName": "via domenico tempio",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1182,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -30.5,
+        442.4
+      ],
+      "points": [
+        [
+          73,
+          211
+        ],
+        [
+          -8,
+          413
+        ],
+        [
+          -24.3,
+          436.2
+        ],
+        [
+          -38.4,
+          450.4
+        ],
+        [
+          -56.1,
+          456.6
+        ],
+        [
+          -152,
+          479.4
+        ],
+        [
+          -158.4,
+          502
+        ],
+        [
+          -172.2,
+          489
+        ],
+        [
+          -197.3,
+          510.9
+        ],
+        [
+          -207,
+          511.3
+        ],
+        [
+          -245.1,
+          497
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_galermo",
+      "name": "Via Galermo · San Giovanni Galermo",
+      "normalizedName": "via galermo san giovanni galermo",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 2746,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -737.5,
+        -1739.2
+      ],
+      "points": [
+        [
+          -564,
+          -1245
+        ],
+        [
+          -546.1,
+          -1320.6
+        ],
+        [
+          -531.8,
+          -1359.8
+        ],
+        [
+          -530.3,
+          -1386.2
+        ],
+        [
+          -516.9,
+          -1410.6
+        ],
+        [
+          -536.8,
+          -1431.8
+        ],
+        [
+          -583.6,
+          -1448.2
+        ],
+        [
+          -599.2,
+          -1480.9
+        ],
+        [
+          -609.2,
+          -1513.3
+        ],
+        [
+          -625,
+          -1527
+        ],
+        [
+          -634.4,
+          -1529.5
+        ],
+        [
+          -660.3,
+          -1593.5
+        ],
+        [
+          -701.5,
+          -1638.5
+        ],
+        [
+          -717.2,
+          -1690.2
+        ],
+        [
+          -725,
+          -1725
+        ],
+        [
+          -744.9,
+          -1747.7
+        ],
+        [
+          -796.2,
+          -1844.2
+        ],
+        [
+          -808.8,
+          -1943.5
+        ],
+        [
+          -767.1,
+          -2053.5
+        ],
+        [
+          -766.5,
+          -2107.9
+        ],
+        [
+          -773.7,
+          -2154.3
+        ],
+        [
+          -770.2,
+          -2242.6
+        ],
+        [
+          -804.9,
+          -2296.1
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_lago_di_nicito",
+      "name": "Via Lago di Nicito",
+      "normalizedName": "via lago di nicito",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 624,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -208.6,
+        -537.2
+      ],
+      "points": [
+        [
+          -223.1,
+          -403.6
+        ],
+        [
+          -201.6,
+          -601.1
+        ],
+        [
+          -195,
+          -671
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_palermo",
+      "name": "Via Palermo · San Leone · Monte Po",
+      "normalizedName": "via palermo san leone monte po",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 4419,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1087.8,
+        -230.8
+      ],
+      "points": [
+        [
+          -210,
+          0
+        ],
+        [
+          -260,
+          -16
+        ],
+        [
+          -345,
+          -45
+        ],
+        [
+          -435,
+          -74
+        ],
+        [
+          -577.1,
+          -88.7
+        ],
+        [
+          -639.7,
+          -86.7
+        ],
+        [
+          -891.1,
+          -80.7
+        ],
+        [
+          -938.9,
+          -81.9
+        ],
+        [
+          -1146,
+          -289
+        ],
+        [
+          -1353.8,
+          -497.2
+        ],
+        [
+          -1415.6,
+          -554.5
+        ],
+        [
+          -1438.6,
+          -600
+        ],
+        [
+          -1441.9,
+          -640.7
+        ],
+        [
+          -1442.5,
+          -652
+        ],
+        [
+          -1446,
+          -753.9
+        ],
+        [
+          -1511.5,
+          -796.8
+        ],
+        [
+          -1606.5,
+          -916.2
+        ],
+        [
+          -1624.9,
+          -927.7
+        ],
+        [
+          -1657.8,
+          -935.3
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_rocca_romana",
+      "name": "Via Rocca Romana · Viale Regina Margherita Ovest",
+      "normalizedName": "via rocca romana viale regina margherita ovest",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 875,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -120.4,
+        -547.9
+      ],
+      "points": [
+        [
+          -90.6,
+          -361.8
+        ],
+        [
+          -108,
+          -455
+        ],
+        [
+          -122,
+          -560
+        ],
+        [
+          -130,
+          -671
+        ],
+        [
+          -195,
+          -671
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_san_giuseppe_la_rena",
+      "name": "Via San Giuseppe La Rena",
+      "normalizedName": "via san giuseppe la rena",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 4621,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -806.4,
+        1310
+      ],
+      "points": [
+        [
+          -245.1,
+          497
+        ],
+        [
+          -376.9,
+          666.6
+        ],
+        [
+          -532.3,
+          843.3
+        ],
+        [
+          -694.9,
+          1052.7
+        ],
+        [
+          -794.1,
+          1275.9
+        ],
+        [
+          -892.4,
+          1548.2
+        ],
+        [
+          -979.5,
+          1823
+        ],
+        [
+          -576.7,
+          2033
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_sebastiano_catania",
+      "name": "Via Sebastiano Catania · San Nullo · Galermo",
+      "normalizedName": "via sebastiano catania san nullo galermo",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2591,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -962.8,
+        -1379.8
+      ],
+      "points": [
+        [
+          -705,
+          -956
+        ],
+        [
+          -725.5,
+          -932.4
+        ],
+        [
+          -753.7,
+          -951.2
+        ],
+        [
+          -779.4,
+          -999.1
+        ],
+        [
+          -784.2,
+          -1017.8
+        ],
+        [
+          -806.8,
+          -1039.4
+        ],
+        [
+          -813.8,
+          -1063.1
+        ],
+        [
+          -847.5,
+          -1103.6
+        ],
+        [
+          -856,
+          -1109
+        ],
+        [
+          -869.7,
+          -1127.4
+        ],
+        [
+          -883.3,
+          -1179.6
+        ],
+        [
+          -917.8,
+          -1209.5
+        ],
+        [
+          -939.3,
+          -1259.8
+        ],
+        [
+          -956,
+          -1312.4
+        ],
+        [
+          -957.3,
+          -1342.2
+        ],
+        [
+          -958.6,
+          -1370.1
+        ],
+        [
+          -978,
+          -1414.9
+        ],
+        [
+          -1006.2,
+          -1436.7
+        ],
+        [
+          -1017,
+          -1458.7
+        ],
+        [
+          -972.7,
+          -1499.3
+        ],
+        [
+          -954,
+          -1536.2
+        ],
+        [
+          -920.4,
+          -1579.8
+        ],
+        [
+          -889,
+          -1665
+        ],
+        [
+          -868.1,
+          -1773.1
+        ],
+        [
+          -838.6,
+          -1814.1
+        ],
+        [
+          -796.2,
+          -1844.2
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_via_zia_lisa",
+      "name": "Via Zia Lisa",
+      "normalizedName": "via zia lisa",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2373,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -963.3,
+        650.6
+      ],
+      "points": [
+        [
+          -628.1,
+          300.6
+        ],
+        [
+          -681.3,
+          405.4
+        ],
+        [
+          -744.5,
+          536.6
+        ],
+        [
+          -777.1,
+          561.8
+        ],
+        [
+          -839.2,
+          599.1
+        ],
+        [
+          -905.6,
+          622.3
+        ],
+        [
+          -992.6,
+          664.9
+        ],
+        [
+          -1075,
+          720
+        ],
+        [
+          -1123.4,
+          925.2
+        ],
+        [
+          -1113.3,
+          1093.8
+        ]
+      ]
+    },
+    {
+      "id": "hero_circonvallazione_nord",
+      "name": "Viale Andrea Doria · Tondo Gioeni",
+      "normalizedName": "viale andrea doria tondo gioeni",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 2494,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -177.5,
+        -1245
+      ],
+      "points": [
+        [
+          -715,
+          -1245
+        ],
+        [
+          -200,
+          -1245
+        ],
+        [
+          0,
+          -1245
+        ],
+        [
+          360,
+          -1245
+        ]
+      ],
+      "note": "Circonvallazione Nord di Catania"
+    },
+    {
+      "id": "net_porto_sud_librino_viale_bummacaro",
+      "name": "Viale Bummacaro (Librino)",
+      "normalizedName": "viale bummacaro librino",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2427,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1820.4,
+        758.3
+      ],
+      "points": [
+        [
+          -1472.9,
+          501.1
+        ],
+        [
+          -1684.9,
+          494.6
+        ],
+        [
+          -1818.7,
+          661.3
+        ],
+        [
+          -1820.4,
+          758.8
+        ],
+        [
+          -1586.8,
+          760.7
+        ],
+        [
+          -1522.4,
+          554.4
+        ],
+        [
+          -1472.9,
+          501.1
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_librino_viale_castagnola",
+      "name": "Viale Castagnola (Librino)",
+      "normalizedName": "viale castagnola librino",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2212,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1542.8,
+        869.6
+      ],
+      "points": [
+        [
+          -1397.2,
+          606.2
+        ],
+        [
+          -1334.6,
+          766.6
+        ],
+        [
+          -1463.3,
+          910
+        ],
+        [
+          -1505.6,
+          925.2
+        ],
+        [
+          -1593.9,
+          793.4
+        ],
+        [
+          -1522.4,
+          554.4
+        ],
+        [
+          -1397.2,
+          606.2
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_viale_fontanarossa",
+      "name": "Viale Fontanarossa (Aeroporto di Catania)",
+      "normalizedName": "viale fontanarossa aeroporto di catania",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1155,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1024.2,
+        1180.8
+      ],
+      "points": [
+        [
+          -794.1,
+          1275.9
+        ],
+        [
+          -1044.6,
+          1172.4
+        ],
+        [
+          -1122.2,
+          1385.6
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_viale_kennedy_plaia",
+      "name": "Viale Kennedy (Lungomare della Plaia)",
+      "normalizedName": "viale kennedy lungomare della plaia",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 3696,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -344,
+        1271.4
+      ],
+      "points": [
+        [
+          -158.4,
+          502
+        ],
+        [
+          -159.9,
+          655.1
+        ],
+        [
+          -229.4,
+          884.8
+        ],
+        [
+          -309,
+          1161.2
+        ],
+        [
+          -396.1,
+          1435.9
+        ],
+        [
+          -483.2,
+          1710.7
+        ],
+        [
+          -576.7,
+          2033
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_viale_bolano",
+      "name": "Viale Lorenzo Bolano · Circonvallazione Ovest · Nesima",
+      "normalizedName": "viale lorenzo bolano circonvallazione ovest nesima",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2290,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1150.4,
+        -1066.2
+      ],
+      "points": [
+        [
+          -715,
+          -1245
+        ],
+        [
+          -788,
+          -1178
+        ],
+        [
+          -856,
+          -1109
+        ],
+        [
+          -1000,
+          -1088
+        ],
+        [
+          -1131,
+          -1068.8
+        ],
+        [
+          -1152,
+          -1066
+        ],
+        [
+          -1168.2,
+          -1068.6
+        ],
+        [
+          -1364.4,
+          -1038.8
+        ],
+        [
+          -1495,
+          -1004
+        ],
+        [
+          -1606.5,
+          -916.2
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_viale_rapisardi_ovest",
+      "name": "Viale Mario Rapisardi Ovest · Nesima",
+      "normalizedName": "viale mario rapisardi ovest nesima",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2021,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1007.1,
+        -651
+      ],
+      "points": [
+        [
+          -640,
+          -762
+        ],
+        [
+          -660,
+          -685
+        ],
+        [
+          -725,
+          -650
+        ],
+        [
+          -910,
+          -650.5
+        ],
+        [
+          -1100,
+          -651.5
+        ],
+        [
+          -1266.6,
+          -652.3
+        ],
+        [
+          -1295,
+          -652
+        ],
+        [
+          -1322.6,
+          -651.5
+        ],
+        [
+          -1429,
+          -652.1
+        ],
+        [
+          -1442.5,
+          -652
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_librino_viale_nitta",
+      "name": "Viale Nitta (Librino)",
+      "normalizedName": "viale nitta librino",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 2387,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1070.3,
+        592
+      ],
+      "points": [
+        [
+          -1206.5,
+          241.4
+        ],
+        [
+          -1198.3,
+          251.8
+        ],
+        [
+          -1194.1,
+          267.3
+        ],
+        [
+          -1201.4,
+          316.8
+        ],
+        [
+          -1200.8,
+          335.9
+        ],
+        [
+          -1175,
+          387.1
+        ],
+        [
+          -1138.4,
+          415.5
+        ],
+        [
+          -1104.7,
+          450.2
+        ],
+        [
+          -1088,
+          456.3
+        ],
+        [
+          -1038,
+          464.5
+        ],
+        [
+          -985.5,
+          508
+        ],
+        [
+          -987.4,
+          522.4
+        ],
+        [
+          -1054.4,
+          592.2
+        ],
+        [
+          -1068,
+          592.5
+        ],
+        [
+          -1134.3,
+          579.3
+        ],
+        [
+          -1151.9,
+          570.2
+        ],
+        [
+          -1186.1,
+          525.8
+        ],
+        [
+          -1196.2,
+          519.4
+        ],
+        [
+          -1228.3,
+          511.6
+        ],
+        [
+          -1236.1,
+          505.7
+        ],
+        [
+          -1306.4,
+          403.3
+        ],
+        [
+          -1306.7,
+          394.3
+        ],
+        [
+          -1275.1,
+          336.6
+        ],
+        [
+          -1220.9,
+          252.1
+        ],
+        [
+          -1213.1,
+          242.4
+        ],
+        [
+          -1206.5,
+          241.4
+        ]
+      ]
+    },
+    {
+      "id": "net_porto_sud_librino_viale_san_teodoro",
+      "name": "Viale San Teodoro (Librino)",
+      "normalizedName": "viale san teodoro librino",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 4025,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -1394.8,
+        451.9
+      ],
+      "points": [
+        [
+          -1919.2,
+          36.4
+        ],
+        [
+          -1897.9,
+          43.7
+        ],
+        [
+          -1868.1,
+          48.8
+        ],
+        [
+          -1856,
+          46.7
+        ],
+        [
+          -1822.1,
+          29.9
+        ],
+        [
+          -1805.4,
+          29
+        ],
+        [
+          -1748.5,
+          39.4
+        ],
+        [
+          -1738.1,
+          49.6
+        ],
+        [
+          -1726,
+          55.7
+        ],
+        [
+          -1529.4,
+          93.9
+        ],
+        [
+          -1520.5,
+          101.9
+        ],
+        [
+          -1460.7,
+          190.5
+        ],
+        [
+          -1458.4,
+          205.4
+        ],
+        [
+          -1462.9,
+          235.1
+        ],
+        [
+          -1457.5,
+          253.2
+        ],
+        [
+          -1399.5,
+          338.1
+        ],
+        [
+          -1384.5,
+          347.3
+        ],
+        [
+          -1349.1,
+          356.5
+        ],
+        [
+          -1336.4,
+          369.5
+        ],
+        [
+          -1336.3,
+          378.9
+        ],
+        [
+          -1360.1,
+          416.5
+        ],
+        [
+          -1400.1,
+          457.3
+        ],
+        [
+          -1436.1,
+          484.8
+        ],
+        [
+          -1472.9,
+          501.1
+        ],
+        [
+          -1483.1,
+          492.4
+        ],
+        [
+          -1539.8,
+          410.5
+        ],
+        [
+          -1559.5,
+          392.3
+        ],
+        [
+          -1662.7,
+          372.3
+        ],
+        [
+          -1677.3,
+          366.8
+        ],
+        [
+          -1687.8,
+          356.6
+        ],
+        [
+          -1727,
+          299.4
+        ],
+        [
+          -1748.6,
+          282.3
+        ],
+        [
+          -1910.9,
+          249.4
+        ],
+        [
+          -1920.5,
+          242
+        ],
+        [
+          -1961.3,
+          184
+        ],
+        [
+          -1919.2,
+          36.4
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_garibaldi_centro",
+      "name": "Via Giuseppe Garibaldi · Piazza Mazzini",
+      "normalizedName": "via giuseppe garibaldi piazza mazzini",
+      "category": "piazza",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 183,
+      "matchedRatio": 1,
+      "priorityScore": 58,
+      "inspectPoint": [
+        -76.5,
+        -66.4
+      ],
+      "points": [
+        [
+          -38,
+          -58
+        ],
+        [
+          -76.2,
+          -66.2
+        ],
+        [
+          -106.5,
+          -92
+        ]
+      ]
+    },
+    {
+      "id": "hero_via_umberto",
+      "name": "Via Umberto I",
+      "normalizedName": "via umberto i",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 232,
+      "matchedRatio": 1,
+      "priorityScore": 57,
+      "inspectPoint": [
+        50,
+        -581
+      ],
+      "points": [
+        [
+          0,
+          -581
+        ],
+        [
+          100,
+          -581
+        ]
+      ],
+      "note": "Villa Bellini -> Viale Ionio"
+    },
+    {
+      "id": "hero_lungomare",
+      "name": "Lungomare di Catania (Viale Ruggero di Lauria · Ognina)",
+      "normalizedName": "lungomare di catania viale ruggero di lauria ognina",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "hero",
+      "lengthMeters": null,
+      "matchedRatio": 1,
+      "priorityScore": null,
+      "inspectPoint": [
+        944,
+        -1485
+      ],
+      "points": [
+        [
+          944,
+          -360
+        ],
+        [
+          944,
+          null
+        ],
+        [
+          944,
+          -864
+        ],
+        [
+          944,
+          -1245
+        ],
+        [
+          944,
+          -1485
+        ]
+      ],
+      "note": "San Giovanni Li Cuti -> Piazza Europa -> Piazza Nettuno -> Porticciolo di Ognina"
+    },
+    {
+      "id": "cs_miss_via_concordia",
+      "name": "Via della Concordia (San Cristoforo Sud)",
+      "normalizedName": "via della concordia san cristoforo sud",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "missing",
+      "lengthMeters": 540,
+      "matchedRatio": 0.11,
+      "priorityScore": 106,
+      "inspectPoint": [
+        -275.6,
+        160.8
+      ],
+      "points": [
+        [
+          -368.6,
+          90.8
+        ],
+        [
+          -268,
+          166.5
+        ],
+        [
+          -173.6,
+          216.4
+        ]
+      ],
+      "note": "Arteria meridionale di San Cristoforo verso Via Colombo"
+    },
+    {
+      "id": "est_miss_via_nuovalucello",
+      "name": "Via Nuovalucello",
+      "normalizedName": "via nuovalucello",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "missing",
+      "lengthMeters": 541,
+      "matchedRatio": 0.54,
+      "priorityScore": 106,
+      "inspectPoint": [
+        915.2,
+        -1389.6
+      ],
+      "points": [
+        [
+          832.6,
+          -1307.3
+        ],
+        [
+          917.3,
+          -1391.7
+        ],
+        [
+          1015.5,
+          -1448.7
+        ]
+      ],
+      "note": "Fascia nord Picanello / Ognina oltre Viale Ulisse"
+    },
+    {
+      "id": "est_miss_via_imbriani",
+      "name": "Via Renato Imbriani",
+      "normalizedName": "via renato imbriani",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "missing",
+      "lengthMeters": 428,
+      "matchedRatio": 0.27,
+      "priorityScore": 100,
+      "inspectPoint": [
+        457.7,
+        -752.4
+      ],
+      "points": [
+        [
+          454,
+          -660.3
+        ],
+        [
+          457.4,
+          -747.7
+        ],
+        [
+          462.8,
+          -844.4
+        ]
+      ],
+      "note": "Collegamento Piazza Verga -> Borgo Est / Via Monfalcone"
+    },
+    {
+      "id": "est_miss_via_oliveto_scammacca",
+      "name": "Via Oliveto Scammacca",
+      "normalizedName": "via oliveto scammacca",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "missing",
+      "lengthMeters": 406,
+      "matchedRatio": 0.23,
+      "priorityScore": 99,
+      "inspectPoint": [
+        535.8,
+        -789.2
+      ],
+      "points": [
+        [
+          533.2,
+          -701.8
+        ],
+        [
+          535.6,
+          -784.5
+        ],
+        [
+          540,
+          -876.6
+        ]
+      ],
+      "note": "Traversa residenziale tra Corso delle Province e Via D’Annunzio"
+    },
+    {
+      "id": "est_miss_via_finocchiaro_aprile",
+      "name": "Via Camillo Finocchiaro Aprile",
+      "normalizedName": "via camillo finocchiaro aprile",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "missing",
+      "lengthMeters": 399,
+      "matchedRatio": 0.33,
+      "priorityScore": 98,
+      "inspectPoint": [
+        513.5,
+        -432
+      ],
+      "points": [
+        [
+          427.5,
+          -431.1
+        ],
+        [
+          513.5,
+          -432
+        ],
+        [
+          599.4,
+          -432.9
+        ]
+      ],
+      "note": "Parallela sud a Viale Ionio tra Via Crispi e Piazza Jolanda"
+    },
+    {
+      "id": "est_miss_via_liberta_est",
+      "name": "Via Musumeci · Stazione Nord",
+      "normalizedName": "via musumeci stazione nord",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "missing",
+      "lengthMeters": 322,
+      "matchedRatio": 0.35,
+      "priorityScore": 94,
+      "inspectPoint": [
+        514.8,
+        -402.3
+      ],
+      "points": [
+        [
+          445.7,
+          -407.6
+        ],
+        [
+          583.9,
+          -397.1
+        ]
+      ],
+      "note": "Collegamento tra Via Francesco Crispi e Viale Africa / Ciminiere"
+    },
+    {
+      "id": "est_miss_via_pasubio",
+      "name": "Via Pasubio · Piazza Jolanda",
+      "normalizedName": "via pasubio piazza jolanda",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "missing",
+      "lengthMeters": 305,
+      "matchedRatio": 0.19,
+      "priorityScore": 93,
+      "inspectPoint": [
+        561.4,
+        -526.8
+      ],
+      "points": [
+        [
+          495.6,
+          -528.9
+        ],
+        [
+          627.2,
+          -524.7
+        ]
+      ],
+      "note": "Asse commerciale tra Via Crispi e Piazza Jolanda"
+    },
+    {
+      "id": "cs_miss_via_plebiscito_cappuccini_ovest",
+      "name": "Via San Domenico · Fortino",
+      "normalizedName": "via san domenico fortino",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "missing",
+      "lengthMeters": 194,
+      "matchedRatio": 0,
+      "priorityScore": 87,
+      "inspectPoint": [
+        -487.9,
+        -238.7
+      ],
+      "points": [
+        [
+          -523.8,
+          -217.1
+        ],
+        [
+          -452.1,
+          -260.3
+        ]
+      ],
+      "note": "Collegamento ovest del Fortino tra Via Palermo e Via Vittorio Emanuele"
+    },
+    {
+      "id": "net_ovest_via_giuseppe_fava_sud",
+      "name": "Via Giuseppe Fava Sud · Piazza Palestro",
+      "normalizedName": "via giuseppe fava sud piazza palestro",
+      "category": "piazza",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 1282,
+      "matchedRatio": 1,
+      "priorityScore": 83,
+      "inspectPoint": [
+        -423,
+        -350
+      ],
+      "points": [
+        [
+          -435,
+          -74
+        ],
+        [
+          -432,
+          -180
+        ],
+        [
+          -424,
+          -320
+        ],
+        [
+          -420,
+          -445
+        ],
+        [
+          -418,
+          -500
+        ],
+        [
+          -425,
+          -626
+        ]
+      ]
+    },
+    {
+      "id": "cs_miss_via_naumachia",
+      "name": "Via Naumachia",
+      "normalizedName": "via naumachia",
+      "category": "vicolo",
+      "district": "centro_storico",
+      "status": "missing",
+      "lengthMeters": 204,
+      "matchedRatio": 0.58,
+      "priorityScore": 81,
+      "inspectPoint": [
+        -25.8,
+        19.3
+      ],
+      "points": [
+        [
+          -19.8,
+          -24.2
+        ],
+        [
+          -26.3,
+          23.3
+        ],
+        [
+          -23.3,
+          63.1
+        ]
+      ],
+      "note": "Traversa storica tra Piazza Mazzini e Via Cristoforo Colombo"
+    },
+    {
+      "id": "cs_miss_via_santa_filomena",
+      "name": "Via Santa Filomena",
+      "normalizedName": "via santa filomena",
+      "category": "vicolo",
+      "district": "centro_storico",
+      "status": "missing",
+      "lengthMeters": 194,
+      "matchedRatio": 0.18,
+      "priorityScore": 81,
+      "inspectPoint": [
+        94.1,
+        -466.9
+      ],
+      "points": [
+        [
+          94.7,
+          -425.2
+        ],
+        [
+          93.4,
+          -508.7
+        ]
+      ],
+      "note": "Vicolo gastronomico pedonale parallelo a Via Etnea Est"
+    },
+    {
+      "id": "net_est_corso_province_dannunzio",
+      "name": "Corso delle Province / Via Gabriele D'Annunzio",
+      "normalizedName": "corso delle province via gabriele d annunzio",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1045,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        626.5,
+        -719.7
+      ],
+      "points": [
+        [
+          410.2,
+          -657.8
+        ],
+        [
+          525,
+          -695
+        ],
+        [
+          639.2,
+          -722.8
+        ],
+        [
+          765,
+          -745
+        ],
+        [
+          848.6,
+          -756.6
+        ]
+      ]
+    },
+    {
+      "id": "net_est_corso_martiri_liberta",
+      "name": "Corso Martiri della Libertà",
+      "normalizedName": "corso martiri della liberta",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 692,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        388.9,
+        -279.4
+      ],
+      "points": [
+        [
+          282,
+          -372
+        ],
+        [
+          316,
+          -334
+        ],
+        [
+          351.1,
+          -285.6
+        ],
+        [
+          422,
+          -274
+        ],
+        [
+          486.5,
+          -260.4
+        ],
+        [
+          535,
+          -250
+        ]
+      ]
+    },
+    {
+      "id": "cs_miss_via_aloi",
+      "name": "Via Aloi · San Berillo Vecchio",
+      "normalizedName": "via aloi san berillo vecchio",
+      "category": "vicolo",
+      "district": "centro_storico",
+      "status": "missing",
+      "lengthMeters": 156,
+      "matchedRatio": 0,
+      "priorityScore": 79,
+      "inspectPoint": [
+        238.9,
+        -281.2
+      ],
+      "points": [
+        [
+          212.1,
+          -301.7
+        ],
+        [
+          265.6,
+          -260.7
+        ]
+      ],
+      "note": "Vicolo storico di San Berillo tra Via Di Prima e Piazza della Repubblica"
+    },
+    {
+      "id": "net_est_via_archimede",
+      "name": "Via Archimede",
+      "normalizedName": "via archimede",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 846,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        486.4,
+        -407.7
+      ],
+      "points": [
+        [
+          351.1,
+          -285.6
+        ],
+        [
+          428,
+          -356
+        ],
+        [
+          506,
+          -425
+        ],
+        [
+          576,
+          -460
+        ],
+        [
+          645,
+          -496
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_duca_degli_abruzzi",
+      "name": "Via Duca degli Abruzzi",
+      "normalizedName": "via duca degli abruzzi",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1315,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        701.4,
+        -998.7
+      ],
+      "points": [
+        [
+          848.6,
+          -756.6
+        ],
+        [
+          782.9,
+          -869.8
+        ],
+        [
+          735.1,
+          -945.5
+        ],
+        [
+          660,
+          -1064
+        ],
+        [
+          582.6,
+          -1187.4
+        ],
+        [
+          564,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_francesco_crispi",
+      "name": "Via Francesco Crispi",
+      "normalizedName": "via francesco crispi",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1266,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        352.6,
+        -307.2
+      ],
+      "points": [
+        [
+          335,
+          -35
+        ],
+        [
+          343,
+          -175.2
+        ],
+        [
+          351.1,
+          -285.6
+        ],
+        [
+          360.5,
+          -423
+        ],
+        [
+          370.7,
+          -532
+        ],
+        [
+          397.9,
+          -570.6
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_giacomo_leopardi",
+      "name": "Via Giacomo Leopardi",
+      "normalizedName": "via giacomo leopardi",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 668,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        772,
+        -758.3
+      ],
+      "points": [
+        [
+          628,
+          -762
+        ],
+        [
+          684.7,
+          -759.9
+        ],
+        [
+          747.2,
+          -758.8
+        ],
+        [
+          848.6,
+          -756.6
+        ],
+        [
+          916,
+          -756
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_messina",
+      "name": "Via Messina",
+      "normalizedName": "via messina",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 2182,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        893.3,
+        -1028.9
+      ],
+      "points": [
+        [
+          769.9,
+          -580.6
+        ],
+        [
+          808,
+          -668
+        ],
+        [
+          848.6,
+          -756.6
+        ],
+        [
+          864,
+          -812
+        ],
+        [
+          880,
+          -864
+        ],
+        [
+          890,
+          -955
+        ],
+        [
+          894,
+          -1045
+        ],
+        [
+          882,
+          -1140
+        ],
+        [
+          868,
+          -1245
+        ],
+        [
+          888,
+          -1355
+        ],
+        [
+          916,
+          -1445
+        ],
+        [
+          939.4,
+          -1485
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_monsignor_ventimiglia",
+      "name": "Via Monsignor Ventimiglia",
+      "normalizedName": "via monsignor ventimiglia",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 1539,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        287.2,
+        -305.8
+      ],
+      "points": [
+        [
+          268,
+          22
+        ],
+        [
+          296.5,
+          -96
+        ],
+        [
+          296.5,
+          -188
+        ],
+        [
+          282,
+          -372
+        ],
+        [
+          298,
+          -475
+        ],
+        [
+          308,
+          -542
+        ],
+        [
+          275,
+          -575
+        ],
+        [
+          237.9,
+          -603.2
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_umberto_viale_ionio",
+      "name": "Via Umberto I / Viale Ionio",
+      "normalizedName": "via umberto i viale ionio",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1513,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        420.8,
+        -522.9
+      ],
+      "points": [
+        [
+          100,
+          -581
+        ],
+        [
+          170,
+          -568
+        ],
+        [
+          248,
+          -553
+        ],
+        [
+          308,
+          -542
+        ],
+        [
+          370.7,
+          -532
+        ],
+        [
+          514,
+          -506
+        ],
+        [
+          645,
+          -496
+        ],
+        [
+          744.4,
+          -485.7
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_vincenzo_giuffrida",
+      "name": "Via Vincenzo Giuffrida",
+      "normalizedName": "via vincenzo giuffrida",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 2679,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        345.8,
+        -1203.4
+      ],
+      "points": [
+        [
+          242.6,
+          -636.6
+        ],
+        [
+          244.5,
+          -658
+        ],
+        [
+          258,
+          -779
+        ],
+        [
+          270,
+          -868
+        ],
+        [
+          285,
+          -950
+        ],
+        [
+          296,
+          -1015
+        ],
+        [
+          318,
+          -1110
+        ],
+        [
+          345,
+          -1200
+        ],
+        [
+          365.7,
+          -1287.3
+        ],
+        [
+          380,
+          -1395
+        ],
+        [
+          393,
+          -1515
+        ],
+        [
+          405,
+          -1645
+        ],
+        [
+          414.7,
+          -1775.9
+        ]
+      ]
+    },
+    {
+      "id": "net_est_viale_africa",
+      "name": "Viale Africa",
+      "normalizedName": "viale africa",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1081,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        663.9,
+        -431.9
+      ],
+      "points": [
+        [
+          535,
+          -250
+        ],
+        [
+          576,
+          -288
+        ],
+        [
+          598,
+          -348
+        ],
+        [
+          604,
+          -384
+        ],
+        [
+          664,
+          -432
+        ],
+        [
+          744.4,
+          -485.7
+        ],
+        [
+          815,
+          -518
+        ],
+        [
+          854,
+          -542
+        ],
+        [
+          866,
+          -546
+        ]
+      ]
+    },
+    {
+      "id": "net_est_viale_alcide_de_gasperi",
+      "name": "Viale Alcide De Gasperi",
+      "normalizedName": "viale alcide de gasperi",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1586,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        908,
+        -911.5
+      ],
+      "points": [
+        [
+          939.4,
+          -598
+        ],
+        [
+          894,
+          -648
+        ],
+        [
+          900,
+          -708
+        ],
+        [
+          916,
+          -756
+        ],
+        [
+          912,
+          -810
+        ],
+        [
+          890,
+          -864
+        ],
+        [
+          912,
+          -922
+        ],
+        [
+          920,
+          -1008
+        ],
+        [
+          910,
+          -1065
+        ],
+        [
+          886,
+          -1120
+        ],
+        [
+          868,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_est_viale_della_liberta",
+      "name": "Viale della Libertà",
+      "normalizedName": "viale della liberta",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 746,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        505.4,
+        -420
+      ],
+      "points": [
+        [
+          486.5,
+          -260.4
+        ],
+        [
+          496,
+          -340
+        ],
+        [
+          506,
+          -425
+        ],
+        [
+          514,
+          -506
+        ],
+        [
+          522.4,
+          -579.8
+        ]
+      ]
+    },
+    {
+      "id": "net_est_viale_ulisse",
+      "name": "Viale Ulisse (Circonvallazione Est)",
+      "normalizedName": "viale ulisse circonvallazione est",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1441,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        666.1,
+        -1275.3
+      ],
+      "points": [
+        [
+          360,
+          -1245
+        ],
+        [
+          404,
+          -1245
+        ],
+        [
+          564,
+          -1245
+        ],
+        [
+          660,
+          -1272
+        ],
+        [
+          745,
+          -1318
+        ],
+        [
+          815,
+          -1342
+        ],
+        [
+          868,
+          -1295
+        ],
+        [
+          868,
+          -1245
+        ],
+        [
+          894,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_est_viale_vittorio_veneto",
+      "name": "Viale Vittorio Veneto",
+      "normalizedName": "viale vittorio veneto",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1521,
+      "matchedRatio": 1,
+      "priorityScore": 79,
+      "inspectPoint": [
+        604.3,
+        -919.8
+      ],
+      "points": [
+        [
+          651.1,
+          -597.3
+        ],
+        [
+          639.2,
+          -722.8
+        ],
+        [
+          628,
+          -762
+        ],
+        [
+          612,
+          -805
+        ],
+        [
+          604,
+          -925
+        ],
+        [
+          582,
+          -1080
+        ],
+        [
+          564,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "cs_miss_via_mancini",
+      "name": "Via Pasquale Stanislao Mancini",
+      "normalizedName": "via pasquale stanislao mancini",
+      "category": "vicolo",
+      "district": "centro_storico",
+      "status": "missing",
+      "lengthMeters": 146,
+      "matchedRatio": 0,
+      "priorityScore": 78,
+      "inspectPoint": [
+        143.2,
+        -182.1
+      ],
+      "points": [
+        [
+          113.6,
+          -171.4
+        ],
+        [
+          172.8,
+          -192.8
+        ]
+      ],
+      "note": "Traversa Civita tra Via Antonino di Sangiuliano e Teatro Massimo"
+    },
+    {
+      "id": "net_est_via_vi_aprile",
+      "name": "Via VI Aprile",
+      "normalizedName": "via vi aprile",
+      "category": "arteria",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 516,
+      "matchedRatio": 1,
+      "priorityScore": 73,
+      "inspectPoint": [
+        443.7,
+        -187.7
+      ],
+      "points": [
+        [
+          360,
+          -115
+        ],
+        [
+          392,
+          -148
+        ],
+        [
+          452,
+          -194
+        ],
+        [
+          508,
+          -238
+        ],
+        [
+          535,
+          -250
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_cavaliere",
+      "name": "Via Cavaliere",
+      "normalizedName": "via cavaliere",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 803,
+      "matchedRatio": 1,
+      "priorityScore": 71,
+      "inspectPoint": [
+        719.6,
+        -936.6
+      ],
+      "points": [
+        [
+          612,
+          -805
+        ],
+        [
+          686.9,
+          -917.9
+        ],
+        [
+          735.1,
+          -945.5
+        ],
+        [
+          836,
+          -953.5
+        ],
+        [
+          890,
+          -955
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_gabriele_dannunzio",
+      "name": "Via Gabriele D'Annunzio",
+      "normalizedName": "via gabriele d annunzio",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 932,
+      "matchedRatio": 1,
+      "priorityScore": 71,
+      "inspectPoint": [
+        342.1,
+        -774.6
+      ],
+      "points": [
+        [
+          141.6,
+          -785.4
+        ],
+        [
+          258,
+          -779
+        ],
+        [
+          542.6,
+          -764.2
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_picanello_trasversa",
+      "name": "Via Picanello · Via del Rotolo",
+      "normalizedName": "via picanello via del rotolo",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 732,
+      "matchedRatio": 1,
+      "priorityScore": 71,
+      "inspectPoint": [
+        738.1,
+        -1062.2
+      ],
+      "points": [
+        [
+          582,
+          -1080
+        ],
+        [
+          660,
+          -1064
+        ],
+        [
+          748,
+          -1062
+        ],
+        [
+          836,
+          -1060
+        ],
+        [
+          894,
+          -1045
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_timoleone",
+      "name": "Via Timoleone",
+      "normalizedName": "via timoleone",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 1124,
+      "matchedRatio": 1,
+      "priorityScore": 71,
+      "inspectPoint": [
+        816.6,
+        -1090.4
+      ],
+      "points": [
+        [
+          745,
+          -1318
+        ],
+        [
+          776.8,
+          -1152.8
+        ],
+        [
+          836,
+          -1060
+        ],
+        [
+          836,
+          -953.5
+        ],
+        [
+          880,
+          -864
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_re_martino",
+      "name": "Via Re Martino",
+      "normalizedName": "via re martino",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 541,
+      "matchedRatio": 1,
+      "priorityScore": 66,
+      "inspectPoint": [
+        845.3,
+        -968.2
+      ],
+      "points": [
+        [
+          782.9,
+          -869.8
+        ],
+        [
+          836,
+          -953.5
+        ],
+        [
+          894,
+          -1045
+        ],
+        [
+          910,
+          -1065
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_teatro_massimo",
+      "name": "Via Teatro Massimo · Piazza Vincenzo Bellini",
+      "normalizedName": "via teatro massimo piazza vincenzo bellini",
+      "category": "piazza",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 326,
+      "matchedRatio": 1,
+      "priorityScore": 66,
+      "inspectPoint": [
+        226.5,
+        -115
+      ],
+      "points": [
+        [
+          158,
+          -129.5
+        ],
+        [
+          216,
+          -116
+        ],
+        [
+          259.8,
+          -112
+        ],
+        [
+          296.5,
+          -110
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_piazza_spedini_ingegnere",
+      "name": "Piazza Vincenzo Spedini · Via Ingegnere",
+      "normalizedName": "piazza vincenzo spedini via ingegnere",
+      "category": "piazza",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 761,
+      "matchedRatio": 1,
+      "priorityScore": 63,
+      "inspectPoint": [
+        -342.8,
+        -929.4
+      ],
+      "points": [
+        [
+          -506,
+          -926.5
+        ],
+        [
+          -425.5,
+          -926.5
+        ],
+        [
+          -348,
+          -926.5
+        ],
+        [
+          -276,
+          -966
+        ],
+        [
+          -195,
+          -1000
+        ]
+      ]
+    },
+    {
+      "id": "net_est_corso_sicilia",
+      "name": "Corso Sicilia",
+      "normalizedName": "corso sicilia",
+      "category": "arteria",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 288,
+      "matchedRatio": 1,
+      "priorityScore": 60,
+      "inspectPoint": [
+        226.4,
+        -399.4
+      ],
+      "points": [
+        [
+          170,
+          -425
+        ],
+        [
+          225.3,
+          -400
+        ],
+        [
+          282,
+          -372
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_principe_nicola",
+      "name": "Via Principe Nicola",
+      "normalizedName": "via principe nicola",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 436,
+      "matchedRatio": 1,
+      "priorityScore": 60,
+      "inspectPoint": [
+        827.2,
+        -806.6
+      ],
+      "points": [
+        [
+          747.2,
+          -758.8
+        ],
+        [
+          763.8,
+          -764
+        ],
+        [
+          822.4,
+          -801.3
+        ],
+        [
+          880,
+          -864
+        ],
+        [
+          896,
+          -864
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_carnazza",
+      "name": "Via Carnazza (Canalicchio · Trappeto)",
+      "normalizedName": "via carnazza canalicchio trappeto",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1155,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        641,
+        -1872.2
+      ],
+      "points": [
+        [
+          414.7,
+          -1775.9
+        ],
+        [
+          527.1,
+          -1837.3
+        ],
+        [
+          553.7,
+          -1838.4
+        ],
+        [
+          585.8,
+          -1845.6
+        ],
+        [
+          637.7,
+          -1871.4
+        ],
+        [
+          714.2,
+          -1891.3
+        ],
+        [
+          730.9,
+          -1893
+        ],
+        [
+          763.4,
+          -1898.6
+        ],
+        [
+          797.6,
+          -1925.5
+        ],
+        [
+          865.7,
+          -1967.4
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_caronda",
+      "name": "Via Caronda",
+      "normalizedName": "via caronda",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1448,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        64.4,
+        -976.7
+      ],
+      "points": [
+        [
+          36,
+          -665.9
+        ],
+        [
+          36.8,
+          -671
+        ],
+        [
+          43,
+          -735
+        ],
+        [
+          48.5,
+          -799.5
+        ],
+        [
+          50.5,
+          -820
+        ],
+        [
+          57.5,
+          -900
+        ],
+        [
+          66.5,
+          -1000
+        ],
+        [
+          75.5,
+          -1103.4
+        ],
+        [
+          77,
+          -1116.2
+        ],
+        [
+          81,
+          -1180
+        ],
+        [
+          82,
+          -1245
+        ],
+        [
+          75,
+          -1287.5
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_del_bosco",
+      "name": "Via del Bosco (Barriera)",
+      "normalizedName": "via del bosco barriera",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 2058,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        59.4,
+        -1686.9
+      ],
+      "points": [
+        [
+          -5.4,
+          -1301.7
+        ],
+        [
+          -12.4,
+          -1305.5
+        ],
+        [
+          -15.9,
+          -1315
+        ],
+        [
+          -12.9,
+          -1340
+        ],
+        [
+          -9.5,
+          -1360.7
+        ],
+        [
+          -3,
+          -1374
+        ],
+        [
+          -3.9,
+          -1398
+        ],
+        [
+          -32.1,
+          -1460.2
+        ],
+        [
+          51.6,
+          -1516.5
+        ],
+        [
+          57.2,
+          -1535.6
+        ],
+        [
+          61.1,
+          -1801.6
+        ],
+        [
+          46.3,
+          -1827.3
+        ],
+        [
+          -20.3,
+          -1901.2
+        ],
+        [
+          -22.2,
+          -1909.5
+        ],
+        [
+          -14,
+          -2030.3
+        ],
+        [
+          9.3,
+          -2075.7
+        ],
+        [
+          17.9,
+          -2092.7
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_etnea_nord_gravina",
+      "name": "Via Etnea Nord · Barriera / Gravina",
+      "normalizedName": "via etnea nord barriera gravina",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 773,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -127.6,
+        -2159.9
+      ],
+      "points": [
+        [
+          17.9,
+          -2092.7
+        ],
+        [
+          -70.4,
+          -2148.4
+        ],
+        [
+          -95.9,
+          -2163.6
+        ],
+        [
+          -111.6,
+          -2164.7
+        ],
+        [
+          -156.1,
+          -2151.3
+        ],
+        [
+          -179.6,
+          -2158
+        ],
+        [
+          -214.2,
+          -2196.7
+        ],
+        [
+          -233.2,
+          -2212.4
+        ],
+        [
+          -259.7,
+          -2236.3
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_fiume_stazione",
+      "name": "Via Fiume · Stazione Centrale",
+      "normalizedName": "via fiume stazione centrale",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 422,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        433,
+        -186.7
+      ],
+      "points": [
+        [
+          343,
+          -175.2
+        ],
+        [
+          432,
+          -186
+        ],
+        [
+          508,
+          -238
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_leucatia",
+      "name": "Via Leucatia",
+      "normalizedName": "via leucatia",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1605,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        186.7,
+        -1644.1
+      ],
+      "points": [
+        [
+          171.5,
+          -1309
+        ],
+        [
+          160,
+          -1410
+        ],
+        [
+          151,
+          -1503.7
+        ],
+        [
+          154.3,
+          -1534.1
+        ],
+        [
+          178,
+          -1572
+        ],
+        [
+          192.1,
+          -1614
+        ],
+        [
+          183.8,
+          -1660.4
+        ],
+        [
+          192.3,
+          -1704.7
+        ],
+        [
+          184.5,
+          -1796.1
+        ],
+        [
+          184.8,
+          -1873.5
+        ],
+        [
+          186.2,
+          -1889
+        ],
+        [
+          195.3,
+          -1913.5
+        ],
+        [
+          221.4,
+          -1939.5
+        ],
+        [
+          225.9,
+          -1943.5
+        ],
+        [
+          237.9,
+          -1971.6
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_passo_gravina",
+      "name": "Via Passo Gravina",
+      "normalizedName": "via passo gravina",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 3046,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -40.4,
+        -1615.6
+      ],
+      "points": [
+        [
+          -12,
+          -1000
+        ],
+        [
+          -16.4,
+          -1035.4
+        ],
+        [
+          -23.4,
+          -1058.4
+        ],
+        [
+          -30.1,
+          -1069.2
+        ],
+        [
+          -51.4,
+          -1085.1
+        ],
+        [
+          -55.3,
+          -1162.9
+        ],
+        [
+          -71.7,
+          -1205.3
+        ],
+        [
+          -78.2,
+          -1241.3
+        ],
+        [
+          -68,
+          -1268
+        ],
+        [
+          -58,
+          -1284
+        ],
+        [
+          -63,
+          -1291.5
+        ],
+        [
+          -67.6,
+          -1329.7
+        ],
+        [
+          -74.6,
+          -1352
+        ],
+        [
+          -91.8,
+          -1386
+        ],
+        [
+          -97.5,
+          -1422.2
+        ],
+        [
+          -96.9,
+          -1446.6
+        ],
+        [
+          -89.5,
+          -1484
+        ],
+        [
+          -68.3,
+          -1547.7
+        ],
+        [
+          -43.5,
+          -1591.4
+        ],
+        [
+          -39.9,
+          -1619.3
+        ],
+        [
+          -49.8,
+          -1639.6
+        ],
+        [
+          -132.6,
+          -1758.1
+        ],
+        [
+          -147.3,
+          -1781.2
+        ],
+        [
+          -153.7,
+          -1791.1
+        ],
+        [
+          -192.8,
+          -1867.9
+        ],
+        [
+          -206.9,
+          -1913.6
+        ],
+        [
+          -210.9,
+          -1941.5
+        ],
+        [
+          -196.6,
+          -1976.2
+        ],
+        [
+          -195.5,
+          -1985.4
+        ],
+        [
+          -208.3,
+          -2023.7
+        ],
+        [
+          -219.2,
+          -2047.1
+        ],
+        [
+          -232.7,
+          -2070.2
+        ],
+        [
+          -240.8,
+          -2100.6
+        ],
+        [
+          -228.9,
+          -2143
+        ],
+        [
+          -218.3,
+          -2147.7
+        ],
+        [
+          -192.3,
+          -2138.6
+        ],
+        [
+          -162.7,
+          -2136.4
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_pietro_novelli",
+      "name": "Via Pietro Novelli",
+      "normalizedName": "via pietro novelli",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1072,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        198.4,
+        -1857
+      ],
+      "points": [
+        [
+          414.7,
+          -1775.9
+        ],
+        [
+          185,
+          -1862
+        ],
+        [
+          50.4,
+          -1904.4
+        ],
+        [
+          -14.3,
+          -1910
+        ],
+        [
+          -20.3,
+          -1901.2
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_santa_sofia_est",
+      "name": "Via Santa Sofia (Cittadella Universitaria Est)",
+      "normalizedName": "via santa sofia cittadella universitaria est",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1397,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -393.4,
+        -1489.1
+      ],
+      "points": [
+        [
+          -374.6,
+          -1217.9
+        ],
+        [
+          -391.4,
+          -1219.9
+        ],
+        [
+          -402.6,
+          -1226.2
+        ],
+        [
+          -408.4,
+          -1236.1
+        ],
+        [
+          -412.5,
+          -1265.3
+        ],
+        [
+          -409.8,
+          -1337.1
+        ],
+        [
+          -392,
+          -1377.2
+        ],
+        [
+          -380.3,
+          -1435.4
+        ],
+        [
+          -418.1,
+          -1589.9
+        ],
+        [
+          -423.7,
+          -1627.3
+        ],
+        [
+          -420.5,
+          -1651.6
+        ],
+        [
+          -398,
+          -1692.7
+        ],
+        [
+          -400.1,
+          -1768.8
+        ],
+        [
+          -404.7,
+          -1779.9
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_santa_sofia_ovest",
+      "name": "Via Santa Sofia (Policlinico · Cittadella)",
+      "normalizedName": "via santa sofia policlinico cittadella",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 2660,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -406.5,
+        -1526.3
+      ],
+      "points": [
+        [
+          -499.3,
+          -995
+        ],
+        [
+          -487.2,
+          -1052.3
+        ],
+        [
+          -478.7,
+          -1074.2
+        ],
+        [
+          -480,
+          -1095.5
+        ],
+        [
+          -442.2,
+          -1116
+        ],
+        [
+          -431.1,
+          -1130.3
+        ],
+        [
+          -431.4,
+          -1185.4
+        ],
+        [
+          -420.4,
+          -1209.4
+        ],
+        [
+          -413,
+          -1243.5
+        ],
+        [
+          -420.5,
+          -1300
+        ],
+        [
+          -411.3,
+          -1342.5
+        ],
+        [
+          -396.6,
+          -1373
+        ],
+        [
+          -389.5,
+          -1396.9
+        ],
+        [
+          -383.7,
+          -1429.1
+        ],
+        [
+          -384.1,
+          -1439.1
+        ],
+        [
+          -398.9,
+          -1482.7
+        ],
+        [
+          -404.2,
+          -1517.8
+        ],
+        [
+          -429.7,
+          -1613.8
+        ],
+        [
+          -432.3,
+          -1633.5
+        ],
+        [
+          -430.2,
+          -1647.9
+        ],
+        [
+          -420.9,
+          -1657.5
+        ],
+        [
+          -401.1,
+          -1693.3
+        ],
+        [
+          -407.2,
+          -1770
+        ],
+        [
+          -404.7,
+          -1779.9
+        ],
+        [
+          -372.4,
+          -1862.5
+        ],
+        [
+          -361.1,
+          -1904.1
+        ],
+        [
+          -351.6,
+          -1923.9
+        ],
+        [
+          -339.9,
+          -1934.7
+        ],
+        [
+          -322.5,
+          -1940.1
+        ],
+        [
+          -308.1,
+          -1939.7
+        ],
+        [
+          -292.5,
+          -1934.6
+        ],
+        [
+          -206.9,
+          -1913.6
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_viale_andrea_doria_nord",
+      "name": "Viale Andrea Doria (Circonvallazione Nord)",
+      "normalizedName": "viale andrea doria circonvallazione nord",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 1105,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -209.3,
+        -1267.8
+      ],
+      "points": [
+        [
+          0,
+          -1252
+        ],
+        [
+          -24,
+          -1296
+        ],
+        [
+          -63,
+          -1291.5
+        ],
+        [
+          -163,
+          -1282
+        ],
+        [
+          -231.6,
+          -1261
+        ],
+        [
+          -280,
+          -1255
+        ],
+        [
+          -327.2,
+          -1232
+        ],
+        [
+          -357.8,
+          -1223
+        ],
+        [
+          -395.6,
+          -1218
+        ],
+        [
+          -415,
+          -1219.5
+        ],
+        [
+          -413,
+          -1243.5
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_viale_andrea_doria_sud",
+      "name": "Viale Andrea Doria (Circonvallazione Sud)",
+      "normalizedName": "viale andrea doria circonvallazione sud",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 1116,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        -205.5,
+        -1261.1
+      ],
+      "points": [
+        [
+          -413,
+          -1243.5
+        ],
+        [
+          -406,
+          -1212.5
+        ],
+        [
+          -356,
+          -1215.5
+        ],
+        [
+          -325,
+          -1224.5
+        ],
+        [
+          -278,
+          -1247.5
+        ],
+        [
+          -230,
+          -1253.5
+        ],
+        [
+          -162.5,
+          -1274.5
+        ],
+        [
+          -58,
+          -1284
+        ],
+        [
+          -14,
+          -1289
+        ],
+        [
+          0,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_viale_odorico_pordenone_nord",
+      "name": "Viale Odorico da Pordenone (Circonvallazione Nord)",
+      "normalizedName": "viale odorico da pordenone circonvallazione nord",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 888,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        178.7,
+        -1316
+      ],
+      "points": [
+        [
+          0,
+          -1252
+        ],
+        [
+          48,
+          -1280
+        ],
+        [
+          75,
+          -1288
+        ],
+        [
+          116.5,
+          -1303
+        ],
+        [
+          193.1,
+          -1319
+        ],
+        [
+          215.4,
+          -1321
+        ],
+        [
+          339.1,
+          -1297
+        ],
+        [
+          365.7,
+          -1287.3
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_viale_odorico_pordenone_sud",
+      "name": "Viale Odorico da Pordenone (Circonvallazione Sud)",
+      "normalizedName": "viale odorico da pordenone circonvallazione sud",
+      "category": "arteria",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 882,
+      "matchedRatio": 1,
+      "priorityScore": 59,
+      "inspectPoint": [
+        177.8,
+        -1309.4
+      ],
+      "points": [
+        [
+          0,
+          -1245
+        ],
+        [
+          52,
+          -1272
+        ],
+        [
+          75,
+          -1280.5
+        ],
+        [
+          171.5,
+          -1309
+        ],
+        [
+          212.3,
+          -1311.5
+        ],
+        [
+          244.8,
+          -1309.5
+        ],
+        [
+          365.7,
+          -1287.3
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_messina_sud",
+      "name": "Via Messina Sud · Piazza Galatea",
+      "normalizedName": "via messina sud piazza galatea",
+      "category": "piazza",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 148,
+      "matchedRatio": 1,
+      "priorityScore": 56,
+      "inspectPoint": [
+        756.7,
+        -515
+      ],
+      "points": [
+        [
+          744.4,
+          -485.7
+        ],
+        [
+          758,
+          -518
+        ],
+        [
+          765,
+          -545.7
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_perrotta_civita",
+      "name": "Via Perrotta · Civita",
+      "normalizedName": "via perrotta civita",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 358,
+      "matchedRatio": 1,
+      "priorityScore": 56,
+      "inspectPoint": [
+        223.6,
+        -41.2
+      ],
+      "points": [
+        [
+          216,
+          -116
+        ],
+        [
+          216,
+          -52
+        ],
+        [
+          268,
+          22
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_zurria",
+      "name": "Via Zurria",
+      "normalizedName": "via zurria",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 360,
+      "matchedRatio": 1,
+      "priorityScore": 56,
+      "inspectPoint": [
+        -65.2,
+        127.3
+      ],
+      "points": [
+        [
+          -131.5,
+          93.9
+        ],
+        [
+          -132.3,
+          98.2
+        ],
+        [
+          -64.6,
+          127.6
+        ],
+        [
+          7.9,
+          153.1
+        ]
+      ]
+    },
+    {
+      "id": "net_undefined",
+      "name": "Viale XX Settembre",
+      "normalizedName": "viale xx settembre",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 568,
+      "matchedRatio": 1,
+      "priorityScore": 56,
+      "inspectPoint": [
+        121.3,
+        -654
+      ],
+      "points": [
+        [
+          0,
+          -671
+        ],
+        [
+          96.1,
+          -657.5
+        ],
+        [
+          170.3,
+          -647.1
+        ],
+        [
+          242.6,
+          -636.9
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_landolina_rapisardi",
+      "name": "Via Landolina · Via Michele Rapisardi",
+      "normalizedName": "via landolina via michele rapisardi",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 332,
+      "matchedRatio": 1,
+      "priorityScore": 54,
+      "inspectPoint": [
+        220.2,
+        -187.1
+      ],
+      "points": [
+        [
+          160,
+          -214
+        ],
+        [
+          220,
+          -196
+        ],
+        [
+          221,
+          -144.5
+        ],
+        [
+          216,
+          -116
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_aurora",
+      "name": "Via Aurora · Piazza Risorgimento",
+      "normalizedName": "via aurora piazza risorgimento",
+      "category": "piazza",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 424,
+      "matchedRatio": 1,
+      "priorityScore": 52,
+      "inspectPoint": [
+        -634.6,
+        -177.8
+      ],
+      "points": [
+        [
+          -639.7,
+          -86.7
+        ],
+        [
+          -634.5,
+          -173.4
+        ],
+        [
+          -635,
+          -216
+        ],
+        [
+          -632,
+          -269
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_ammiraglio_toscano",
+      "name": "Via Ammiraglio Toscano · San Leone",
+      "normalizedName": "via ammiraglio toscano san leone",
+      "category": "urbana",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1955,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -612.9,
+        -426.3
+      ],
+      "points": [
+        [
+          -1025.5,
+          -345.9
+        ],
+        [
+          -885,
+          -385
+        ],
+        [
+          -746.6,
+          -411.5
+        ],
+        [
+          -580,
+          -430
+        ],
+        [
+          -420,
+          -445
+        ],
+        [
+          -280,
+          -455
+        ],
+        [
+          -195,
+          -474
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_canfora",
+      "name": "Via Canfora",
+      "normalizedName": "via canfora",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 836,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        175.9,
+        -848.7
+      ],
+      "points": [
+        [
+          0,
+          -810
+        ],
+        [
+          50.5,
+          -820
+        ],
+        [
+          140,
+          -841.4
+        ],
+        [
+          270,
+          -868
+        ],
+        [
+          352.6,
+          -883.8
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_via_galermo_link",
+      "name": "Via Cibali · Via Galermo (Metro Cibali)",
+      "normalizedName": "via cibali via galermo metro cibali",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 753,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -477.7,
+        -1094.2
+      ],
+      "points": [
+        [
+          -640,
+          -1095
+        ],
+        [
+          -482,
+          -1095
+        ],
+        [
+          -318,
+          -1065
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_via_cibele",
+      "name": "Via Cibele (Stadio · Metro Cibali)",
+      "normalizedName": "via cibele stadio metro cibali",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1314,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -500.2,
+        -967
+      ],
+      "points": [
+        [
+          -520,
+          -685
+        ],
+        [
+          -506,
+          -810
+        ],
+        [
+          -506,
+          -926.5
+        ],
+        [
+          -482,
+          -1095
+        ],
+        [
+          -448,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_via_cifali",
+      "name": "Via Cifali (Cibali · Stadio Massimino)",
+      "normalizedName": "via cifali cibali stadio massimino",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1432,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -452.1,
+        -807.7
+      ],
+      "points": [
+        [
+          -195,
+          -671
+        ],
+        [
+          -265,
+          -738
+        ],
+        [
+          -348,
+          -806.5
+        ],
+        [
+          -425.5,
+          -806.5
+        ],
+        [
+          -506,
+          -810
+        ],
+        [
+          -578,
+          -878
+        ],
+        [
+          -640,
+          -942
+        ],
+        [
+          -705,
+          -956
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_curia",
+      "name": "Via Curia · Rapisardi · Corso Indipendenza",
+      "normalizedName": "via curia rapisardi corso indipendenza",
+      "category": "urbana",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 1607,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -732,
+        -331
+      ],
+      "points": [
+        [
+          -577.1,
+          -88.7
+        ],
+        [
+          -554.7,
+          -172.4
+        ],
+        [
+          -584.1,
+          -238.1
+        ],
+        [
+          -606.5,
+          -253.3
+        ],
+        [
+          -632,
+          -269
+        ],
+        [
+          -642.6,
+          -278.9
+        ],
+        [
+          -648.3,
+          -304.1
+        ],
+        [
+          -673.2,
+          -304.7
+        ],
+        [
+          -703.9,
+          -312.3
+        ],
+        [
+          -725.9,
+          -326.3
+        ],
+        [
+          -741.3,
+          -338.2
+        ],
+        [
+          -729.4,
+          -350.8
+        ],
+        [
+          -746.6,
+          -411.5
+        ],
+        [
+          -739.4,
+          -471.7
+        ],
+        [
+          -741,
+          -505.3
+        ],
+        [
+          -710.4,
+          -647
+        ],
+        [
+          -725,
+          -650
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_imbriani",
+      "name": "Via Matteo Renato Imbriani",
+      "normalizedName": "via matteo renato imbriani",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1122,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        165,
+        -848.1
+      ],
+      "points": [
+        [
+          52,
+          -644.5
+        ],
+        [
+          73.2,
+          -653.7
+        ],
+        [
+          81.9,
+          -661
+        ],
+        [
+          92.9,
+          -673.4
+        ],
+        [
+          108.9,
+          -705.9
+        ],
+        [
+          113.4,
+          -707.4
+        ],
+        [
+          130.8,
+          -754.9
+        ],
+        [
+          141.6,
+          -785.4
+        ],
+        [
+          210.8,
+          -970.9
+        ],
+        [
+          236,
+          -1015
+        ],
+        [
+          296,
+          -1015
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_via_san_nullo",
+      "name": "Via San Nullo · Trappeto",
+      "normalizedName": "via san nullo trappeto",
+      "category": "urbana",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 622,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -832.2,
+        -1298.4
+      ],
+      "points": [
+        [
+          -715,
+          -1245
+        ],
+        [
+          -749.8,
+          -1276.8
+        ],
+        [
+          -765.6,
+          -1286.3
+        ],
+        [
+          -797.1,
+          -1296.9
+        ],
+        [
+          -843.1,
+          -1298.8
+        ],
+        [
+          -894.2,
+          -1316.8
+        ],
+        [
+          -925.4,
+          -1335.2
+        ],
+        [
+          -957.3,
+          -1342.2
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_via_susanna",
+      "name": "Via Susanna · Via Carmelo Abate",
+      "normalizedName": "via susanna via carmelo abate",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1115,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -322.6,
+        -1044
+      ],
+      "points": [
+        [
+          -348,
+          -806.5
+        ],
+        [
+          -348,
+          -926.5
+        ],
+        [
+          -318,
+          -1065
+        ],
+        [
+          -258,
+          -1168
+        ],
+        [
+          -195,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_viale_bolano",
+      "name": "Viale Lorenzo Bolano (Circonvallazione Ovest)",
+      "normalizedName": "viale lorenzo bolano circonvallazione ovest",
+      "category": "urbana",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 1207,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -455,
+        -1245
+      ],
+      "points": [
+        [
+          -195,
+          -1245
+        ],
+        [
+          -448,
+          -1245
+        ],
+        [
+          -640,
+          -1245
+        ],
+        [
+          -715,
+          -1245
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_viale_rapisardi",
+      "name": "Viale Mario Rapisardi (Cibali Sud)",
+      "normalizedName": "viale mario rapisardi cibali sud",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1439,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -454.2,
+        -644.2
+      ],
+      "points": [
+        [
+          -195,
+          -474
+        ],
+        [
+          -312,
+          -552
+        ],
+        [
+          -425,
+          -626
+        ],
+        [
+          -520,
+          -685
+        ],
+        [
+          -640,
+          -762
+        ],
+        [
+          -715,
+          -812
+        ]
+      ]
+    },
+    {
+      "id": "net_ovest_viale_tirreno",
+      "name": "Viale Tirreno · Trappeto Nord",
+      "normalizedName": "viale tirreno trappeto nord",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 1859,
+      "matchedRatio": 1,
+      "priorityScore": 51,
+      "inspectPoint": [
+        -484.5,
+        -1821
+      ],
+      "points": [
+        [
+          -625,
+          -1527
+        ],
+        [
+          -597.4,
+          -1526.5
+        ],
+        [
+          -574.6,
+          -1530.4
+        ],
+        [
+          -549.5,
+          -1546.3
+        ],
+        [
+          -539,
+          -1576.5
+        ],
+        [
+          -552.5,
+          -1608.8
+        ],
+        [
+          -584.2,
+          -1647.9
+        ],
+        [
+          -575.3,
+          -1673.9
+        ],
+        [
+          -546.9,
+          -1699.2
+        ],
+        [
+          -496.8,
+          -1805.8
+        ],
+        [
+          -473,
+          -1835
+        ],
+        [
+          -497.4,
+          -1873.4
+        ],
+        [
+          -524.4,
+          -1890.4
+        ],
+        [
+          -549.7,
+          -1890
+        ],
+        [
+          -666.1,
+          -1855.8
+        ],
+        [
+          -691.7,
+          -1833.2
+        ],
+        [
+          -697.3,
+          -1802.2
+        ],
+        [
+          -690.5,
+          -1772.5
+        ],
+        [
+          -694.1,
+          -1752.4
+        ],
+        [
+          -710.2,
+          -1733.4
+        ],
+        [
+          -725,
+          -1725
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_san_calogero",
+      "name": "Via San Calogero",
+      "normalizedName": "via san calogero",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 255,
+      "matchedRatio": 1,
+      "priorityScore": 50,
+      "inspectPoint": [
+        -74.4,
+        -22.9
+      ],
+      "points": [
+        [
+          -118,
+          10
+        ],
+        [
+          -94.3,
+          -12.3
+        ],
+        [
+          -35.4,
+          -43.8
+        ],
+        [
+          -25,
+          -46.6
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_antico_corso",
+      "name": "Via Antico Corso",
+      "normalizedName": "via antico corso",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 239,
+      "matchedRatio": 1,
+      "priorityScore": 49,
+      "inspectPoint": [
+        -200.3,
+        -349.2
+      ],
+      "points": [
+        [
+          -191.7,
+          -400
+        ],
+        [
+          -196.5,
+          -364.7
+        ],
+        [
+          -212.7,
+          -299.1
+        ]
+      ]
+    },
+    {
+      "id": "net_est_via_conte_di_torino",
+      "name": "Via Conte di Torino · Le Ciminiere",
+      "normalizedName": "via conte di torino le ciminiere",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 237,
+      "matchedRatio": 1,
+      "priorityScore": 49,
+      "inspectPoint": [
+        547,
+        -343.9
+      ],
+      "points": [
+        [
+          496,
+          -340
+        ],
+        [
+          548,
+          -344
+        ],
+        [
+          598,
+          -348
+        ]
+      ]
+    },
+    {
+      "id": "est_miss_via_grasso_finocchiaro",
+      "name": "Via Grasso Finocchiaro · Picanello",
+      "normalizedName": "via grasso finocchiaro picanello",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 230,
+      "matchedRatio": 0.92,
+      "priorityScore": 49,
+      "inspectPoint": [
+        920.4,
+        -957.8
+      ],
+      "points": [
+        [
+          879.2,
+          -930
+        ],
+        [
+          961.5,
+          -985.6
+        ]
+      ],
+      "note": "Traversa interna di Picanello verso Via Messina"
+    },
+    {
+      "id": "net_plebiscito_via_auteri_castello",
+      "name": "Via Auteri · Castello Ursino Est",
+      "normalizedName": "via auteri castello ursino est",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 205,
+      "matchedRatio": 1,
+      "priorityScore": 47,
+      "inspectPoint": [
+        -86,
+        24.2
+      ],
+      "points": [
+        [
+          -118,
+          10
+        ],
+        [
+          -86,
+          12
+        ],
+        [
+          -86,
+          62
+        ],
+        [
+          -83.6,
+          68
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_gisira",
+      "name": "Via Gisira · Pescheria / Castello Ursino",
+      "normalizedName": "via gisira pescheria castello ursino",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 202,
+      "matchedRatio": 1,
+      "priorityScore": 47,
+      "inspectPoint": [
+        -100,
+        -29.7
+      ],
+      "points": [
+        [
+          -76.2,
+          -66.2
+        ],
+        [
+          -98,
+          -34
+        ],
+        [
+          -118,
+          10
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_transito",
+      "name": "Via Transito",
+      "normalizedName": "via transito",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 205,
+      "matchedRatio": 1,
+      "priorityScore": 47,
+      "inspectPoint": [
+        -118.1,
+        -52.1
+      ],
+      "points": [
+        [
+          -160.2,
+          -38.4
+        ],
+        [
+          -152.5,
+          -40.5
+        ],
+        [
+          -76.2,
+          -66.2
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_cappuccini",
+      "name": "Via Cappuccini",
+      "normalizedName": "via cappuccini",
+      "category": "urbana",
+      "district": "centro_storico",
+      "status": "sector",
+      "lengthMeters": 184,
+      "matchedRatio": 1,
+      "priorityScore": 46,
+      "inspectPoint": [
+        -59.3,
+        -379.8
+      ],
+      "points": [
+        [
+          -90.6,
+          -361.8
+        ],
+        [
+          -61.5,
+          -382.8
+        ],
+        [
+          -50.7,
+          -368.2
+        ],
+        [
+          -25.5,
+          -366.9
+        ]
+      ]
+    },
+    {
+      "id": "net_est_viale_liberta_nord",
+      "name": "Viale della Libertà · Corso delle Province",
+      "normalizedName": "viale della liberta corso delle province",
+      "category": "urbana",
+      "district": "est_picanello",
+      "status": "sector",
+      "lengthMeters": 186,
+      "matchedRatio": 1,
+      "priorityScore": 46,
+      "inspectPoint": [
+        526.2,
+        -654.8
+      ],
+      "points": [
+        [
+          527.3,
+          -614.7
+        ],
+        [
+          525,
+          -695
+        ]
+      ]
+    },
+    {
+      "id": "net_plebiscito_via_salvatore_tomaselli",
+      "name": "Via Salvatore Tomaselli",
+      "normalizedName": "via salvatore tomaselli",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 441,
+      "matchedRatio": 1,
+      "priorityScore": 41,
+      "inspectPoint": [
+        -78.2,
+        -539.1
+      ],
+      "points": [
+        [
+          -67.9,
+          -633.6
+        ],
+        [
+          -87.7,
+          -451.8
+        ],
+        [
+          -94.9,
+          -453.1
+        ]
+      ]
+    },
+    {
+      "id": "net_cibali_via_negrelli_fava",
+      "name": "Via Luigi Negrelli · Via Giuseppe Fava",
+      "normalizedName": "via luigi negrelli via giuseppe fava",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 419,
+      "matchedRatio": 1,
+      "priorityScore": 39,
+      "inspectPoint": [
+        -425.2,
+        -716.2
+      ],
+      "points": [
+        [
+          -425,
+          -626
+        ],
+        [
+          -425.5,
+          -806.5
+        ]
+      ]
+    },
+    {
+      "id": "cs_miss_via_san_martino",
+      "name": "Via San Martino · Civita",
+      "normalizedName": "via san martino civita",
+      "category": "vicolo",
+      "district": "centro_storico",
+      "status": "hero",
+      "lengthMeters": 152,
+      "matchedRatio": 0.67,
+      "priorityScore": 38,
+      "inspectPoint": [
+        175.7,
+        -62.5
+      ],
+      "points": [
+        [
+          143.3,
+          -57.3
+        ],
+        [
+          208,
+          -67.7
+        ]
+      ],
+      "note": "Strada barocca del quartiere Civita a sud di Piazza Bellini"
+    },
+    {
+      "id": "net_porto_sud_raccordo_aeroporto",
+      "name": "Raccordo Asse dei Servizi · Aeroporto Fontanarossa",
+      "normalizedName": "raccordo asse dei servizi aeroporto fontanarossa",
+      "category": "arteria",
+      "district": "ovest_sud",
+      "status": "sector",
+      "lengthMeters": 242,
+      "matchedRatio": 1,
+      "priorityScore": 37,
+      "inspectPoint": [
+        -1078.9,
+        1133.1
+      ],
+      "points": [
+        [
+          -1113.3,
+          1093.8
+        ],
+        [
+          -1044.6,
+          1172.4
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_monserrato",
+      "name": "Via Monserrato",
+      "normalizedName": "via monserrato",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 330,
+      "matchedRatio": 1,
+      "priorityScore": 34,
+      "inspectPoint": [
+        70.8,
+        -792.7
+      ],
+      "points": [
+        [
+          0,
+          -799.5
+        ],
+        [
+          48.5,
+          -795
+        ],
+        [
+          141.6,
+          -785.4
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_etnea_nord_tondo",
+      "name": "Via Etnea Nord",
+      "normalizedName": "via etnea nord",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 135,
+      "matchedRatio": 1,
+      "priorityScore": 32,
+      "inspectPoint": [
+        0,
+        -1274
+      ],
+      "points": [
+        [
+          0,
+          -1245
+        ],
+        [
+          0,
+          -1291
+        ],
+        [
+          -5.4,
+          -1301.7
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_circonvallazione_bolano_link",
+      "name": "Viale Andrea Doria · Raccordo Viale Lorenzo Bolano",
+      "normalizedName": "viale andrea doria raccordo viale lorenzo bolano",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 102,
+      "matchedRatio": 1,
+      "priorityScore": 30,
+      "inspectPoint": [
+        -178.7,
+        -1259.7
+      ],
+      "points": [
+        [
+          -195,
+          -1245
+        ],
+        [
+          -162.5,
+          -1274.5
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_circonvallazione_cibali_link",
+      "name": "Viale Andrea Doria · Raccordo Cibali",
+      "normalizedName": "viale andrea doria raccordo cibali",
+      "category": "arteria",
+      "district": "nord",
+      "status": "hero",
+      "lengthMeters": 81,
+      "matchedRatio": 1,
+      "priorityScore": 29,
+      "inspectPoint": [
+        -430.5,
+        -1244.2
+      ],
+      "points": [
+        [
+          -448,
+          -1245
+        ],
+        [
+          -413,
+          -1243.5
+        ]
+      ]
+    },
+    {
+      "id": "net_borgo_via_passo_gravina_fasano",
+      "name": "Via Passo Gravina · Traversa Fasano",
+      "normalizedName": "via passo gravina traversa fasano",
+      "category": "urbana",
+      "district": "nord",
+      "status": "sector",
+      "lengthMeters": 209,
+      "matchedRatio": 1,
+      "priorityScore": 28,
+      "inspectPoint": [
+        -139.6,
+        -1826.2
+      ],
+      "points": [
+        [
+          -153.7,
+          -1791.1
+        ],
+        [
+          -153.3,
+          -1821.9
+        ],
+        [
+          -136.3,
+          -1827.3
+        ],
+        [
+          -95,
+          -1832.4
+        ]
+      ]
+    }
+  ],
+  "monuments": [
+    {
+      "id": "castello_ursino",
+      "name": "Castello Ursino & Piazza Federico di Svevia",
+      "shortName": "Castello Ursino",
+      "district": "centro_storico",
+      "status": "dettagliato",
+      "x": -118,
+      "z": 32.7,
+      "teleportPos": [
+        -118,
+        8.200000000000003
+      ],
+      "cameraPos": [
+        -142,
+        18,
+        -9.299999999999997
+      ],
+      "cameraTarget": [
+        -118,
+        8,
+        32.7
+      ],
+      "lat": 37.4989,
+      "lon": 15.0846,
+      "summary": "Fortezza sveva 1239, 4 torri a zampa d’elefante, fossato 1669, ponte nord e corte visitabile"
+    },
+    {
+      "id": "teatro_massimo",
+      "name": "Teatro Massimo Bellini & Piazza Vincenzo Bellini",
+      "shortName": "Teatro Massimo",
+      "district": "centro_storico",
+      "status": "dettagliato",
+      "x": 259.8,
+      "z": -144.5,
+      "teleportPos": [
+        259.8,
+        -119
+      ],
+      "cameraPos": [
+        285.8,
+        17,
+        -100.5
+      ],
+      "cameraTarget": [
+        259.8,
+        9,
+        -140.5
+      ],
+      "lat": 37.5042,
+      "lon": 15.0933,
+      "summary": "Facciata Secondo Impero in calcare di Siracusa, portico a 5 archi, cupola ramata e piazza salotto"
+    },
+    {
+      "id": "porta_garibaldi",
+      "name": "Porta Garibaldi (\"Il Fortino\") & Piazza Palestro",
+      "shortName": "Porta Garibaldi",
+      "district": "centro_storico",
+      "status": "dettagliato",
+      "x": -393,
+      "z": -74,
+      "teleportPos": [
+        -379,
+        -74.05
+      ],
+      "cameraPos": [
+        -361,
+        13,
+        -56.05
+      ],
+      "cameraTarget": [
+        -397,
+        6.5,
+        -74.05
+      ],
+      "lat": 37.49986,
+      "lon": 15.07695,
+      "summary": "Arco bicromo 1768 attraversabile in auto e a piedi, orologio, fenice, motto e giardini di Piazza Palestro"
+    },
+    {
+      "id": "stazione_centrale",
+      "name": "Stazione Centrale & Piazza Papa Giovanni XXIII (Proserpina + Metro)",
+      "shortName": "Stazione Centrale",
+      "district": "est_picanello",
+      "status": "dettagliato",
+      "x": 548.9,
+      "z": -218.7,
+      "teleportPos": [
+        532.9,
+        -246.7
+      ],
+      "cameraPos": [
+        510.9,
+        19,
+        -270.7
+      ],
+      "cameraTarget": [
+        548.9,
+        6,
+        -226.7
+      ],
+      "lat": 37.507,
+      "lon": 15.1003,
+      "summary": "Fabbricato neoclassico ocra, binari e treni regionali, Fontana di Proserpina e pensiline ondulate Metro FCE"
+    },
+    {
+      "id": "le_ciminiere",
+      "name": "Le Ciminiere · Viale Africa",
+      "shortName": "Le Ciminiere",
+      "district": "est_picanello",
+      "status": "dettagliato",
+      "x": 649.5,
+      "z": -358.3,
+      "teleportPos": [
+        607.5,
+        -354.3
+      ],
+      "cameraPos": [
+        591.5,
+        22,
+        -326.3
+      ],
+      "cameraTarget": [
+        653.5,
+        11,
+        -360.3
+      ],
+      "lat": 37.5103,
+      "lon": 15.1021,
+      "summary": "Ex raffinerie di zolfo, 6 ciminiere in mattoni rossi cerchiate in ferro, padiglioni e auditorium vetrato"
+    },
+    {
+      "id": "benedettini",
+      "name": "Monastero dei Benedettini & Piazza Dante (San Nicolò l'Arena)",
+      "shortName": "Benedettini",
+      "district": "centro_storico",
+      "status": "dettagliato",
+      "x": -236.8,
+      "z": -228.1,
+      "teleportPos": [
+        -236.8,
+        -204.1
+      ],
+      "cameraPos": [
+        -204.8,
+        22,
+        -188.1
+      ],
+      "cameraTarget": [
+        -236.8,
+        8,
+        -228.1
+      ],
+      "lat": 37.5037,
+      "lon": 15.0801,
+      "summary": "Esedra barocca, basilica incompiuta, chiostri visitabili e Giardino dei Novizi"
+    }
+  ]
+}

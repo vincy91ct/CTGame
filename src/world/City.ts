@@ -133,6 +133,11 @@ import {
   benedettiniLocationName,
 } from './benedettini/index';
 import {
+  buildCataniaMonumentPlazas,
+  monumentsGroundHeight,
+  monumentsLocationName,
+} from './monuments/index';
+import {
   buildCibaliModule,
   CIBALI_BOUNDS,
   CIBALI_LANDMARKS,
@@ -2009,6 +2014,10 @@ export function buildCity(isSoftwareGl = false): City {
   const benedettiniGroup = buildBenedettiniModule(colliders, circles, isSoftwareGl);
   group.add(benedettiniGroup);
 
+  // —— Dedicated Modular 4 High-Detail Catania Monument Plazas (Ursino, Teatro Massimo, Porta Garibaldi, Stazione & Ciminiere) ——
+  const monumentPlazasHandle = buildCataniaMonumentPlazas(colliders, circles, isSoftwareGl);
+  group.add(monumentPlazasHandle.group);
+
   // —— Modular Quartiere Cibali (Complete Google Maps road network, Metro Cibali, Piazza Bonadies & blocks) ——
   const cibaliGroup = buildCibaliModule(colliders, circles, isSoftwareGl);
   group.add(cibaliGroup);
@@ -2039,7 +2048,7 @@ export function buildCity(isSoftwareGl = false): City {
 
   // Collect streetlamp positions from modular landmark/district ensembles & build single InstancedMesh decals
   collectStreetlampPoolPositions(
-    [lungomareHandle.group, landmarksHandle.group, stadioGroup, benedettiniGroup, cibaliGroup],
+    [lungomareHandle.group, landmarksHandle.group, stadioGroup, benedettiniGroup, monumentPlazasHandle.group, cibaliGroup],
     seenLampCells,
     lampPoolPositions,
   );
@@ -2135,6 +2144,7 @@ export function buildCity(isSoftwareGl = false): City {
     updateFoliageWind(elapsed);
     lungomareHandle.update(dt, elapsed);
     landmarksHandle.update(dt, elapsed);
+    monumentPlazasHandle.update(dt, elapsed);
     etnaHandle.update(dt, dayFactor);
     streamer.update(focusX, focusZ);
     streamer.syncActiveColliders(colliders, baseColliderCount, playerX, playerZ);
@@ -2439,6 +2449,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (stadioName) return stadioName;
   const benedettiniName = benedettiniLocationName(x, z);
   if (benedettiniName) return benedettiniName;
+  const monumentName = monumentsLocationName(x, z);
+  if (monumentName) return monumentName;
   const cibaliName = cibaliLocationName(x, z);
   if (cibaliName) return cibaliName;
   const ciName = corsoItaliaLocationName(x, z);
@@ -2534,6 +2546,8 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (stadioY !== null) return stadioY;
   const benedettiniY = benedettiniGroundHeight(x, z, sidewalk);
   if (benedettiniY !== null) return benedettiniY;
+  const monumentY = monumentsGroundHeight(x, z, sidewalk);
+  if (monumentY !== null) return monumentY;
   const cibaliY = cibaliGroundHeight(x, z, sidewalk);
   if (cibaliY !== null) return cibaliY;
   const ciY = corsoItaliaGroundHeight(x, z, sidewalk);

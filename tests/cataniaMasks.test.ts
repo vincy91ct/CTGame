@@ -29,8 +29,8 @@ test('Hero Zone exclusion mask protects Duomo, Via Etnea, Stesicoro, Villa Belli
   assert.equal(isPointInHeroZone(librino.x, librino.z), false, 'Librino Nord should be populated by OSM');
 });
 
-test('Landmark exclusion masks protect all 8 Phase 3 iconic landmark footprints', () => {
-  assert.equal(LANDMARK_ZONES.length, 8);
+test('Landmark exclusion masks protect all 9 iconic Catania landmark footprints', () => {
+  assert.equal(LANDMARK_ZONES.length, 9);
   for (const lm of LANDMARK_ZONES) {
     assert.equal(isPointInLandmarkZone(lm.x, lm.z), true, `${lm.id} center must be excluded`);
     const poly: [number, number][] = [
@@ -42,11 +42,13 @@ test('Landmark exclusion masks protect all 8 Phase 3 iconic landmark footprints'
     assert.equal(isPolygonExcludedFromOSM(poly), true, `OSM polygon inside ${lm.id} must be excluded`);
   }
 
-  // Generic City.ts lots overlapping Teatro Massimo or Castello Ursino are suppressed
+  // Generic City.ts lots overlapping Teatro Massimo, Castello Ursino, or Porta Garibaldi are suppressed
   const tm = LANDMARK_BY_ID.teatro_massimo;
   assert.equal(isGenericLotInLandmark(tm.x, tm.z, 12, 12), true);
   const cu = LANDMARK_BY_ID.castello_ursino;
   assert.equal(isGenericLotInLandmark(cu.x, cu.z, 12, 12), true);
+  const pg = LANDMARK_BY_ID.porta_garibaldi;
+  assert.equal(isGenericLotInLandmark(pg.x, pg.z, 12, 12), true);
   // Duomo center is not a Phase 3 landmark (it is an existing Hero Zone)
   assert.equal(isGenericLotInLandmark(-7, -31.125, 10, 10), false);
 });

@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "fetch:catania": "node scripts/buildCataniaOSM.mjs",
+    "scan:catania": "npx --yes tsx scripts/scanCataniaStreets.ts",
     "verify:catania": "node scripts/verifyCataniaMap.mjs"
   },
   "dependencies": {
