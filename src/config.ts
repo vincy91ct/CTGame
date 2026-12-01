@@ -1,5 +1,5 @@
 /** Tunable game parameters — Soft 3D GTA2 prototype */
-export type VehicleType = 'taxi' | 'sedan' | 'sports' | 'police' | 'bus' | 'van' | 'motorcycle' | 'scooter' | 'truck';
+export type VehicleType = 'taxi' | 'sedan' | 'sports' | 'police' | 'ambulance' | 'bus' | 'van' | 'motorcycle' | 'scooter' | 'truck';
 
 export interface VehicleProfile {
   mass: number;              // relative collision mass (1 = sedan, >3 = heavy truck/bus)
@@ -28,7 +28,8 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
   taxi:       { mass: 1.0,  maxSpeed: 32, reverseSpeed: 10, grassMaxSpeed: 13, accel: 26, grassAccelMul: 0.45, brakeForce: 55, handbrakeGrip: 1.35, grip: 8.0, steerMaxLow: 0.62, steerMaxHigh: 0.24, steerSpeedRef: 22, yawResponse: 3.2, drag: 0.35, grassDrag: 1.9, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.5 },
   sedan:      { mass: 1.0,  maxSpeed: 34, reverseSpeed: 10, grassMaxSpeed: 13, accel: 26, grassAccelMul: 0.45, brakeForce: 55, handbrakeGrip: 1.35, grip: 8.0, steerMaxLow: 0.62, steerMaxHigh: 0.24, steerSpeedRef: 22, yawResponse: 3.2, drag: 0.35, grassDrag: 1.9, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.5 },
   sports:     { mass: 0.95, maxSpeed: 42, reverseSpeed: 10, grassMaxSpeed: 15, accel: 33, grassAccelMul: 0.5, brakeForce: 60, handbrakeGrip: 1.25, grip: 8.8, steerMaxLow: 0.7, steerMaxHigh: 0.27, steerSpeedRef: 26, yawResponse: 3.7, drag: 0.3, grassDrag: 1.7, collisionRadius: 1.5, collisionOffset: 1.6, collisionRestitution: 0.3, driftLatThreshold: 3.8 },
-  police:     { mass: 1.1,  maxSpeed: 36, reverseSpeed: 10, grassMaxSpeed: 13, accel: 28, grassAccelMul: 0.45, brakeForce: 58, handbrakeGrip: 1.3, grip: 9.0, steerMaxLow: 0.62, steerMaxHigh: 0.25, steerSpeedRef: 24, yawResponse: 3.5, drag: 0.34, grassDrag: 1.85, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.6 },
+  police:     { mass: 1.15, maxSpeed: 36, reverseSpeed: 10, grassMaxSpeed: 13, accel: 28, grassAccelMul: 0.45, brakeForce: 58, handbrakeGrip: 1.3, grip: 9.0, steerMaxLow: 0.62, steerMaxHigh: 0.25, steerSpeedRef: 24, yawResponse: 3.5, drag: 0.34, grassDrag: 1.85, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.6 },
+  ambulance:  { mass: 1.85, maxSpeed: 33, reverseSpeed: 9.5, grassMaxSpeed: 13, accel: 25, grassAccelMul: 0.44, brakeForce: 60, handbrakeGrip: 1.5, grip: 8.1, steerMaxLow: 0.58, steerMaxHigh: 0.23, steerSpeedRef: 22, yawResponse: 3.1, drag: 0.37, grassDrag: 1.95, collisionRadius: 1.85, collisionOffset: 1.8, collisionRestitution: 0.28, driftLatThreshold: 3.9 },
   bus:        { mass: 3.2,  maxSpeed: 27, reverseSpeed: 8, grassMaxSpeed: 11, accel: 17, grassAccelMul: 0.4, brakeForce: 48, handbrakeGrip: 1.7, grip: 6.8, steerMaxLow: 0.5, steerMaxHigh: 0.2, steerSpeedRef: 18, yawResponse: 2.7, drag: 0.42, grassDrag: 2.2, collisionRadius: 2.15, collisionOffset: 1.9, collisionRestitution: 0.26, driftLatThreshold: 4.2 },
   truck:      { mass: 3.6,  maxSpeed: 25, reverseSpeed: 7.5, grassMaxSpeed: 10, accel: 15, grassAccelMul: 0.38, brakeForce: 45, handbrakeGrip: 1.8, grip: 6.4, steerMaxLow: 0.46, steerMaxHigh: 0.18, steerSpeedRef: 18, yawResponse: 2.4, drag: 0.45, grassDrag: 2.3, collisionRadius: 2.2, collisionOffset: 2.05, collisionRestitution: 0.24, driftLatThreshold: 4.3 },
   van:        { mass: 1.65, maxSpeed: 30, reverseSpeed: 9, grassMaxSpeed: 12, accel: 22, grassAccelMul: 0.42, brakeForce: 52, handbrakeGrip: 1.45, grip: 7.4, steerMaxLow: 0.56, steerMaxHigh: 0.22, steerSpeedRef: 21, yawResponse: 2.9, drag: 0.4, grassDrag: 2.0, collisionRadius: 1.8, collisionOffset: 1.75, collisionRestitution: 0.3, driftLatThreshold: 3.9 },
@@ -134,7 +135,11 @@ export const CONFIG = {
     maxRange: 72,
     figureHitR: 0.85,
     carHitR: 2.15,
-    policeBulletDamage: 11,
+    policeBulletDamage: 12,
+    civilianCarBulletDamage: 15,
+    carFireThreshold: 28,
+    carBurnDuration: 5.4,
+    blastRadius: 11.5,
     ramDamage: 30,        // full heart on ram
     armorAbsorb: 0.85,    // armor reduces damage by this fraction
     armorPickup: 40,      // % armor per pickup
@@ -149,23 +154,41 @@ export const CONFIG = {
   },
   police: {
     maxCars: 3,
+    maxOfficers: 6,
     respawnDelay: 2.5,
     ramCooldown: 1.4,
     stuckRescueDelay: 3.2,
+    dismountDist: 21,
+    reboardDist: 38,
+    officerRange: 27,
+    officerFireCd: 1.38,
+    officerDamage: 18,
+  },
+  emergency: {
+    maxAmbulances: 2,
+    paramedicsPerAmbulance: 2,
+    treatDuration: 3.6,
+    arriveDist: 6.8,
   },
   gangs: {
     names: ['Rossi', 'Giada', 'Azzurri'] as const,
     colors: [0xf0564a, 0x52c48c, 0x4aa8ff] as const,
     cssColors: ['#f0564a', '#52c48c', '#4aa8ff'] as const,
     membersPerGang: 5,
+    maxActiveGroups: 7,
+    membersPerGroup: 3,
     hpPerMember: 2,
     respectStart: [58, 72, 46] as const,
     respectDrop: 10,      // victim gang loses this much respect
     respectGain: 5,       // each other gang gains this much
     cashReward: 500,
-    corpseTime: 8,        // corpse stays visible this long
-    respawnDelay: 18,     // time until the gang re-populates
+    corpseTime: 8,        // kept for compatibility (bodies now stay permanently)
+    respawnDelay: 18,     // interval to spawn fresh roaming encounters elsewhere
     patrolRadius: 8,
+    aggroRange: 21,
+    fireRange: 26,
+    fireCd: 1.55,
+    bulletDamage: 16,
   },
   cash: 24800,
 } as const;

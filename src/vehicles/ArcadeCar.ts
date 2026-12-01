@@ -67,13 +67,30 @@ export class ArcadeCar {
   /** Longitudinal acceleration pitch cue (+ = accel squat, - = brake dive) for 1st-person cockpit camera */
   accelPitch = 0;
   private prevSpeed = 0;
+  private prevHeading = 0;
   private stopFootBlend = 1;
 
-  /** ---- damage ---- */
+  /** ---- 3D spring-damper chassis suspension ---- */
+  suspPitch = 0;
+  private suspPitchVel = 0;
+  suspRoll = 0;
+  private suspRollVel = 0;
+  suspHeave = 0;
+  private suspHeaveVel = 0;
+  private terrainPitch = 0;
+  private terrainRoll = 0;
+
+  /** ---- damage & progressive fire ---- */
   health = 100;
   exploded = false;
+  onFire = false;
+  burnTimer = 0;
+  burnDuration = 0;
+  fireIntensity = 0;
+  driverFled = false;
   private bodyColor = new THREE.Color();
   private cabinColor = new THREE.Color();
+  private fireEmissive = new THREE.Color(0xff4a10);
 
   constructor(type: CarType, x: number, z: number, heading: number) {
     this.type = type;
@@ -254,6 +271,27 @@ export class ArcadeCar {
       this.mesh.lightBar.left.visible = true;
       this.mesh.lightBar.right.visible = true;
     }
+    this.onFire = false;
+    this.burnTimer = 0;
+    this.burnDuration = 0;
+    this.fireIntensity = 0;
+    this.driverFled = false;
+    this.suspPitch = 0;
+    this.suspPitchVel = 0;
+    this.suspRoll = 0;
+    this.suspRollVel = 0;
+    this.suspHeave = 0;
+    this.suspHeaveVel = 0;
+    this.terrainPitch = 0;
+    this.terrainRoll = 0;
+    this.prevHeading = heading;
+    this.mesh.bodyMat.emissive.setHex(0x000000);
+    this.mesh.bodyMat.emissiveIntensity = 0;
+    if (this.mesh.chassisGroup) {
+      this.mesh.chassisGroup.rotation.set(0, 0, 0);
+      this.mesh.chassisGroup.position.y = 0;
+    }
+    this.group.rotation.x = 0;
     this.group.rotation.z = 0;
     this.group.rotation.y = heading;
     this.group.position.set(x, groundY, z);
@@ -266,10 +304,19 @@ export class ArcadeCar {
     this.setCockpitView(false);
   }
 
-  update(dt: number, input: CarInput | null, info: CollisionInfo, groundY = 0) {
+  update(
+    dt: number,
+    input: CarInput | null,
+    info: CollisionInfo,
+    groundY = 0,
+    getGroundHeight?: (x: number, z: number, refY?: number) => number,
+  ) {
     this.y = groundY;
     this.time += dt;
-    if (this.exploded) return;
+    if (this.exploded) {
+      this.group.position.set(this.x, groundY, this.z);
+      return;
+    }
     const p = this.profile;
     const isGrass = !info.onRoad(this.x, this.z);
     this._onRoadCache = !isGrass;
@@ -286,7 +333,8 @@ export class ArcadeCar {
     this.steer = THREE.MathUtils.lerp(this.steer, targetSteer, damp(9, dt));
 
     const speedAbs = Math.abs(vF);
-    const maxSpeed = isGrass ? p.grassMaxSpeed : p.maxSpeed;
+    const engineHealthMul = this.onFire ? 0.62 : this.health < 45 ? 0.84 : 1.0;
+    const maxSpeed = (isGrass ? p.grassMaxSpeed : p.maxSpeed) * engineHealthMul;
 
     // throttle / brake
     let engine = 0;
@@ -379,10 +427,21 @@ export class ArcadeCar {
       this.x += pushX; this.z += pushZ;
     }
 
-    // longitudinal acceleration cue for 1st-person cockpit squat / braking dive
+    // longitudinal acceleration & lateral G-force cues for realistic 3D chassis suspension
     const rawAccel = dt > 1e-4 ? (vF - this.prevSpeed) / dt : 0;
     this.prevSpeed = vF;
-    const targetPitch = clamp(rawAccel * 0.0022, -0.048, 0.045);
+    let dHeading = this.heading - this.prevHeading;
+    while (dHeading > Math.PI) dHeading -= Math.PI * 2;
+    while (dHeading < -Math.PI) dHeading += Math.PI * 2;
+    this.prevHeading = this.heading;
+    const yawRate = dt > 1e-4 ? dHeading / dt : 0;
+
+    if (this.impactImpulse > 2.2) {
+      const kImp = clamp(this.impactImpulse / 14, 0, 1);
+      this.kickSuspension(-0.11 * kImp, 0.08 * kImp, (Math.random() - 0.5) * 0.09 * kImp);
+    }
+
+    const targetPitch = clamp(rawAccel * 0.0024, -0.055, 0.052);
     this.accelPitch = THREE.MathUtils.lerp(this.accelPitch, targetPitch, damp(7.5, dt));
 
     this.speed = vF;
@@ -390,8 +449,60 @@ export class ArcadeCar {
     this.drift = Math.abs(vL) > p.driftLatThreshold;
     this.drifting = this.drift || (!!input && !!input.handbrake && speedAbs > 6);
 
+    // Terrain slope alignment (Via Etnea hill, coastal ramps, bridges)
+    if (getGroundHeight && !this.mesh.leanGroup) {
+      const sampleDist = Math.max(1.4, this.mesh.dims.length * 0.36);
+      const yF = getGroundHeight(this.x + nfx * sampleDist, this.z + nfz * sampleDist, groundY);
+      const yB = getGroundHeight(this.x - nfx * sampleDist, this.z - nfz * sampleDist, groundY);
+      const yR = getGroundHeight(this.x + nsx * 1.0, this.z + nsz * 1.0, groundY);
+      const yL = getGroundHeight(this.x - nsx * 1.0, this.z - nsz * 1.0, groundY);
+      const slopeP = clamp(-Math.atan2(yF - yB, sampleDist * 2), -0.26, 0.26);
+      const slopeR = clamp(Math.atan2(yR - yL, 2.0), -0.18, 0.18);
+      const sk = damp(8.5, dt);
+      this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, slopeP, sk);
+      this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, slopeR, sk);
+    }
+
     this.group.position.set(this.x, groundY, this.z);
     this.group.rotation.y = this.heading;
+    if (!this.mesh.leanGroup) {
+      this.group.rotation.x = this.terrainPitch;
+      this.group.rotation.z = this.terrainRoll;
+    }
+
+    // 3D spring-damper chassis suspension (4/6-wheel vehicles)
+    if (this.mesh.chassisGroup) {
+      const isHeavy = this.type === 'bus' || this.type === 'truck' || this.type === 'van' || this.type === 'ambulance';
+      const isSport = this.type === 'sports';
+      const stiffness = isSport ? 52 : isHeavy ? 28 : 38;
+      const damping = isSport ? 9.5 : isHeavy ? 5.8 : 7.4;
+      const pitchGain = isSport ? 0.0020 : isHeavy ? 0.0038 : 0.0029;
+      const rollGain = isSport ? 0.0034 : isHeavy ? 0.0068 : 0.0052;
+
+      // Positive pitch X dips nose (+Z); accelerating squats rear (-X), braking dives nose (+X)
+      const eqPitch = clamp(-rawAccel * pitchGain, -0.075, 0.085);
+      // Outward lateral body roll during cornering & drifting
+      const latAccel = vF * yawRate + vL * 0.55;
+      const eqRoll = clamp(latAccel * rollGain, -0.11, 0.11);
+      // Subtle road/grass suspension vibration
+      const bumpTarget = isGrass && speedAbs > 1.5
+        ? Math.sin(this.time * (14 + speedAbs * 0.7)) * 0.032
+        : 0;
+
+      const subDt = Math.min(dt, 0.04);
+      this.suspPitchVel += ((eqPitch - this.suspPitch) * stiffness - this.suspPitchVel * damping) * subDt;
+      this.suspPitch = clamp(this.suspPitch + this.suspPitchVel * subDt, -0.12, 0.12);
+
+      this.suspRollVel += ((eqRoll - this.suspRoll) * stiffness - this.suspRollVel * damping) * subDt;
+      this.suspRoll = clamp(this.suspRoll + this.suspRollVel * subDt, -0.15, 0.15);
+
+      this.suspHeaveVel += ((bumpTarget - this.suspHeave) * (stiffness * 1.15) - this.suspHeaveVel * (damping * 1.05)) * subDt;
+      this.suspHeave = clamp(this.suspHeave + this.suspHeaveVel * subDt, -0.14, 0.12);
+
+      this.mesh.chassisGroup.rotation.x = this.suspPitch;
+      this.mesh.chassisGroup.rotation.z = this.suspRoll;
+      this.mesh.chassisGroup.position.y = this.suspHeave;
+    }
 
     // motorcycle dynamic cornering lean (ground-pivoted)
     if (this.mesh.leanGroup) {
@@ -438,13 +549,40 @@ export class ArcadeCar {
     const tailTarget = (input && (input.throttle < 0 || this.braking)) || this.braking ? 2.6 : 1.3;
     for (const m of this.mesh.taillightMats) m.emissiveIntensity = tailTarget;
 
-    // police light bar flash (only types that have one)
+    // emergency light bar flash (police red/blue or 118 ambulance double-strobe blue)
     if (this.mesh.lightBar) {
-      const phase = Math.sin(this.time * 16);
-      const active = this.controlled || this.forceSiren || Math.sin(this.time * 2.2) > 0;
-      (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 2.8 : 0.25;
-      (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 2.8 : 0.25;
+      const active = this.controlled || this.forceSiren || (this.type === 'police' && Math.sin(this.time * 2.2) > 0);
+      if (this.type === 'ambulance') {
+        const strobe = Math.sin(this.time * 22);
+        const pulse = Math.sin(this.time * 44) > -0.25 ? 1 : 0.15;
+        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && strobe > 0 ? 3.4 * pulse : 0.22;
+        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && strobe <= 0 ? 3.4 * pulse : 0.22;
+      } else {
+        const phase = Math.sin(this.time * 16);
+        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 2.8 : 0.25;
+        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 2.8 : 0.25;
+      }
     }
+  }
+
+  /** Apply a spring jolt to the chassis suspension (collisions, potholes, explosions, bullets) */
+  kickSuspension(heaveVel: number, pitchVel = 0, rollVel = 0) {
+    if (!this.mesh.chassisGroup) return;
+    this.suspHeaveVel = clamp(this.suspHeaveVel + heaveVel * 6.5, -2.5, 2.5);
+    this.suspPitchVel = clamp(this.suspPitchVel + pitchVel * 6.0, -2.0, 2.0);
+    this.suspRollVel = clamp(this.suspRollVel + rollVel * 6.0, -2.0, 2.0);
+  }
+
+  /** Apply momentum impulse from another vehicle or blast and trigger suspension recoil */
+  applyCollisionImpulse(dvx: number, dvz: number, strength = 1) {
+    if (this.exploded) return;
+    this.vx += dvx;
+    this.vz += dvz;
+    const fx = this.forwardX, fz = this.forwardZ;
+    const sx = this.sideX, sz = this.sideZ;
+    const fComp = dvx * fx + dvz * fz;
+    const sComp = dvx * sx + dvz * sz;
+    this.kickSuspension(-0.07 * strength, clamp(-fComp * 0.018, -0.12, 0.12), clamp(sComp * 0.022, -0.14, 0.14));
   }
 
   /** Lock 1st-person driver forearms & 3rd-person motorcycle rider limbs smoothly onto moving controls */
@@ -563,14 +701,80 @@ export class ArcadeCar {
     this.updateDriverArmsAndRider(0, this.speedAbs);
   }
 
-  /** apply damage; returns true when the car explodes */
-  addDamage(amount: number): boolean {
+  /** apply damage; ignites vehicle progressively below fire threshold, returns true on immediate explosion */
+  addDamage(amount: number, allowImmediateExplode = true): boolean {
     if (this.exploded) return false;
     this.health = Math.max(0, this.health - amount);
     const t = 1 - this.health / 100;
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
     this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(1 - t * 0.72);
+    if (this.health <= CONFIG.combat.carFireThreshold && !this.onFire && this.health > 0) {
+      this.ignite();
+    }
     if (this.health <= 0) {
+      if (allowImmediateExplode) {
+        this.explode();
+        return true;
+      }
+      if (!this.onFire) this.ignite(2.2);
+      else this.burnTimer = Math.min(this.burnTimer, 0.45);
+    }
+    return false;
+  }
+
+  /** bullet hit against a vehicle — triggers sparks, chassis jolt, and progressive ignition before detonation */
+  applyBulletHit(damage: number, hitEngine = false): { ignited: boolean; exploded: boolean } {
+    if (this.exploded) return { ignited: false, exploded: false };
+    const wasOnFire = this.onFire;
+    const mult = hitEngine ? 1.32 : 1.0;
+    const totalDmg = damage * mult;
+    this.kickSuspension(-0.028, hitEngine ? 0.032 : -0.015, (Math.random() - 0.5) * 0.035);
+
+    if (this.onFire) {
+      // Shooting an already burning car accelerates detonation
+      this.burnTimer = Math.max(0.15, this.burnTimer - 0.65);
+      this.health = Math.max(0, this.health - totalDmg * 0.6);
+      if (this.health <= 0 && this.burnTimer <= 0.35) {
+        this.explode();
+        return { ignited: false, exploded: true };
+      }
+      return { ignited: false, exploded: false };
+    }
+
+    this.health = Math.max(1, this.health - totalDmg);
+    const t = 1 - this.health / 100;
+    this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
+    this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(1 - t * 0.72);
+
+    const igniteThreshold = hitEngine ? CONFIG.combat.carFireThreshold + 12 : CONFIG.combat.carFireThreshold;
+    if (this.health <= igniteThreshold) {
+      this.ignite();
+      return { ignited: !wasOnFire, exploded: false };
+    }
+    return { ignited: false, exploded: false };
+  }
+
+  /** Ignite the engine bay — progressive flames burn down to explosion */
+  ignite(duration?: number) {
+    if (this.exploded || this.onFire) return;
+    this.onFire = true;
+    this.burnDuration = duration ?? (CONFIG.combat.carBurnDuration * (0.85 + Math.random() * 0.3));
+    this.burnTimer = this.burnDuration;
+    this.fireIntensity = 0.35;
+    this.kickSuspension(-0.06, 0.04, 0.03);
+  }
+
+  /** Step active vehicle fire; returns true on the exact frame the vehicle detonates */
+  stepFire(dt: number): boolean {
+    if (!this.onFire || this.exploded) return false;
+    this.burnTimer -= dt;
+    const progress = clamp(1 - this.burnTimer / Math.max(0.1, this.burnDuration), 0, 1);
+    this.fireIntensity = 0.35 + progress * 0.95;
+    this.health = Math.max(0, (1 - progress) * CONFIG.combat.carFireThreshold);
+    const flicker = 0.7 + 0.3 * Math.sin(this.time * 24 + this.x);
+    this.mesh.bodyMat.emissive.copy(this.fireEmissive);
+    this.mesh.bodyMat.emissiveIntensity = (0.12 + progress * 0.52) * flicker;
+    if (this.burnTimer <= 0) {
       this.explode();
       return true;
     }
@@ -581,15 +785,25 @@ export class ArcadeCar {
   explode() {
     if (this.exploded) return;
     this.exploded = true;
+    this.onFire = false;
+    this.fireIntensity = 0;
+    this.burnTimer = 0;
     this.health = 0;
-    this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(0.38);
-    this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(0.3);
-    for (const m of this.mesh.taillightMats) m.emissiveIntensity = 0.1;
+    this.mesh.bodyMat.emissive.setHex(0x000000);
+    this.mesh.bodyMat.emissiveIntensity = 0;
+    this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(0.32);
+    this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(0.24);
+    for (const m of this.mesh.taillightMats) m.emissiveIntensity = 0.08;
     if (this.mesh.lightBar) {
       this.mesh.lightBar.left.visible = false;
       this.mesh.lightBar.right.visible = false;
     }
-    this.mesh.group.rotation.z = 0.045;
+    if (this.mesh.chassisGroup) {
+      this.mesh.chassisGroup.rotation.set(0.03, 0, 0.055);
+      this.mesh.chassisGroup.position.y = -0.06;
+    } else {
+      this.mesh.group.rotation.z = 0.045;
+    }
     this.speed = 0; this.vx = 0; this.vz = 0; this.lat = 0;
     this.controlled = false;
     this.aiDriven = false;
@@ -605,19 +819,31 @@ export class ArcadeCar {
     return this._hoodWorld;
   }
 
-  /** cheap idle animation for parked cars (police beacon + parked kickstand rest) */
+  /** cheap idle animation for parked cars (police/ambulance beacon, parked kickstand, settled suspension) */
   tickIdle(dt: number) {
     this.time += dt;
     if (this.exploded) return;
+    if (this.mesh.chassisGroup && (Math.abs(this.suspPitch) > 1e-3 || Math.abs(this.suspRoll) > 1e-3 || Math.abs(this.suspHeave) > 1e-3 || Math.abs(this.suspHeaveVel) > 1e-3)) {
+      const subDt = Math.min(dt, 0.04);
+      this.suspPitchVel += (-this.suspPitch * 34 - this.suspPitchVel * 7.5) * subDt;
+      this.suspPitch += this.suspPitchVel * subDt;
+      this.suspRollVel += (-this.suspRoll * 34 - this.suspRollVel * 7.5) * subDt;
+      this.suspRoll += this.suspRollVel * subDt;
+      this.suspHeaveVel += (-this.suspHeave * 40 - this.suspHeaveVel * 8.0) * subDt;
+      this.suspHeave += this.suspHeaveVel * subDt;
+      this.mesh.chassisGroup.rotation.x = this.suspPitch;
+      this.mesh.chassisGroup.rotation.z = this.suspRoll;
+      this.mesh.chassisGroup.position.y = this.suspHeave;
+    }
     if (this.mesh.leanGroup && !this.controlled && !this.aiDriven) {
       this.leanAngle = THREE.MathUtils.lerp(this.leanAngle, PARKED_KICKSTAND_LEAN, damp(6, dt));
       this.mesh.leanGroup.rotation.z = this.leanAngle;
     }
     if (this.mesh.lightBar) {
-      const phase = Math.sin(this.time * 16);
-      const active = Math.sin(this.time * 2.2) > 0;
-      (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 2.6 : 0.25;
-      (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 2.6 : 0.25;
+      const active = this.forceSiren || (this.type === 'police' && Math.sin(this.time * 2.2) > 0);
+      const phase = Math.sin(this.time * (this.type === 'ambulance' ? 22 : 16));
+      (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 2.8 : 0.25;
+      (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 2.8 : 0.25;
     }
   }
 

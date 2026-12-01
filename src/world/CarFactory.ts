@@ -55,6 +55,8 @@ export interface VehicleCockpit {
 
 export interface BuiltCar {
   group: THREE.Group;
+  /** Optional suspended chassis pivot for 4/6-wheel pitch/roll/heave dynamics */
+  chassisGroup?: THREE.Group | null;
   /** Optional ground-pivoted lean group (motorcycle cornering lean + kickstand tilt) */
   leanGroup?: THREE.Group | null;
   /** Optional articulated 3rd-person seated rider (motorcycle) */
@@ -1806,6 +1808,262 @@ function buildVan(): BuiltCar {
   };
 }
 
+/** Procedural side decal map for Italian 118 Emergenza Sanitaria ambulance */
+function getAmbulanceSideMap(): THREE.CanvasTexture {
+  return getCachedTexture('ambulance_side_118', 512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#f6f8fb';
+    ctx.fillRect(0, 0, w, h);
+
+    // High-vis safety orange longitudinal stripe with thin dark trim
+    ctx.fillStyle = '#ff5a1f';
+    ctx.fillRect(0, Math.round(h * 0.56), w, Math.round(h * 0.2));
+    ctx.fillStyle = '#d93d08';
+    ctx.fillRect(0, Math.round(h * 0.75), w, 6);
+
+    // Emerald & crimson Italian 118 medical cross emblem
+    const cx = Math.round(w * 0.24);
+    const cy = Math.round(h * 0.31);
+    ctx.fillStyle = '#0d8a55';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 12, cy - 30, 24, 60);
+    ctx.fillRect(cx - 30, cy - 12, 60, 24);
+    ctx.fillStyle = '#e53935';
+    ctx.fillRect(cx - 7, cy - 23, 14, 46);
+    ctx.fillRect(cx - 23, cy - 7, 46, 14);
+
+    // Bold "118" & "EMERGENZA SANITARIA · CATANIA"
+    ctx.fillStyle = '#153a6e';
+    ctx.font = '900 72px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('118', Math.round(w * 0.42), Math.round(h * 0.30));
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 22px system-ui, sans-serif';
+    ctx.fillText('PRONTO SOCCORSO  ·  CATANIA', Math.round(w * 0.08), Math.round(h * 0.66));
+  });
+}
+
+/** Procedural rear doors livery with high-visibility red/yellow chevrons */
+function getAmbulanceRearMap(): THREE.CanvasTexture {
+  return getCachedTexture('ambulance_rear_118', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#f5f7fa';
+    ctx.fillRect(0, 0, w, h);
+
+    // Lower chevron hazard band
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, Math.round(h * 0.56), w, Math.round(h * 0.44));
+    ctx.clip();
+    ctx.fillStyle = '#ffd53d';
+    ctx.fillRect(0, Math.round(h * 0.56), w, Math.round(h * 0.44));
+    ctx.fillStyle = '#e63928';
+    for (let i = -4; i < 10; i++) {
+      const y0 = Math.round(h * 0.56) + i * 28;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, y0);
+      ctx.lineTo(w, y0 + 46);
+      ctx.lineTo(w, y0 + 62);
+      ctx.lineTo(w * 0.5, y0 + 16);
+      ctx.lineTo(0, y0 + 62);
+      ctx.lineTo(0, y0 + 46);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Door seam
+    ctx.strokeStyle = '#9aa6b5';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, 10);
+    ctx.lineTo(w * 0.5, h - 10);
+    ctx.stroke();
+
+    // "118" upper header
+    ctx.fillStyle = '#153a6e';
+    ctx.font = '900 54px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('118', w * 0.5, Math.round(h * 0.28));
+  });
+}
+
+/** Italian 118 Pronto Soccorso high-roof rescue ambulance */
+function buildAmbulance(): BuiltCar {
+  const group = new THREE.Group();
+  const bodyMat = makeCarPaintMat(0xf7f9fc, { roughness: 0.28, metalness: 0.16 });
+  const cabinMat = makeGlassMat('#1c2735', 2);
+  const bumperMat = cachedMat('amb_bumper', () => new THREE.MeshStandardMaterial({ color: 0x262c35, roughness: 0.65, metalness: 0.25 }));
+  const stripeMat = cachedMat('amb_orange_stripe', () => makeCarPaintMat(0xff5a1f, { roughness: 0.32, metalness: 0.12 }));
+  const sideLiveryMat = cachedMat('amb_side_livery', () => new THREE.MeshStandardMaterial({
+    map: getAmbulanceSideMap(),
+    roughness: 0.32,
+    metalness: 0.12,
+  }));
+  const rearLiveryMat = cachedMat('amb_rear_livery', () => new THREE.MeshStandardMaterial({
+    map: getAmbulanceRearMap(),
+    roughness: 0.35,
+    metalness: 0.12,
+  }));
+
+  // Lower chassis skirt + front & rear bumpers
+  const lowerHull = new THREE.Mesh(roundedBox(2.12, 0.86, 4.85, 2, 0.16), bodyMat);
+  lowerHull.position.set(0, 0.94, 0.05);
+  lowerHull.castShadow = true;
+  lowerHull.receiveShadow = true;
+  group.add(lowerHull);
+
+  const frontBumper = new THREE.Mesh(roundedBox(2.14, 0.30, 0.28, 1, 0.06), bumperMat);
+  frontBumper.position.set(0, 0.54, 2.44);
+  group.add(frontBumper);
+
+  const rearStep = new THREE.Mesh(roundedBox(2.08, 0.22, 0.34, 1, 0.05), bumperMat);
+  rearStep.position.set(0, 0.50, -2.38);
+  group.add(rearStep);
+
+  // High-roof rear medical box
+  const medicalBox = new THREE.Mesh(
+    new THREE.BoxGeometry(2.14, 1.48, 3.15),
+    [sideLiveryMat, sideLiveryMat, bodyMat, bumperMat, bodyMat, rearLiveryMat]
+  );
+  medicalBox.position.set(0, 1.72, -0.74);
+  medicalBox.castShadow = true;
+  medicalBox.receiveShadow = true;
+  group.add(medicalBox);
+
+  // Roof cap & AC medical ventilation unit
+  const roofCap = new THREE.Mesh(roundedBox(2.02, 0.18, 4.35, 2, 0.08), bodyMat);
+  roofCap.position.set(0, 2.48, -0.18);
+  roofCap.castShadow = true;
+  group.add(roofCap);
+
+  const acUnit = new THREE.Mesh(roundedBox(1.15, 0.16, 0.95, 1, 0.04), bodyMat);
+  acUnit.position.set(0, 2.62, -1.05);
+  group.add(acUnit);
+
+  // Forward cab upper shell & angled windshield (hidden in 1st-person)
+  const cabUpper = new THREE.Mesh(roundedBox(2.04, 1.02, 1.56, 2, 0.16), bodyMat);
+  cabUpper.position.set(0, 1.88, 1.46);
+  cabUpper.castShadow = true;
+  group.add(cabUpper);
+
+  const windshield = new THREE.Mesh(
+    roundedBox(1.84, 0.62, 0.16, 1, 0.05),
+    cachedMat('amb_windshield', () => makeGlassMat('#1c2735', 0))
+  );
+  windshield.position.set(0, 1.88, 2.22);
+  windshield.rotation.x = -0.22;
+  group.add(windshield);
+
+  const sideCabGlass: THREE.Mesh[] = [];
+  for (const sx of [-1.03, 1.03]) {
+    sideCabGlass.push(addRectLight(group, cabinMat, sx, 1.88, 1.48, 0.06, 0.54, 1.06));
+  }
+
+  // Front orange emergency fascia & black radiator grille
+  addRectLight(group, stripeMat, 0, 1.16, 2.46, 1.86, 0.18, 0.08);
+  const grilleMat = cachedMat('amb_grille', () => new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.5, metalness: 0.4 }));
+  addRectLight(group, grilleMat, 0, 0.84, 2.47, 1.24, 0.34, 0.07);
+
+  // Roof blue/white dual strobe lightbar (front + rear amber/blue pods)
+  const barBaseMat = cachedMat('amb_bar_base', () => new THREE.MeshStandardMaterial({ color: 0x202733, roughness: 0.4, metalness: 0.5 }));
+  const barBase = new THREE.Mesh(roundedBox(1.64, 0.10, 0.34, 1, 0.03), barBaseMat);
+  barBase.position.set(0, 2.60, 1.54);
+  group.add(barBase);
+
+  const leftStrobeMat = new THREE.MeshStandardMaterial({
+    color: 0x2f9bff,
+    emissive: 0x1f8fff,
+    emissiveIntensity: 0.45,
+    roughness: 0.18,
+    metalness: 0.1,
+  });
+  const rightStrobeMat = new THREE.MeshStandardMaterial({
+    color: 0x7ad6ff,
+    emissive: 0x3eb8ff,
+    emissiveIntensity: 0.45,
+    roughness: 0.18,
+    metalness: 0.1,
+  });
+  const leftStrobe = new THREE.Mesh(roundedBox(0.68, 0.16, 0.28, 1, 0.04), leftStrobeMat);
+  leftStrobe.position.set(-0.42, 2.68, 1.54);
+  group.add(leftStrobe);
+
+  const rightStrobe = new THREE.Mesh(roundedBox(0.68, 0.16, 0.28, 1, 0.04), rightStrobeMat);
+  rightStrobe.position.set(0.42, 2.68, 1.54);
+  group.add(rightStrobe);
+
+  // Rear roof blue corner strobes (linked visually via shared strobe materials)
+  for (const sx of [-0.82, 0.82]) {
+    const rearPod = new THREE.Mesh(roundedBox(0.24, 0.14, 0.18, 1, 0.04), sx < 0 ? leftStrobeMat : rightStrobeMat);
+    rearPod.position.set(sx, 2.58, -2.18);
+    group.add(rearPod);
+  }
+
+  // Headlights & taillights
+  const headMat = headlightMat();
+  for (const xx of [-0.74, 0.74]) addRectLight(group, headMat, xx, 0.88, 2.46, 0.42, 0.22, 0.12);
+  const taillightMats: THREE.MeshStandardMaterial[] = [];
+  for (const xx of [-0.86, 0.86]) {
+    const tlMat = taillightMat();
+    taillightMats.push(tlMat);
+    addRectLight(group, tlMat, xx, 1.05, -2.34, 0.24, 0.42, 0.10);
+  }
+
+  // 4 heavy-duty commercial van wheels
+  const fl = makeWheel(-0.92, 1.62, 0.46, 0.36);
+  const fr = makeWheel(0.92, 1.62, 0.46, 0.36);
+  const rl = makeWheel(-0.92, -1.52, 0.46, 0.36);
+  const rr = makeWheel(0.92, -1.52, 0.46, 0.36);
+  group.add(fl.group, fr.group, rl.group, rr.group);
+
+  const interior = makeCockpitInterior({
+    seatX: 0.44,
+    seatY: 1.92,
+    seatZ: 1.24,
+    dashY: 1.60,
+    dashZ: 1.88,
+    dashW: 1.86,
+    roofY: 2.34,
+    roofZ: 1.64,
+    pillarTopZ: 1.72,
+    pillarBotZ: 2.12,
+    wheelR: 0.165,
+    wheelTilt: -0.44,
+  });
+  group.add(interior.interiorGroup);
+
+  const wheels = [
+    { group: fl.group, spinner: fl.spinner, isFront: true, lx: -0.92, lz: 1.62 },
+    { group: fr.group, spinner: fr.spinner, isFront: true, lx: 0.92, lz: 1.62 },
+    { group: rl.group, spinner: rl.spinner, isFront: false, lx: -0.92, lz: -1.52 },
+    { group: rr.group, spinner: rr.spinner, isFront: false, lx: 0.92, lz: -1.52 },
+  ];
+
+  return {
+    group,
+    wheels,
+    lightBar: { left: leftStrobe, right: rightStrobe },
+    taillightMats,
+    bodyMat,
+    cabinMat,
+    name: 'ambulance',
+    cockpit: {
+      seatLocal: { x: 0.44, y: 1.92, z: 1.24 },
+      exteriorHide: [cabUpper, windshield, ...sideCabGlass, roofCap, barBase, leftStrobe, rightStrobe],
+      interiorGroup: interior.interiorGroup,
+      steeringWheel: interior.steeringWheel,
+      steerAxis: 'z',
+      speedNeedle: interior.speedNeedle,
+      driverArms: interior.driverArms,
+    },
+    dims: { width: 2.14, length: 4.9, bodyR: 1.82, rearAxleZ: -1.52, noseZ: 2.42 },
+  };
+}
+
 /**
  * The motorcycle — detailed composite street-sport bike with ground-pivoted cornering lean,
  * dual forks, engine fins, twin chrome exhausts, mirrors, flyscreen, 1st-person hands on bars,
@@ -2680,9 +2938,26 @@ export function buildCar(type: CarType): BuiltCar {
     type === 'bus' ? buildBus()
     : type === 'truck' ? buildTruck()
     : type === 'van' ? buildVan()
+    : type === 'ambulance' ? buildAmbulance()
     : type === 'motorcycle' ? buildMotorcycle()
     : type === 'scooter' ? buildScooter()
     : buildSedanLike(type);
+
+  // Decouple chassis from wheels on 4/6-wheel vehicles for 3D spring-damper suspension
+  if (!car.leanGroup) {
+    const wheelSet = new Set<THREE.Object3D>(car.wheels.map((w) => w.group));
+    const chassisGroup = new THREE.Group();
+    const toMove: THREE.Object3D[] = [];
+    for (let i = 0; i < car.group.children.length; i++) {
+      const child = car.group.children[i];
+      if (!wheelSet.has(child)) toMove.push(child);
+    }
+    for (let i = 0; i < toMove.length; i++) {
+      chassisGroup.add(toMove[i]);
+    }
+    car.group.add(chassisGroup);
+    car.chassisGroup = chassisGroup;
+  }
 
   car.group.add(makeBlobShadow(car.dims.width, car.dims.length));
   return car;

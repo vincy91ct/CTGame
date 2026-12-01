@@ -23,6 +23,7 @@ const VEHICLE_THIRD_FRAME: Record<VehicleType, { dist: number; height: number; l
   sedan:      { dist: 7.4,  height: 2.65, lookAheadY: 1.0 },
   taxi:       { dist: 7.4,  height: 2.65, lookAheadY: 1.0 },
   police:     { dist: 7.5,  height: 2.75, lookAheadY: 1.05 },
+  ambulance:  { dist: 9.0,  height: 3.35, lookAheadY: 1.25 },
   van:        { dist: 8.6,  height: 3.10, lookAheadY: 1.2 },
   bus:        { dist: 12.2, height: 4.25, lookAheadY: 1.5 },
   truck:      { dist: 12.0, height: 4.10, lookAheadY: 1.5 },

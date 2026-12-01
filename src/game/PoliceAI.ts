@@ -1,13 +1,454 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
 import type { City } from '../world/City';
-import { mulberry32, clamp, angleDiff } from '../utils';
+import { mulberry32, clamp, angleDiff, damp, lerp } from '../utils';
 import { CONFIG } from '../config';
+import type { NpcShotEvent } from '../people/GangMember';
 
-export interface PoliceTarget { x: number; z: number }
+export interface PoliceTarget {
+  x: number;
+  z: number;
+  y?: number;
+  onFoot?: boolean;
+  speed?: number;
+  alive?: boolean;
+}
+
+export interface PoliceCombatHooks {
+  hasLineOfSight: (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => boolean;
+  onShot: (shot: NpcShotEvent) => void;
+  onDismount?: (count: number) => void;
+}
 
 type Role = 'chaser' | 'flankL' | 'interceptor' | 'flankR';
 type Mode = 'chase' | 'reverse';
+
+// Shared geometry & material cache for articulated Polizia di Stato officers
+const _poGeo = new Map<string, THREE.BufferGeometry>();
+const _poMat = new Map<string, THREE.MeshStandardMaterial>();
+function poGeo(key: string, fn: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = _poGeo.get(key);
+  if (!g) { g = fn(); _poGeo.set(key, g); }
+  return g;
+}
+function poMat(key: string, fn: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  let m = _poMat.get(key);
+  if (!m) { m = fn(); _poMat.set(key, m); }
+  return m;
+}
+
+/** Articulated Polizia di Stato foot officer — dismounts from cruiser, pursues & shoots, stays on ground permanently if killed. */
+export class PoliceOfficer {
+  group = new THREE.Group();
+  x = 0;
+  z = 0;
+  heading = 0;
+  baseGroundY = 0;
+  hp = 2;
+  alive = true;
+  emsClaimed = false;
+  emsAssessed = false;
+  state: 'pursue' | 'reboard' | 'dead' = 'pursue';
+  cruiser: ArcadeCar | null = null;
+
+  private poseSettled = false;
+  private rng: () => number;
+  private speed = 4.6;
+  private bobT = 0;
+  private time = 0;
+  private flinchT = 0;
+  private flinchVX = 0;
+  private flinchVZ = 0;
+  private fireCd = 0.7;
+  private aimBlend = 0;
+  private strafeDir = 1;
+  private strafeT = 0;
+  private deathT = 0;
+  private deathTiltZ = 0;
+  private _pos3 = new THREE.Vector3();
+
+  private pelvisPivot = new THREE.Group();
+  private torsoPivot = new THREE.Group();
+  private headPivot = new THREE.Group();
+  private leftShoulder = new THREE.Group();
+  private leftElbow = new THREE.Group();
+  private rightShoulder = new THREE.Group();
+  private rightElbow = new THREE.Group();
+  private leftHip = new THREE.Group();
+  private leftKnee = new THREE.Group();
+  private rightHip = new THREE.Group();
+  private rightKnee = new THREE.Group();
+  private uniformMat: THREE.MeshStandardMaterial;
+  private bloodPool: THREE.Mesh;
+
+  constructor(x: number, z: number, groundY: number, heading: number, rng: () => number) {
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = groundY;
+    this.heading = heading;
+    this.rng = rng;
+    this.strafeDir = rng() < 0.5 ? 1 : -1;
+    this.fireCd = 0.55 + rng() * 0.45;
+
+    // Polizia di Stato navy uniform (instance mat for hit-flash)
+    this.uniformMat = new THREE.MeshStandardMaterial({ color: 0x1a3052, roughness: 0.72, metalness: 0.08 });
+    const pantsMat = poMat('po_pants', () => new THREE.MeshStandardMaterial({ color: 0x16253d, roughness: 0.8 }));
+    const accentMat = poMat('po_accent', () => new THREE.MeshStandardMaterial({ color: 0x4ca6f5, roughness: 0.55 }));
+    const beltMat = poMat('po_belt', () => new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.45 }));
+    const goldMat = poMat('po_gold', () => new THREE.MeshStandardMaterial({ color: 0xe8be4a, roughness: 0.25, metalness: 0.85 }));
+    const skinMat = poMat('po_skin', () => new THREE.MeshStandardMaterial({ color: 0xdfad84, roughness: 0.56 }));
+    const bootMat = poMat('po_boot', () => new THREE.MeshStandardMaterial({ color: 0x171a20, roughness: 0.65 }));
+    const gunMat = poMat('po_gun', () => new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.35, metalness: 0.78 }));
+
+    const rig = new THREE.Group();
+    rig.scale.set(0.74, 0.74, 0.74);
+    this.group.add(rig);
+
+    this.pelvisPivot.position.set(0, 1.0, 0);
+    rig.add(this.pelvisPivot);
+
+    const pelvis = new THREE.Mesh(poGeo('po_pelvis', () => new RoundedBoxGeometry(0.52, 0.2, 0.32, 2, 0.08)), pantsMat);
+    pelvis.castShadow = true;
+    this.pelvisPivot.add(pelvis);
+
+    const belt = new THREE.Mesh(poGeo('po_belt', () => new RoundedBoxGeometry(0.55, 0.075, 0.35, 1, 0.025)), beltMat);
+    belt.position.y = 0.08;
+    this.pelvisPivot.add(belt);
+
+    this.torsoPivot.position.set(0, 0.1, 0);
+    this.pelvisPivot.add(this.torsoPivot);
+
+    const torso = new THREE.Mesh(poGeo('po_torso', () => new RoundedBoxGeometry(0.58, 0.58, 0.34, 2, 0.1)), this.uniformMat);
+    torso.position.y = 0.3;
+    torso.castShadow = true;
+    this.torsoPivot.add(torso);
+
+    // Sky-blue Polizia di Stato chest & shoulder tabs + gold badge
+    const chestBand = new THREE.Mesh(poGeo('po_band', () => new RoundedBoxGeometry(0.60, 0.075, 0.36, 1, 0.02)), accentMat);
+    chestBand.position.y = 0.44;
+    this.torsoPivot.add(chestBand);
+
+    const badge = new THREE.Mesh(poGeo('po_badge', () => new THREE.CylinderGeometry(0.045, 0.045, 0.02, 8).rotateX(Math.PI / 2)), goldMat);
+    badge.position.set(0.14, 0.44, 0.18);
+    this.torsoPivot.add(badge);
+
+    // Head + Polizia peaked cap
+    this.headPivot.position.set(0, 0.7, 0.02);
+    this.torsoPivot.add(this.headPivot);
+
+    const head = new THREE.Mesh(poGeo('po_head', () => new THREE.SphereGeometry(0.22, 12, 10)), skinMat);
+    head.position.y = 0.12;
+    head.castShadow = true;
+    this.headPivot.add(head);
+
+    const capCrown = new THREE.Mesh(poGeo('po_cap', () => new THREE.CylinderGeometry(0.24, 0.20, 0.12, 12)), this.uniformMat);
+    capCrown.position.set(0, 0.27, -0.01);
+    this.headPivot.add(capCrown);
+
+    const capVisor = new THREE.Mesh(poGeo('po_visor', () => new RoundedBoxGeometry(0.26, 0.03, 0.18, 1, 0.01)), bootMat);
+    capVisor.position.set(0, 0.21, 0.18);
+    capVisor.rotation.x = 0.14;
+    this.headPivot.add(capVisor);
+
+    const capEmblem = new THREE.Mesh(poGeo('po_emblem', () => new THREE.BoxGeometry(0.07, 0.06, 0.03)), goldMat);
+    capEmblem.position.set(0, 0.27, 0.20);
+    this.headPivot.add(capEmblem);
+
+    // Arms + service handgun
+    const upperArmGeo = poGeo('po_uarm', () => new THREE.CapsuleGeometry(0.085, 0.22, 4, 8));
+    const foreArmGeo = poGeo('po_farm', () => new THREE.CapsuleGeometry(0.072, 0.20, 4, 8));
+    const handGeo = poGeo('po_hand', () => new THREE.SphereGeometry(0.072, 8, 6));
+    const buildArm = (shoulder: THREE.Group, elbow: THREE.Group, side: 1 | -1) => {
+      shoulder.position.set(side * 0.35, 0.52, 0);
+      this.torsoPivot.add(shoulder);
+      const u = new THREE.Mesh(upperArmGeo, this.uniformMat);
+      u.position.y = -0.15;
+      u.castShadow = true;
+      shoulder.add(u);
+      elbow.position.set(0, -0.30, 0);
+      shoulder.add(elbow);
+      const f = new THREE.Mesh(foreArmGeo, this.uniformMat);
+      f.position.y = -0.14;
+      f.castShadow = true;
+      elbow.add(f);
+      const h = new THREE.Mesh(handGeo, skinMat);
+      h.position.y = -0.28;
+      elbow.add(h);
+    };
+    buildArm(this.leftShoulder, this.leftElbow, 1);
+    buildArm(this.rightShoulder, this.rightElbow, -1);
+
+    const pistol = new THREE.Group();
+    pistol.position.set(0, -0.32, 0.07);
+    const slide = new THREE.Mesh(poGeo('po_slide', () => new RoundedBoxGeometry(0.055, 0.08, 0.28, 1, 0.012)), gunMat);
+    slide.position.set(0, 0.025, 0.08);
+    const grip = new THREE.Mesh(poGeo('po_grip', () => new RoundedBoxGeometry(0.048, 0.13, 0.07, 1, 0.01)), bootMat);
+    grip.position.set(0, -0.04, -0.02);
+    grip.rotation.x = 0.25;
+    pistol.add(slide, grip);
+    this.rightElbow.add(pistol);
+
+    // Legs
+    const thighGeo = poGeo('po_thigh', () => new THREE.CapsuleGeometry(0.11, 0.28, 4, 8));
+    const calfGeo = poGeo('po_calf', () => new THREE.CylinderGeometry(0.092, 0.076, 0.34, 8));
+    const bootGeo = poGeo('po_bootg', () => new RoundedBoxGeometry(0.14, 0.1, 0.26, 1, 0.03));
+    const buildLeg = (hip: THREE.Group, knee: THREE.Group, side: 1 | -1) => {
+      hip.position.set(side * 0.15, -0.06, 0);
+      this.pelvisPivot.add(hip);
+      const th = new THREE.Mesh(thighGeo, pantsMat);
+      th.position.y = -0.2;
+      th.castShadow = true;
+      hip.add(th);
+      knee.position.set(0, -0.42, 0);
+      hip.add(knee);
+      const cf = new THREE.Mesh(calfGeo, pantsMat);
+      cf.position.y = -0.19;
+      cf.castShadow = true;
+      knee.add(cf);
+      const bt = new THREE.Mesh(bootGeo, bootMat);
+      bt.position.set(0, -0.40, 0.035);
+      knee.add(bt);
+    };
+    buildLeg(this.leftHip, this.leftKnee, 1);
+    buildLeg(this.rightHip, this.rightKnee, -1);
+
+    // Crimson decal revealed on permanent death
+    const bloodMat = new THREE.MeshBasicMaterial({ color: 0x6f1116, transparent: true, opacity: 0.72, depthWrite: false });
+    this.bloodPool = new THREE.Mesh(poGeo('po_blood', () => new THREE.CircleGeometry(0.65, 14).rotateX(-Math.PI / 2)), bloodMat);
+    this.bloodPool.position.set(0, 0.035, 0.40);
+    this.bloodPool.visible = false;
+    this.group.add(this.bloodPool);
+
+    this.group.rotation.order = 'YXZ';
+    this.group.position.set(x, groundY, z);
+    this.group.rotation.y = heading;
+  }
+
+  get pos3() {
+    this._pos3.set(this.x, this.baseGroundY, this.z);
+    return this._pos3;
+  }
+
+  get isDead(): boolean { return !this.alive; }
+  get isInjured(): boolean { return false; }
+
+  get needsMedicalAttention(): boolean {
+    return !this.alive && !this.emsAssessed;
+  }
+
+  hit(vx: number, vz: number, dmg = 1): 'flinch' | 'dead' {
+    if (!this.alive) return 'dead';
+    this.hp -= dmg;
+    this.flinchT = 0.28;
+    this.flinchVX = vx * 0.55;
+    this.flinchVZ = vz * 0.55;
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.state = 'dead';
+      this.poseSettled = false;
+      this.emsAssessed = false;
+      this.deathT = 0;
+      this.deathTiltZ = (this.rng() - 0.5) * 0.55;
+      this.uniformMat.emissiveIntensity = 0;
+      this.uniformMat.color.setHex(0x162235);
+      this.bloodPool.visible = true;
+      return 'dead';
+    }
+    this.uniformMat.emissive.setHex(0xffffff);
+    this.uniformMat.emissiveIntensity = 0.8;
+    return 'flinch';
+  }
+
+  killByImpact(vx: number, vz: number): boolean {
+    if (!this.alive) return false;
+    this.hp = 0;
+    return this.hit(vx, vz, 2) === 'dead';
+  }
+
+  update(
+    dt: number,
+    target: PoliceTarget,
+    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    getGroundY: (x: number, z: number) => number,
+    hooks?: PoliceCombatHooks,
+  ): boolean {
+    this.time += dt;
+    this.baseGroundY = getGroundY(this.x, this.z);
+
+    if (!this.alive) {
+      if (this.poseSettled) return false;
+      this.deathT = Math.min(1, this.deathT + dt * 3.5);
+      const ease = 1 - Math.pow(1 - this.deathT, 3);
+      this.x += this.flinchVX * dt;
+      this.z += this.flinchVZ * dt;
+      this.flinchVX *= Math.exp(-4.5 * dt);
+      this.flinchVZ *= Math.exp(-4.5 * dt);
+      this.group.rotation.x = lerp(0, 1.46, ease);
+      this.group.rotation.z = lerp(0, this.deathTiltZ, ease);
+      this.group.position.set(this.x, this.baseGroundY + lerp(0, 0.25, ease), this.z);
+      this.bloodPool.rotation.x = -this.group.rotation.x;
+      const lk = damp(10, dt);
+      this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.65, lk);
+      this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.58, lk);
+      this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, -0.45, lk);
+      this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, -0.35, lk);
+      if (this.deathT >= 1 && Math.hypot(this.flinchVX, this.flinchVZ) < 0.08) {
+        this.poseSettled = true;
+      }
+      return false;
+    }
+
+    if (this.flinchT > 0) {
+      this.flinchT = Math.max(0, this.flinchT - dt);
+      this.x += this.flinchVX * dt;
+      this.z += this.flinchVZ * dt;
+      this.flinchVX *= Math.exp(-5 * dt);
+      this.flinchVZ *= Math.exp(-5 * dt);
+    }
+    if (this.uniformMat.emissiveIntensity > 0) {
+      this.uniformMat.emissiveIntensity = Math.max(0, this.uniformMat.emissiveIntensity - dt * 3.5);
+    }
+
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    const pdx = target.x - this.x;
+    const pdz = target.z - this.z;
+    const pDist = Math.hypot(pdx, pdz);
+
+    // Reboard cruiser if suspect escaped far away in a vehicle and cruiser is healthy
+    if (this.state === 'reboard' && this.cruiser && !this.cruiser.exploded && !this.cruiser.onFire) {
+      const cdx = this.cruiser.x - this.x;
+      const cdz = this.cruiser.z - this.z;
+      const cd = Math.hypot(cdx, cdz);
+      if (cd < 3.0) {
+        return true; // signal reboarded!
+      }
+      const h = Math.atan2(cdx, cdz);
+      this.heading += angleDiff(h, this.heading) * damp(9, dt);
+      const step = this.speed * 1.1 * dt;
+      const nx = this.x + (cdx / (cd || 1)) * step;
+      const nz = this.z + (cdz / (cd || 1)) * step;
+      if (!this.collidesWall(nx, nz, colliders)) {
+        this.x = nx; this.z = nz;
+      }
+      this.bobT += dt * 11;
+      this.aimBlend = lerp(this.aimBlend, 0, damp(8, dt));
+      this.applyPose(dt, true);
+      return false;
+    }
+
+    if (this.cruiser && !this.cruiser.exploded && !this.cruiser.onFire && pDist > CONFIG.police.reboardDist && !target.onFoot) {
+      this.state = 'reboard';
+      return false;
+    }
+
+    // Pursue & engage suspect on foot
+    const ty = target.y ?? getGroundY(target.x, target.z);
+    const hasLos = target.alive !== false && pDist < CONFIG.police.officerRange + 12 &&
+      (!hooks || hooks.hasLineOfSight(this.x, this.baseGroundY + 1.35, this.z, target.x, ty + 1.15, target.z));
+
+    const aimHeading = Math.atan2(pdx, pdz);
+    this.heading += angleDiff(aimHeading, this.heading) * damp(9, dt);
+    this.aimBlend = lerp(this.aimBlend, hasLos && pDist < CONFIG.police.officerRange ? 1 : 0.25, damp(10, dt));
+
+    this.strafeT -= dt;
+    if (this.strafeT <= 0) {
+      this.strafeT = 1.4 + this.rng() * 1.6;
+      this.strafeDir = -this.strafeDir;
+    }
+
+    let mx = 0, mz = 0;
+    const dSafe = pDist || 1;
+    if (!hasLos || pDist > 16) {
+      mx = pdx / dSafe;
+      mz = pdz / dSafe;
+    } else if (pDist < 8) {
+      mx = (-pdx / dSafe) * 0.7 + (-pdz / dSafe) * this.strafeDir * 0.6;
+      mz = (-pdz / dSafe) * 0.7 + (pdx / dSafe) * this.strafeDir * 0.6;
+    } else {
+      mx = (-pdz / dSafe) * this.strafeDir * 0.55;
+      mz = (pdx / dSafe) * this.strafeDir * 0.55;
+    }
+
+    const mLen = Math.hypot(mx, mz);
+    let moving = false;
+    if (mLen > 0.1) {
+      const spd = hasLos && pDist <= 16 ? this.speed * 0.62 : this.speed;
+      const nx = this.x + (mx / mLen) * spd * dt;
+      const nz = this.z + (mz / mLen) * spd * dt;
+      if (!this.collidesWall(nx, nz, colliders)) {
+        this.x = nx;
+        this.z = nz;
+        moving = true;
+        this.bobT += dt * (5.2 + spd * 1.4);
+      } else {
+        this.strafeDir = -this.strafeDir;
+      }
+    }
+
+    if (hooks && target.alive !== false && hasLos && pDist <= CONFIG.police.officerRange && this.fireCd <= 0 && Math.abs(angleDiff(aimHeading, this.heading)) < 0.35) {
+      this.fireCd = CONFIG.police.officerFireCd * (0.85 + this.rng() * 0.42);
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      const fromX = this.x + fx * 0.55;
+      const fromY = this.baseGroundY + 1.32;
+      const fromZ = this.z + fz * 0.55;
+      const spread = 0.058 + (pDist / CONFIG.police.officerRange) * 0.055;
+      const dy = (ty + 1.05) - fromY;
+      const bl = Math.hypot(pdx, dy, pdz) || 1;
+      const dx = pdx / bl + (this.rng() - 0.5) * spread;
+      const dyy = dy / bl + (this.rng() - 0.5) * spread * 0.4;
+      const dz = pdz / bl + (this.rng() - 0.5) * spread;
+      const dl = Math.hypot(dx, dyy, dz) || 1;
+      hooks.onShot({
+        fromX, fromY, fromZ,
+        dirX: dx / dl, dirY: dyy / dl, dirZ: dz / dl,
+        damage: CONFIG.police.officerDamage,
+        source: 'police',
+      });
+    }
+
+    this.applyPose(dt, moving);
+    return false;
+  }
+
+  private collidesWall(x: number, z: number, colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>): boolean {
+    const r = 0.5;
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+    }
+    return false;
+  }
+
+  private applyPose(dt: number, moving: boolean) {
+    const k = damp(11, dt);
+    const active = moving ? 1 : 0;
+    const s = Math.sin(this.bobT);
+    const c = Math.cos(this.bobT);
+    const flinch = clamp(this.flinchT / 0.28, 0, 1);
+
+    this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.0 + Math.abs(s) * 0.04 * active, k);
+    this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * 0.52 * active, k);
+    this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * 0.52 * active, k);
+    this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, (Math.max(0, c) * 0.65 + 0.05) * active, k);
+    this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, (Math.max(0, -c) * 0.65 + 0.05) * active, k);
+
+    this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, 0.05 * active - flinch * 0.35, k);
+    this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, lerp(s * 0.14 * active, -0.16, this.aimBlend), k);
+
+    const aimR = -1.48;
+    const aimL = -1.24;
+    this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, lerp(s * 0.45 * active, aimL, this.aimBlend), k);
+    this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, lerp(-s * 0.45 * active, aimR, this.aimBlend), k);
+    this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, lerp(0.12, -0.22, this.aimBlend), k);
+    this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, lerp(-0.12, 0.05, this.aimBlend), k);
+    this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, lerp(-0.25, -0.45, this.aimBlend), k);
+    this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, lerp(-0.25, -0.08, this.aimBlend), k);
+
+    this.group.position.set(this.x, this.baseGroundY, this.z);
+    this.group.rotation.y = this.heading;
+  }
+}
 
 const ROLES: Role[] = ['chaser', 'flankL', 'interceptor', 'flankR'];
 
@@ -49,23 +490,19 @@ interface PoliceSlot {
   freeT: number;
   farT: number;
   retreatT: number;
+  officers: PoliceOfficer[];
+  dismountCd: number;
 }
 
 /**
- * Police squad — a pre-warmed pool of cruiser cars (and siren PointLights)
- * activated when the wanted level rises, avoiding runtime shader recompiles.
- *
- * Comportamento:
- *  - ogni volante ha un ruolo (inseguitore, fiancheggiatori, interceptor)
- *  - mira alla posizione predetta del giocatore, non a quella attuale
- *  - si respinge dalle altre volanti per non ammassarsi
- *  - "baffi" (feeler) per non uscire di strada inseguendo
- *  - frena/derapa in curva, esce dalle situazioni di stallo con la retromarcia
- *  - dopo lo speronamento si defila un attimo invece di restare incollata
- *  - le volanti troppo lontane vengono riportate nella zona d'azione
+ * Police squad — pre-warmed cruisers + coordinated dismounted Polizia di Stato officers.
  */
 export class PoliceAI {
   active: ArcadeCar[] = [];
+  /** Currently active foot officers engaging the player */
+  officers: PoliceOfficer[] = [];
+  /** Permanently fallen officers remaining on the ground */
+  fallenOfficers: PoliceOfficer[] = [];
   private slots: PoliceSlot[] = [];
   private slotByCar = new Map<ArcadeCar, PoliceSlot>();
   private scene: THREE.Scene | null = null;
@@ -106,6 +543,7 @@ export class PoliceAI {
         car, light, stuckT: 0, ramCd: 0,
         role: 'chaser', mode: 'chase', modeT: 0,
         unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
+        officers: [], dismountCd: 0,
       };
       this.slots.push(slot);
       this.slotByCar.set(car, slot);
@@ -294,7 +732,8 @@ export class PoliceAI {
     dt: number,
     target: PoliceTarget,
     info: { onRoad: (x: number, z: number) => boolean; colliders: any[]; bounds: any },
-    getGroundY?: (x: number, z: number) => number
+    getGroundY?: (x: number, z: number) => number,
+    hooks?: PoliceCombatHooks,
   ) {
     if (!this.scene) return;
 
@@ -421,8 +860,35 @@ export class PoliceAI {
         if (slot.retreatT > 0) throttle = Math.min(throttle, 0.7);
       }
 
+      slot.dismountCd = Math.max(0, slot.dismountCd - dt);
+
+      // Prune dead officers from slot (fallen bodies stay permanently in fallenOfficers!)
+      for (let oi = slot.officers.length - 1; oi >= 0; oi--) {
+        if (!slot.officers[oi].alive) {
+          slot.officers.splice(oi, 1);
+        }
+      }
+
+      // Balanced dismount logic: bail out immediately on fire, or dismount 1-2 officers when close/boxed-in
+      const canSpawnMore = this.officers.length < CONFIG.police.maxOfficers;
+      const shouldBailFire = car.onFire && slot.officers.length === 0 && canSpawnMore;
+      const nearFootTarget = (target.onFoot || (target.speed ?? 0) < 6.5) && dist < CONFIG.police.dismountDist && speed < 14;
+      const blockedNear = slot.stuckT > 1.25 && dist < 34;
+      if ((shouldBailFire || (slot.officers.length === 0 && slot.dismountCd <= 0 && canSpawnMore && (nearFootTarget || blockedNear)))) {
+        const spawned = this.dismountFromCruiser(slot, target, getGroundY);
+        if (spawned > 0) hooks?.onDismount?.(spawned);
+        slot.dismountCd = 6.0;
+      }
+
+      // If this cruiser has dismounted officers actively fighting on foot, hold tactical cover position
+      if (slot.officers.length > 0 || car.onFire) {
+        const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
+        car.update(dt, { throttle: speed > 1.2 ? -1 : 0, steer: 0, handbrake: true }, info, groundY, getGroundY);
+        continue;
+      }
+
       const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
-      car.update(dt, { throttle, steer, handbrake }, info, groundY);
+      car.update(dt, { throttle, steer, handbrake }, info, groundY, getGroundY);
 
       // --- speronamento ---
       const relSp = Math.hypot(car.vx, car.vz);
@@ -434,6 +900,81 @@ export class PoliceAI {
         car.vx = -car.forwardX * push * 0.35;
         car.vz = -car.forwardZ * push * 0.35;
       }
+    }
+
+    // Update all dismounted active police officers & settled fallen bodies
+    this.updateOfficers(dt, target, info.colliders, getGroundY ?? ((x, z) => this.city.getGroundHeight(x, z)), hooks);
+  }
+
+  /** Dismount 1–2 armed officers from left/right doors of a cruiser */
+  private dismountFromCruiser(
+    slot: PoliceSlot,
+    target: PoliceTarget,
+    getGroundY?: (x: number, z: number) => number,
+  ): number {
+    if (!this.scene) return 0;
+    const car = slot.car;
+    const slotsLeft = CONFIG.police.maxOfficers - this.officers.length;
+    const count = Math.min(slotsLeft, this.targetCount >= 2 ? 2 : 1);
+    if (count <= 0) return 0;
+
+    const sx = car.sideX, sz = car.sideZ;
+    for (let k = 0; k < count; k++) {
+      const side = k === 0 ? 1 : -1;
+      const ox = clamp(car.x + sx * side * 2.25, this.city.bounds.xMin + 6, this.city.bounds.xMax - 6);
+      const oz = clamp(car.z + sz * side * 2.25, this.city.bounds.zMin + 6, this.city.bounds.zMax - 6);
+      const gy = getGroundY ? getGroundY(ox, oz) : this.city.getGroundHeight(ox, oz);
+      const heading = Math.atan2(target.x - ox, target.z - oz);
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng);
+      officer.cruiser = car;
+      this.scene.add(officer.group);
+      this.officers.push(officer);
+      slot.officers.push(officer);
+    }
+    return count;
+  }
+
+  private updateOfficers(
+    dt: number,
+    target: PoliceTarget,
+    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    getGroundY: (x: number, z: number) => number,
+    hooks?: PoliceCombatHooks,
+  ) {
+    for (let i = this.officers.length - 1; i >= 0; i--) {
+      const off = this.officers[i];
+      if (!off.alive) {
+        this.officers.splice(i, 1);
+        this.fallenOfficers.push(off);
+        continue;
+      }
+      // If wanted level cleared, officers reboard/leave quietly
+      if (this.targetCount === 0) {
+        if (off.cruiser && !off.cruiser.exploded) {
+          off.state = 'reboard';
+        } else {
+          if (this.scene) this.scene.remove(off.group);
+          this.officers.splice(i, 1);
+          continue;
+        }
+      }
+      const reboarded = off.update(dt, target, colliders, getGroundY, hooks);
+      if (reboarded) {
+        if (this.scene) this.scene.remove(off.group);
+        if (off.cruiser) {
+          const sl = this.slotByCar.get(off.cruiser);
+          if (sl) {
+            const idx = sl.officers.indexOf(off);
+            if (idx >= 0) sl.officers.splice(idx, 1);
+          }
+        }
+        this.officers.splice(i, 1);
+      }
+    }
+
+    // Settle death collapse animation for permanently fallen officers
+    for (let i = 0; i < this.fallenOfficers.length; i++) {
+      this.fallenOfficers[i].update(dt, target, colliders, getGroundY);
     }
   }
 

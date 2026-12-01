@@ -173,14 +173,41 @@ function cachedGeo<T extends THREE.BufferGeometry>(key: string, create: () => T)
 // GANG MEMBER CLASS
 // ============================================================================
 
-/** A gang member — patrols inside a territory, flinches when hit, slumps when killed. */
+export interface NpcShotEvent {
+  fromX: number;
+  fromY: number;
+  fromZ: number;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  damage: number;
+  source: 'gang' | 'police';
+}
+
+export interface GangCombatContext {
+  playerX: number;
+  playerY: number;
+  playerZ: number;
+  playerAlive: boolean;
+  hasLineOfSight: (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => boolean;
+  colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  onShot: (shot: NpcShotEvent) => void;
+  onAlertSquad?: (groupId: number, tx: number, tz: number) => void;
+}
+
+/** A gang member — spawns dynamically across Catania, engages with balanced gunfire when approached/provoked, and stays permanently on the ground when killed. */
 export class GangMember {
   group = new THREE.Group();
   x = 0; z = 0; heading = 0;
   gang: GangId;
-  hp = CONFIG.gangs.hpPerMember;
+  groupId: number;
+  hp: number = CONFIG.gangs.hpPerMember;
   dead = false;
   alive = true;
+  combatState: 'patrol' | 'alert' | 'combat' | 'dead' = 'patrol';
+  emsClaimed = false;
+  emsAssessed = false;
+  private poseSettled = false;
 
   private homeX: number; private homeZ: number;
   private rng: () => number;
@@ -189,8 +216,6 @@ export class GangMember {
   private patrolT = 0;
   private flinchT = 0;
   private flinchVX = 0; private flinchVZ = 0;
-  private corpseTimer = 0;
-  private respawnT = 0;
   private bobT = 0;
   private time = 0;
   private deathT = 0;
@@ -200,7 +225,18 @@ export class GangMember {
   private baseGroundY = 0;
   private _pos3 = new THREE.Vector3();
 
-  // Materials (unici per istanza così la dissolvenza alla morte non impatta gli altri membri)
+  // Balanced ranged combat state
+  private alertT = 0;
+  private fireCd = 0;
+  private aimBlend = 0;
+  private strafeDir = 1;
+  private strafeT = 0;
+  private loseSightT = 0;
+  private lastKnownX = 0;
+  private lastKnownZ = 0;
+  private bloodPool!: THREE.Mesh;
+
+  // Materials (unici per istanza)
   private bodyMat: THREE.MeshStandardMaterial;
   private bandanaMat: THREE.MeshStandardMaterial;
   private headMat: THREE.MeshStandardMaterial;
@@ -223,16 +259,19 @@ export class GangMember {
   private rightKnee = new THREE.Group();
   private eyelids: THREE.Mesh[] = [];
 
-  constructor(gang: GangId, homeX: number, homeZ: number, rng: () => number, initialGroundY = 0) {
+  constructor(gang: GangId, homeX: number, homeZ: number, rng: () => number, initialGroundY = 0, groupId = 0) {
     this.baseGroundY = initialGroundY;
     this.gang = gang;
+    this.groupId = groupId;
     this.homeX = homeX; this.homeZ = homeZ;
     this.rng = rng;
-    this.x = homeX + (rng() - 0.5) * 10;
-    this.z = homeZ + (rng() - 0.5) * 10;
+    this.x = homeX + (rng() - 0.5) * 6;
+    this.z = homeZ + (rng() - 0.5) * 6;
     this.target = { x: this.x, z: this.z };
-    this.speed = 1.45 + rng() * 0.7;
+    this.speed = 1.55 + rng() * 0.65;
     this.blinkTimer = 1.5 + rng() * 3.5;
+    this.strafeDir = rng() < 0.5 ? 1 : -1;
+    this.fireCd = 0.6 + rng() * 0.6;
 
     this.baseBodyColor = new THREE.Color(CONFIG.gangs.colors[gang]);
     this.baseBandanaColor = this.baseBodyColor.clone().multiplyScalar(0.72);
@@ -582,6 +621,33 @@ export class GangMember {
     buildLeg(this.leftHip, this.leftKnee, 1);
     buildLeg(this.rightHip, this.rightKnee, -1);
 
+    // Compact street handgun held in right hand
+    const gunMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.35, metalness: 0.75 }));
+    const pistol = new THREE.Group();
+    pistol.position.set(0, -0.34, 0.08);
+    const slide = new THREE.Mesh(cachedGeo('gm_gun_slide', () => new RoundedBoxGeometry(0.06, 0.085, 0.30, 1, 0.015)), gunMat);
+    slide.position.set(0, 0.03, 0.08);
+    const grip = new THREE.Mesh(cachedGeo('gm_gun_grip', () => new RoundedBoxGeometry(0.052, 0.14, 0.075, 1, 0.012)), leatherMat);
+    grip.position.set(0, -0.04, -0.02);
+    grip.rotation.x = 0.25;
+    pistol.add(slide, grip);
+    this.rightElbow.add(pistol);
+
+    // Subtle dark crimson decal revealed upon death
+    const bloodMat = new THREE.MeshBasicMaterial({
+      color: 0x6f1116,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.bloodPool = new THREE.Mesh(
+      cachedGeo('gm_blood_geo', () => new THREE.CircleGeometry(0.68, 14).rotateX(-Math.PI / 2)),
+      bloodMat
+    );
+    this.bloodPool.position.set(0, 0.035, 0.42);
+    this.bloodPool.visible = false;
+    this.group.add(this.bloodPool);
+
     this.group.rotation.order = 'YXZ';
     this.group.position.set(this.x, initialGroundY, this.z);
   }
@@ -603,43 +669,86 @@ export class GangMember {
   /** hit test position (slightly above ground) */
   get hitY() { return this.baseGroundY + 0.9; }
 
-  hit(vx: number, vz: number): 'flinch' | 'dead' {
+  get isDead(): boolean { return !this.alive; }
+  get isInjured(): boolean { return false; }
+
+  get needsMedicalAttention(): boolean {
+    return !this.alive && !this.emsAssessed;
+  }
+
+  /** Alert this gang member to engage a threat (e.g., nearby gunshot or squadmate hit) */
+  alertTo(tx: number, tz: number) {
+    if (!this.alive) return;
+    this.lastKnownX = tx;
+    this.lastKnownZ = tz;
+    this.loseSightT = 0;
+    if (this.combatState === 'patrol') {
+      this.combatState = 'alert';
+      this.alertT = 0.48 + this.rng() * 0.25;
+    }
+  }
+
+  /** Immediate lethal impact (high-speed vehicle or explosion) */
+  killByImpact(vx: number, vz: number): boolean {
+    if (!this.alive) return false;
+    this.hp = 0;
+    return this.hit(vx, vz) === 'dead';
+  }
+
+  hit(vx: number, vz: number, onAlertSquad?: (groupId: number, tx: number, tz: number) => void, attackerX?: number, attackerZ?: number): 'flinch' | 'dead' {
     if (!this.alive) return 'dead';
     this.hp -= 1;
-    this.flinchT = 0.35;
+    this.flinchT = 0.32;
     this.flinchVX = vx * 0.55; this.flinchVZ = vz * 0.55;
+    if (onAlertSquad && attackerX !== undefined && attackerZ !== undefined) {
+      onAlertSquad(this.groupId, attackerX, attackerZ);
+    }
     if (this.hp <= 0) {
       this.alive = false;
       this.dead = true;
+      this.combatState = 'dead';
+      this.poseSettled = false;
+      this.emsAssessed = false;
       this.deathT = 0;
       this.deathTiltZ = (this.rng() - 0.5) * 0.55;
-      this.corpseTimer = CONFIG.gangs.corpseTime;
-      this.respawnT = CONFIG.gangs.respawnDelay;
       this.bodyMat.emissiveIntensity = 0;
       this.bodyMat.color.setHex(0x3a3f46);
       this.bandanaMat.color.setHex(0x2a2e36);
       this.headMat.color.copy(this.baseSkinColor).multiplyScalar(0.7);
+      this.bloodPool.visible = true;
       return 'dead';
     }
-    // flinch: flash the body hot
+    // Surviving a hit immediately provokes combat!
+    this.combatState = 'combat';
+    this.loseSightT = 0;
+    if (attackerX !== undefined && attackerZ !== undefined) {
+      this.lastKnownX = attackerX;
+      this.lastKnownZ = attackerZ;
+    }
     this.bodyMat.emissive.setHex(0xffffff);
     this.bodyMat.emissiveIntensity = 0.85;
     return 'flinch';
   }
 
-  update(dt: number, groundY = this.baseGroundY) {
+  update(dt: number, groundY = this.baseGroundY, ctx?: GangCombatContext) {
     this.baseGroundY = groundY;
     this.time += dt;
 
     if (!this.alive) {
-      // Crollo fluido a terra
+      // Permanent grounded body: animate collapse once, then sleep at 0 CPU cost
+      if (this.poseSettled) return;
       this.deathT = Math.min(1, this.deathT + dt * 3.4);
       const ease = 1 - Math.pow(1 - this.deathT, 3);
-      this.group.rotation.x = lerp(0, 1.44, ease);
-      this.group.rotation.z = lerp(0, this.deathTiltZ, ease);
-      this.group.position.set(this.x, this.baseGroundY + lerp(0, 0.28, ease), this.z);
+      this.x += this.flinchVX * dt;
+      this.z += this.flinchVZ * dt;
+      this.flinchVX *= Math.exp(-4.5 * dt);
+      this.flinchVZ *= Math.exp(-4.5 * dt);
 
-      // Rilassamento arti durante la caduta
+      this.group.rotation.x = lerp(0, 1.46, ease);
+      this.group.rotation.z = lerp(0, this.deathTiltZ, ease);
+      this.group.position.set(this.x, this.baseGroundY + lerp(0, 0.25, ease), this.z);
+      this.bloodPool.rotation.x = -this.group.rotation.x;
+
       const limpK = damp(10, dt);
       this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, 0.18, limpK);
       this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, -0.14, limpK);
@@ -649,20 +758,12 @@ export class GangMember {
       this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.65, limpK);
       this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, -0.35, limpK);
       this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.58, limpK);
+      this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, -0.25, limpK);
       for (const lid of this.eyelids) lid.scale.y = 0.96;
 
-      // corpse: fade out, then respawn
-      this.respawnT -= dt;
-      this.corpseTimer -= dt;
-      const fadeAt = CONFIG.gangs.corpseTime - 1.1;
-      if (this.corpseTimer < fadeAt) {
-        const t = Math.max(0, this.corpseTimer / fadeAt);
-        for (const m of this.fadeMats) {
-          m.transparent = true;
-          m.opacity = t;
-        }
+      if (this.deathT >= 1 && Math.hypot(this.flinchVX, this.flinchVZ) < 0.08) {
+        this.poseSettled = true;
       }
-      if (this.respawnT <= 0) this.respawn();
       return;
     }
 
@@ -680,7 +781,125 @@ export class GangMember {
       this.bodyMat.emissiveIntensity = Math.max(0, this.bodyMat.emissiveIntensity - dt * 3.2);
     }
 
-    // keep inside territory
+    this.fireCd = Math.max(0, this.fireCd - dt);
+
+    // ---- Balanced Proximity & Ranged Combat AI ----
+    if (ctx && ctx.playerAlive) {
+      const pdx = ctx.playerX - this.x;
+      const pdz = ctx.playerZ - this.z;
+      const pDist = Math.hypot(pdx, pdz);
+
+      if (this.combatState === 'patrol') {
+        if (pDist < CONFIG.gangs.aggroRange && ctx.hasLineOfSight(this.x, groundY + 1.35, this.z, ctx.playerX, ctx.playerY + 1.2, ctx.playerZ)) {
+          this.combatState = 'alert';
+          this.alertT = 0.55 + this.rng() * 0.25;
+          this.lastKnownX = ctx.playerX;
+          this.lastKnownZ = ctx.playerZ;
+          ctx.onAlertSquad?.(this.groupId, ctx.playerX, ctx.playerZ);
+        }
+      } else if (this.combatState === 'alert') {
+        // Brief readable telegraph: turn to face player and raise weapon before firing
+        const targetHeading = Math.atan2(pdx, pdz);
+        this.heading += angleDiff(targetHeading, this.heading) * damp(9, dt);
+        this.isMoving = false;
+        this.aimBlend = lerp(this.aimBlend, 1, damp(9, dt));
+        this.alertT -= dt;
+        if (this.alertT <= 0) {
+          this.combatState = 'combat';
+          this.fireCd = 0.35 + this.rng() * 0.45;
+        }
+        this.applyPose(dt);
+        return;
+      } else if (this.combatState === 'combat') {
+        const hasLos = pDist < CONFIG.gangs.fireRange + 14 && ctx.hasLineOfSight(this.x, groundY + 1.35, this.z, ctx.playerX, ctx.playerY + 1.15, ctx.playerZ);
+        if (hasLos) {
+          this.loseSightT = 0;
+          this.lastKnownX = ctx.playerX;
+          this.lastKnownZ = ctx.playerZ;
+        } else {
+          this.loseSightT += dt;
+        }
+
+        if (pDist > 52 || this.loseSightT > 7.5) {
+          this.combatState = 'patrol';
+          this.loseSightT = 0;
+        } else {
+          const toX = hasLos ? ctx.playerX - this.x : this.lastKnownX - this.x;
+          const toZ = hasLos ? ctx.playerZ - this.z : this.lastKnownZ - this.z;
+          const toD = Math.hypot(toX, toZ) || 1;
+          const aimHeading = Math.atan2(toX, toZ);
+          this.heading += angleDiff(aimHeading, this.heading) * damp(8.5, dt);
+          this.aimBlend = lerp(this.aimBlend, 1, damp(10, dt));
+
+          // Move to ideal combat band (10..19m) with lateral strafing
+          this.strafeT -= dt;
+          if (this.strafeT <= 0) {
+            this.strafeT = 1.6 + this.rng() * 1.8;
+            this.strafeDir = -this.strafeDir;
+          }
+
+          let moveX = 0, moveZ = 0;
+          if (!hasLos || toD > 19) {
+            moveX = toX / toD;
+            moveZ = toZ / toD;
+          } else if (toD < 8.5) {
+            moveX = -toX / toD * 0.75 + (-toZ / toD) * this.strafeDir * 0.55;
+            moveZ = -toZ / toD * 0.75 + (toX / toD) * this.strafeDir * 0.55;
+          } else {
+            moveX = (-toZ / toD) * this.strafeDir * 0.65;
+            moveZ = (toX / toD) * this.strafeDir * 0.65;
+          }
+
+          const mLen = Math.hypot(moveX, moveZ);
+          if (mLen > 0.1) {
+            const combatSpeed = this.speed * (hasLos && toD <= 19 ? 1.15 : 1.75);
+            const nx = this.x + (moveX / mLen) * combatSpeed * dt;
+            const nz = this.z + (moveZ / mLen) * combatSpeed * dt;
+            if (!this.collidesWall(nx, nz, ctx.colliders)) {
+              this.x = nx;
+              this.z = nz;
+              this.isMoving = true;
+              this.bobT += dt * (4.8 + combatSpeed * 1.35);
+            } else {
+              this.strafeDir = -this.strafeDir;
+              this.isMoving = false;
+            }
+          } else {
+            this.isMoving = false;
+          }
+
+          // Fire balanced shot when in range & clear line of sight
+          if (hasLos && pDist <= CONFIG.gangs.fireRange && this.fireCd <= 0 && Math.abs(angleDiff(aimHeading, this.heading)) < 0.35) {
+            this.fireCd = CONFIG.gangs.fireCd * (0.85 + this.rng() * 0.45);
+            const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+            const fromX = this.x + fx * 0.55;
+            const fromY = groundY + 1.32;
+            const fromZ = this.z + fz * 0.55;
+            // Balanced human inaccuracy spread (gives player fair reaction/dodge window)
+            const spread = 0.065 + (pDist / CONFIG.gangs.fireRange) * 0.06;
+            const dy = (ctx.playerY + 1.05) - fromY;
+            const baseLen = Math.hypot(pdx, dy, pdz) || 1;
+            const dirX = pdx / baseLen + (this.rng() - 0.5) * spread;
+            const dirY = dy / baseLen + (this.rng() - 0.5) * spread * 0.4;
+            const dirZ = pdz / baseLen + (this.rng() - 0.5) * spread;
+            const dLen = Math.hypot(dirX, dirY, dirZ) || 1;
+            ctx.onShot({
+              fromX, fromY, fromZ,
+              dirX: dirX / dLen, dirY: dirY / dLen, dirZ: dirZ / dLen,
+              damage: CONFIG.gangs.bulletDamage,
+              source: 'gang',
+            });
+          }
+
+          this.applyPose(dt);
+          return;
+        }
+      }
+    }
+
+    this.aimBlend = lerp(this.aimBlend, 0, damp(7, dt));
+
+    // Calm patrol around current random spawn anchor
     const maxR = CONFIG.gangs.patrolRadius + 2.5;
     const ddx = this.x - this.homeX, ddz = this.z - this.homeZ;
     const dd = Math.hypot(ddx, ddz);
@@ -692,7 +911,6 @@ export class GangMember {
     if (this.patrolT <= 0) {
       this.patrolT = 2.4 + this.rng() * 3.4;
       if (this.rng() < 0.45) {
-        // idle: stand and look around
         this.target = { x: this.x, z: this.z };
       } else {
         const ang = this.rng() * Math.PI * 2;
@@ -715,11 +933,26 @@ export class GangMember {
     this.heading += dh * damp(6, dt);
 
     const v = this.speed;
-    this.x += Math.sin(this.heading) * v * dt;
-    this.z += Math.cos(this.heading) * v * dt;
+    const nx = this.x + Math.sin(this.heading) * v * dt;
+    const nz = this.z + Math.cos(this.heading) * v * dt;
+    if (!ctx || !this.collidesWall(nx, nz, ctx.colliders)) {
+      this.x = nx;
+      this.z = nz;
+    } else {
+      this.patrolT = 0;
+    }
 
     this.bobT += dt * (4.4 + v * 1.4);
     this.applyPose(dt);
+  }
+
+  private collidesWall(x: number, z: number, colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>): boolean {
+    const r = 0.52;
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+    }
+    return false;
   }
 
   private applyPose(dt: number) {
@@ -729,43 +962,48 @@ export class GangMember {
     const c = Math.cos(this.bobT);
     const flinchFrac = clamp(this.flinchT / 0.35, 0, 1);
 
-    // 1. Bacino (rimbalzo passo + respirazione)
+    // 1. Bacino
     const breathe = Math.sin(this.time * 2.0) * 0.012;
     const bounce = Math.abs(s) * 0.04 * active;
     this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.02 + bounce + Math.max(-0.004, breathe) * (1 - active), k);
-    this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * 0.14 * active, k);
+    this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * 0.14 * active * (1 - this.aimBlend * 0.6), k);
 
-    // 2. Gambe (passo naturale con ginocchia piegate)
+    // 2. Gambe
     const hipAmp = 0.48 * active;
     this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * hipAmp, k);
     this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * hipAmp, k);
     this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, (Math.max(0, c) * 0.65 + 0.06) * active, k);
     this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, (Math.max(0, -c) * 0.65 + 0.06) * active, k);
 
-    // 3. Busto (swagger laterale + rinculo quando viene colpito)
+    // 3. Busto
     const flinchLean = -flinchFrac * 0.42;
-    const swaggerRoll = s * 0.065 * active;
-    const torsoTwist = s * 0.16 * active;
+    const swaggerRoll = s * 0.065 * active * (1 - this.aimBlend * 0.7);
+    const torsoTwist = lerp(s * 0.16 * active, -0.18, this.aimBlend);
     this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, 0.04 * active + flinchLean + breathe * 0.7, k);
     this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, torsoTwist, k);
     this.torsoPivot.rotation.z = lerp(this.torsoPivot.rotation.z, swaggerRoll, k);
 
-    // 4. Braccia (oscillazione larga da strada + reazione difensiva al flinch)
+    // 4. Braccia (normal swagger vs two-handed/single pistol aim pose)
     const armAmp = 0.42 * active;
     const flinchArms = -flinchFrac * 1.15;
-    this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, s * armAmp + flinchArms, k);
-    this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, -s * armAmp + flinchArms, k);
-    this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.13 + flinchFrac * 0.38, k);
-    this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.13 - flinchFrac * 0.38, k);
-    this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.22 - Math.max(0, -s) * 0.32 * active - flinchFrac * 0.6, k);
-    this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, -0.22 - Math.max(0, s) * 0.32 * active - flinchFrac * 0.6, k);
+    const walkLArmX = s * armAmp + flinchArms;
+    const walkRArmX = -s * armAmp + flinchArms;
+    const aimRArmX = -1.48 + flinchArms * 0.5;
+    const aimLArmX = -1.25 + flinchArms * 0.5;
 
-    // 5. Testa (guarda intorno da fermo, scatta indietro al colpo)
-    const scanY = Math.sin(this.time * 0.85) * 0.32 * (1 - active);
+    this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, lerp(walkLArmX, aimLArmX, this.aimBlend), k);
+    this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, lerp(walkRArmX, aimRArmX, this.aimBlend), k);
+    this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, lerp(0.13 + flinchFrac * 0.38, -0.22, this.aimBlend), k);
+    this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, lerp(-0.13 - flinchFrac * 0.38, 0.06, this.aimBlend), k);
+    this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, lerp(-0.22 - Math.max(0, -s) * 0.32 * active - flinchFrac * 0.6, -0.45, this.aimBlend), k);
+    this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, lerp(-0.22 - Math.max(0, s) * 0.32 * active - flinchFrac * 0.6, -0.08, this.aimBlend), k);
+
+    // 5. Testa
+    const scanY = Math.sin(this.time * 0.85) * 0.32 * (1 - active) * (1 - this.aimBlend);
     this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, scanY - torsoTwist * 0.5, damp(6, dt));
     this.headPivot.rotation.x = lerp(this.headPivot.rotation.x, -flinchFrac * 0.35 + Math.sin(this.time * 1.2) * 0.03, damp(8, dt));
 
-    // 6. Battito di ciglia (se senza occhiali)
+    // 6. Battito di ciglia
     if (this.eyelids.length > 0) {
       this.blinkTimer -= dt;
       let lidScale = 0.16;
@@ -783,30 +1021,5 @@ export class GangMember {
     // 7. Trasformazione radice
     this.group.position.set(this.x, this.baseGroundY, this.z);
     this.group.rotation.y = this.heading;
-  }
-
-  private respawn() {
-    this.alive = true;
-    this.dead = false;
-    this.deathT = 0;
-    this.flinchT = 0;
-    this.hp = CONFIG.gangs.hpPerMember;
-    this.x = this.homeX + (this.rng() - 0.5) * 8;
-    this.z = this.homeZ + (this.rng() - 0.5) * 8;
-    this.group.rotation.x = 0;
-    this.group.rotation.z = 0;
-    this.bodyMat.color.copy(this.baseBodyColor);
-    this.bodyMat.emissiveIntensity = 0;
-    this.bandanaMat.color.copy(this.baseBandanaColor);
-    this.headMat.color.copy(this.baseSkinColor);
-
-    // restore opacity
-    for (const m of this.fadeMats) {
-      m.transparent = false;
-      m.opacity = 1;
-    }
-
-    this.patrolT = 1 + this.rng() * 2;
-    this.applyPose(0.016);
   }
 }

@@ -31,14 +31,15 @@ import { HUD } from '../ui/HUD';
 import { Sfx } from './Audio';
 import { Fire } from '../fx/Fire';
 import { Scorch } from '../fx/Scorch';
-import { TrafficDirector } from '../traffic/TrafficDirector';
+import { TrafficDirector, isPedestrianOnlyPoint } from '../traffic/TrafficDirector';
 import { Pedestrian } from '../people/Pedestrian';
 import { Animal } from '../people/Animal';
 import { BirdFlock } from '../people/Birds';
-import { GangMember, type GangId } from '../people/GangMember';
+import { GangMember, type GangCombatContext, type GangId, type NpcShotEvent } from '../people/GangMember';
 import { Combat } from './Combat';
 import { WantedSystem } from './WantedSystem';
-import { PoliceAI } from './PoliceAI';
+import { PoliceAI, type PoliceCombatHooks, type PoliceOfficer, type PoliceTarget } from './PoliceAI';
+import { Emergency118, type EmergencyCasualty } from './Emergency118';
 import { Pickups } from './Pickups';
 import { Sparks } from '../fx/Sparks';
 import { ObjectiveArrow } from '../fx/ObjectiveArrow';
@@ -101,15 +102,19 @@ export class Game {
   private engineSmokeT = 0;
   private fireT = 0;
 
-  // ——— Step 4: combat & wanted ———
+  // ——— Step 4: combat, wanted, police & 118 emergency ———
   private combat!: Combat;
   private wanted = new WantedSystem();
   private police!: PoliceAI;
+  private emergency!: Emergency118;
+  private emsSirenOn = false;
   private sparks = new Sparks();
   private arrow = new ObjectiveArrow();
   private pickups = new Pickups();
   private gangs: GangMember[] = [];
-  private gangTerritories: { center: { x: number; z: number }; gang: GangId }[] = [];
+  private gangRng = mulberry32((Date.now() & 0xfffffff) ^ 0x51a7c3);
+  private nextGangGroupId = 1;
+  private gangRespawnT = 8;
   private playerHp: number = CONFIG.combat.maxHp;
   private armor: number = 0; // 0..100
   private playerInvuln = 0;
@@ -145,15 +150,22 @@ export class Game {
   private _aimSky = new THREE.Vector3();
   private _bulletDir = new THREE.Vector3();
   private _bulletEnd = new THREE.Vector3();
+  private _npcFrom = new THREE.Vector3();
+  private _npcEnd = new THREE.Vector3();
   private _blockingCircles: Array<{ x: number; z: number; r: number }> = [];
   private _objTarget = { x: 0, z: 0 };
-  private _policeTarget = { x: 0, z: 0 };
+  private _policeTarget: PoliceTarget = { x: 0, z: 0, y: 0, onFoot: true, speed: 0, alive: true };
   private _carInput = { throttle: 0, steer: 0, handbrake: false };
   private _playerInput = { up: false, down: false, left: false, right: false, sprint: false, axisX: 0, axisY: 0 };
   private _worldInfo!: { onRoad: (x: number, z: number) => boolean; circles: any[]; colliders: any[]; bounds: any };
   private _colOut = { x: 0, z: 0, hit: false };
   private _pedActive: Pedestrian[] = [];
   private _aniActive: Animal[] = [];
+  private _emergCarsBuf: ArcadeCar[] = [];
+  private _casualtiesBuf: EmergencyCasualty[] = [];
+  private _minimapEnemiesBuf: { x: number; z: number; combat: boolean }[] = [];
+  private _gangCtx!: GangCombatContext;
+  private _policeHooks!: PoliceCombatHooks;
 
   // ————— gamepad & touch controls —————
   private gamepad!: GamepadManager;
@@ -398,8 +410,14 @@ export class Game {
     window.addEventListener('mousedown', () => this.sfx.ensure(), { once: true });
     window.addEventListener('touchstart', () => this.sfx.ensure(), { once: true, passive: true });
 
-    // traffic
-    this.traffic = new TrafficDirector(this.city, () => this.held, this.sfx, (car) => { this.onExplode(car); });
+    // traffic — rush-hour density (~128 vehicles on hardware GPU, scaled cleanly on software WebGL)
+    this.traffic = new TrafficDirector(
+      this.city,
+      () => this.held,
+      this.sfx,
+      (car) => { this.onExplode(car); },
+      this.isSoftwareGl ? 0.55 : 1.0,
+    );
     this.traffic.setScene(this.scene);
 
     // pedestrians — populate Piazza del Duomo, sidewalks along major blocks, avenues & piazzas
@@ -641,35 +659,42 @@ export class Game {
     this.police = new PoliceAI(this.city, (speed, car) => this.onRam(speed, car));
     this.police.attach(this.scene);
 
-    // gang territories — real neighborhoods: the port (Crimson), Villa Bellini (Jade), the castle quarter (Azure)
-    const gangTerrs: { center: { x: number; z: number }; gang: GangId }[] = [
-      { center: { x: 10.6, z: 86.1 }, gang: 0 },      // Crimson — Porto di Catania docks
-      { center: { x: -50.0, z: vbZ }, gang: 1 },      // Jade — Villa Bellini Piazzale Centrale
-      { center: { x: -10.6, z: 23.8 }, gang: 2 },     // Azure — Piazza Castello Ursino
-    ];
-    this.gangTerritories = gangTerrs;
+    // Pronto Soccorso 118 — autonomous ambulances & paramedics (permitted in Duomo & lower Via Etnea)
+    this.emergency = new Emergency118(this.city, {
+      onDispatched: () => {
+        this.hud.showToast('118 IN ARRIVO · SOCCORSI ATTIVATI');
+      },
+      onRevived: () => {
+        this.sfx.reviveChime();
+        this.hud.showToast('118: FERITO SOCCORSO');
+      },
+      onAssessedFatal: () => {
+        this.hud.showToast('118: DECESSO CONSTATATO');
+      },
+    });
+    this.emergency.attach(this.scene);
 
-    for (const t of gangTerrs) {
-      const gy = this.city.getGroundHeight(t.center.x, t.center.z);
-      for (let i = 0; i < CONFIG.gangs.membersPerGang; i++) {
-        const m = new GangMember(t.gang, t.center.x, t.center.z, mulberry32(t.gang * 1000 + i * 17 + 3), gy);
-        const r = this.resolvePointVsObstacles(m.x, m.z, 0.55, false);
-        if (r.hit) m.setPos(r.x, r.z, this.city.getGroundHeight(r.x, r.z));
-        this.scene.add(m.group);
-        this.gangs.push(m);
-      }
-    }
+    // Reusable zero-GC combat hooks for gang members & dismounted police officers
+    this._gangCtx = {
+      playerX: spawnX,
+      playerY: spawnY,
+      playerZ: spawnZ,
+      playerAlive: true,
+      hasLineOfSight: (x1, y1, z1, x2, y2, z2) => this.hasLineOfSight(x1, y1, z1, x2, y2, z2),
+      colliders: this.city.colliders,
+      onShot: (shot) => this.handleNpcShot(shot),
+      onAlertSquad: (gid, tx, tz) => this.alertGangSquad(gid, tx, tz),
+    };
+    this._policeHooks = {
+      hasLineOfSight: (x1, y1, z1, x2, y2, z2) => this.hasLineOfSight(x1, y1, z1, x2, y2, z2),
+      onShot: (shot) => this.handleNpcShot(shot),
+      onDismount: (count) => {
+        this.hud.showToast(count > 1 ? 'AGENTI DI POLIZIA A PIEDI!' : 'AGENTE DI POLIZIA A PIEDI!');
+      },
+    };
 
-    // territory marker rings
-    for (const t of gangTerrs) {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(CONFIG.gangs.patrolRadius + 1.6, CONFIG.gangs.patrolRadius + 2.7, 48),
-        new THREE.MeshBasicMaterial({ color: CONFIG.gangs.colors[t.gang], transparent: true, opacity: 0.32, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(t.center.x, this.city.getGroundHeight(t.center.x, t.center.z) + 0.1, t.center.z);
-      this.scene.add(ring);
-    }
+    // Randomized city-wide armed enemy squads (no fixed circles or predictable territories)
+    this.spawnRandomGangSquads(CONFIG.gangs.maxActiveGroups, spawnX, spawnZ, true);
 
     // pickups: 2x armor + 1x health inside the enlarged Piazza del Duomo (verified clear)
     this.pickups.add('armor', -22, -14, this.city.getGroundHeight(-22, -14));
@@ -864,6 +889,16 @@ export class Game {
     if (this.police) {
       for (let i = 0; i < this.police.live.length; i++) {
         const c = this.police.live[i];
+        if (!this.knownSceneCars.has(c)) {
+          this.knownSceneCars.add(c);
+          this.csmManager.applyToObject(c.group);
+        }
+      }
+    }
+    if (this.emergency) {
+      const ambs = this.emergency.activeCars;
+      for (let i = 0; i < ambs.length; i++) {
+        const c = ambs[i];
         if (!this.knownSceneCars.has(c)) {
           this.knownSceneCars.add(c);
           this.csmManager.applyToObject(c.group);
@@ -1382,9 +1417,16 @@ export class Game {
       const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, m.x, m.z, gy, gy + 1.72, figR, minT, bestT);
       if (t !== null && t < bestT) { bestT = t; hostile = true; }
     }
+    for (let i = 0; i < this.police.officers.length; i++) {
+      const o = this.police.officers[i];
+      if (!o.alive) continue;
+      const gy = o.pos3.y;
+      const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, o.x, o.z, gy, gy + 1.72, figR, minT, bestT);
+      if (t !== null && t < bestT) { bestT = t; hostile = true; }
+    }
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
-      if (p.state === 'fall' || p.state === 'rest') continue;
+      if (p.isDown || p.state === 'fall' || p.state === 'rest') continue;
       const gy = p.pos3.y;
       const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, p.x, p.z, gy, gy + 1.62, figR * 0.9, minT, bestT);
       if (t !== null && t < bestT) { bestT = t; hostile = false; }
@@ -1395,6 +1437,17 @@ export class Game {
       const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, c.x, c.z, c.y, c.y + 2.0, CONFIG.combat.carHitR, minT, bestT);
       if (t !== null && t < bestT) { bestT = t; hostile = true; }
     }
+    const scanAimCarList = (list: ArcadeCar[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c.exploded || !c.group.visible) continue;
+        const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, c.x, c.z, c.y, c.y + 2.1, Math.max(CONFIG.combat.carHitR, c.bodyRadius), minT, bestT);
+        if (t !== null && t < bestT) { bestT = t; hostile = c.onFire; }
+      }
+    };
+    scanAimCarList(this.traffic.cars);
+    scanAimCarList(this.cars);
+    scanAimCarList(this.emergency.activeCars);
     for (let i = 0; i < this.city.colliders.length; i++) {
       const b = this.city.colliders[i];
       const t = this.rayAabbT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, minT, bestT);
@@ -1430,6 +1483,7 @@ export class Game {
     pushCars(this.cars);
     pushCars(this.traffic.cars);
     pushCars(this.police.live);
+    pushCars(this.emergency.activeCars);
     return out;
   }
 
@@ -1447,6 +1501,7 @@ export class Game {
     };
     scan(this.cars);
     scan(this.traffic.cars);
+    scan(this.emergency.activeCars);
     return best;
   }
 
@@ -1489,10 +1544,14 @@ export class Game {
           } else if (this.isLocked()) {
             this.unlockPointer();
           }
-          // crime: entering a car — worse if the car is a police cruiser
+          // crime: entering a car — worse if the car is a police cruiser or 118 ambulance
           if (car.type === 'police') {
             this.wanted.crime(2);
             this.hud.showToast('FURTO AUTO DELLA POLIZIA · +2 STELLE');
+            this.sfx.beep();
+          } else if (car.type === 'ambulance') {
+            this.wanted.crime(2);
+            this.hud.showToast('FURTO AMBULANZA 118 · +2 STELLE');
             this.sfx.beep();
           } else {
             this.wanted.crime(1);
@@ -1510,6 +1569,7 @@ export class Game {
           sedan: 'BERLINA',
           sports: 'SPORTIVA',
           police: 'AUTO DELLA POLIZIA',
+          ambulance: 'AMBULANZA 118',
           bus: 'AUTOBUS',
           truck: 'CAMION',
           van: 'FURGONE',
@@ -1716,13 +1776,29 @@ export class Game {
       this._carInput.throttle = clamp(kbThrottle + gpThrottle + touchThrottle, -1, 1);
       this._carInput.steer = clamp(((right ? 1 : 0) - (left ? 1 : 0)) + this.gpFrame.steer + this.touchFrame.steer, -1, 1);
       this._carInput.handbrake = this.input.down('Space') || this.gpFrame.handbrake || this.touchFrame.handbrake;
-      car.update(dt, this._carInput, this._worldInfo, this.city.getGroundHeight(car.x, car.z, car.y));
+      car.update(
+        dt,
+        this._carInput,
+        this._worldInfo,
+        this.city.getGroundHeight(car.x, car.z, car.y),
+        this.city.getGroundHeight,
+      );
 
-      // collide player vehicle against parked cars with mass-weighted physics
+      // collide player vehicle against parked cars & active 118 ambulances with mass-weighted physics
       for (let i = 0; i < this.cars.length; i++) {
         const other = this.cars[i];
         if (other === car || other.exploded) continue;
         if (this.traffic.resolvePair(other, car, 1.05)) {
+          this.sfx.impact(0.7);
+          this.rig.addShake(0.32);
+          this.rumble(110, 0.35, 0.55);
+        }
+      }
+      const activeAmbs = this.emergency.activeCars;
+      for (let i = 0; i < activeAmbs.length; i++) {
+        const other = activeAmbs[i];
+        if (other === car || other.exploded) continue;
+        if (this.traffic.resolvePair(other, car, 0.9)) {
           this.sfx.impact(0.7);
           this.rig.addShake(0.32);
           this.rumble(110, 0.35, 0.55);
@@ -1789,18 +1865,53 @@ export class Game {
       });
     }
     this.updateWanted(dt);
-    this.police.update(dt, this.policeTarget(), this._worldInfo, this.city.getGroundHeight);
+    this.police.update(dt, this.policeTarget(), this._worldInfo, this.city.getGroundHeight, this._policeHooks);
     this.updatePickupsAndArrow(dt);
 
-    // Step 3 — traffic, people, animals, birds (distance-culled LOD)
-    this.traffic.update(dt, this._worldInfo, this.city.getGroundHeight);
     const focusX = this.held ? this.held.x : this.player.x;
     const focusZ = this.held ? this.held.z : this.player.z;
+
+    // Gather casualties (injured/dead pedestrians, dead enemies, fallen officers) & tick Pronto Soccorso 118
+    const casualties = this._casualtiesBuf;
+    casualties.length = 0;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.needsMedicalAttention || p.emsClaimed) casualties.push(p);
+    }
+    for (let i = 0; i < this.gangs.length; i++) {
+      const g = this.gangs[i];
+      if (!g.alive && (g.needsMedicalAttention || g.emsClaimed)) casualties.push(g);
+    }
+    for (let i = 0; i < this.police.fallenOfficers.length; i++) {
+      const o = this.police.fallenOfficers[i];
+      if (o.needsMedicalAttention || o.emsClaimed) casualties.push(o);
+    }
+    this.emergency.update(dt, casualties, this._worldInfo, this.city.getGroundHeight, focusX, focusZ);
+
+    // Sync Italian bitonal 118 siren audio
+    const wantEmsSiren = !this.gameOver && this.emergency.sirenActive;
+    if (wantEmsSiren && !this.emsSirenOn) {
+      this.sfx.ambulanceSirenStart();
+      this.emsSirenOn = true;
+    } else if (!wantEmsSiren && this.emsSirenOn) {
+      this.sfx.ambulanceSirenStop();
+      this.emsSirenOn = false;
+    }
+
+    // Gather active emergency vehicles so rush-hour traffic yields for sirens
+    const emergCars = this._emergCarsBuf;
+    emergCars.length = 0;
+    for (let i = 0; i < this.police.live.length; i++) emergCars.push(this.police.live[i]);
+    const activeAmbs = this.emergency.activeCars;
+    for (let i = 0; i < activeAmbs.length; i++) emergCars.push(activeAmbs[i]);
+
+    // Step 3 — rush-hour traffic, people, animals, birds (distance-culled LOD)
+    this.traffic.update(dt, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, emergCars);
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
       const dx = p.x - focusX, dz = p.z - focusZ;
       const d2 = dx * dx + dz * dz;
-      p.group.visible = d2 < 110 * 110;
+      p.group.visible = d2 < 115 * 115 || p.isDead || p.isInjured;
       p.update(dt, this.city.getGroundHeight(p.x, p.z, p.pos3.y), d2 < 90 * 90);
     }
     const ax = focusX;
@@ -1814,6 +1925,7 @@ export class Game {
     }
     this.resolveCharacterCollisions(focusX, focusZ);
     for (let i = 0; i < this.birds.length; i++) this.birds[i].update(dt, this._elapsed);
+    this.updateCarFires(dt);
     this.fire.update(dt);
     this.checkVehicleHits();
     this.updateEngineSmoke(dt);
@@ -1844,6 +1956,14 @@ export class Game {
       });
     }
 
+    const enemiesRadar = this._minimapEnemiesBuf;
+    enemiesRadar.length = 0;
+    for (let i = 0; i < this.gangs.length; i++) {
+      const g = this.gangs[i];
+      if (!g.alive) continue;
+      enemiesRadar.push({ x: g.x, z: g.z, combat: g.combatState === 'combat' || g.combatState === 'alert' });
+    }
+
     this.hud.updateMinimap({
       x: camFocusX,
       z: camFocusZ,
@@ -1852,6 +1972,9 @@ export class Game {
       streetName: this.city.getLocationName(camFocusX, camFocusZ, focusGroundY),
       wantedLevel: this.wanted.level,
       police: this.police.live,
+      officers: this.police.officers,
+      ambulances: activeAmbs,
+      enemies: enemiesRadar,
       objective: this.gameOver ? null : this.pickObjective(),
     });
 
@@ -1924,10 +2047,14 @@ export class Game {
   }
 
 
-  /** player target used by police AI */
-  private policeTarget() {
+  /** player target used by police AI (cars & dismounted foot officers) */
+  private policeTarget(): PoliceTarget {
     this._policeTarget.x = this.held ? this.held.x : this.player.x;
     this._policeTarget.z = this.held ? this.held.z : this.player.z;
+    this._policeTarget.y = this.held ? this.held.y : this.player.groundY;
+    this._policeTarget.onFoot = !this.held;
+    this._policeTarget.speed = this.held ? this.held.speedAbs : this.player.speed;
+    this._policeTarget.alive = !this.gameOver;
     return this._policeTarget;
   }
 
@@ -1973,7 +2100,7 @@ export class Game {
     this.hud.setReload(this.combat.reloading ? this.combat.reloadingPct : null);
   }
 
-  /** fire one bullet — 3D hitscan against walls, gang members, pedestrians, police cars */
+  /** fire one bullet — 3D hitscan against walls, gang members, pedestrians, dismounted officers, and ALL vehicles */
   private fireBullets() {
     const muzzle = this.player.muzzleWorld(this.aimPrev);
     const target = this.aimPoint;
@@ -1986,18 +2113,20 @@ export class Game {
     const min = this.settings.cameraMode === 'top' ? 0.8 : 0.45;
     const max: number = CONFIG.combat.maxRange;
     let bestT: number = max;
-    let bestKind: 'wall' | 'gang' | 'ped' | 'police' | null = null;
+    let bestKind: 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null = null;
     let bestGang: GangMember | null = null;
     let bestPed: Pedestrian | null = null;
-    let bestPolice: ArcadeCar | null = null;
+    let bestOfficer: PoliceOfficer | null = null;
+    let bestCar: ArcadeCar | null = null;
 
-    // stop bullets at building walls first
+    // 1. Building walls
     for (let i = 0; i < this.city.colliders.length; i++) {
       const b = this.city.colliders[i];
       const t = this.rayAabbT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
     }
 
+    // 2. Living gang members
     const figR = CONFIG.combat.figureHitR;
     for (let i = 0; i < this.gangs.length; i++) {
       const m = this.gangs[i];
@@ -2006,18 +2135,36 @@ export class Game {
       const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, m.x, m.z, gy - 0.1, gy + 1.78, figR, min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'gang'; bestGang = m; }
     }
+
+    // 3. Dismounted police officers
+    for (let i = 0; i < this.police.officers.length; i++) {
+      const o = this.police.officers[i];
+      if (!o.alive) continue;
+      const gy = o.pos3.y;
+      const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, o.x, o.z, gy - 0.1, gy + 1.78, figR, min, bestT);
+      if (t !== null && t < bestT) { bestT = t; bestKind = 'officer'; bestOfficer = o; }
+    }
+
+    // 4. Upright pedestrians
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
-      if (p.state === 'fall' || p.state === 'rest') continue;
+      if (p.isDown || p.state === 'fall' || p.state === 'rest') continue;
       const gy = p.pos3.y;
       const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, p.x, p.z, gy - 0.1, gy + 1.68, figR * 0.9, min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'ped'; bestPed = p; }
     }
-    for (let i = 0; i < this.police.live.length; i++) {
-      const c = this.police.live[i];
-      if (c.exploded) continue;
-      const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, c.x, c.z, c.y - 0.1, c.y + 2.1, CONFIG.combat.carHitR, min, bestT);
-      if (t !== null && t < bestT) { bestT = t; bestKind = 'police'; bestPolice = c; }
+
+    // 5. ALL vehicles (police cruisers, traffic cars, parked cars, 118 ambulances)
+    const carLists = [this.police.live, this.traffic.cars, this.cars, this.emergency.activeCars];
+    for (let li = 0; li < carLists.length; li++) {
+      const list = carLists[li];
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c.exploded || c === this.held || !c.group.visible) continue;
+        const r = Math.max(CONFIG.combat.carHitR, c.bodyRadius);
+        const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, c.x, c.z, c.y - 0.1, c.y + 2.25, r, min, bestT);
+        if (t !== null && t < bestT) { bestT = t; bestKind = 'car'; bestCar = c; }
+      }
     }
 
     const end = this._bulletEnd.set(muzzle.x + dir.x * bestT, muzzle.y + dir.y * bestT, muzzle.z + dir.z * bestT);
@@ -2025,22 +2172,75 @@ export class Game {
     this.sfx.shot();
     this.rumble(55, 0.34, 0.16);
 
+    // Gunfire startles nearby pedestrians & alerts close gang members
+    this.panicPedestriansNear(this.player.x, this.player.z, 22);
+    for (let i = 0; i < this.gangs.length; i++) {
+      const g = this.gangs[i];
+      if (!g.alive) continue;
+      if (Math.hypot(g.x - this.player.x, g.z - this.player.z) < 18) {
+        g.alertTo(this.player.x, this.player.z);
+      }
+    }
+
     if (bestKind === 'gang' && bestGang) {
-      const st = bestGang.hit(dir.x, dir.z);
+      const st = bestGang.hit(dir.x, dir.z, (gid, ax, az) => this.alertGangSquad(gid, ax, az), this.player.x, this.player.z);
       this.sparks.burst(bestGang.x, this.city.getGroundHeight(bestGang.x, bestGang.z) + 0.95, bestGang.z, { color: 0xffe28a, count: 10, speed: 5.5, scale: 0.9 });
       if (st === 'dead') this.onGangKill(bestGang);
       else this.sfx.beep();
+    } else if (bestKind === 'officer' && bestOfficer) {
+      const st = bestOfficer.hit(dir.x, dir.z, 1);
+      this.sparks.burst(bestOfficer.x, this.city.getGroundHeight(bestOfficer.x, bestOfficer.z) + 0.95, bestOfficer.z, { color: 0x9fd3e8, count: 10, speed: 5.5, scale: 0.85 });
+      if (st === 'dead') {
+        this.sfx.kill();
+        this.wanted.crime(2);
+        this.hud.showToast('AGENTE ABBATTUTO · +2 STELLE');
+      } else {
+        this.sfx.hurt();
+        this.wanted.crime(1);
+      }
+      this.hud.setWanted(this.wanted.level);
+      this.police.setActiveCount(this.wanted.targetPoliceCount);
+      if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
+      this.sirenLevel = this.wanted.level;
     } else if (bestKind === 'ped' && bestPed) {
-      bestPed.knock(dir.x * 3.2, dir.z * 3.2);
+      const outcome = bestPed.hitByBullet(dir.x * 3.2, dir.z * 3.2, 2);
       this.sparks.burst(bestPed.x, this.city.getGroundHeight(bestPed.x, bestPed.z) + 0.9, bestPed.z, { color: 0xfff0c8, count: 7, speed: 4.5, scale: 0.7 });
-      this.sfx.kill();
+      this.panicPedestriansNear(bestPed.x, bestPed.z, 26);
+      if (outcome === 'dead') this.sfx.kill();
+      else this.sfx.hurt();
       this.wanted.crime(1);
       this.hud.setWanted(this.wanted.level);
       this.police.setActiveCount(this.wanted.targetPoliceCount);
-    } else if (bestKind === 'police' && bestPolice) {
-      if (bestPolice.addDamage(CONFIG.combat.policeBulletDamage)) this.onExplode(bestPolice);
-      this.sparks.burst(bestPolice.x, bestPolice.y + 1.0, bestPolice.z, { color: 0x9fd3e8, count: 8, speed: 5, scale: 0.8 });
+      if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
+      this.sirenLevel = this.wanted.level;
+    } else if (bestKind === 'car' && bestCar) {
+      const hood = bestCar.getHoodWorld();
+      const hitEngine = Math.hypot(end.x - hood.x, end.z - hood.z) < 1.55;
+      const dmg = bestCar.type === 'police' ? CONFIG.combat.policeBulletDamage : CONFIG.combat.civilianCarBulletDamage;
+      const res = bestCar.applyBulletHit(dmg, hitEngine);
+      this.sparks.burst(end.x, end.y, end.z, { color: hitEngine ? 0xffa63d : 0xcfe8ff, count: hitEngine ? 12 : 8, speed: 5.5, scale: 0.82 });
+      this.smoke.emit(hood.x, bestCar.y + 1.15, hood.z, { up: 2.2, scale: 0.85, life: [0.55, 1.1] });
+      this.panicPedestriansNear(bestCar.x, bestCar.z, 26);
       this.sfx.hurt();
+      if (res.exploded) {
+        this.onExplode(bestCar);
+      } else if (res.ignited) {
+        this.hud.showToast('VEICOLO IN FIAMME!');
+        for (let f = 0; f < 6; f++) {
+          this.fire.emit(hood.x, bestCar.y + 1.05, hood.z, { up: 3.5 + Math.random() * 2.5, scale: 1.0 + Math.random() * 0.6, life: 0.4 + Math.random() * 0.35 });
+        }
+        this.wanted.crime(1);
+        this.hud.setWanted(this.wanted.level);
+        this.police.setActiveCount(this.wanted.targetPoliceCount);
+        if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
+        this.sirenLevel = this.wanted.level;
+      } else if (bestCar.type === 'police' || bestCar.type === 'ambulance') {
+        this.wanted.crime(1);
+        this.hud.setWanted(this.wanted.level);
+        this.police.setActiveCount(this.wanted.targetPoliceCount);
+        if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
+        this.sirenLevel = this.wanted.level;
+      }
     } else if (bestKind === 'wall') {
       this.sparks.burst(end.x, end.y, end.z, { color: 0xffe28a, count: 6, speed: 4.0, scale: 0.55 });
     } else {
@@ -2111,13 +2311,18 @@ export class Game {
       }
     }
 
-    // gangs
+    // gangs — balanced proximity aggro & ranged combat; killed bodies remain permanently on the ground
+    this._gangCtx.playerX = px;
+    this._gangCtx.playerY = this.held ? this.held.y : this.player.groundY;
+    this._gangCtx.playerZ = pz;
+    this._gangCtx.playerAlive = !this.gameOver;
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
       const dx = g.x - px, dz = g.z - pz;
-      g.group.visible = dx * dx + dz * dz < 135 * 135;
-      g.update(dt, this.city.getGroundHeight(g.x, g.z));
+      g.group.visible = dx * dx + dz * dz < 140 * 140 || !g.alive;
+      g.update(dt, this.city.getGroundHeight(g.x, g.z), this._gangCtx);
     }
+    this.maintainRandomGangSquads(dt, px, pz);
   }
 
   private pickObjective(): { x: number; z: number } | null {
@@ -2240,6 +2445,10 @@ export class Game {
       this.onGameOver();
       this.hud.showGameOver('€' + this.cash.toLocaleString('it-IT'));
       this.sfx.sirenStop();
+      if (this.emsSirenOn) {
+        this.sfx.ambulanceSirenStop();
+        this.emsSirenOn = false;
+      }
       this.sirenLevel = 0;
     }
   }
@@ -2292,7 +2501,7 @@ export class Game {
     }
   }
 
-  /** Collision damage: cars vs pedestrians/animals/player (zero allocations) */
+  /** Collision damage: cars vs pedestrians/gangs/officers/animals/player (zero allocations) */
   private checkVehicleHits() {
     if (this.held) this.checkSingleVehicleHits(this.held);
     for (let i = 0; i < this.traffic.cars.length; i++) {
@@ -2301,6 +2510,10 @@ export class Game {
     for (let i = 0; i < this.police.live.length; i++) {
       this.checkSingleVehicleHits(this.police.live[i]);
     }
+    const activeAmbs = this.emergency.activeCars;
+    for (let i = 0; i < activeAmbs.length; i++) {
+      this.checkSingleVehicleHits(activeAmbs[i]);
+    }
   }
 
   private checkSingleVehicleHits(v: ArcadeCar) {
@@ -2308,26 +2521,75 @@ export class Game {
     const speed = v.speedAbs;
     if (speed <= 2.5) return;
 
-    // pedestrians (skip across different vertical deck levels, e.g., Via Sant'Euplio tunnel vs Cavalcavia Monumentale)
+    // pedestrians (high speed kills permanently, moderate speed injures so 118 can revive)
     const minPed = v.bodyRadius * 0.85 + 0.45;
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
-      if (p.state === 'fall') continue;
+      if (p.isDead || p.state === 'fall') continue;
       if (Math.abs(p.pos3.y - v.y) > 2.2) continue;
       const dx = p.pos3.x - v.x, dz = p.pos3.z - v.z;
       const d = Math.hypot(dx, dz);
       if (d < minPed) {
         const nx = dx / (d || 1), nz = dz / (d || 1);
         const impulse = speed * 0.55 + 2.2;
-        p.knock(nx * impulse, nz * impulse);
+        const outcome = p.hitByVehicle(nx * impulse, nz * impulse, speed);
         v.addDamage(Math.min(16, 6 + speed * 0.55));
+        v.kickSuspension(-0.04, 0, 0.05);
         this.shakeIfPlayer(v, 0.28);
         this.sfx.impact(0.8);
+        if (outcome === 'dead' || outcome === 'injured') {
+          this.panicPedestriansNear(p.x, p.z, 20);
+        }
         if (v === this.held && this.wanted.crimePedHit()) {
           this.hud.setWanted(this.wanted.level);
           this.police.setActiveCount(this.wanted.targetPoliceCount);
           if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
           this.sirenLevel = this.wanted.level;
+        }
+      }
+    }
+
+    // gang members hit by moving vehicles
+    if (speed > 4.5) {
+      const minNpc = v.bodyRadius * 0.85 + 0.52;
+      for (let i = 0; i < this.gangs.length; i++) {
+        const g = this.gangs[i];
+        if (!g.alive) continue;
+        if (Math.abs(g.pos3.y - v.y) > 2.2) continue;
+        const dx = g.x - v.x, dz = g.z - v.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minNpc) {
+          const nx = dx / (d || 1), nz = dz / (d || 1);
+          const imp = speed * 0.55 + 2.4;
+          if (speed > 7.5 ? g.killByImpact(nx * imp, nz * imp) : g.hit(nx * imp, nz * imp) === 'dead') {
+            if (v === this.held) this.onGangKill(g);
+          }
+          v.addDamage(Math.min(14, 5 + speed * 0.45));
+          this.shakeIfPlayer(v, 0.3);
+          this.sfx.impact(0.85);
+        }
+      }
+
+      // dismounted police officers hit by moving vehicles
+      for (let i = 0; i < this.police.officers.length; i++) {
+        const o = this.police.officers[i];
+        if (!o.alive) continue;
+        if (Math.abs(o.pos3.y - v.y) > 2.2) continue;
+        const dx = o.x - v.x, dz = o.z - v.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minNpc) {
+          const nx = dx / (d || 1), nz = dz / (d || 1);
+          const imp = speed * 0.55 + 2.4;
+          if (speed > 7.5) o.killByImpact(nx * imp, nz * imp);
+          else o.hit(nx * imp, nz * imp, 1);
+          v.addDamage(Math.min(14, 5 + speed * 0.45));
+          this.shakeIfPlayer(v, 0.3);
+          this.sfx.impact(0.85);
+          if (v === this.held) {
+            this.wanted.crime(2);
+            this.hud.setWanted(this.wanted.level);
+            this.police.setActiveCount(this.wanted.targetPoliceCount);
+          }
         }
       }
     }
@@ -2430,6 +2692,7 @@ export class Game {
       checkCarList(this.cars);
       checkCarList(this.traffic.cars);
       checkCarList(this.police.live);
+      checkCarList(this.emergency.activeCars);
     }
 
     this._colOut.x = cx;
@@ -2533,12 +2796,12 @@ export class Game {
     let px = this.player.x, pz = this.player.z;
     let playerMoved = false;
 
-    // Player vs Pedestrians
+    // Player vs Pedestrians (walk over permanently fallen bodies smoothly)
     const pPedMin = pr + 0.42;
     const pPedMinSq = pPedMin * pPedMin;
     for (let i = 0; i < activePeds.length; i++) {
       const ped = activePeds[i];
-      if (ped.state === 'fall' || ped.state === 'rest') continue;
+      if (ped.isDown || ped.state === 'fall' || ped.state === 'rest') continue;
       const dx = ped.x - px, dz = ped.z - pz;
       const d2 = dx * dx + dz * dz;
       if (d2 < pPedMinSq) {
@@ -2643,34 +2906,357 @@ export class Game {
     if (this.engineSmokeT > 0) return;
     for (let i = 0; i < this.traffic.cars.length; i++) this.emitCarSmoke(this.traffic.cars[i]);
     for (let i = 0; i < this.police.live.length; i++) this.emitCarSmoke(this.police.live[i]);
+    for (let i = 0; i < this.cars.length; i++) this.emitCarSmoke(this.cars[i]);
+    const activeAmbs = this.emergency.activeCars;
+    for (let i = 0; i < activeAmbs.length; i++) this.emitCarSmoke(activeAmbs[i]);
     if (this.held) this.emitCarSmoke(this.held);
     this.engineSmokeT = 0.32;
   }
 
+  /** Step progressive burn-down fire & emit flames/smoke on all burning vehicles */
+  private updateCarFires(dt: number) {
+    this.fireT -= dt;
+    const emitFx = this.fireT <= 0;
+    if (emitFx) this.fireT = 0.085;
+
+    const processList = (list: ArcadeCar[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c.onFire || c.exploded) continue;
+        this.stepSingleCarFire(c, dt, emitFx);
+      }
+    };
+    processList(this.traffic.cars);
+    processList(this.cars);
+    processList(this.police.live);
+    processList(this.emergency.activeCars);
+    if (this.held && this.held.onFire && !this.held.exploded && !this.cars.includes(this.held)) {
+      this.stepSingleCarFire(this.held, dt, emitFx);
+    }
+  }
+
+  private stepSingleCarFire(car: ArcadeCar, dt: number, emitFx: boolean) {
+    const detonate = car.stepFire(dt);
+    if (emitFx) {
+      const hood = car.getHoodWorld();
+      const intensity = Math.max(0.25, car.fireIntensity);
+      const count = intensity > 0.65 ? 3 : 2;
+      for (let k = 0; k < count; k++) {
+        this.fire.emit(
+          hood.x + (Math.random() - 0.5) * 0.75,
+          car.y + 0.95 + Math.random() * 0.35,
+          hood.z + (Math.random() - 0.5) * 0.75,
+          { up: 2.8 + intensity * 3.8 + Math.random() * 1.4, scale: 0.75 + intensity * 1.05, life: 0.32 + Math.random() * 0.35 },
+        );
+      }
+      this.smoke.emit(
+        hood.x + (Math.random() - 0.5) * 0.5,
+        car.y + 1.45,
+        hood.z + (Math.random() - 0.5) * 0.5,
+        { up: 2.2 + intensity * 2.0, scale: 1.0 + intensity * 0.9, life: [0.85, 1.65] },
+      );
+      this.fireLight.position.set(hood.x, car.y + 2.3, hood.z);
+      this.fireLight.intensity = Math.max(this.fireLight.intensity, 7 + intensity * 12);
+    }
+    if (detonate) {
+      this.onExplode(car);
+    }
+  }
+
+  private hasLineOfSight(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): boolean {
+    const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.2) return true;
+    const inv = 1 / dist;
+    const rdx = dx * inv, rdy = dy * inv, rdz = dz * inv;
+    const cols = this.city.colliders;
+    for (let i = 0; i < cols.length; i++) {
+      const b = cols[i];
+      const t = this.rayAabbT(x1, y1, z1, rdx, rdy, rdz, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, 0.25, dist - 0.25);
+      if (t !== null) return false;
+    }
+    return true;
+  }
+
+  private handleNpcShot(shot: NpcShotEvent) {
+    const maxDist = 36;
+    let bestT = maxDist;
+
+    // Occlude against building walls
+    const cols = this.city.colliders;
+    for (let i = 0; i < cols.length; i++) {
+      const b = cols[i];
+      const t = this.rayAabbT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, 0.2, bestT);
+      if (t !== null && t < bestT) bestT = t;
+    }
+
+    // Check hit on player (or player's current vehicle)
+    let hitPlayer = false;
+    let hitVehicle: ArcadeCar | null = null;
+    if (!this.gameOver) {
+      if (this.held && !this.held.exploded) {
+        const c = this.held;
+        const t = this.rayCylinderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, c.x, c.z, c.y, c.y + 2.1, c.bodyRadius + 0.25, 0.2, bestT);
+        if (t !== null && t < bestT) {
+          bestT = t;
+          hitVehicle = c;
+        }
+      } else {
+        const py = this.player.groundY;
+        const t = this.rayCylinderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, this.player.x, this.player.z, py, py + 1.75, 0.58, 0.2, bestT);
+        if (t !== null && t < bestT) {
+          bestT = t;
+          hitPlayer = true;
+        }
+      }
+    }
+
+    this._npcFrom.set(shot.fromX, shot.fromY, shot.fromZ);
+    this._npcEnd.set(
+      shot.fromX + shot.dirX * bestT,
+      shot.fromY + shot.dirY * bestT,
+      shot.fromZ + shot.dirZ * bestT,
+    );
+    this.combat.bullet(this._npcFrom, this._npcEnd);
+
+    const px = this.held ? this.held.x : this.player.x;
+    const pz = this.held ? this.held.z : this.player.z;
+    const dist = Math.hypot(shot.fromX - px, shot.fromZ - pz);
+    this.sfx.enemyShot(dist);
+
+    if (hitPlayer) {
+      this.applyPlayerHit(shot.damage, shot.dirX, shot.dirZ);
+      this.sfx.hurt();
+      this.rig.addShake(0.32);
+    } else if (hitVehicle) {
+      const res = hitVehicle.applyBulletHit(shot.damage * 0.45, false);
+      this.sparks.burst(this._npcEnd.x, this._npcEnd.y, this._npcEnd.z, { color: 0xffd28a, count: 6, speed: 4.5, scale: 0.7 });
+      this.rig.addShake(0.18);
+      if (res.exploded) this.onExplode(hitVehicle);
+      else if (res.ignited) this.hud.showToast('IL TUO VEICOLO È IN FIAMME!');
+    }
+  }
+
+  private panicPedestriansNear(x: number, z: number, radius: number) {
+    const r2 = radius * radius;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isDown) continue;
+      const dx = p.x - x, dz = p.z - z;
+      if (dx * dx + dz * dz < r2) {
+        p.fleeFrom(x, z);
+      }
+    }
+  }
+
+  private alertGangSquad(groupId: number, tx: number, tz: number) {
+    for (let i = 0; i < this.gangs.length; i++) {
+      const g = this.gangs[i];
+      if (g.alive && g.groupId === groupId) {
+        g.alertTo(tx, tz);
+      }
+    }
+  }
+
+  private isSpotClearForNpc(x: number, z: number, pad = 1.1): boolean {
+    const bnd = this.city.bounds;
+    if (x < bnd.xMin + 10 || x > Math.min(bnd.xMax - 10, CORSO_METRICS.coastlineX - 18)) return false;
+    if (z < bnd.zMin + 10 || z > Math.min(bnd.zMax - 10, 92)) return false;
+    const cols = this.city.colliders;
+    for (let i = 0; i < cols.length; i++) {
+      const b = cols[i];
+      if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) return false;
+    }
+    const circs = this.city.circles;
+    for (let i = 0; i < circs.length; i++) {
+      const c = circs[i];
+      const rr = c.r + pad;
+      const dx = x - c.x, dz = z - c.z;
+      if (dx * dx + dz * dz < rr * rr) return false;
+    }
+    return true;
+  }
+
+  private findRandomUrbanSpawn(avoidX: number, avoidZ: number, minDistFromPlayer: number, avoidDuomo: boolean): { x: number; z: number } | null {
+    const routes = this.city.trafficRoutes ?? [];
+    const blocks = this.city.blocks;
+    for (let attempt = 0; attempt < 48; attempt++) {
+      let cx = 0, cz = 0;
+      if (routes.length > 0 && this.gangRng() < 0.65) {
+        const r = routes[Math.floor(this.gangRng() * routes.length)];
+        if (r.kind === 'polyline') {
+          const pt = r.points[Math.floor(this.gangRng() * r.points.length)];
+          cx = pt[0] + (this.gangRng() - 0.5) * 14;
+          cz = pt[1] + (this.gangRng() - 0.5) * 14;
+        } else {
+          const along = r.min + this.gangRng() * Math.max(1, r.max - r.min);
+          const sideOff = (r.width * 0.5 + 3.2) * (this.gangRng() < 0.5 ? 1 : -1);
+          cx = r.axis === 'x' ? along : r.center + sideOff;
+          cz = r.axis === 'x' ? r.center + sideOff : along;
+        }
+      } else if (blocks.length > 0) {
+        const b = blocks[Math.floor(this.gangRng() * blocks.length)];
+        const side = Math.floor(this.gangRng() * 4);
+        const ox = b.w * 0.5 + 1.8;
+        const oz = b.d * 0.5 + 1.8;
+        cx = b.x + (side === 0 ? ox : side === 1 ? -ox : (this.gangRng() - 0.5) * b.w);
+        cz = b.z + (side === 2 ? oz : side === 3 ? -oz : (this.gangRng() - 0.5) * b.d);
+      }
+
+      if (avoidDuomo && isPedestrianOnlyPoint(cx, cz)) continue;
+      if (Math.hypot(cx - avoidX, cz - avoidZ) < minDistFromPlayer) continue;
+      if (!this.isSpotClearForNpc(cx, cz, 1.35)) continue;
+
+      let tooCloseToSquad = false;
+      for (let i = 0; i < this.gangs.length; i++) {
+        const g = this.gangs[i];
+        if (!g.alive) continue;
+        if (Math.hypot(g.x - cx, g.z - cz) < 42) {
+          tooCloseToSquad = true;
+          break;
+        }
+      }
+      if (tooCloseToSquad) continue;
+      return { x: cx, z: cz };
+    }
+    return null;
+  }
+
+  private spawnRandomGangSquads(count: number, avoidX: number, avoidZ: number, avoidDuomo: boolean) {
+    const minDist = avoidDuomo ? 72 : 85;
+    for (let s = 0; s < count; s++) {
+      const spot = this.findRandomUrbanSpawn(avoidX, avoidZ, minDist, avoidDuomo);
+      if (!spot) continue;
+      const gang = (Math.floor(this.gangRng() * 3) as GangId);
+      const groupId = this.nextGangGroupId++;
+      const gy = this.city.getGroundHeight(spot.x, spot.z);
+      for (let i = 0; i < CONFIG.gangs.membersPerGroup; i++) {
+        const seed = ((groupId * 997 + i * 31 + 17) ^ Math.floor(this.gangRng() * 100000)) >>> 0;
+        const m = new GangMember(gang, spot.x, spot.z, mulberry32(seed), gy, groupId);
+        const r = this.resolvePointVsObstacles(m.x, m.z, 0.55, false);
+        if (r.hit) m.setPos(r.x, r.z, this.city.getGroundHeight(r.x, r.z));
+        this.scene.add(m.group);
+        this.gangs.push(m);
+      }
+    }
+  }
+
+  private maintainRandomGangSquads(dt: number, px: number, pz: number) {
+    this.gangRespawnT -= dt;
+    if (this.gangRespawnT > 0) return;
+    this.gangRespawnT = 9.0;
+    if (this.gangs.length >= 42) return; // keep permanent corpses + living enemies comfortably bounded
+
+    const activeGroups = new Set<number>();
+    for (let i = 0; i < this.gangs.length; i++) {
+      if (this.gangs[i].alive) activeGroups.add(this.gangs[i].groupId);
+    }
+    if (activeGroups.size < 5) {
+      this.spawnRandomGangSquads(1, px, pz, false);
+    }
+  }
+
   private onExplode(car: ArcadeCar) {
     const gy = car.y;
-    // scorch decal + fire burst
-    this.scorch.add(car.x, car.z, 1.05, gy + 0.03);
-    for (let i = 0; i < 20; i++) this.fire.emit(car.x, gy + 0.8 + Math.random() * 0.7, car.z, { up: 5.5 + Math.random() * 6, scale: 1.7 + Math.random() * 1.6, life: 0.45 + Math.random() * 0.7 });
-    for (let i = 0; i < 5; i++) this.smoke.emit(car.x + (Math.random() - 0.5) * 1.6, gy + 1.5, car.z + (Math.random() - 0.5) * 1.6, { up: 2.8 + Math.random() * 2, scale: 2.0 + Math.random() * 1.5, life: [1.3, 2.3] });
-    this.fireLight.position.set(car.x, gy + 3.2, car.z);
-    this.fireLight.intensity = 30;
+    const blastR = CONFIG.combat.blastRadius;
+    // scorch decal + volumetric fire & smoke burst
+    this.scorch.add(car.x, car.z, 1.15, gy + 0.03);
+    for (let i = 0; i < 24; i++) {
+      this.fire.emit(car.x, gy + 0.8 + Math.random() * 0.8, car.z, { up: 5.5 + Math.random() * 6.5, scale: 1.8 + Math.random() * 1.7, life: 0.45 + Math.random() * 0.75 });
+    }
+    for (let i = 0; i < 6; i++) {
+      this.smoke.emit(car.x + (Math.random() - 0.5) * 1.8, gy + 1.5, car.z + (Math.random() - 0.5) * 1.8, { up: 2.8 + Math.random() * 2.2, scale: 2.1 + Math.random() * 1.5, life: [1.4, 2.5] });
+    }
+    this.fireLight.position.set(car.x, gy + 3.4, car.z);
+    this.fireLight.intensity = 34;
     this.sfx.explosion();
-    this.rig.addShake(0.85);
+    this.rig.addShake(0.95);
     this.triggerHitStop(0.055, 0.12);
     this.rumble(360, 0.85, 1.0);
     this.traffic.cleanupWrecks();
     if (this.police.live.includes(car)) this.police.removeExploded(car);
+
+    // 1. Blast shockwave vs pedestrians (fatal inside blastR -> permanent ground bodies; panic within 32m)
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isDead) continue;
+      const dx = p.x - car.x, dz = p.z - car.z;
+      const d = Math.hypot(dx, dz);
+      if (d < blastR) {
+        const nx = dx / (d || 1), nz = dz / (d || 1);
+        const f = 5.5 + (1 - d / blastR) * 5.0;
+        p.kill(nx * f, nz * f);
+      } else if (d < 32) {
+        p.fleeFrom(car.x, car.z);
+      }
+    }
+
+    // 2. Blast shockwave vs gang members & dismounted police officers
+    for (let i = 0; i < this.gangs.length; i++) {
+      const g = this.gangs[i];
+      if (!g.alive) continue;
+      const dx = g.x - car.x, dz = g.z - car.z;
+      const d = Math.hypot(dx, dz);
+      if (d < blastR) {
+        const nx = dx / (d || 1), nz = dz / (d || 1);
+        if (g.killByImpact(nx * 7, nz * 7)) this.onGangKill(g);
+      }
+    }
+    for (let i = 0; i < this.police.officers.length; i++) {
+      const o = this.police.officers[i];
+      if (!o.alive) continue;
+      const dx = o.x - car.x, dz = o.z - car.z;
+      const d = Math.hypot(dx, dz);
+      if (d < blastR) {
+        const nx = dx / (d || 1), nz = dz / (d || 1);
+        o.killByImpact(nx * 7, nz * 7);
+      }
+    }
+
+    // 3. Chain-reaction fire & shockwave on nearby vehicles
+    const damageNearbyCars = (list: ArcadeCar[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const other = list[i];
+        if (other === car || other.exploded) continue;
+        const dx = other.x - car.x, dz = other.z - car.z;
+        const d = Math.hypot(dx, dz);
+        if (d < blastR + 2.5) {
+          const nx = dx / (d || 1), nz = dz / (d || 1);
+          const falloff = clamp(1 - d / (blastR + 2.5), 0.15, 1);
+          other.applyCollisionImpulse(nx * falloff * 11, nz * falloff * 11);
+          other.addDamage(falloff * 48);
+          if (!other.exploded && !other.onFire && d < blastR) {
+            other.ignite(2.2 + Math.random() * 1.8);
+          }
+        }
+      }
+    };
+    damageNearbyCars(this.traffic.cars);
+    damageNearbyCars(this.cars);
+    damageNearbyCars(this.police.live);
+    damageNearbyCars(this.emergency.activeCars);
+
+    // 4. Player inside or near the blast radius
     if (this.held === car) {
-      // knock the player out of the wreck
       this.held = null;
       car.exit();
       const fx = car.forwardX, fz = car.forwardZ;
       const px = car.x - fx * 3.4, pz = car.z - fz * 3.4;
       this.player.place(px, pz, car.heading, this.city.getGroundHeight(px, pz));
-      this.player.setSpeedFromImpulse(-fx * 3.5, -fz * 3.5);
+      this.player.setSpeedFromImpulse(-fx * 4.5, -fz * 4.5);
       this.player.group.visible = true;
+      this.applyPlayerHit(CONFIG.combat.ramDamage * 1.4, -fx, -fz);
       this.hud.setHint(this.defaultHint());
+    } else if (!this.gameOver) {
+      const px = this.held ? this.held.x : this.player.x;
+      const pz = this.held ? this.held.z : this.player.z;
+      const dx = px - car.x, dz = pz - car.z;
+      const d = Math.hypot(dx, dz);
+      if (d < blastR) {
+        const nx = dx / (d || 1), nz = dz / (d || 1);
+        this.applyPlayerHit(CONFIG.combat.ramDamage * (1.2 - 0.5 * (d / blastR)), nx, nz);
+        if (!this.held) this.player.setSpeedFromImpulse(nx * 6.5, nz * 6.5);
+      }
     }
   }
 

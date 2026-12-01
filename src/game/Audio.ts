@@ -221,6 +221,102 @@ export class Sfx {
     setTimeout(() => { try { osc.stop(); lfo.stop(); } catch { /* already stopped */ } }, 600);
   }
 
+  /** Italian 118 bitonal emergency ambulance siren (distinct 660Hz / 880Hz alternating cadence) */
+  private ambSiren: { osc: OscillatorNode; gain: GainNode; timer: number } | null = null;
+  ambulanceSirenStart() {
+    this.ensure();
+    if (!this.ctx || !this.sfxBus || this.ambSiren) return;
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = 660;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1450;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.048, ctx.currentTime + 0.45);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.sfxBus);
+    osc.start();
+    let high = false;
+    const timer = window.setInterval(() => {
+      if (!this.ctx || !this.ambSiren) return;
+      high = !high;
+      this.ambSiren.osc.frequency.setTargetAtTime(high ? 880 : 660, this.ctx.currentTime, 0.025);
+    }, 460);
+    this.ambSiren = { osc, gain, timer };
+  }
+  ambulanceSirenStop() {
+    if (!this.ctx || !this.ambSiren) return;
+    const ctx = this.ctx;
+    const { osc, gain, timer } = this.ambSiren;
+    this.ambSiren = null;
+    window.clearInterval(timer);
+    gain.gain.cancelScheduledValues(ctx.currentTime);
+    gain.gain.setValueAtTime(Math.max(0.001, gain.gain.value), ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.4);
+    setTimeout(() => { try { osc.stop(); } catch { /* already stopped */ } }, 500);
+  }
+
+  /** distance-attenuated NPC gunshot (police officers / hostile enemies) */
+  enemyShot(distance: number) {
+    this.ensure();
+    if (!this.ctx || !this.sfxBus) return;
+    const att = Math.max(0.12, 1 - Math.min(distance, 60) / 65);
+    const t = this.now();
+    const dur = 0.085;
+    const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1250;
+    bp.Q.value = 1.1;
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.28 * att, t);
+    nGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.sfxBus);
+    noise.start(t);
+
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(145, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.11);
+    g.gain.setValueAtTime(0.32 * att, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    o.connect(g);
+    g.connect(this.sfxBus);
+    o.start(t);
+    o.stop(t + 0.16);
+  }
+
+  /** warm subtle chime when 118 paramedics stabilize and revive an injured citizen */
+  reviveChime() {
+    this.ensure();
+    if (!this.ctx || !this.sfxBus) return;
+    const t = this.now();
+    for (const [f, off, dur] of [[523, 0, 0.12], [659, 0.08, 0.14], [784, 0.16, 0.2]] as const) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.001, t + off);
+      g.gain.exponentialRampToValueAtTime(0.11, t + off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + dur);
+      o.connect(g);
+      g.connect(this.sfxBus);
+      o.start(t + off);
+      o.stop(t + off + dur + 0.04);
+    }
+  }
+
   /** procedural distant thunderstorm rumble (zero external audio files) */
   thunder(strength = 0.8) {
     if (!this.ctx || !this.sfxBus) return;

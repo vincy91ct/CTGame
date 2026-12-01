@@ -325,13 +325,20 @@ export class Pedestrian {
   private speed = 1.8;
   private rng: () => number;
 
-  state: 'walk' | 'fall' | 'rest' = 'walk';
+  state: 'walk' | 'flee' | 'fall' | 'rest' | 'injured' | 'dead' = 'walk';
+  hp = 2;
+  emsClaimed = false;
+  emsAssessed = false;
+  private poseSettled = false;
+  private fleeTimer = 0;
+  private fleeDirX = 0;
+  private fleeDirZ = 1;
   private fallTimer = 0;
   private restTimer = 0;
   private fallVel = { x: 0, z: 0 };
   private fallTilt = 0;
   private fallRoll = 0;
-  private fallDur = 2.6;
+  private fallDur = 2.2;
   private fallSign = 1;
   private bobT = 0;
   private time = 0;
@@ -339,6 +346,7 @@ export class Pedestrian {
   private fallCooldown = 0;
   private bodyMat!: THREE.MeshStandardMaterial;
   private headMat!: THREE.MeshStandardMaterial;
+  private bloodPool!: THREE.Mesh;
 
   // Parametri di andatura (variano per tipologia)
   private stepRate = 1;
@@ -418,6 +426,20 @@ export class Pedestrian {
     if (kind === 'stroller') this.fallSign = -1; // il genitore cade all'indietro, lontano dal passeggino
 
     this.build(rng, kind);
+
+    // Subtle ground decal shown only when injured/killed
+    const bloodMat = cachedMat('ped_blood_pool', () => new THREE.MeshStandardMaterial({
+      color: 0x5c0e13,
+      roughness: 0.78,
+      transparent: true,
+      opacity: 0.76,
+      depthWrite: false,
+    }));
+    const bloodGeo = cachedGeo('ped_blood_geo', () => new THREE.CircleGeometry(0.62, 14).rotateX(-Math.PI / 2));
+    this.bloodPool = new THREE.Mesh(bloodGeo, bloodMat);
+    this.bloodPool.position.set(0, 0.035, 0.35);
+    this.bloodPool.visible = false;
+    this.group.add(this.bloodPool);
 
     this.group.position.set(this.x, initialGroundY, this.z);
     this.group.rotation.y = this.heading;
@@ -992,13 +1014,21 @@ export class Pedestrian {
   // COMPORTAMENTO
   // --------------------------------------------------------------------------
 
-  get inFall() { return this.state === 'fall'; }
+  get inFall() { return this.state === 'fall' || this.state === 'injured' || this.state === 'dead'; }
+  get isDead() { return this.state === 'dead'; }
+  get isInjured() { return this.state === 'injured'; }
+  get isDown() { return this.state === 'fall' || this.state === 'injured' || this.state === 'dead'; }
+  get needsMedicalAttention() {
+    return (this.state === 'injured' || this.state === 'dead') && !this.emsAssessed;
+  }
 
+  /** Non-fatal knock (legacy/low-speed bump): falls briefly then gets up and flees */
   knock(vx: number, vz: number) {
-    if (this.state === 'fall' || this.fallCooldown > 0) return;
+    if (this.state === 'dead' || this.state === 'injured' || this.state === 'fall' || this.fallCooldown > 0) return;
     this.state = 'fall';
-    this.fallCooldown = 4;
-    this.fallTimer = this.fallDur;
+    this.poseSettled = false;
+    this.fallCooldown = 3.2;
+    this.fallTimer = 1.4;
     this.fallVel.x = vx * (0.42 + Math.random() * 0.25);
     this.fallVel.z = vz * (0.42 + Math.random() * 0.25);
     this.fallRoll = (this.rng() - 0.5) * 0.65;
@@ -1007,10 +1037,136 @@ export class Pedestrian {
     this.group.rotation.y = ang;
   }
 
+  /** Bullet hit — fatal shots leave permanent bodies on the pavement; grazing hits injure and trigger 118 */
+  hitByBullet(dirX: number, dirZ: number, damage = 2): 'injured' | 'dead' {
+    if (this.state === 'dead') return 'dead';
+    this.hp = Math.max(0, this.hp - damage);
+    const imp = damage >= 2 ? 3.8 : 2.6;
+    if (this.hp <= 0) {
+      this.kill(dirX * imp, dirZ * imp);
+      return 'dead';
+    }
+    this.injure(dirX * imp, dirZ * imp);
+    return 'injured';
+  }
+
+  /** Vehicle impact severity triage: high-speed kills permanently, mid-speed injures for 118, low-speed knocks down */
+  hitByVehicle(vx: number, vz: number, speed: number): 'fall' | 'injured' | 'dead' {
+    if (this.state === 'dead') return 'dead';
+    if (speed >= 11.5) {
+      this.kill(vx, vz);
+      return 'dead';
+    }
+    if (speed >= 5.5) {
+      this.injure(vx, vz);
+      return 'injured';
+    }
+    this.knock(vx, vz);
+    return 'fall';
+  }
+
+  /** Transition into critical injured state on the ground awaiting 118 paramedics */
+  injure(vx: number, vz: number) {
+    if (this.state === 'dead') return;
+    this.state = 'injured';
+    this.hp = Math.min(this.hp, 1);
+    this.poseSettled = false;
+    this.emsAssessed = false;
+    this.fallTimer = 0.85;
+    this.fallVel.x = vx * (0.42 + Math.random() * 0.2);
+    this.fallVel.z = vz * (0.42 + Math.random() * 0.2);
+    this.fallRoll = (this.rng() - 0.5) * 0.55;
+    const ang = Math.atan2(this.fallVel.x || Math.sin(this.heading), this.fallVel.z || Math.cos(this.heading));
+    this.heading = ang;
+    this.group.rotation.y = ang;
+    this.bloodPool.scale.setScalar(0.65);
+    this.bloodPool.visible = true;
+  }
+
+  /** Permanently kill pedestrian — body remains on the ground indefinitely */
+  kill(vx: number, vz: number) {
+    if (this.state === 'dead') return;
+    this.state = 'dead';
+    this.hp = 0;
+    this.poseSettled = false;
+    this.emsAssessed = false;
+    this.fallTimer = 0.95;
+    this.fallVel.x = vx * (0.48 + Math.random() * 0.25);
+    this.fallVel.z = vz * (0.48 + Math.random() * 0.25);
+    this.fallRoll = (this.rng() - 0.5) * 0.72;
+    const ang = Math.atan2(this.fallVel.x || Math.sin(this.heading), this.fallVel.z || Math.cos(this.heading));
+    this.heading = ang;
+    this.group.rotation.y = ang;
+    this.bloodPool.scale.setScalar(1.0);
+    this.bloodPool.visible = true;
+  }
+
+  /** Panic and sprint away from gunshots, explosions, or burning vehicles */
+  fleeFrom(srcX: number, srcZ: number, duration = 6.5) {
+    if (this.state === 'dead' || this.state === 'injured' || this.state === 'fall') return;
+    const dx = this.x - srcX;
+    const dz = this.z - srcZ;
+    const d = Math.hypot(dx, dz) || 1;
+    const jitter = (this.rng() - 0.5) * 0.55;
+    const baseAng = Math.atan2(dx / d, dz / d) + jitter;
+    this.fleeDirX = Math.sin(baseAng);
+    this.fleeDirZ = Math.cos(baseAng);
+    this.fleeTimer = Math.max(this.fleeTimer, duration * (0.8 + this.rng() * 0.4));
+    this.state = 'flee';
+  }
+
+  /** Stabilized and revived on-scene by 118 paramedics */
+  reviveByParamedic() {
+    if (this.state !== 'injured') return;
+    this.hp = 2;
+    this.state = 'rest';
+    this.restTimer = 0.9;
+    this.poseSettled = false;
+    this.emsClaimed = false;
+    this.emsAssessed = true;
+    this.bloodPool.visible = false;
+  }
+
   update(dt: number, groundY = this.baseGroundY, animate = true) {
     this.baseGroundY = groundY;
     this.time += dt;
     this.fallCooldown = Math.max(0, this.fallCooldown - dt);
+
+    // Permanent dead body: settle once and sleep (0 per-frame bone math!)
+    if (this.state === 'dead') {
+      if (this.poseSettled) return;
+      this.fallTimer = Math.max(0, this.fallTimer - dt);
+      this.x += this.fallVel.x * dt;
+      this.z += this.fallVel.z * dt;
+      this.fallVel.x *= Math.exp(-3.6 * dt);
+      this.fallVel.z *= Math.exp(-3.6 * dt);
+      this.fallTilt = Math.min(1.46, this.fallTilt + dt * 4.8);
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
+      if (this.fallTimer <= 0 && this.fallTilt >= 1.45 && Math.hypot(this.fallVel.x, this.fallVel.z) < 0.08) {
+        this.fallTilt = 1.46;
+        this.fallVel.x = 0;
+        this.fallVel.z = 0;
+        this.applyPose(0.05);
+        this.poseSettled = true;
+      }
+      return;
+    }
+
+    // Critical injured casualty awaiting 118 paramedics (stays down, subtle breathing motion)
+    if (this.state === 'injured') {
+      if (this.fallTimer > 0) {
+        this.fallTimer = Math.max(0, this.fallTimer - dt);
+        this.x += this.fallVel.x * dt;
+        this.z += this.fallVel.z * dt;
+        this.fallVel.x *= Math.exp(-3.4 * dt);
+        this.fallVel.z *= Math.exp(-3.4 * dt);
+      }
+      this.fallTilt = Math.min(1.40, this.fallTilt + dt * 4.4);
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
+      return;
+    }
 
     if (this.state === 'fall') {
       this.fallTimer -= dt;
@@ -1021,7 +1177,7 @@ export class Pedestrian {
       this.fallTilt = Math.min(1.42, this.fallTilt + dt * 4.5);
       if (this.fallTimer <= 0) {
         this.state = 'rest';
-        this.restTimer = 1.6 + this.rng() * 1.4;
+        this.restTimer = 1.1 + this.rng() * 0.9;
         this.fallTilt = 1.42;
       }
       if (animate) this.applyPose(dt);
@@ -1031,8 +1187,30 @@ export class Pedestrian {
 
     if (this.state === 'rest') {
       this.restTimer -= dt;
-      this.fallTilt = Math.max(0, this.fallTilt - dt * 2.2);
-      if (this.restTimer <= 0) this.state = 'walk';
+      this.fallTilt = Math.max(0, this.fallTilt - dt * 2.5);
+      if (this.restTimer <= 0) {
+        this.fallTilt = 0;
+        this.state = this.fleeTimer > 0 ? 'flee' : 'walk';
+      }
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
+      return;
+    }
+
+    if (this.state === 'flee') {
+      this.fleeTimer -= dt;
+      const targetHeading = Math.atan2(this.fleeDirX, this.fleeDirZ);
+      let dh = targetHeading - this.heading;
+      while (dh > Math.PI) dh -= Math.PI * 2;
+      while (dh < -Math.PI) dh += Math.PI * 2;
+      this.heading += dh * damp(8.5, dt);
+      const fleeSpeed = this.speed * (this.pushPose ? 1.45 : 2.15);
+      this.x += Math.sin(this.heading) * fleeSpeed * dt;
+      this.z += Math.cos(this.heading) * fleeSpeed * dt;
+      this.bobT += dt * (5.2 + fleeSpeed * 1.45) * this.stepRate;
+      if (this.fleeTimer <= 0) {
+        this.state = 'walk';
+      }
       if (animate) this.applyPose(dt);
       else this.syncTransform();
       return;
@@ -1066,10 +1244,10 @@ export class Pedestrian {
   }
 
   private syncTransform() {
-    const tiltFrac = this.fallTilt / 1.42;
+    const tiltFrac = Math.min(1, this.fallTilt / 1.42);
     this.group.position.set(this.x, this.baseGroundY, this.z);
     this.group.rotation.y = this.heading;
-    this.body.position.y = lerp(0, 0.26, tiltFrac);
+    this.body.position.y = lerp(0, 0.24, tiltFrac);
     this.body.rotation.x = this.fallTilt * this.fallSign;
     this.body.rotation.z = this.fallRoll * tiltFrac;
   }
@@ -1089,7 +1267,7 @@ export class Pedestrian {
     const k = damp(11, dt);
     const tiltFrac = this.fallTilt / 1.42;
 
-    if (this.state === 'walk') {
+    if (this.state === 'walk' || this.state === 'flee') {
       const s = Math.sin(this.bobT);
       const c = Math.cos(this.bobT);
 

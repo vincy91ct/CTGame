@@ -33,17 +33,34 @@ export type Route = AxialRoute | PolylineRoute;
 
 /**
  * Pure vehicle-class zoning policy for Catania:
+ * - Emergency services ('police', 'ambulance'): permitted EVERYWHERE including pedestrian zones
+ *   (Piazza del Duomo, lower Via Etnea, Via Dusmet).
  * - Heavy freight trucks ('truck'): STRICTLY Zona Porto ('port') and peripheral arteries ('peripheral').
- *   NEVER permitted in historic center streets ('center') or pedestrian zones ('pedestrian').
  * - AMTS city buses ('bus'): major transit boulevards ('bus-corridor'), 'peripheral', and 'port'.
- * - Light vehicles (taxi, sedan, sports, van, motorcycle): any drivable non-pedestrian street.
+ * - Regular civilian traffic: strictly excluded from 'pedestrian' zones (Duomo & Via Etnea bassa).
  */
 export function routeAllowedForVehicle(type: CarType, roadClass: RoadClass): boolean {
+  if (type === 'police' || type === 'ambulance') return true;
   if (roadClass === 'pedestrian') return false;
   if (type === 'truck') return roadClass === 'port' || roadClass === 'peripheral';
   if (type === 'bus') return roadClass === 'bus-corridor' || roadClass === 'peripheral' || roadClass === 'port';
   return true;
 }
+
+/** True when a world point lies inside Catania's pedestrian-only historic core (Piazza del Duomo & Via Etnea bassa). */
+export function isPedestrianOnlyPoint(x: number, z: number): boolean {
+  // Piazza del Duomo & immediate Cathedral/Elefante apron
+  if (x >= -50 && x <= 34 && z >= -64 && z <= 6) return true;
+  // Via Etnea bassa: Duomo -> Piazza Università -> Collegiata -> Quattro Canti -> Piazza Stesicoro
+  if (Math.abs(x) <= 13 && z >= -453 && z <= 6) return true;
+  // Piazza Università wings
+  if (x >= -34 && x <= 34 && z >= -155 && z <= -112) return true;
+  // Via Dusmet behind Piazza del Duomo
+  if (x >= -85 && x <= 85 && z >= 10 && z <= 25) return true;
+  return false;
+}
+
+const GRID_CELL = 22;
 
 export class TrafficDirector {
   cars: ArcadeCar[] = [];
@@ -53,14 +70,27 @@ export class TrafficDirector {
   private rng = mulberry32(7);
   private lastHonkGlobal = 0;
   private allBuf: ArcadeCar[] = [];
+  private grid = new Map<number, ArcadeCar[]>();
+  private cellPool: ArcadeCar[][] = [];
+  private cellPoolUsed = 0;
+  private nearbyBuf: ArcadeCar[] = [];
+  private pairVisited = new Set<number>();
+  private rushHourScale: number;
 
   private onExplode: (car: ArcadeCar) => void;
 
-  constructor(city: City, playerCarGetter: () => ArcadeCar | null, sfx: Sfx, onExplode: (car: ArcadeCar) => void = () => {}) {
+  constructor(
+    city: City,
+    playerCarGetter: () => ArcadeCar | null,
+    sfx: Sfx,
+    onExplode: (car: ArcadeCar) => void = () => {},
+    rushHourScale = 1,
+  ) {
     this.city = city;
     this.playerCarGetter = playerCarGetter;
     this.sfx = sfx;
     this.onExplode = onExplode;
+    this.rushHourScale = clamp(rushHourScale, 0.45, 1.15);
     this.spawnInitial();
   }
 
@@ -214,9 +244,10 @@ export class TrafficDirector {
       for (let tries = 0; tries < 50; tries++) {
         const pos = lo + this.rng() * (hi - lo);
         this.placeAtCoord(car, route, pos);
+        if (isPedestrianOnlyPoint(car.x, car.z)) continue;
         const pc = this.playerCarGetter();
         const farFromPlayer = !pc || Math.hypot(car.x - pc.x, car.z - pc.z) > 36;
-        if (farFromPlayer) break;
+        if (farFromPlayer && !this.overlapsExisting(car.x, car.z, 9.5)) break;
       }
     } else {
       const maxSeg = route.points.length - 1;
@@ -224,61 +255,86 @@ export class TrafficDirector {
         const segIdx = route.dir === 1
           ? Math.floor(this.rng() * maxSeg)
           : 1 + Math.floor(this.rng() * maxSeg);
-        const t = 0.15 + this.rng() * 0.7;
+        const t = 0.12 + this.rng() * 0.76;
         this.placeOnPolyline(car, route, segIdx, t);
+        if (isPedestrianOnlyPoint(car.x, car.z)) continue;
         const pc = this.playerCarGetter();
         const farFromPlayer = !pc || Math.hypot(car.x - pc.x, car.z - pc.z) > 36;
-        if (farFromPlayer) break;
+        if (farFromPlayer && !this.overlapsExisting(car.x, car.z, 9.5)) break;
       }
     }
     this.cars.push(car);
   }
 
-  private spawnInitial() {
-    // 44 live AI vehicles covering ALL Catania districts:
-    // Auto (sedan, taxi, sports, van), Moto (motorcycle), Scooter (Vespa-style urban scooter),
-    // AMTS Bus (bus), and Porto/Circonvallazione freight trucks (truck).
+  private overlapsExisting(x: number, z: number, minDist: number): boolean {
+    const minSq = minDist * minDist;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      const dx = c.x - x, dz = c.z - z;
+      if (dx * dx + dz * dz < minSq) return true;
+    }
+    return false;
+  }
 
-    // 1. Dedicated Quartiere Cibali & Stadio Angelo Massimino fleet (14 live vehicles on Via Cifali, Piazza Spedini, Via Cibele, Metro Cibali, Rapisardi, Castaldi!)
+  private spawnInitial() {
+    // 3x Rush-Hour Catania Traffic (~128 vehicles at full scale, ~66 on software GL),
+    // heavily concentrated onto Catania's main boulevards while strictly preserving
+    // pedestrian-only Piazza del Duomo & lower Via Etnea!
+    const scaleCount = (n: number) => Math.max(2, Math.round(n * this.rushHourScale));
+    const pickMixed = (types: CarType[]): CarType => types[Math.floor(this.rng() * types.length)];
+
+    // 1. Viale XX Settembre & Corso Italia (Catania's flagship rush-hour artery — heavy 2-lane flow & queues)
+    const isCorsoItalia = (n: string) =>
+      n.includes('Corso Italia') || n.includes('XX Settembre') || n.includes('Regina Margherita');
+    const corsoPool: CarType[] = ['sedan', 'sedan', 'taxi', 'sports', 'van', 'scooter', 'scooter', 'motorcycle', 'bus'];
+    const corsoCount = scaleCount(26);
+    for (let i = 0; i < corsoCount; i++) {
+      const type = i < 3 ? 'bus' : pickMixed(corsoPool);
+      this.spawnOnRoute(type, this.pickMatchingRoute(type, isCorsoItalia));
+    }
+
+    // 2. Lungomare di Catania (Viale Ruggero di Lauria / Artale Alagona / Piazza Europa)
+    const isLungomare = (n: string) => n.includes('Lungomare') || n.includes('Lauria') || n.includes('Europa');
+    const coastPool: CarType[] = ['sedan', 'sports', 'taxi', 'scooter', 'scooter', 'motorcycle', 'van', 'bus'];
+    const coastCount = scaleCount(18);
+    for (let i = 0; i < coastCount; i++) {
+      const type = i < 2 ? 'bus' : pickMixed(coastPool);
+      this.spawnOnRoute(type, this.pickMatchingRoute(type, isLungomare));
+    }
+
+    // 3. Major central boulevards: Corso Sicilia, Via Umberto, Via Sangiuliano, Via Garibaldi, Upper Via Etnea
+    const isMainBoulevard = (n: string) =>
+      n.includes('Corso Sicilia') ||
+      n.includes('Via Umberto') ||
+      n.includes('Sangiuliano') ||
+      n.includes('Garibaldi') ||
+      n.includes('Via Etnea') ||
+      n.includes('Plebiscito') ||
+      n.includes('Martiri');
+    const mainPool: CarType[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'scooter', 'scooter', 'motorcycle', 'sports', 'bus'];
+    const mainCount = scaleCount(34);
+    for (let i = 0; i < mainCount; i++) {
+      const type = i < 4 ? 'bus' : pickMixed(mainPool);
+      this.spawnOnRoute(type, this.pickMatchingRoute(type, isMainBoulevard));
+    }
+
+    // 4. Quartiere Cibali, Stadio Massimino, Via Cifali & Viale Mario Rapisardi
     const isCibali = (n: string) =>
-      n.includes('Cifali') ||
-      n.includes('Spedini') ||
-      n.includes('Cibele') ||
-      n.includes('Susanna') ||
-      n.includes('Bolano') ||
-      n.includes('Rapisardi') ||
-      n.includes('Negrelli') ||
-      n.includes('Castaldi') ||
-      n.includes('Cibali');
-    const cibaliFleet: CarType[] = [
-      'bus', 'bus',
-      'scooter', 'scooter', 'scooter',
-      'motorcycle', 'motorcycle',
-      'taxi', 'sedan', 'sedan', 'sports', 'van', 'taxi', 'sedan',
-    ];
-    for (const type of cibaliFleet) {
+      n.includes('Cifali') || n.includes('Spedini') || n.includes('Cibele') ||
+      n.includes('Rapisardi') || n.includes('Cibali') || n.includes('Castaldi') ||
+      n.includes('Susanna') || n.includes('Bolano') || n.includes('Negrelli');
+    const cibaliPool: CarType[] = ['sedan', 'sedan', 'taxi', 'scooter', 'scooter', 'motorcycle', 'van', 'sports', 'bus'];
+    const cibaliCount = scaleCount(22);
+    for (let i = 0; i < cibaliCount; i++) {
+      const type = i < 3 ? 'bus' : pickMixed(cibaliPool);
       this.spawnOnRoute(type, this.pickMatchingRoute(type, isCibali));
     }
 
-    // 2. Dedicated Lungomare di Catania & Corso Italia fleet (8 live vehicles)
-    const isEastCoast = (n: string) =>
-      n.includes('Lungomare') || n.includes('Corso Italia') || n.includes('XX Settembre');
-    const coastFleet: CarType[] = [
-      'bus', 'scooter', 'scooter', 'motorcycle', 'sports', 'taxi', 'sedan', 'van',
-    ];
-    for (const type of coastFleet) {
-      this.spawnOnRoute(type, this.pickMatchingRoute(type, isEastCoast));
-    }
-
-    // 3. Centro Storico, Via Etnea, Corso Sicilia, Circonvallazione & Porto (22 live vehicles)
-    const cityWideTypes: CarType[] = [
-      'truck', 'truck', 'truck', 'truck',
-      'bus', 'bus', 'bus',
-      'scooter', 'scooter', 'scooter', 'scooter',
-      'motorcycle', 'motorcycle', 'motorcycle',
-      'taxi', 'sedan', 'sports', 'sedan', 'taxi', 'van', 'sports', 'sedan',
-    ];
-    for (const type of cityWideTypes) {
+    // 5. Circonvallazione, Porto & remaining city arteries (includes heavy freight trucks strictly on port/peripheral)
+    const outerCount = scaleCount(28);
+    const outerPool: CarType[] = ['sedan', 'sedan', 'van', 'taxi', 'scooter', 'motorcycle', 'sports'];
+    for (let i = 0; i < outerCount; i++) {
+      const type: CarType = i < 6 ? 'truck' : i < 9 ? 'bus' : pickMixed(outerPool);
       this.spawnOnRoute(type, this.randomRoute(type));
     }
   }
@@ -297,23 +353,92 @@ export class TrafficDirector {
     for (const car of this.cars) scene.add(car.group);
   }
 
+  private cellKey(cx: number, cz: number): number {
+    return ((cx + 512) << 12) | ((cz + 512) & 0xfff);
+  }
+
+  private rebuildGrid(all: ArcadeCar[]) {
+    this.grid.clear();
+    this.cellPoolUsed = 0;
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i];
+      const cx = Math.floor(c.x / GRID_CELL);
+      const cz = Math.floor(c.z / GRID_CELL);
+      const key = this.cellKey(cx, cz);
+      let bucket = this.grid.get(key);
+      if (!bucket) {
+        if (this.cellPoolUsed < this.cellPool.length) {
+          bucket = this.cellPool[this.cellPoolUsed++];
+          bucket.length = 0;
+        } else {
+          bucket = [];
+          this.cellPool.push(bucket);
+          this.cellPoolUsed++;
+        }
+        this.grid.set(key, bucket);
+      }
+      bucket.push(c);
+    }
+  }
+
+  private queryNearby(x: number, z: number, out: ArcadeCar[]): ArcadeCar[] {
+    out.length = 0;
+    const cx0 = Math.floor(x / GRID_CELL);
+    const cz0 = Math.floor(z / GRID_CELL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const bucket = this.grid.get(this.cellKey(cx0 + dx, cz0 + dz));
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
+      }
+    }
+    return out;
+  }
+
   update(
     dt: number,
     info: { colliders: any[]; circles: any[]; bounds: any; onRoad: (x: number, z: number) => boolean },
-    getGroundY?: (x: number, z: number) => number
+    getGroundY?: (x: number, z: number) => number,
+    focusX = 0,
+    focusZ = 0,
+    emergencyCars?: ArcadeCar[],
   ) {
     const playerCar = this.playerCarGetter();
     const all = this.allBuf;
     all.length = 0;
     for (let i = 0; i < this.cars.length; i++) all.push(this.cars[i]);
     if (playerCar) all.push(playerCar);
+    if (emergencyCars) {
+      for (let i = 0; i < emergencyCars.length; i++) {
+        const ec = emergencyCars[i];
+        if (!ec.exploded && ec !== playerCar) all.push(ec);
+      }
+    }
+
+    this.rebuildGrid(all);
 
     const now = performance.now();
     const margin = 12;
+    const visDistSq = 195 * 195;
+    const slopeDistSq = 115 * 115;
 
     for (let ci = 0; ci < this.cars.length; ci++) {
       const car = this.cars[ci];
       if (car.exploded) continue;
+
+      const fdx = car.x - focusX;
+      const fdz = car.z - focusZ;
+      const focusDistSq = fdx * fdx + fdz * fdz;
+      car.group.visible = focusDistSq < visDistSq || car.onFire;
+
+      // Burning civilian car: AI slams the brakes and abandons the vehicle
+      if (car.onFire) {
+        const gy = getGroundY ? getGroundY(car.x, car.z) : 0;
+        const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
+        car.update(dt, { throttle: car.speed > 0.8 ? -1 : 0, steer: 0, handbrake: true }, info, gy, slopeCb);
+        continue;
+      }
+
       (car as any).honkCooldown = Math.max(0, ((car as any).honkCooldown ?? 0) - dt);
 
       const route = (car as any)._route as Route;
@@ -323,8 +448,29 @@ export class TrafficDirector {
         car.type === 'motorcycle' ? 13.5 :
         car.type === 'scooter' ? 11.2 :
         car.type === 'van' ? 9.4 : 10.6;
-      const stopGap = car.mass > 2.5 ? 8.4 : 6.5;
-      const slowGap = car.mass > 2.5 ? 14.5 : 12.0;
+      const stopGap = car.mass > 2.5 ? 8.8 : 6.8;
+      const slowGap = car.mass > 2.5 ? 15.5 : 13.0;
+
+      // Query only spatial-grid neighbors within ~44 m (O(1) per vehicle even with 125+ rush-hour cars)
+      const nearby = this.queryNearby(car.x, car.z, this.nearbyBuf);
+
+      // Yield when an active siren emergency vehicle (118 ambulance or Polizia) is approaching closely
+      let yieldForSiren = false;
+      if (emergencyCars && emergencyCars.length > 0 && focusDistSq < 160 * 160) {
+        for (let ei = 0; ei < emergencyCars.length; ei++) {
+          const ec = emergencyCars[ei];
+          if (ec.exploded || !ec.forceSiren) continue;
+          const edx = ec.x - car.x;
+          const edz = ec.z - car.z;
+          const ed2 = edx * edx + edz * edz;
+          if (ed2 < 18 * 18) {
+            yieldForSiren = true;
+            break;
+          }
+        }
+      }
+
+      const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
 
       if (route.kind === 'polyline') {
         const seg = this.segEndpoints(route);
@@ -338,7 +484,6 @@ export class TrafficDirector {
         if (distToEnd < 7.5 || passed) {
           const nextIdx = route.segIdx + route.dir;
           if (route.dir === 1 && nextIdx >= route.points.length - 1) {
-            // Smooth wrap to the opposite end of this curved street
             this.placeOnPolyline(car, route, 0, 0.08);
             continue;
           } else if (route.dir === -1 && nextIdx <= 0) {
@@ -350,17 +495,15 @@ export class TrafficDirector {
         }
 
         const activeSeg = this.segEndpoints(route);
-        // Project slightly ahead along the lane centerline for natural curve-hugging steering
         const along = (car.x - activeSeg.ax) * activeSeg.fx + (car.z - activeSeg.az) * activeSeg.fz;
         const lookAhead = clamp(along + 11.0, 0, activeSeg.len);
         const aimX = activeSeg.ax + activeSeg.fx * lookAhead + activeSeg.rx * route.laneOffset;
         const aimZ = activeSeg.az + activeSeg.fz * lookAhead + activeSeg.rz * route.laneOffset;
         const desiredHeading = Math.atan2(aimX - car.x, aimZ - car.z);
 
-        // Gap to the nearest vehicle ahead along our travel vector
         let gap = Infinity;
-        for (let oi = 0; oi < all.length; oi++) {
-          const other = all[oi];
+        for (let oi = 0; oi < nearby.length; oi++) {
+          const other = nearby[oi];
           if (other === car) continue;
           const dx = other.x - car.x;
           const dz = other.z - car.z;
@@ -372,38 +515,38 @@ export class TrafficDirector {
 
         const turnFactor = Math.abs(angleDiff(desiredHeading, car.heading));
         let targetSpeed = base * (turnFactor > 0.35 ? 0.62 : 1.0);
-        if (gap < stopGap) targetSpeed = 0;
-        else if (gap < slowGap) targetSpeed = 4.6;
+        if (yieldForSiren || gap < stopGap) targetSpeed = 0;
+        else if (gap < slowGap) targetSpeed = 4.4;
 
         const throttle = targetSpeed <= 0.1
           ? (car.speed > 0.4 ? -1 : 0)
           : (car.speed < targetSpeed - 0.6 ? 1 : car.speed > targetSpeed + 2 ? -1 : 0);
 
-        const stuck = gap < stopGap;
+        const stuck = gap < stopGap && !yieldForSiren;
         (car as any).stuckFor = stuck ? ((car as any).stuckFor ?? 0) + dt : 0;
-        if ((car as any).stuckFor > 1.3 && (car as any).honkCooldown <= 0 && now - this.lastHonkGlobal > 1500) {
-          this.sfx.honk(0.8);
-          (car as any).honkCooldown = 2.2;
+        if (focusDistSq < 70 * 70 && (car as any).stuckFor > 1.8 && (car as any).honkCooldown <= 0 && now - this.lastHonkGlobal > 2400) {
+          this.sfx.honk(0.65);
+          (car as any).honkCooldown = 3.2;
           this.lastHonkGlobal = now;
           (car as any).stuckFor = 0;
         }
 
         const steer = clamp(angleDiff(desiredHeading, car.heading) * 3.1, -1, 1);
         const gy = getGroundY ? getGroundY(car.x, car.z) : 0;
-        car.update(dt, { throttle, steer, handbrake: false }, info, gy);
+        car.update(dt, { throttle, steer, handbrake: false }, info, gy, slopeCb);
         continue;
       }
 
-      // ── Axial street steering & intersection logic ──
+      // ── Axial street steering & rush-hour intersection queuing ──
       const laneX = route.axis === 'x' ? car.x : route.center + route.laneOffset;
       const laneZ = route.axis === 'z' ? car.z : route.center + route.laneOffset;
 
       let gap = Infinity;
-      for (let oi = 0; oi < all.length; oi++) {
-        const other = all[oi];
+      for (let oi = 0; oi < nearby.length; oi++) {
+        const other = nearby[oi];
         if (other === car) continue;
         const otherRoute = (other as any)._route as Route | undefined;
-        if (other.exploded) {
+        if (other.exploded || other.onFire) {
           const along = route.axis === 'x' ? other.x : other.z;
           const perp = route.axis === 'x'
             ? Math.abs(other.z - (route.center + route.laneOffset))
@@ -411,7 +554,7 @@ export class TrafficDirector {
           const alongDir = route.axis === 'x'
             ? (route.dir === 1 ? along - car.x : car.x - along)
             : (route.dir === 1 ? along - car.z : car.z - along);
-          if (alongDir > -2 && alongDir < gap && perp < 4) gap = alongDir;
+          if (alongDir > -2 && alongDir < gap && perp < 4.2) gap = alongDir;
           continue;
         }
         if (otherRoute && otherRoute.kind === 'axial') {
@@ -430,25 +573,22 @@ export class TrafficDirector {
       const intDist = intCoord !== null
         ? Math.abs(intCoord - (route.axis === 'x' ? car.x : car.z))
         : Infinity;
-      const intBusy = intDist < 12 && intCoord !== null && this.intersectionBusy(car, route, intCoord, all);
+      const intBusy = intDist < 12.5 && intCoord !== null && this.intersectionBusy(car, route, intCoord, nearby);
 
-      let targetSpeed = base + ((car.x + car.z) % 1.5) * 2.5;
-      let throttle = 0;
-      if (gap < stopGap) targetSpeed = 0;
-      else if (intBusy && intDist < 9) targetSpeed = 0;
-      else if (gap < slowGap || intDist < 9) targetSpeed = 4.6;
+      let targetSpeed = base + ((car.x + car.z) % 1.5) * 2.2;
+      if (yieldForSiren || gap < stopGap) targetSpeed = 0;
+      else if (intBusy && intDist < 9.5) targetSpeed = 0;
+      else if (gap < slowGap || intDist < 9.5) targetSpeed = 4.4;
 
-      if (targetSpeed <= 0.1) {
-        throttle = car.speed > 0.4 ? -1 : 0;
-      } else {
-        throttle = car.speed < targetSpeed - 0.6 ? 1 : car.speed > targetSpeed + 2 ? -1 : 0;
-      }
+      const throttle = targetSpeed <= 0.1
+        ? (car.speed > 0.4 ? -1 : 0)
+        : (car.speed < targetSpeed - 0.6 ? 1 : car.speed > targetSpeed + 2 ? -1 : 0);
 
-      const stuck = (gap < stopGap || (intBusy && intDist < 9));
+      const stuck = !yieldForSiren && (gap < stopGap || (intBusy && intDist < 9.5));
       (car as any).stuckFor = stuck ? ((car as any).stuckFor ?? 0) + dt : 0;
-      if ((car as any).stuckFor > 1.3 && (car as any).honkCooldown <= 0 && now - this.lastHonkGlobal > 1500) {
-        this.sfx.honk(0.8);
-        (car as any).honkCooldown = 2.2;
+      if (focusDistSq < 70 * 70 && (car as any).stuckFor > 1.8 && (car as any).honkCooldown <= 0 && now - this.lastHonkGlobal > 2400) {
+        this.sfx.honk(0.65);
+        (car as any).honkCooldown = 3.2;
         this.lastHonkGlobal = now;
         (car as any).stuckFor = 0;
       }
@@ -457,7 +597,7 @@ export class TrafficDirector {
       const steer = clamp(angleDiff(route.angle, car.heading) * 3.4 + err * 0.25, -1, 1);
 
       const gy = getGroundY ? getGroundY(car.x, car.z) : 0;
-      car.update(dt, { throttle, steer, handbrake: false }, info, gy);
+      car.update(dt, { throttle, steer, handbrake: false }, info, gy, slopeCb);
 
       const jitter = Math.floor(this.rng() * 12);
       if (route.axis === 'x') {
@@ -469,17 +609,31 @@ export class TrafficDirector {
       }
     }
 
-    // ---- car-vs-car collision (damage) ----
+    // ---- Spatial-hashed car-vs-car collision (O(N) even with 125+ rush-hour cars) ----
+    this.pairVisited.clear();
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i];
       if (a.exploded) continue;
-      for (let j = i + 1; j < this.cars.length; j++) {
-        const b = this.cars[j];
-        if (b.exploded) continue;
-        this.resolvePair(a, b, 1);
-      }
-      if (playerCar && !playerCar.exploded) {
-        this.resolvePair(a, playerCar, 1.15);
+      const nearby = this.queryNearby(a.x, a.z, this.nearbyBuf);
+      for (let j = 0; j < nearby.length; j++) {
+        const b = nearby[j];
+        if (b === a || b.exploded) continue;
+        if (b === playerCar) {
+          this.resolvePair(a, playerCar, 1.15);
+          continue;
+        }
+        const bi = this.cars.indexOf(b);
+        if (bi < 0) {
+          // Emergency vehicle collision with civilian traffic
+          this.resolvePair(a, b, 0.75);
+          continue;
+        }
+        const lo = i < bi ? i : bi;
+        const hi = i < bi ? bi : i;
+        const pairKey = lo * 512 + hi;
+        if (this.pairVisited.has(pairKey)) continue;
+        this.pairVisited.add(pairKey);
+        this.resolvePair(a, b, 1.0);
       }
     }
   }
@@ -500,8 +654,8 @@ export class TrafficDirector {
     const relN = relVx * nx + relVz * nz;
     if (relN < 0) {
       const other = -relN;
-      a.vx -= nx * other * shareA; a.vz -= nz * other * shareA;
-      b.vx += nx * other * shareB; b.vz += nz * other * shareB;
+      a.applyCollisionImpulse(-nx * other * shareA, -nz * other * shareA);
+      b.applyCollisionImpulse(nx * other * shareB, nz * other * shareB);
       if (other > 2.2) {
         const baseDmg = (other - 2.2) * 1.25 * damageMul;
         const dmgA = Math.min(28, baseDmg * Math.min(1.8, (b.mass / a.mass) * 0.85));
@@ -534,11 +688,11 @@ export class TrafficDirector {
     return best;
   }
 
-  private intersectionBusy(car: ArcadeCar, route: AxialRoute, target: number, all: ArcadeCar[]): boolean {
+  private intersectionBusy(car: ArcadeCar, route: AxialRoute, target: number, nearby: ArcadeCar[]): boolean {
     const ix = route.axis === 'x' ? target : car.x;
     const iz = route.axis === 'x' ? car.z : target;
-    for (let i = 0; i < all.length; i++) {
-      const other = all[i];
+    for (let i = 0; i < nearby.length; i++) {
+      const other = nearby[i];
       if (other === car || other.exploded) continue;
       const r = (other as any)._route as Route | undefined;
       if (r && r.kind === 'axial' && r.axis === route.axis && r.dir === route.dir) continue;

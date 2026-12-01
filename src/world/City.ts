@@ -2257,16 +2257,12 @@ export function buildCity(isSoftwareGl = false): City {
     for (const [a, b] of spans) {
       const min = Math.max(CITY_BOUNDS.zMin, a);
       const max = Math.min(CITY_BOUNDS.zMax, b);
-      // Keep Via Etnea pedestrian through Duomo/Università (z > -160) & Piazza Stesicoro (z ∈ [STESICORO_Z - 28, STESICORO_Z + 28])
+      // Keep ALL of lower Via Etnea (Piazza del Duomo -> Piazza Università -> Quattro Canti -> Piazza Stesicoro)
+      // strictly pedestrian-only for regular traffic (emergency 118 & police exempt).
       if (s.x === 0 && min < 0) {
         const northMax = STESICORO_Z - 28;
         if (northMax - min >= 90) {
-          trafficRoutes.push({ kind: 'axial', axis: 'z', center: s.x, min, max: northMax, width: s.w, roadClass: 'center', name: s.name });
-        }
-        const midMin = STESICORO_Z + 28;
-        const midMax = -165;
-        if (midMax - midMin >= 90) {
-          trafficRoutes.push({ kind: 'axial', axis: 'z', center: s.x, min: midMin, max: midMax, width: s.w, roadClass: 'center', name: s.name });
+          trafficRoutes.push({ kind: 'axial', axis: 'z', center: s.x, min, max: northMax, width: s.w, roadClass: 'bus-corridor', name: s.name });
         }
         continue;
       }
@@ -2287,6 +2283,8 @@ export function buildCity(isSoftwareGl = false): City {
   for (const s of EW_STREETS) {
     // Keep Via Cardinale Giuseppe Benedetto Dusmet (behind Duomo / Giardino Pacini) pedestrian
     if (s.z === 18.0) continue;
+    // Keep Via Vittorio Emanuele II pedestrian right across the Piazza del Duomo north edge (z = -63)
+    if (Math.abs(s.z + 63.0) < 2.5) continue;
     const spans = s.xs ?? [[CITY_BOUNDS.xMin, CITY_BOUNDS.xMax] as Span];
     for (const [a, b] of spans) {
       const min = Math.max(CITY_BOUNDS.xMin, a);

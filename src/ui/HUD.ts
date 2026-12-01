@@ -49,6 +49,9 @@ export interface MinimapState {
   streetName: string;
   wantedLevel: number;
   police: { x: number; z: number }[];
+  officers?: { x: number; z: number }[];
+  ambulances?: { x: number; z: number }[];
+  enemies?: { x: number; z: number; combat: boolean }[];
   objective: { x: number; z: number } | null;
 }
 
@@ -665,7 +668,45 @@ export class HUD {
     drawUprightLabel(pEuropa.x, pEuropa.z, 'Piazza Europa', '#ffe3a8');
     drawUprightLabel(CORSO_METRICS.lungomareX, pEuropa.z + 36, 'Lungomare', '#9cd4f5');
 
-    // Police cruiser blips (red/blue pulsing dots <= 2 Hz when wanted)
+    // Nearby hostile / alerted gang members (subtle crimson indicators)
+    if (state.enemies && state.enemies.length > 0) {
+      for (let i = 0; i < state.enemies.length; i++) {
+        const e = state.enemies[i];
+        if (Math.hypot(e.x - state.x, e.z - state.z) > visRadiusM) continue;
+        ctx.fillStyle = e.combat ? '#ff3b47' : 'rgba(255, 118, 92, 0.78)';
+        ctx.beginPath();
+        ctx.arc(e.x, e.z, e.combat ? 2.7 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = '#181c24';
+        ctx.stroke();
+      }
+    }
+
+    // Emergency 118 ambulances (crisp pulsing white/red medical cross icons)
+    if (state.ambulances && state.ambulances.length > 0) {
+      const emsPulse = Math.floor(performance.now() / 420) % 2 === 0;
+      for (let i = 0; i < state.ambulances.length; i++) {
+        const a = state.ambulances[i];
+        ctx.save();
+        ctx.translate(a.x, a.z);
+        ctx.rotate(-state.camYaw);
+        ctx.fillStyle = emsPulse ? '#ffffff' : '#ffecec';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = emsPulse ? '#e62e3d' : '#ff6b73';
+        ctx.stroke();
+        // Red medical cross inside badge
+        ctx.fillStyle = '#e62e3d';
+        ctx.fillRect(-2.5, -0.85, 5.0, 1.7);
+        ctx.fillRect(-0.85, -2.5, 1.7, 5.0);
+        ctx.restore();
+      }
+    }
+
+    // Police cruisers & dismounted foot officers (red/blue pulsing dots <= 2 Hz when wanted)
     if (state.wantedLevel > 0) {
       const pulse = Math.floor(performance.now() / 360) % 2 === 0;
       for (let i = 0; i < state.police.length; i++) {
@@ -677,6 +718,18 @@ export class HUD {
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
+      }
+      if (state.officers && state.officers.length > 0) {
+        for (let i = 0; i < state.officers.length; i++) {
+          const o = state.officers[i];
+          ctx.fillStyle = pulse ? '#4da6ff' : '#ff4f5a';
+          ctx.beginPath();
+          ctx.arc(o.x, o.z, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        }
       }
     }
 
