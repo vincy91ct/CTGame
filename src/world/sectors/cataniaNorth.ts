@@ -51,16 +51,16 @@ const NORTH_COLS: GridCol[] = [
 ];
 
 const NORTH_ROWS: GridRow[] = [
-  { cz: -1367.625, d: 38.75, label: 'Piazza Roma / Ingresso Nord Villa Bellini' }, // [-1387, -1348.25]
-  { cz: -1445.0, d: 104.0, label: "Via D'Annunzio / Via Caronda Sud" },            // [-1497, -1393]
-  { cz: -1557.5, d: 109.0, label: 'Via Alberto Mario / Via Etnea Nord' },          // [-1612, -1503]
-  { cz: -1675.0, d: 114.0, label: 'Via Imbriani / Via Monserrato' },               // [-1732, -1618]
-  { cz: -1800.0, d: 124.0, label: 'Via Canfora / Approccio Borgo' },               // [-1862, -1738]
-  { cz: -1934.5, d: 133.0, label: 'Piazza Cavour Sud (Il Borgo)' },                // [-2001, -1868]
-  { cz: -2075.375, d: 132.75, label: 'Il Borgo Nord / Passo Gravina' },            // [-2141.75, -2009]
+  { cz: -1352.625, d: 34.75, label: 'Piazza Roma / Ingresso Nord Villa Bellini' }, // [-1370.0, -1335.25]
+  { cz: -1436.5, d: 121.0, label: "Via D'Annunzio / Via Caronda Sud" },            // [-1497.0, -1376.0]
+  { cz: -1557.5, d: 109.0, label: 'Via Alberto Mario / Via Etnea Nord' },          // [-1612.0, -1503.0]
+  { cz: -1675.0, d: 114.0, label: 'Via Imbriani / Via Monserrato' },               // [-1732.0, -1618.0]
+  { cz: -1800.0, d: 124.0, label: 'Via Canfora / Approccio Borgo' },               // [-1862.0, -1738.0]
+  { cz: -1934.5, d: 133.0, label: 'Piazza Cavour Sud (Il Borgo)' },                // [-2001.0, -1868.0]
+  { cz: -2075.375, d: 132.75, label: 'Il Borgo Nord / Passo Gravina' },            // [-2141.75, -2009.0]
   { cz: -2235.0, d: 173.5, label: 'Via Cibele / Vulcania Ovest' },                 // [-2321.75, -2148.25]
   { cz: -2420.0, d: 183.5, label: 'Via Santa Sofia / Via Etnea Alta' },            // [-2511.75, -2328.25]
-  { cz: -2603.875, d: 171.25, label: 'Circonvallazione / Tondo Gioeni' },          // [-2689.5, -2518.25]
+  { cz: -2639.875, d: 243.25, label: 'Circonvallazione / Tondo Gioeni' },          // [-2761.5, -2518.25]
 ];
 
 function buildNorthGridBlocks(): CityBlock[] {
@@ -112,7 +112,7 @@ const CATANIA_NORTH_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = 
   { name: 'Piazza Cavour (Il Borgo)', x: 0, z: CATANIA_Z.piazzaCavourBorgo },
   { name: 'Via Caronda', x: -53.0, z: -1680.0 },
   { name: 'Tondo Gioeni · Circonvallazione', x: 0, z: CATANIA_Z.circonvallazione },
-  { name: 'Parco Gioeni', x: -27.875, z: -2603.875 },
+  { name: 'Parco Gioeni', x: -27.875, z: -2639.875 },
 ];
 
 /** World-space (1:1 Pure North) landmarks for the northern Via Etnea corridor. */

@@ -1,0 +1,202 @@
+{
+  "districts": [
+    {
+      "name": "Centro Storico · Duomo",
+      "place": "quarter",
+      "lat": 37.50214,
+      "lon": 15.08704,
+      "x": 0.1,
+      "z": 0.2,
+      "r": 420
+    },
+    {
+      "name": "Civita",
+      "place": "quarter",
+      "lat": 37.5025,
+      "lon": 15.0938,
+      "x": 597.8,
+      "z": -39.7,
+      "r": 380
+    },
+    {
+      "name": "San Berillo",
+      "place": "quarter",
+      "lat": 37.5078,
+      "lon": 15.0935,
+      "x": 571.3,
+      "z": -628,
+      "r": 380
+    },
+    {
+      "name": "Castello Ursino · San Cristoforo",
+      "place": "quarter",
+      "lat": 37.49888,
+      "lon": 15.0846,
+      "x": -215.6,
+      "z": 362,
+      "r": 520
+    },
+    {
+      "name": "Porto di Catania",
+      "place": "quarter",
+      "lat": 37.4964,
+      "lon": 15.0956,
+      "x": 756.9,
+      "z": 637.3,
+      "r": 580
+    },
+    {
+      "name": "Playa di Catania",
+      "place": "quarter",
+      "lat": 37.484,
+      "lon": 15.085,
+      "x": -180.3,
+      "z": 2013.5,
+      "r": 780
+    },
+    {
+      "name": "Fortino · Palestro",
+      "place": "quarter",
+      "lat": 37.50096,
+      "lon": 15.0751,
+      "x": -1055.6,
+      "z": 131.2,
+      "r": 480
+    },
+    {
+      "name": "Antico Corso · Benedettini",
+      "place": "quarter",
+      "lat": 37.50378,
+      "lon": 15.08011,
+      "x": -612.6,
+      "z": -181.8,
+      "r": 460
+    },
+    {
+      "name": "Borgo · Piazza Cavour",
+      "place": "quarter",
+      "lat": 37.51949,
+      "lon": 15.08256,
+      "x": -396,
+      "z": -1925.4,
+      "r": 520
+    },
+    {
+      "name": "Cibali · Stadio Massimino",
+      "place": "quarter",
+      "lat": 37.51592,
+      "lon": 15.07168,
+      "x": -1358,
+      "z": -1529.2,
+      "r": 620
+    },
+    {
+      "name": "Vulcania · Piazza Aldo Moro",
+      "place": "quarter",
+      "lat": 37.5235,
+      "lon": 15.091,
+      "x": 350.2,
+      "z": -2370.5,
+      "r": 540
+    },
+    {
+      "name": "Corso Italia · Piazza Verga",
+      "place": "quarter",
+      "lat": 37.51428,
+      "lon": 15.0959,
+      "x": 783.5,
+      "z": -1347.2,
+      "r": 460
+    },
+    {
+      "name": "Piazza Europa · Borghetto Europa",
+      "place": "quarter",
+      "lat": 37.51519,
+      "lon": 15.10722,
+      "x": 1784.3,
+      "z": -1448.2,
+      "r": 480
+    },
+    {
+      "name": "Picanello",
+      "place": "quarter",
+      "lat": 37.5218,
+      "lon": 15.1045,
+      "x": 1543.8,
+      "z": -2181.8,
+      "r": 620
+    },
+    {
+      "name": "Ognina · Porticciolo",
+      "place": "quarter",
+      "lat": 37.52682,
+      "lon": 15.11542,
+      "x": 2509.3,
+      "z": -2738.9,
+      "r": 680
+    },
+    {
+      "name": "Scogliera · Lungomare Nord",
+      "place": "quarter",
+      "lat": 37.5335,
+      "lon": 15.1205,
+      "x": 2958.5,
+      "z": -3480.3,
+      "r": 700
+    },
+    {
+      "name": "Canalicchio",
+      "place": "quarter",
+      "lat": 37.535,
+      "lon": 15.097,
+      "x": 880.7,
+      "z": -3646.8,
+      "r": 720
+    },
+    {
+      "name": "Barriera del Bosco",
+      "place": "quarter",
+      "lat": 37.534,
+      "lon": 15.083,
+      "x": -357.1,
+      "z": -3535.8,
+      "r": 740
+    },
+    {
+      "name": "Nesima",
+      "place": "quarter",
+      "lat": 37.5145,
+      "lon": 15.0595,
+      "x": -2434.9,
+      "z": -1371.6,
+      "r": 740
+    },
+    {
+      "name": "Monte Po",
+      "place": "quarter",
+      "lat": 37.5015,
+      "lon": 15.0565,
+      "x": -2700.1,
+      "z": 71.3,
+      "r": 720
+    },
+    {
+      "name": "Zia Lisa · Angeli Custodi",
+      "place": "quarter",
+      "lat": 37.491,
+      "lon": 15.0755,
+      "x": -1020.2,
+      "z": 1236.6,
+      "r": 620
+    },
+    {
+      "name": "Stazione Centrale · Le Ciminiere",
+      "place": "quarter",
+      "lat": 37.5086,
+      "lon": 15.1012,
+      "x": 1252.1,
+      "z": -716.8,
+      "r": 420
+    }
+  ]
+}

@@ -2223,9 +2223,9 @@ export function makeLampPoolTexture(): THREE.CanvasTexture {
     ctx.clearRect(0, 0, w, h);
 
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, 'rgba(255, 224, 160, 1.0)');
-    g.addColorStop(0.28, 'rgba(255, 200, 120, 0.56)');
-    g.addColorStop(0.62, 'rgba(255, 178, 92, 0.16)');
+    g.addColorStop(0, 'rgba(255, 232, 178, 1.0)');
+    g.addColorStop(0.32, 'rgba(255, 208, 130, 0.72)');
+    g.addColorStop(0.64, 'rgba(255, 184, 98, 0.28)');
     g.addColorStop(1, 'rgba(255, 160, 70, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);

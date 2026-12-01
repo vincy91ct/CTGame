@@ -57,19 +57,28 @@ describe('Catania 1:1 Pure Geographic North & Zero-Overlap Audit', () => {
       Math.hypot(a.x - b.x, a.z - b.z);
 
     const uni = etneaLocalToWorld(0, CATANIA_Z.piazzaUniversita);
+    const quattroCanti = etneaLocalToWorld(0, CATANIA_Z.quattroCanti);
     const stesicoro = etneaLocalToWorld(0, CATANIA_Z.piazzaStesicoro);
     const bellini = etneaLocalToWorld(0, CATANIA_Z.villaBelliniCenter);
     const roma = etneaLocalToWorld(0, CATANIA_Z.piazzaRomaCenter);
     const borgo = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo);
+    const tondo = etneaLocalToWorld(0, CATANIA_Z.circonvallazione);
     const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
     const ognina = latLonToWorld(CATANIA_GEO_ANCHORS.ognina.lat, CATANIA_GEO_ANCHORS.ognina.lon);
+    const portaGaribaldi = latLonToWorld(
+      CATANIA_GEO_ANCHORS.portaGaribaldi.lat,
+      CATANIA_GEO_ANCHORS.portaGaribaldi.lon,
+    );
 
     const checks: [string, number, number, number][] = [
-      ['Duomo -> Piazza Università', dist(duomo, uni), 165, 225],
-      ['Duomo -> Piazza Stesicoro', dist(duomo, stesicoro), 575, 650],
-      ['Duomo -> Villa Bellini', dist(duomo, bellini), 1200, 1330],
-      ['Duomo -> Piazza Roma', dist(duomo, roma), 1280, 1400],
+      ['Duomo -> Piazza Università', dist(duomo, uni), 140, 170],
+      ['Duomo -> Quattro Canti', dist(duomo, quattroCanti), 400, 445],
+      ['Duomo -> Piazza Stesicoro', dist(duomo, stesicoro), 585, 630],
+      ['Duomo -> Villa Bellini', dist(duomo, bellini), 985, 1035],
+      ['Duomo -> Piazza Roma', dist(duomo, roma), 1295, 1355],
       ['Duomo -> Piazza Cavour (Borgo)', dist(duomo, borgo), 1900, 2060],
+      ['Duomo -> Tondo Gioeni / Circonvallazione', dist(duomo, tondo), 2710, 2770],
+      ['Duomo -> Porta Garibaldi', dist(duomo, portaGaribaldi), 1120, 1220],
       ['Piazza Roma -> Piazza Europa', dist(roma, europa), 1980, 2200],
       ['Piazza Europa -> Ognina', dist(europa, ognina), 1320, 1620],
       ['Duomo -> Castello Ursino', dist(duomo, LANDMARK_BY_ID.castello_ursino), 360, 480],

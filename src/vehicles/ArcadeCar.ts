@@ -335,6 +335,7 @@ export class ArcadeCar {
 
     const speedAbs = Math.abs(vF);
     const engineHealthMul = this.onFire ? 0.62 : this.health < 45 ? 0.84 : 1.0;
+    const roadMax = p.maxSpeed * engineHealthMul;
     const maxSpeed = (isGrass ? p.grassMaxSpeed : p.maxSpeed) * engineHealthMul;
 
     // throttle / brake
@@ -357,7 +358,11 @@ export class ArcadeCar {
     engine -= vF * (isGrass ? p.grassDrag : p.drag);
 
     vF += engine * dt;
-    vF = clamp(vF, -p.reverseSpeed, maxSpeed);
+    if (vF > maxSpeed) {
+      // Smoothly ease down toward off-road cap instead of an abrupt 1-frame speed wall
+      vF = THREE.MathUtils.lerp(vF, maxSpeed, damp(2.2, dt));
+    }
+    vF = clamp(vF, -p.reverseSpeed, roadMax);
 
     // steering / yaw
     const steerMax = THREE.MathUtils.lerp(p.steerMaxLow, p.steerMaxHigh, clamp(speedAbs / p.steerSpeedRef, 0, 1));

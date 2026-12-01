@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { StreetlampAnchor } from '../graphics/CataniaNightLighting';
 import { CONFIG } from '../config';
 import { mulberry32, randRange, pick } from '../utils';
 import {
@@ -174,6 +175,10 @@ import {
   estPicanelloGroundHeight,
   estPicanelloLocationName,
 } from './estPicanello/index';
+import { getBasolatoLavicoMaterial } from './urban/cataniaMaterials';
+import { buildCataniaSidewalksAndRoads } from './urban/cataniaSidewalksAndRoads';
+import { buildCataniaProceduralBuildings } from './urban/cataniaProceduralBuildings';
+import { buildCataniaStreetProps } from './urban/cataniaStreetProps';
 
 export type AABB = OrientedAABB;
 export interface CircleCollider { x: number; z: number; r: number }
@@ -227,6 +232,7 @@ export interface City {
   lampMats: THREE.MeshStandardMaterial[];
   facadeMats: THREE.MeshStandardMaterial[];
   lampPoolMat?: THREE.MeshBasicMaterial;
+  streetlampPositions: StreetlampAnchor[];
   streamer?: OsmCataniaStreamer;
   baseColliderCount: number;
   updateDynamic?: (dt: number, elapsed: number, dayFactor: number, focusX: number, focusZ: number, playerX: number, playerZ: number) => void;
@@ -1082,22 +1088,22 @@ export const BLOCKS: CityBlock[] = [
   { x: +27.6, z: +57.875, w: 12.5, d: 21.25, type: 'plaza', style: 'bare', name: 'Piazza Alcalà Est' },
   { x: +69.1, z: +68.0, w: 61.75, d: 41.5, type: 'buildings', name: 'Via Dusmet · Marina' },
 
-  // ————— Via Etnea 1:1: Quattro Canti (z = -480) → Piazza Stesicoro (z = -640) —————
-  // Band QC-1: z ∈ [-533.0, -483.5], cz = -508.25, d = 49.5
-  { x: -67, z: -508.25, w: 66, d: 49.5, type: 'buildings', name: 'Quattro Canti ovest' },
-  { x: -19.75, z: -508.25, w: 28.5, d: 49.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-ovest' },
-  { x: 19.75, z: -508.25, w: 28.5, d: 49.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-est' },
-  { x: 67, z: -508.25, w: 66, d: 49.5, type: 'buildings', name: 'Quattro Canti est' },
-  // Band QC-2: z ∈ [-589.75, -539.0], cz = -564.375, d = 50.75
-  { x: -67, z: -564.375, w: 66, d: 50.75, type: 'buildings', name: 'Via Prefettura / Via Etnea Ovest' },
-  { x: -19.75, z: -564.375, w: 28.5, d: 50.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Ovest' },
-  { x: 19.75, z: -564.375, w: 28.5, d: 50.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Est' },
-  { x: 67, z: -564.375, w: 66, d: 50.75, type: 'buildings', name: 'Via Minoriti / Via Etnea Est' },
-  // Band QC-3: z ∈ [-617.0, -596.25], cz = -606.625, d = 20.75 (McDonald's / ex Cinema Olympia + approach to Stesicoro)
-  { x: -67, z: -606.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea ovest (approccio Stesicoro)' },
-  { x: -19.75, z: -606.625, w: 28.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord ovest' },
-  { x: 19.75, z: -606.625, w: 28.5, d: 20.75, type: 'plaza', style: 'bare', name: "McDonald's · Piazza Stesicoro (ex Cinema Olympia)" },
-  { x: 67, z: -606.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea est (approccio Stesicoro)' },
+  // ————— Via Etnea 1:1: Quattro Canti (z = -451) → Piazza Stesicoro (z = -636) —————
+  // Band QC-1: z ∈ [-517.0, -454.5], cz = -485.75, d = 62.5
+  { x: -67, z: -485.75, w: 66, d: 62.5, type: 'buildings', name: 'Quattro Canti ovest' },
+  { x: -19.75, z: -485.75, w: 28.5, d: 62.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-ovest' },
+  { x: 19.75, z: -485.75, w: 28.5, d: 62.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-est' },
+  { x: 67, z: -485.75, w: 66, d: 62.5, type: 'buildings', name: 'Quattro Canti est' },
+  // Band QC-2: z ∈ [-585.75, -523.0], cz = -554.375, d = 62.75
+  { x: -67, z: -554.375, w: 66, d: 62.75, type: 'buildings', name: 'Via Prefettura / Via Etnea Ovest' },
+  { x: -19.75, z: -554.375, w: 28.5, d: 62.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Ovest' },
+  { x: 19.75, z: -554.375, w: 28.5, d: 62.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Est' },
+  { x: 67, z: -554.375, w: 66, d: 62.75, type: 'buildings', name: 'Via Minoriti / Via Etnea Est' },
+  // Band QC-3: z ∈ [-613.0, -592.25], cz = -602.625, d = 20.75 (McDonald's / ex Cinema Olympia + approach to Stesicoro)
+  { x: -67, z: -602.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea ovest (approccio Stesicoro)' },
+  { x: -19.75, z: -602.625, w: 28.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord ovest' },
+  { x: 19.75, z: -602.625, w: 28.5, d: 20.75, type: 'plaza', style: 'bare', name: "McDonald's · Piazza Stesicoro (ex Cinema Olympia)" },
+  { x: 67, z: -602.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea est (approccio Stesicoro)' },
   // Piazza Stesicoro (z = -640.0, d = 46.0 -> [-663.0, -617.0]) — Catania Vecchia amphitheatre, Bellini monument, Metro FCE, Fera 'o Luni & Corso Sicilia
   { x: -23.75, z: STESICORO_Z, w: 36.5, d: 46, type: 'plaza', style: 'bare', name: 'Anfiteatro romano' },
   { x: -52, z: STESICORO_Z - 1, w: 20, d: 20, type: 'historic-buildings', style: 'bare', name: "Chiesa di San Biagio (Sant'Agata alla Fornace)" },
@@ -1238,26 +1244,26 @@ function mergeStaticMeshes(root: THREE.Group) {
 function isWarmLampMat(m: THREE.Material): m is THREE.MeshStandardMaterial {
   if (!(m instanceof THREE.MeshStandardMaterial) || m.emissiveIntensity < 1.1) return false;
   const c = m.emissive;
-  return c.r > 0.65 && c.g > 0.45 && c.b < 0.75;
+  return c.r > 0.65 && c.g > 0.48 && c.b < 0.92;
 }
 
 function collectStreetlampPoolPositions(
   roots: THREE.Object3D[],
   seenCells: Set<string>,
-  out: { x: number; y: number; z: number }[],
+  out: StreetlampAnchor[],
 ) {
   const tmpPos = new THREE.Vector3();
   const tmpInst = new THREE.Matrix4();
   const tmpWorld = new THREE.Matrix4();
 
-  const tryAdd = (wx: number, wy: number, wz: number) => {
+  const tryAdd = (wx: number, wy: number, wz: number, isModern: boolean) => {
     const gy = getGroundHeight(wx, wz, wy);
     const hAbove = wy - gy;
-    if (hAbove < 2.2 || hAbove > 10.5) return;
+    if (hAbove < 2.2 || hAbove > 11.5) return;
     const cellKey = `${Math.round(wx / 2.2)},${Math.round(wz / 2.2)}`;
     if (seenCells.has(cellKey)) return;
     seenCells.add(cellKey);
-    out.push({ x: wx, y: gy + 0.03, z: wz });
+    out.push({ x: wx, y: gy + 0.03, z: wz, lampY: wy, isModern });
   };
 
   for (const root of roots) {
@@ -1265,23 +1271,25 @@ function collectStreetlampPoolPositions(
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      if (!mats.some(isWarmLampMat)) return;
+      const warmMat = mats.find(isWarmLampMat);
+      if (!warmMat) return;
+      const isModern = warmMat.emissive.b > 0.56;
 
       if (obj instanceof THREE.InstancedMesh) {
         for (let i = 0; i < obj.count; i++) {
           obj.getMatrixAt(i, tmpInst);
           tmpWorld.multiplyMatrices(obj.matrixWorld, tmpInst);
-          tryAdd(tmpWorld.elements[12], tmpWorld.elements[13], tmpWorld.elements[14]);
+          tryAdd(tmpWorld.elements[12], tmpWorld.elements[13], tmpWorld.elements[14], isModern);
         }
       } else {
         obj.getWorldPosition(tmpPos);
-        tryAdd(tmpPos.x, tmpPos.y, tmpPos.z);
+        tryAdd(tmpPos.x, tmpPos.y, tmpPos.z, isModern);
       }
     });
   }
 }
 
-const ETNEA_LOCAL_BOUNDS = { xMin: -104, xMax: 104, zMin: -2710, zMax: 96 };
+const ETNEA_LOCAL_BOUNDS = { xMin: -104, xMax: 104, zMin: -2795, zMax: 96 };
 const GRID_CELL = 32;
 const GRID_COLS = Math.ceil((ETNEA_LOCAL_BOUNDS.xMax - ETNEA_LOCAL_BOUNDS.xMin) / GRID_CELL) + 1;
 const GRID_ROWS = Math.ceil((ETNEA_LOCAL_BOUNDS.zMax - ETNEA_LOCAL_BOUNDS.zMin) / GRID_CELL) + 1;
@@ -1457,7 +1465,7 @@ export function buildCity(isSoftwareGl = false): City {
     roughness: 0.96,
   });
   const etneaAsphalt = new THREE.Mesh(
-    makeEtneaCutoutPlaneGeo(0, -1306, 202, 2800, 12.0, 12.0),
+    makeEtneaCutoutPlaneGeo(0, -1343, 202, 2874, 12.0, 12.0),
     asphaltMat,
   );
   etneaAsphalt.rotation.x = -Math.PI / 2;
@@ -1465,16 +1473,26 @@ export function buildCity(isSoftwareGl = false): City {
   etneaAsphalt.receiveShadow = true;
   etneaGroup.add(etneaAsphalt);
 
-  // Etnea-local avenues — Via Etnea from Piazza Duomo (-59.5) -> Circonvallazione (-2705), Via Sangiuliano, Corso Sicilia, Viale Regina Margherita
+  // Etnea-local avenues — Authentic Basolato Lavico PBR on historic Via Etnea & Via Sangiuliano, urban asphalt on outer Circonvallazione
   const avenueMat = solidMat(0x2f333a, 0.95);
-  const etneaLen = 2705 - 59.5;
-  const etneaStrip = new THREE.Mesh(new THREE.PlaneGeometry(VIA_ETNEA_HALF_W * 2 + 2.5, etneaLen), avenueMat);
+  const historicBasolatoMat = getBasolatoLavicoMaterial(false);
+  const scalePlaneUv = (geo: THREE.PlaneGeometry, w: number, h: number, tile = 2.8) => {
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (uv.getX(i) * w) / tile, (uv.getY(i) * h) / tile);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+  const etneaLen = Math.abs(CATANIA_Z.circonvallazione - 10) - 59.5;
+  const etneaW = VIA_ETNEA_HALF_W * 2 + 2.5;
+  const etneaStrip = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(etneaW, etneaLen), etneaW, etneaLen), historicBasolatoMat);
   etneaStrip.rotation.x = -Math.PI / 2;
   etneaStrip.position.set(0, 0.045, -(59.5 + etneaLen * 0.5));
   etneaStrip.receiveShadow = true;
   etneaStaticGroup.add(etneaStrip);
 
-  const sangiulianoStrip = new THREE.Mesh(new THREE.PlaneGeometry(106, 7 + 2.5), avenueMat);
+  const sangiulianoStrip = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(106, 9.5), 106, 9.5), historicBasolatoMat);
   sangiulianoStrip.rotation.x = -Math.PI / 2;
   sangiulianoStrip.position.set(47, 0.045, SANGIULIANO_Z);
   sangiulianoStrip.receiveShadow = true;
@@ -1779,7 +1797,7 @@ export function buildCity(isSoftwareGl = false): City {
 
   // Collect streetlamp positions in world space BEFORE merging static meshes
   const seenLampCells = new Set<string>();
-  const lampPoolPositions: { x: number; y: number; z: number }[] = [];
+  const lampPoolPositions: StreetlampAnchor[] = [];
   group.updateMatrixWorld(true);
   collectStreetlampPoolPositions([etneaStaticGroup, worldStaticGroup], seenLampCells, lampPoolPositions);
 
@@ -1846,9 +1864,27 @@ export function buildCity(isSoftwareGl = false): City {
     landmarks.push({ name: lz.name, x: lz.x, z: lz.z });
   }
 
+  // —— Modular Catania Urban Expansion (Basolato Roads/Sidewalks + Baroque Curtain Palazzi + Instanced Street Props & Trees) ——
+  const urbanRoadsHandle = buildCataniaSidewalksAndRoads(isSoftwareGl);
+  group.add(urbanRoadsHandle.group);
+
+  const urbanBuildingsHandle = buildCataniaProceduralBuildings(colliders, isSoftwareGl);
+  group.add(urbanBuildingsHandle.group);
+
+  const urbanPropsHandle = buildCataniaStreetProps(circles, getGroundHeight, isSoftwareGl);
+  group.add(urbanPropsHandle.group);
+
   // Collect streetlamp positions from modular landmark/district ensembles & build single InstancedMesh decals
   collectStreetlampPoolPositions(
-    [lungomareHandle.group, landmarksHandle.group, stadioGroup, benedettiniGroup, monumentPlazasHandle.group, cibaliGroup],
+    [
+      lungomareHandle.group,
+      landmarksHandle.group,
+      stadioGroup,
+      benedettiniGroup,
+      monumentPlazasHandle.group,
+      cibaliGroup,
+      urbanPropsHandle.group,
+    ],
     seenLampCells,
     lampPoolPositions,
   );
@@ -1865,7 +1901,7 @@ export function buildCity(isSoftwareGl = false): City {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const poolGeo = new THREE.PlaneGeometry(9.2, 9.2);
+    const poolGeo = new THREE.PlaneGeometry(13.8, 13.8);
     poolGeo.rotateX(-Math.PI / 2);
     const poolInst = new THREE.InstancedMesh(poolGeo, lampPoolMat, lampPoolPositions.length);
     poolInst.name = 'streetlamp-ground-pools';
@@ -2117,7 +2153,10 @@ export function buildCity(isSoftwareGl = false): City {
     });
   }
 
-  const lampMatSet = new Set<THREE.MeshStandardMaterial>(corsoHandle.lampMats);
+  const lampMatSet = new Set<THREE.MeshStandardMaterial>([
+    ...corsoHandle.lampMats,
+    ...urbanPropsHandle.lampMats,
+  ]);
   group.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -2132,6 +2171,7 @@ export function buildCity(isSoftwareGl = false): City {
     new Set<THREE.MeshStandardMaterial>([
       ..._facadeMatCache.values(),
       ...corsoHandle.facadeMats,
+      ...urbanBuildingsHandle.facadeMats,
       ...streamer.getWallMaterials(),
     ]),
   );
@@ -2158,6 +2198,7 @@ export function buildCity(isSoftwareGl = false): City {
     lampMats,
     facadeMats,
     lampPoolMat,
+    streetlampPositions: lampPoolPositions,
     streamer,
     baseColliderCount,
     updateDynamic,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG, COLORS } from '../config';
 import { clamp, damp } from '../utils';
 import { AtmosphereManager, type TimeOfDayPreset } from '../graphics/AtmosphereManager';
+import { CataniaNightLighting } from '../graphics/CataniaNightLighting';
 import { ShadowCSMManager, type GraphicsQualityPreset } from '../graphics/ShadowCSMManager';
 import { PostFXPipeline } from '../graphics/PostFXPipeline';
 import { buildCity, type City } from '../world/City';
@@ -109,9 +110,12 @@ export class Game {
   private fire = new Fire();
   private scorch = new Scorch(16);
   private fireLight = new THREE.PointLight(0xffc070, 0, 16, 2);
-  private cityNightGlow = new THREE.PointLight(0xffc278, 0, 82, 1.15);
-  private headlightSpot = new THREE.SpotLight(0xfff1d2, 0, 80, 0.52, 0.55, 1.15);
+  private cityNightGlow = new THREE.PointLight(0xffc476, 0, 98, 1.25);
+  private headlightSpot = new THREE.SpotLight(0xfff2d6, 0, 98, 0.58, 0.62, 1.22);
   private headlightTarget = new THREE.Object3D();
+  private nightLighting!: CataniaNightLighting;
+  private readonly _urbanHemiSky = new THREE.Color(0x324a74);
+  private readonly _urbanHemiGround = new THREE.Color(0x56412b);
   private traffic!: TrafficDirector;
   private pedestrians: Pedestrian[] = [];
   private animals: Animal[] = [];
@@ -254,6 +258,8 @@ export class Game {
     // world
     this.city = buildCity(this.isSoftwareGl);
     this.scene.add(this.city.group);
+    this.nightLighting = new CataniaNightLighting(this.city.streetlampPositions);
+    this.scene.add(this.nightLighting.group);
     this._worldInfo = {
       onRoad: this.city.onRoad,
       circles: this.city.circles,
@@ -991,7 +997,7 @@ export class Game {
       fy,
       fz,
     );
-    this.syncNightPracticalLights(fx, fy, fz);
+    this.syncNightPracticalLights(dt, fx, fy, fz, immediate);
     this.ionianSea.update(dt, this.currentEnv, this.atmosphereManager.seaLighting, immediate);
   }
 
@@ -1106,27 +1112,49 @@ export class Game {
     saveSettings(s);
   }
 
-  /** Warm urban streetlamp fill, driven vehicle headlights & post-FX night softening (zero shadow-map cost) */
-  private syncNightPracticalLights(focusX: number, focusY: number, focusZ: number) {
+  /** Spatially-pooled streetlamps, monument floodlights, urban-vs-dark-coast/park contrast & car headlights */
+  private syncNightPracticalLights(
+    dt: number,
+    focusX: number,
+    focusY: number,
+    focusZ: number,
+    immediate = false,
+  ) {
     const atm = this.atmosphereManager.currentState;
     const nightWeight = clamp(atm.nightFactor + atm.twilightFactor * 0.45, 0, 1);
 
     this.postFX.setNightWeight(nightWeight);
 
-    // Warm overhead Sicilian urban glow around player/camera focus
-    this.cityNightGlow.position.set(focusX, focusY + 11.5, focusZ);
-    this.cityNightGlow.intensity = nightWeight * 2.25;
+    // Update 6 dynamic streetlamp PointLights + 4 monument architectural floodlights
+    const urbanFactor = this.nightLighting.update(dt, nightWeight, focusX, focusY, focusZ, immediate);
+
+    // Lift nocturnal hemisphere fill & warm ground bounce ONLY in lit urban streets/plazas
+    // while keeping the Ionian coast, beaches, and large unlit green parks authentically dark
+    if (nightWeight > 0.01) {
+      const urbanNight = nightWeight * urbanFactor;
+      this.hemi.intensity += urbanNight * 0.42;
+      this.hemi.color.lerp(this._urbanHemiSky, urbanNight * 0.52);
+      this.hemi.groundColor.lerp(this._urbanHemiGround, urbanNight * 0.78);
+      this.renderer.toneMappingExposure += urbanNight * 0.12;
+    }
+
+    // Broad warm Sicilian urban street canopy bounce (automatically fades to ~0 on coast/parks)
+    this.cityNightGlow.position.set(focusX, focusY + 14.0, focusZ);
+    this.cityNightGlow.intensity = nightWeight * urbanFactor * 24.0;
+    this.cityNightGlow.visible = this.cityNightGlow.intensity > 0.08;
 
     // Real forward headlights when driving a vehicle at dusk or night
     if (this.held && !this.held.exploded && nightWeight > 0.08) {
       const fx = this.held.forwardX;
       const fz = this.held.forwardZ;
-      this.headlightSpot.position.set(this.held.x + fx * 1.9, this.held.y + 1.05, this.held.z + fz * 1.9);
-      this.headlightTarget.position.set(this.held.x + fx * 24, this.held.y - 0.35, this.held.z + fz * 24);
+      this.headlightSpot.position.set(this.held.x + fx * 1.9, this.held.y + 1.15, this.held.z + fz * 1.9);
+      this.headlightTarget.position.set(this.held.x + fx * 28, this.held.y - 0.4, this.held.z + fz * 28);
       this.headlightTarget.updateMatrixWorld();
-      this.headlightSpot.intensity = nightWeight * 6.5;
+      this.headlightSpot.intensity = nightWeight * 28.0;
+      this.headlightSpot.visible = true;
     } else {
       this.headlightSpot.intensity = 0;
+      this.headlightSpot.visible = false;
     }
   }
 

@@ -76,40 +76,40 @@ export interface CityBlock {
  * Master TRUE 1:1 metric longitudinal Z anchors along the Via Etnea corridor
  * (local -Z = NNW along Via Etnea toward Mount Etna).
  * Real Google Maps distances from Piazza del Duomo (duomoCenter = -31.125):
- * - Piazza Università: ~184 m  -> z = -215.0
- * - Quattro Canti / Via Sangiuliano: ~449 m -> z = -480.0
- * - Piazza Stesicoro / Corso Sicilia: ~609 m -> z = -640.0
- * - Giardino Bellini (Villa Bellini): ~1,269 m -> cz = -1300.0
- * - Viale Regina Margherita / Corso Italia Origin: ~1,314 m -> z = -1345.0
- * - Piazza Roma (Ingresso Nord Villa Bellini): ~1,336 m -> cz = -1367.625
- * - Piazza Cavour (Il Borgo): ~1,974 m -> z = -2005.0
- * - Circonvallazione / Tondo Gioeni: ~2,664 m -> z = -2695.0
+ * - Piazza Università: ~154 m  -> z = -185.0 (Google Maps: 152 m)
+ * - Quattro Canti / Via Sangiuliano: ~420 m -> z = -451.0 (Google Maps: 420 m)
+ * - Piazza Stesicoro / Corso Sicilia: ~605 m -> z = -636.0 (Google Maps: 605 m)
+ * - Giardino Bellini (Villa Bellini): ~1,009 m -> cz = -1040.0 (Google Maps: 1,008 m)
+ * - Viale Regina Margherita / Corso Italia Origin: ~1,301 m -> z = -1332.0
+ * - Piazza Roma (Ingresso Nord Villa Bellini): ~1,321 m -> cz = -1352.625 (Google Maps: 1,320 m)
+ * - Piazza Cavour (Il Borgo): ~1,974 m -> z = -2005.0 (Google Maps: 1,976 m)
+ * - Circonvallazione / Tondo Gioeni: ~2,736 m -> z = -2767.0 (Google Maps: 2,736 m)
  */
 export const CATANIA_Z = {
   duomoCenter: -31.125,
   viaVittorioEmanuele: -63.0,
   viaRoccaforte: -100.5,
-  viaRosario: -146.0,
-  piazzaUniversita: -215.0,
-  viaCollegiata: -244.0,
-  viaManzoni: -288.0,
-  viaSantaBarbara: -353.0,
-  viaBiondi: -415.0,
-  quattroCanti: -480.0,
-  viaPrefettura: -536.0,
-  viaMinoriti: -593.0,
-  piazzaStesicoro: -640.0,
-  viaNeve: -689.0,
-  viaGemmellaro: -783.0,
-  viaTeocrito: -878.0,
-  viaSanMicheleNord: -978.0,
-  viaCarondaSud: -1083.0,
-  viaUmbertoSud: -1173.0,
-  viaPaciniUmberto: -1255.0,
-  villaBelliniCenter: -1300.0,
-  vialeReginaMargherita: -1345.0,
-  piazzaRomaCenter: -1367.625,
-  viaUghetti: -1390.0,
+  viaRosario: -131.0,
+  piazzaUniversita: -185.0,
+  viaCollegiata: -214.0,
+  viaManzoni: -258.0,
+  viaSantaBarbara: -324.0,
+  viaBiondi: -388.0,
+  quattroCanti: -451.0,
+  viaPrefettura: -520.0,
+  viaMinoriti: -589.0,
+  piazzaStesicoro: -636.0,
+  viaNeve: -685.0,
+  viaGemmellaro: -786.0,
+  viaTeocrito: -890.0,
+  viaPaciniUmberto: -995.0,
+  villaBelliniCenter: -1040.0,
+  viaSanMicheleNord: -1085.0,
+  viaCarondaSud: -1167.0,
+  viaUmbertoSud: -1249.0,
+  vialeReginaMargherita: -1332.0,
+  piazzaRomaCenter: -1352.625,
+  viaUghetti: -1373.0,
   viaAlbertoMario: -1500.0,
   viaImbriani: -1615.0,
   viaMonserrato: -1735.0,
@@ -118,7 +118,7 @@ export const CATANIA_Z = {
   viaCibele: -2145.0,
   viaSantaSofia: -2325.0,
   viaFlemingSud: -2515.0,
-  circonvallazione: -2695.0,
+  circonvallazione: -2767.0,
 } as const;
 
 /**
@@ -255,7 +255,7 @@ export const DUOMO_ETNEA_NS_STREETS: StreetNS[] = [
 export const DUOMO_ETNEA_EW_STREETS: StreetEW[] = [
   { z: VE_STREET.z, w: VE_STREET.w, name: 'Via Vittorio Emanuele II (nord del Duomo)', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaRoccaforte, w: 6.0, name: 'Via Roccaforte / Via Santa Maria del Rosario', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaRosario, w: 6.0, name: 'Via Santa Maria del Rosario / Via Bicocca', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaRosario, w: 5.0, name: 'Via Santa Maria del Rosario / Via Bicocca', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaCollegiata, w: 6.0, name: 'Via Collegiata / Via Euplio Reina', xs: [[-73.5, 100]] },
   { z: CATANIA_Z.viaManzoni, w: 6.0, name: 'Via Alessandro Manzoni / Via San Michele', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaSantaBarbara, w: 6.0, name: 'Via Santa Barbara / Via Spampinato', xs: [[-100, 100]] },
@@ -284,53 +284,53 @@ export const DUOMO_ETNEA_BLOCKS: CityBlock[] = [
   { x: 56.5, z: -82.0, w: 37.0, d: 31.0, type: 'plaza', style: 'bare', name: "Badia di Sant'Agata" },
   { x: 84.0, z: -82.0, w: 18.0, d: 31.0, type: 'historic-buildings', style: 'lots', name: 'Palazzo Marletta / Centro Est' },
 
-  // ——— Fascia Intermedia 1: Roccaforte -> Via Rosario (z: -143.0 .. -103.5, d = 39.5, cz = -123.25) ———
-  { x: -89.25, z: -123.25, w: 21.5, d: 39.5, type: 'historic-buildings', style: 'lots', name: 'Via San Giuseppe al Duomo Centro' },
-  { x: -39.5, z: -123.25, w: 68.0, d: 39.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Roccaforte Ovest' },
-  { x: 32.75, z: -123.25, w: 54.5, d: 39.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Roccaforte Est' },
-  { x: 82.5, z: -123.25, w: 35.0, d: 39.5, type: 'historic-buildings', style: 'lots', name: 'Via Landolina / Centro Storico Est' },
+  // ——— Fascia Intermedia 1: Roccaforte -> Via Rosario (z: -128.5 .. -103.5, d = 25.0, cz = -116.0) ———
+  { x: -89.25, z: -116.0, w: 21.5, d: 25.0, type: 'historic-buildings', style: 'lots', name: 'Via San Giuseppe al Duomo Centro' },
+  { x: -39.5, z: -116.0, w: 68.0, d: 25.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Roccaforte Ovest' },
+  { x: 32.75, z: -116.0, w: 54.5, d: 25.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Roccaforte Est' },
+  { x: 82.5, z: -116.0, w: 35.0, d: 25.0, type: 'historic-buildings', style: 'lots', name: 'Via Landolina / Centro Storico Est' },
 
-  // ——— Fascia Intermedia 2: Via Rosario -> Piazza Università Sud (z: -189.0 .. -149.0, d = 40.0, cz = -169.0) ———
-  { x: -89.25, z: -169.0, w: 21.5, d: 40.0, type: 'historic-buildings', style: 'lots', name: 'Via Crociferi Sud' },
-  { x: -39.5, z: -169.0, w: 68.0, d: 40.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Università Sud-Ovest' },
-  { x: 32.75, z: -169.0, w: 54.5, d: 40.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Università Sud-Est' },
-  { x: 82.5, z: -169.0, w: 35.0, d: 40.0, type: 'historic-buildings', style: 'lots', name: 'Via Bicocca / Scammacca Sud' },
+  // ——— Fascia Intermedia 2: Via Rosario -> Piazza Università Sud (z: -159.0 .. -133.5, d = 25.5, cz = -146.25) ———
+  { x: -89.25, z: -146.25, w: 21.5, d: 25.5, type: 'historic-buildings', style: 'lots', name: 'Via Crociferi Sud' },
+  { x: -39.5, z: -146.25, w: 68.0, d: 25.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Università Sud-Ovest' },
+  { x: 32.75, z: -146.25, w: 54.5, d: 25.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Università Sud-Est' },
+  { x: 82.5, z: -146.25, w: 35.0, d: 25.5, type: 'historic-buildings', style: 'lots', name: 'Via Bicocca / Scammacca Sud' },
 
-  // ——— Fascia Piazza Università (z: -241.0 .. -189.0, d = 52.0, cz = -215.0) ———
-  { x: -89.25, z: -215.0, w: 21.5, d: 52.0, type: 'buildings', name: 'Borgo Sanzio' },
-  { x: -67.75, z: -215.0, w: 11.5, d: 52.0, type: 'historic-buildings', style: 'lots', name: 'Via Crociferi Sud-Est' },
-  { x: -43.0, z: -215.0, w: 38.0, d: 52.0, type: 'plaza', style: 'bare', name: "Palazzo dell'Università" },
-  { x: -14.75, z: -215.0, w: 18.5, d: 52.0, type: 'plaza', style: 'bare', name: 'Piazza Università' },
-  { x: 14.75, z: -215.0, w: 18.5, d: 52.0, type: 'plaza', style: 'bare', name: 'Piazza Università (lato est)' },
-  { x: 42.0, z: -215.0, w: 36.0, d: 52.0, type: 'plaza', style: 'bare', name: 'Palazzo San Giuliano' },
-  { x: 82.5, z: -215.0, w: 35.0, d: 52.0, type: 'buildings', name: 'Piazza Scammacca' },
+  // ——— Fascia Piazza Università (z: -211.0 .. -159.0, d = 52.0, cz = -185.0) ———
+  { x: -89.25, z: -185.0, w: 21.5, d: 52.0, type: 'buildings', name: 'Borgo Sanzio' },
+  { x: -67.75, z: -185.0, w: 11.5, d: 52.0, type: 'historic-buildings', style: 'lots', name: 'Via Crociferi Sud-Est' },
+  { x: -43.0, z: -185.0, w: 38.0, d: 52.0, type: 'plaza', style: 'bare', name: "Palazzo dell'Università" },
+  { x: -14.75, z: -185.0, w: 18.5, d: 52.0, type: 'plaza', style: 'bare', name: 'Piazza Università' },
+  { x: 14.75, z: -185.0, w: 18.5, d: 52.0, type: 'plaza', style: 'bare', name: 'Piazza Università (lato est)' },
+  { x: 42.0, z: -185.0, w: 36.0, d: 52.0, type: 'plaza', style: 'bare', name: 'Palazzo San Giuliano' },
+  { x: 82.5, z: -185.0, w: 35.0, d: 52.0, type: 'buildings', name: 'Piazza Scammacca' },
 
-  // ——— Fascia Collegiata & Piazza Ogninella (z: -285.0 .. -247.0, d = 38.0, cz = -266.0) ———
-  { x: -89.25, z: -266.0, w: 21.5, d: 38.0, type: 'buildings', name: 'Borgo Sanzio Nord' },
-  { x: -48.75, z: -266.0, w: 49.5, d: 38.0, type: 'historic-buildings', style: 'lots', name: 'Basilica della Collegiata' },
-  { x: -14.75, z: -266.0, w: 18.5, d: 38.0, type: 'plaza', style: 'bare', name: "Palazzo Gioeni d'Angiò / Via Etnea Nord Ovest" },
-  { x: 14.75, z: -266.0, w: 18.5, d: 38.0, type: 'plaza', style: 'bare', name: 'Palazzo La Piana / Via Etnea Nord Est' },
-  { x: 42.0, z: -266.0, w: 36.0, d: 38.0, type: 'historic-buildings', style: 'lots', name: 'Via Vasta' },
-  { x: 72.5, z: -266.0, w: 15.0, d: 38.0, type: 'plaza', name: 'Piazza Ogninella' },
-  { x: 90.0, z: -266.0, w: 20.0, d: 38.0, type: 'historic-buildings', style: 'lots', name: 'Via Perrotta / Via Penninello' },
+  // ——— Fascia Collegiata & Piazza Ogninella (z: -255.0 .. -217.0, d = 38.0, cz = -236.0) ———
+  { x: -89.25, z: -236.0, w: 21.5, d: 38.0, type: 'buildings', name: 'Borgo Sanzio Nord' },
+  { x: -48.75, z: -236.0, w: 49.5, d: 38.0, type: 'historic-buildings', style: 'lots', name: 'Basilica della Collegiata' },
+  { x: -14.75, z: -236.0, w: 18.5, d: 38.0, type: 'plaza', style: 'bare', name: "Palazzo Gioeni d'Angiò / Via Etnea Nord Ovest" },
+  { x: 14.75, z: -236.0, w: 18.5, d: 38.0, type: 'plaza', style: 'bare', name: 'Palazzo La Piana / Via Etnea Nord Est' },
+  { x: 42.0, z: -236.0, w: 36.0, d: 38.0, type: 'historic-buildings', style: 'lots', name: 'Via Vasta' },
+  { x: 72.5, z: -236.0, w: 15.0, d: 38.0, type: 'plaza', name: 'Piazza Ogninella' },
+  { x: 90.0, z: -236.0, w: 20.0, d: 38.0, type: 'historic-buildings', style: 'lots', name: 'Via Perrotta / Via Penninello' },
 
-  // ——— Fascia Intermedia 3: Manzoni -> Santa Barbara (z: -350.0 .. -291.0, d = 59.0, cz = -320.5) ———
-  { x: -89.25, z: -320.5, w: 21.5, d: 59.0, type: 'buildings', name: 'Via Crociferi Centro' },
-  { x: -39.5, z: -320.5, w: 68.0, d: 59.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Collegiata Nord Ovest' },
-  { x: 32.75, z: -320.5, w: 54.5, d: 59.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · San Michele Est' },
-  { x: 82.5, z: -320.5, w: 35.0, d: 59.0, type: 'buildings', name: 'Via San Michele / Piazza Ogninella Nord' },
+  // ——— Fascia Intermedia 3: Manzoni -> Santa Barbara (z: -321.0 .. -261.0, d = 60.0, cz = -291.0) ———
+  { x: -89.25, z: -291.0, w: 21.5, d: 60.0, type: 'buildings', name: 'Via Crociferi Centro' },
+  { x: -39.5, z: -291.0, w: 68.0, d: 60.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Collegiata Nord Ovest' },
+  { x: 32.75, z: -291.0, w: 54.5, d: 60.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · San Michele Est' },
+  { x: 82.5, z: -291.0, w: 35.0, d: 60.0, type: 'buildings', name: 'Via San Michele / Piazza Ogninella Nord' },
 
-  // ——— Fascia Intermedia 4: Santa Barbara -> Biondi (z: -412.0 .. -356.0, d = 56.0, cz = -384.0) ———
-  { x: -89.25, z: -384.0, w: 21.5, d: 56.0, type: 'buildings', name: 'Via Crociferi Nord' },
-  { x: -39.5, z: -384.0, w: 68.0, d: 56.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Santa Barbara Ovest' },
-  { x: 32.75, z: -384.0, w: 54.5, d: 56.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Biondi Est' },
-  { x: 82.5, z: -384.0, w: 35.0, d: 56.0, type: 'buildings', name: 'Via Biondi / Piazza Manganelli' },
+  // ——— Fascia Intermedia 4: Santa Barbara -> Biondi (z: -385.0 .. -327.0, d = 58.0, cz = -356.0) ———
+  { x: -89.25, z: -356.0, w: 21.5, d: 58.0, type: 'buildings', name: 'Via Crociferi Nord' },
+  { x: -39.5, z: -356.0, w: 68.0, d: 58.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Santa Barbara Ovest' },
+  { x: 32.75, z: -356.0, w: 54.5, d: 58.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Biondi Est' },
+  { x: 82.5, z: -356.0, w: 35.0, d: 58.0, type: 'buildings', name: 'Via Biondi / Piazza Manganelli' },
 
-  // ——— Fascia Intermedia 5: Approccio Quattro Canti (z: -476.5 .. -418.0, d = 58.5, cz = -447.25) ———
-  { x: -89.25, z: -447.25, w: 21.5, d: 58.5, type: 'buildings', name: 'Via Santa Barbara Ovest' },
-  { x: -39.5, z: -447.25, w: 68.0, d: 58.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Quattro Canti Sud-Ovest' },
-  { x: 32.75, z: -447.25, w: 54.5, d: 58.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Quattro Canti Sud-Est' },
-  { x: 82.5, z: -447.25, w: 35.0, d: 58.5, type: 'buildings', name: 'Palazzo Manganelli / Via Antonino di Sangiuliano' },
+  // ——— Fascia Intermedia 5: Approccio Quattro Canti (z: -447.5 .. -391.0, d = 56.5, cz = -419.25) ———
+  { x: -89.25, z: -419.25, w: 21.5, d: 56.5, type: 'buildings', name: 'Via Santa Barbara Ovest' },
+  { x: -39.5, z: -419.25, w: 68.0, d: 56.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Quattro Canti Sud-Ovest' },
+  { x: 32.75, z: -419.25, w: 54.5, d: 56.5, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Quattro Canti Sud-Est' },
+  { x: 82.5, z: -419.25, w: 35.0, d: 56.5, type: 'buildings', name: 'Palazzo Manganelli / Via Antonino di Sangiuliano' },
 ];
 
 const DUOMO_ETNEA_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
@@ -498,7 +498,7 @@ export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: num
   }
   // Cross streets in the Duomo -> Quattro Canti corridor
   if (Math.abs(z - CATANIA_Z.viaRoccaforte) <= 3.0 && x >= -100 && x <= 100) return 0.035;
-  if (Math.abs(z - CATANIA_Z.viaRosario) <= 3.0 && x >= -100 && x <= 100) return 0.035;
+  if (Math.abs(z - CATANIA_Z.viaRosario) <= 2.5 && x >= -100 && x <= 100) return 0.035;
   if (Math.abs(z - CATANIA_Z.viaCollegiata) <= 3.0 && x >= -73.5 && x <= 100) return 0.035;
   if (Math.abs(z - CATANIA_Z.viaManzoni) <= 3.0 && x >= -100 && x <= 100) return 0.035;
   if (Math.abs(z - CATANIA_Z.viaSantaBarbara) <= 3.0 && x >= -100 && x <= 100) return 0.035;

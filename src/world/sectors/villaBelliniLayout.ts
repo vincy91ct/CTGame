@@ -129,11 +129,11 @@ export const VILLA_BELLINI_EW_STREETS: StreetEW[] = [
   { z: CATANIA_Z.viaNeve, w: 6.0, name: 'Via Neve / Via Gemmellaro Sud', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaGemmellaro, w: 6.0, name: 'Via Gemmellaro / Via San Michele', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaTeocrito, w: 6.0, name: 'Via Teocrito / Via San Michele Nord', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaSanMicheleNord, w: 6.0, name: 'Via Costanzo / Via Sant’Euplio Centro', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaCarondaSud, w: 6.0, name: 'Via Caronda Sud / Via Cimarosa', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaUmbertoSud, w: 6.0, name: 'Via Umberto Sud / Via Montesano', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaPaciniUmberto, w: 6.0, name: 'Via Pacini', xs: [[-100, -5.5]] },
   { z: CATANIA_Z.viaPaciniUmberto, w: 6.0, name: 'Via Umberto I', xs: [[5.5, 100]] },
+  { z: CATANIA_Z.viaSanMicheleNord, w: 6.0, name: 'Via Costanzo / Via Sant’Euplio Nord', xs: [[-100, -79], [5.5, 100]] },
+  { z: CATANIA_Z.viaCarondaSud, w: 6.0, name: 'Via Caronda Sud / Via Cimarosa', xs: [[-100, -79], [5.5, 100]] },
+  { z: CATANIA_Z.viaUmbertoSud, w: 6.0, name: 'Via Umberto Nord / Via Montesano', xs: [[-100, -79], [5.5, 100]] },
   { z: CATANIA_Z.vialeReginaMargherita, w: 6.5, name: 'Viale Regina Margherita (Piazza Roma)', xs: [[-100, 0]] },
 ];
 
@@ -152,21 +152,43 @@ function makeEtneaRowBlocks(zMin: number, zMax: number, tag: string): CityBlock[
   ];
 }
 
-export const VILLA_BELLINI_BLOCKS: CityBlock[] = [
-  // 6 exact 1:1 intermediate Via Etnea bands between Palazzo del Toscano (-686) and Via Pacini/Umberto (-1252)
-  ...makeEtneaRowBlocks(-780.0, -692.0, 'Neve'),
-  ...makeEtneaRowBlocks(-875.0, -786.0, 'Gemmellaro'),
-  ...makeEtneaRowBlocks(-975.0, -881.0, 'Teocrito'),
-  ...makeEtneaRowBlocks(-1080.0, -981.0, 'San Michele'),
-  ...makeEtneaRowBlocks(-1170.0, -1086.0, 'Caronda Sud'),
-  ...makeEtneaRowBlocks(-1252.0, -1176.0, 'Umberto Sud'),
+function makeVillaNorthParkRowBlocks(
+  zMin: number,
+  zMax: number,
+  tag: string,
+  trimEastNorth = 0,
+): CityBlock[] {
+  const cz = (zMin + zMax) * 0.5;
+  const d = zMax - zMin;
+  const eastMinZ = zMin + trimEastNorth;
+  const eastCz = (eastMinZ + zMax) * 0.5;
+  const eastD = zMax - eastMinZ;
+  return [
+    { x: -89.5, z: cz, w: 21.0, d, type: 'buildings', name: `Via Tomaselli Nord · ${tag}` },
+    { x: -47.75, z: cz, w: 50.5, d, type: 'park', name: `Giardino Bellini Nord · ${tag}` },
+    { x: -10.0, z: cz, w: 9.0, d, type: 'park', name: `Giardino Bellini · Terrazza Via Etnea (${tag})` },
+    { x: eastEtneaX, z: eastCz, w: eastEtneaW, d: eastD, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Etnea Est · ${tag}` },
+    { x: 69.125, z: eastCz, w: 61.75, d: eastD, type: 'buildings', name: `Quartiere Umberto / Corso Italia · ${tag}` },
+  ];
+}
 
-  // Fascia Villa Bellini tra Via Pacini / Via Umberto I (-1258) e Viale Regina Margherita (-1342)
+export const VILLA_BELLINI_BLOCKS: CityBlock[] = [
+  // 3 exact 1:1 intermediate Via Etnea bands between Palazzo del Toscano (-682) and Via Pacini/Umberto (-992)
+  ...makeEtneaRowBlocks(-783.0, -688.0, 'Neve'),
+  ...makeEtneaRowBlocks(-887.0, -789.0, 'Gemmellaro'),
+  ...makeEtneaRowBlocks(-992.0, -893.0, 'Teocrito'),
+
+  // Fascia Monumentale Villa Bellini tra Via Pacini / Via Umberto I (-998) e z = -1082 (~1,008 m dal Duomo)
   { x: -89.5, z: CATANIA_Z.villaBelliniCenter, w: 21.0, d: 84, type: 'buildings', name: 'Via Salvatore Tomaselli Ovest' },
   { x: -39.25, z: CATANIA_Z.villaBelliniCenter, w: 67.5, d: 84, type: 'park', style: 'bare', name: 'Giardino Bellini (Villa Bellini)' },
-  // East of Via Etnea: north edge sits cleanly south of oblique Viale XX Settembre / Corso Italia origin
-  { x: eastEtneaX, z: CATANIA_Z.villaBelliniCenter + 15.0, w: eastEtneaW, d: 54, type: 'historic-buildings', style: 'lots', name: 'Via Etnea / Villa Bellini Est' },
-  { x: 69.125, z: CATANIA_Z.villaBelliniCenter + 18.0, w: 61.75, d: 48, type: 'buildings', name: 'Quartiere Umberto Nord' },
+  { x: eastEtneaX, z: CATANIA_Z.villaBelliniCenter, w: eastEtneaW, d: 84, type: 'historic-buildings', style: 'lots', name: 'Via Etnea / Villa Bellini Est' },
+  { x: 69.125, z: CATANIA_Z.villaBelliniCenter, w: 61.75, d: 84, type: 'buildings', name: 'Quartiere Umberto Nord' },
+
+  // Estensione Nord Giardino Bellini (viali alberati e piazzale nord) + palazzi Via Etnea Est fino a Viale Regina Margherita (-1328.75)
+  ...makeVillaNorthParkRowBlocks(-1164.0, -1088.0, 'Viale dei Platani'),
+  ...makeVillaNorthParkRowBlocks(-1246.0, -1170.0, 'Piazzale delle Carrozze'),
+  // East blocks trimmed south of oblique Viale XX Settembre / Corso Italia origin (-1332)
+  ...makeVillaNorthParkRowBlocks(-1328.75, -1252.0, 'Ingresso Piazza Roma', 20.0),
 ];
 
 const VILLA_BELLINI_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [

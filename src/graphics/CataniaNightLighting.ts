@@ -1,0 +1,399 @@
+import * as THREE from 'three';
+import { clamp, damp } from '../utils';
+import {
+  CATANIA_Z,
+  DUOMO_PLACEMENTS,
+  PIAZZA_UNIVERSITA,
+  etneaLocalToWorld,
+  etneaWorldToLocal,
+} from '../world/duomoEtneaLayout';
+import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
+import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS, lungomareLocalToWorld, lungomareWorldToLocal } from '../world/lungomare/lungomareLayout';
+import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+
+export interface StreetlampAnchor {
+  x: number;
+  /** Ground elevation under the pole (for additive ground pool decal) */
+  y: number;
+  z: number;
+  /** Actual 3D lantern head height in world Y */
+  lampY: number;
+  /** True for modern warm-white boulevard LEDs (Viale Africa / Corso Italia / Lungomare) */
+  isModern: boolean;
+}
+
+export interface MonumentFloodlightSpec {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  intensity: number;
+  distance: number;
+}
+
+function etneaFlood(
+  id: string,
+  name: string,
+  lx: number,
+  lz: number,
+  y: number,
+  intensity: number,
+  distance: number,
+  color = 0xffcf86,
+): MonumentFloodlightSpec {
+  const w = etneaLocalToWorld(lx, lz);
+  return { id, name, x: w.x, y, z: w.z, color, intensity, distance };
+}
+
+function lmFlood(
+  id: string,
+  lmKey: string,
+  offsetX: number,
+  offsetZ: number,
+  y: number,
+  intensity: number,
+  distance: number,
+  color = 0xffcf86,
+): MonumentFloodlightSpec {
+  const lm = LANDMARK_BY_ID[lmKey];
+  return {
+    id,
+    name: lm.name,
+    x: lm.x + offsetX,
+    y,
+    z: lm.z + offsetZ,
+    color,
+    intensity,
+    distance,
+  };
+}
+
+const EUROPA_CENTER = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+const CADUTI_WORLD = lungomareLocalToWorld(924, LUNGOMARE_STATIONS.monumentoCaduti.zCenter);
+
+/**
+ * Authoritative architectural night floodlights illuminating Catania's iconic
+ * Baroque monuments, cathedrals, fountains, palaces, and historic plazas.
+ */
+export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
+  // Piazza del Duomo: Cattedrale di Sant'Agata facade, Fontana dell'Elefante, Palazzo degli Elefanti & Badia
+  etneaFlood('duomo_cathedral', "Cattedrale di Sant'Agata", DUOMO_PLACEMENTS.cathedral.x - 10, DUOMO_PLACEMENTS.cathedral.z, 13.5, 76, 86, 0xffd28c),
+  etneaFlood('duomo_elephant', "Fontana dell'Elefante · Piazza del Duomo", DUOMO_PLACEMENTS.elephantFountain.x, DUOMO_PLACEMENTS.elephantFountain.z, 9.5, 64, 74, 0xffc978),
+  etneaFlood('duomo_elefanti_palace', 'Palazzo degli Elefanti', DUOMO_PLACEMENTS.palazzoElefanti.x + 2, -62.0, 11.5, 58, 72, 0xffcf84),
+  etneaFlood('duomo_badia', "Badia di Sant'Agata", DUOMO_PLACEMENTS.badiaSantAgata.x - 6, -68.0, 13.0, 56, 70, 0xffd490),
+
+  // Piazza Università, Basilica della Collegiata, Quattro Canti, Piazza Stesicoro
+  etneaFlood('piazza_universita', "Piazza Università · Palazzo dell'Università & San Giuliano", 0, PIAZZA_UNIVERSITA.cz, 12.0, 68, 82, 0xffd188),
+  etneaFlood('collegiata', 'Basilica della Collegiata', -6, DUOMO_PLACEMENTS.collegiataBlock.z, 11.5, 54, 68, 0xffcf86),
+  etneaFlood('quattro_canti', 'Quattro Canti · Via Sangiuliano', 0, CATANIA_Z.quattroCanti, 11.0, 54, 68, 0xffca7a),
+  etneaFlood('stesicoro_anfiteatro', 'Piazza Stesicoro · Anfiteatro Romano & Monumento Bellini', 0, CATANIA_Z.piazzaStesicoro, 12.5, 72, 86, 0xffcf84),
+
+  // Villa Bellini monumental Via Etnea entrance staircase ONLY (inner park stays naturally dark)
+  etneaFlood('villa_bellini_gate', 'Ingresso Monumentale Villa Bellini', -6, CATANIA_Z.villaBelliniCenter, 10.0, 50, 64, 0xffcc80),
+  etneaFlood('piazza_roma', 'Piazza Roma · Viale Regina Margherita', 0, CATANIA_Z.piazzaRomaCenter, 11.0, 54, 70, 0xffd698),
+  etneaFlood('piazza_cavour', 'Piazza Cavour (Il Borgo)', 0, CATANIA_Z.piazzaCavourBorgo, 11.5, 58, 74, 0xffce82),
+
+  // Iconic standalone Catania monuments
+  lmFlood('castello_ursino', 'castello_ursino', 0, -14, 13.0, 72, 86, 0xffcc7e),
+  lmFlood('teatro_massimo', 'teatro_massimo', 0, 14, 13.5, 74, 86, 0xffd38c),
+  lmFlood('benedettini', 'benedettini', 22, 0, 15.0, 76, 92, 0xffd086),
+  lmFlood('porta_garibaldi', 'porta_garibaldi', 0, 0, 10.5, 64, 76, 0xffcf84),
+  lmFlood('stazione_centrale', 'stazione_centrale', -18, 0, 12.5, 64, 82, 0xffe0b0),
+  lmFlood('le_ciminiere', 'le_ciminiere', -14, 0, 13.0, 56, 76, 0xffd694),
+  lmFlood('stadio_massimino', 'stadio_massimino', 0, -24, 16.0, 62, 88, 0xffe8c4),
+
+  // Corso Italia & Piazza Europa / Monumento ai Caduti
+  { id: 'piazza_europa', name: 'Piazza Europa', x: EUROPA_CENTER.x, y: 11.5, z: EUROPA_CENTER.z, color: 0xffdeb0, intensity: 56, distance: 76 },
+  { id: 'monumento_caduti', name: 'Monumento ai Caduti', x: CADUTI_WORLD.x, y: 11.0, z: CADUTI_WORLD.z, color: 0xffd496, intensity: 52, distance: 68 },
+];
+
+/**
+ * Pure Three.js-free spatial classifier determining how naturally dark vs. urbanized
+ * a location (x, z) is at night:
+ * - Returns ~0.06..0.22 on the Ionian coast/beaches/sea and inside large green parks
+ *   without buildings (inner Villa Bellini lawns, Parco Gioeni, Giardino Pacini interior,
+ *   or sparse peripheral green areas far from streetlamps).
+ * - Returns ~0.75..1.00 inside built-up Catania streets, historic center, plazas, and
+ *   around floodlit monuments.
+ */
+export function computeUrbanNightFactor(
+  x: number,
+  z: number,
+  nearbyLampCount: number,
+  nearestMonumentDist: number,
+): number {
+  // 1. Ionian Coast / Sea / Volcanic Scogliera / Beaches (naturally unlit & dark!)
+  const coastLocal = lungomareWorldToLocal(x, z);
+  if (
+    coastLocal.z <= LUNGOMARE_METRICS.zSouthEnd + 260 &&
+    coastLocal.z >= LUNGOMARE_METRICS.zNorthEnd - 260 &&
+    coastLocal.x > LUNGOMARE_METRICS.roadX + 5.5
+  ) {
+    // Rapid drop from coastal promenade edge (roadX + 5.5) into dark cliffs/beach/sea
+    const seaDepth = clamp((coastLocal.x - (LUNGOMARE_METRICS.roadX + 5.5)) / 24, 0, 1);
+    const monumentLift = nearestMonumentDist < 55 ? (1 - nearestMonumentDist / 55) * 0.22 : 0;
+    return clamp(0.28 * (1 - seaDepth) + 0.06 + monumentLift, 0.05, 0.45);
+  }
+  // Southern Catania harbor water & Plaia beach (south of Via Dusmet / Porto)
+  if (z > 135 && x > 210) {
+    return 0.08;
+  }
+  if (z > 620 && x > -260) {
+    // Plaia sandy beaches & open southern coastline
+    return 0.12;
+  }
+
+  // 2. Large Green Parks without buildings (naturally dark green areas at night!)
+  const et = etneaWorldToLocal(x, z);
+  // Inner Giardino Bellini park lawns (west of the lit Via Etnea entrance terrace)
+  if (et.x < -30 && et.x > -106 && et.z < -975 && et.z > -1330) {
+    const intoPark = clamp((-30 - et.x) / 26, 0, 1);
+    return clamp(0.45 * (1 - intoPark) + 0.12, 0.12, 0.45);
+  }
+  // Parco Gioeni (northwestern hillside green park at Circonvallazione)
+  if (et.x < -8 && et.x > -72 && et.z < -2520 && et.z > -2768) {
+    return 0.12;
+  }
+  // Giardino Pacini inner park grove
+  if (et.x > 4 && et.x < 34 && et.z > 23 && et.z < 44) {
+    return 0.24;
+  }
+
+  // 3. Lamp & Monument proximity drive urban brightness organically
+  const lampSignal = clamp(nearbyLampCount / 4.5, 0, 1);
+  const monumentSignal = clamp(1 - (nearestMonumentDist - 24) / 86, 0, 1);
+  // Historic center baseline even in narrow side alleys between streetlamps
+  const distFromDuomo = Math.hypot(x, z);
+  const historicCore = clamp(1 - (distFromDuomo - 680) / 720, 0, 1);
+
+  const combined = Math.max(lampSignal * 0.92, monumentSignal * 0.98, historicCore * 0.56);
+  // Sparse unlit outer green fields with 0 lamps & far from monuments naturally drop to ~0.14
+  return clamp(0.14 + combined * 0.86, 0.12, 1.0);
+}
+
+const LAMP_CELL_SIZE = 32;
+const LAMP_POOL_COUNT = 6;
+const MONUMENT_POOL_COUNT = 4;
+
+interface LampSlot {
+  light: THREE.PointLight;
+  anchor: StreetlampAnchor | null;
+  targetIntensity: number;
+}
+
+interface MonumentSlot {
+  light: THREE.PointLight;
+  spec: MonumentFloodlightSpec | null;
+  targetIntensity: number;
+}
+
+/**
+ * Dynamic, zero-GC pooled night lighting rig for 1:1 Catania:
+ * - 6 dynamic real `THREE.PointLight`s tracking the closest streetlamps around the camera/player
+ *   so dark volcanic basolato lavico streets & Baroque facades are brightly illuminated.
+ * - 4 dynamic architectural floodlight `THREE.PointLight`s bathing nearby monuments & plazas
+ *   in warm Sicilian golden uplight.
+ * - Spatial `urbanFactor` estimator keeping the Ionian coast, beaches, and large unlit green
+ *   parks naturally dark under moonlight.
+ */
+export class CataniaNightLighting {
+  readonly group = new THREE.Group();
+
+  private readonly lampGrid = new Map<string, StreetlampAnchor[]>();
+  private readonly lampSlots: LampSlot[] = [];
+  private readonly monumentSlots: MonumentSlot[] = [];
+
+  // Reusable zero-GC scratch buffers for per-frame closest selection
+  private readonly nearLampCandidates: { anchor: StreetlampAnchor; d2: number }[] = [];
+  private readonly pickedLamps: StreetlampAnchor[] = [];
+  private readonly pickedMonuments: { spec: MonumentFloodlightSpec; dist: number }[] = [];
+
+  private curUrbanFactor = 0.85;
+
+  constructor(streetlamps: readonly StreetlampAnchor[]) {
+    this.group.name = 'catania-night-lighting-rig';
+
+    for (let i = 0; i < streetlamps.length; i++) {
+      const l = streetlamps[i];
+      const gx = Math.floor(l.x / LAMP_CELL_SIZE);
+      const gz = Math.floor(l.z / LAMP_CELL_SIZE);
+      const key = `${gx},${gz}`;
+      let list = this.lampGrid.get(key);
+      if (!list) {
+        list = [];
+        this.lampGrid.set(key, list);
+      }
+      list.push(l);
+    }
+
+    // 6 pooled real streetlamp PointLights (zero shadow-map passes -> 60 FPS)
+    for (let i = 0; i < LAMP_POOL_COUNT; i++) {
+      const light = new THREE.PointLight(0xffc676, 0, 48, 1.32);
+      light.castShadow = false;
+      this.group.add(light);
+      this.lampSlots.push({ light, anchor: null, targetIntensity: 0 });
+    }
+
+    // 4 pooled architectural monument floodlight PointLights
+    for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
+      const light = new THREE.PointLight(0xffd088, 0, 84, 1.22);
+      light.castShadow = false;
+      this.group.add(light);
+      this.monumentSlots.push({ light, spec: null, targetIntensity: 0 });
+    }
+  }
+
+  get urbanFactor(): number {
+    return this.curUrbanFactor;
+  }
+
+  /**
+   * Updates pooled streetlamp & monument lights around `(focusX, focusZ)` with zero GC
+   * and returns the smoothly damped `urbanFactor` (0 = dark coast/park, 1 = lit city core).
+   */
+  update(
+    dt: number,
+    nightWeight: number,
+    focusX: number,
+    _focusY: number,
+    focusZ: number,
+    immediate = false,
+  ): number {
+    const activeNight = clamp(nightWeight, 0, 1);
+
+    // 1. Gather streetlamp candidates from 5x5 spatial hash cells (~160m x 160m)
+    this.nearLampCandidates.length = 0;
+    const cgx = Math.floor(focusX / LAMP_CELL_SIZE);
+    const cgz = Math.floor(focusZ / LAMP_CELL_SIZE);
+    let nearbyLampCount = 0;
+    const maxLampR2 = 66 * 66;
+    const densityR2 = 44 * 44;
+
+    for (let gx = cgx - 2; gx <= cgx + 2; gx++) {
+      for (let gz = cgz - 2; gz <= cgz + 2; gz++) {
+        const list = this.lampGrid.get(`${gx},${gz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const l = list[i];
+          const dx = l.x - focusX;
+          const dz = l.z - focusZ;
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= densityR2) nearbyLampCount++;
+          if (d2 <= maxLampR2) {
+            this.nearLampCandidates.push({ anchor: l, d2 });
+          }
+        }
+      }
+    }
+
+    // Sort candidates by distance ascending & pick up to LAMP_POOL_COUNT well-spaced lamps (>= 11m apart)
+    this.nearLampCandidates.sort((a, b) => a.d2 - b.d2);
+    this.pickedLamps.length = 0;
+    const minSep2 = 11.0 * 11.0;
+
+    for (let i = 0; i < this.nearLampCandidates.length && this.pickedLamps.length < LAMP_POOL_COUNT; i++) {
+      const cand = this.nearLampCandidates[i].anchor;
+      let tooClose = false;
+      for (let j = 0; j < this.pickedLamps.length; j++) {
+        const prev = this.pickedLamps[j];
+        const sdx = cand.x - prev.x;
+        const sdz = cand.z - prev.z;
+        if (sdx * sdx + sdz * sdz < minSep2) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (!tooClose) {
+        this.pickedLamps.push(cand);
+      }
+    }
+
+    // 2. Find nearest monuments within 138m
+    this.pickedMonuments.length = 0;
+    let nearestMonumentDist = 9999;
+    for (let i = 0; i < CATANIA_MONUMENT_FLOODLIGHTS.length; i++) {
+      const m = CATANIA_MONUMENT_FLOODLIGHTS[i];
+      const dist = Math.hypot(m.x - focusX, m.z - focusZ);
+      if (dist < nearestMonumentDist) nearestMonumentDist = dist;
+      if (dist < 138) {
+        this.pickedMonuments.push({ spec: m, dist });
+      }
+    }
+    this.pickedMonuments.sort((a, b) => a.dist - b.dist);
+    if (this.pickedMonuments.length > MONUMENT_POOL_COUNT) {
+      this.pickedMonuments.length = MONUMENT_POOL_COUNT;
+    }
+
+    // 3. Compute & smoothly damp urban vs. dark-zone factor
+    const targetUrban = computeUrbanNightFactor(focusX, focusZ, nearbyLampCount, nearestMonumentDist);
+    const alpha = immediate ? 1 : damp(3.0, Math.min(Math.max(dt, 0), 0.1));
+    this.curUrbanFactor = THREE.MathUtils.lerp(this.curUrbanFactor, targetUrban, alpha);
+
+    // 4. Update pooled streetlamp PointLights (zero shadows, smooth intensity fade)
+    const lightAlpha = immediate ? 1 : damp(7.0, Math.min(Math.max(dt, 0), 0.1));
+    for (let i = 0; i < LAMP_POOL_COUNT; i++) {
+      const slot = this.lampSlots[i];
+      const targetLamp = i < this.pickedLamps.length && activeNight > 0.02 ? this.pickedLamps[i] : null;
+
+      if (targetLamp) {
+        const dist = Math.hypot(targetLamp.x - focusX, targetLamp.z - focusZ);
+        const distFade = clamp(1 - (dist - 34) / 32, 0, 1);
+        const baseIntensity = targetLamp.isModern ? 34 : 38;
+        slot.targetIntensity = activeNight * baseIntensity * distFade;
+
+        if (slot.anchor !== targetLamp) {
+          slot.anchor = targetLamp;
+          slot.light.position.set(targetLamp.x, targetLamp.lampY - 0.15, targetLamp.z);
+          slot.light.color.setHex(targetLamp.isModern ? 0xffe6c4 : 0xffc36e);
+          slot.light.distance = targetLamp.isModern ? 50 : 48;
+          if (immediate) {
+            slot.light.intensity = slot.targetIntensity;
+          }
+        }
+        slot.light.intensity = THREE.MathUtils.lerp(slot.light.intensity, slot.targetIntensity, lightAlpha);
+        slot.light.visible = slot.light.intensity > 0.05;
+      } else {
+        slot.anchor = null;
+        slot.targetIntensity = 0;
+        slot.light.intensity = immediate ? 0 : THREE.MathUtils.lerp(slot.light.intensity, 0, lightAlpha);
+        slot.light.visible = slot.light.intensity > 0.05;
+      }
+    }
+
+    // 5. Update pooled monument architectural floodlights
+    for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
+      const slot = this.monumentSlots[i];
+      const hit = i < this.pickedMonuments.length && activeNight > 0.02 ? this.pickedMonuments[i] : null;
+
+      if (hit) {
+        const distFade = clamp(1 - (hit.dist - 62) / 76, 0, 1);
+        slot.targetIntensity = activeNight * hit.spec.intensity * distFade;
+        if (slot.spec !== hit.spec) {
+          slot.spec = hit.spec;
+          slot.light.position.set(hit.spec.x, hit.spec.y, hit.spec.z);
+          slot.light.color.setHex(hit.spec.color);
+          slot.light.distance = hit.spec.distance;
+          if (immediate) {
+            slot.light.intensity = slot.targetIntensity;
+          }
+        }
+        slot.light.intensity = THREE.MathUtils.lerp(slot.light.intensity, slot.targetIntensity, lightAlpha);
+        slot.light.visible = slot.light.intensity > 0.05;
+      } else {
+        slot.spec = null;
+        slot.targetIntensity = 0;
+        slot.light.intensity = immediate ? 0 : THREE.MathUtils.lerp(slot.light.intensity, 0, lightAlpha);
+        slot.light.visible = slot.light.intensity > 0.05;
+      }
+    }
+
+    return this.curUrbanFactor;
+  }
+
+  dispose(): void {
+    for (const s of this.lampSlots) this.group.remove(s.light);
+    for (const s of this.monumentSlots) this.group.remove(s.light);
+  }
+}

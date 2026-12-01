@@ -14,6 +14,10 @@ import {
 } from './Textures';
 import { LANDMARK_ZONES } from './cataniaMasks';
 import { pointInOBB } from './orientedFrame';
+import {
+  getBasolatoLavicoMaterial,
+  getLimestoneTrimMaterial,
+} from './urban/cataniaMaterials';
 
 export interface OsmBuildingRecord {
   id: number;
@@ -120,19 +124,19 @@ const UNLOAD_RADIUS = 6; // Chebyshev > 6 -> unload & dispose geometries
 const MAX_CONCURRENT_FETCHES = 4;
 const MAX_BUILDS_PER_FRAME = 2;
 
-// Catania authentic architectural color palettes per style bucket
+// Catania authentic Sicilian Baroque / 19th-century architectural color palettes per style bucket
 const STYLE_HEX: readonly [string, string][] = [
-  ['#d8c2a0', '#c7ae8b'], // 0: Storico / Centro (warm Sicilian limestone & ochre plaster)
-  ['#d4cfc6', '#beb8ad'], // 1: Moderno / Residenziale (Mediterranean stucco & warm concrete)
-  ['#e3d7c0', '#cfc0a5'], // 2: Civico / Monumentale (pale Syracuse stone)
-  ['#9499a0', '#7c818a'], // 3: Industriale / Porto (cool concrete & basalt gray)
+  ['#d8c39e', '#e6d5b8'], // 0: Storico / Centro (light ochre & pale yellow Sicilian Baroque plaster)
+  ['#d9b8a9', '#cfd2d4'], // 1: Moderno / Residenziale (antique rose & warm light gray plaster)
+  ['#e6d5b8', '#f0ede6'], // 2: Civico / Monumentale (pale Syracuse limestone & warm cream)
+  ['#9ea3a8', '#868b92'], // 3: Industriale / Porto (cool concrete & Etna basalt gray)
 ];
 
 const LOD1_STYLE_COLORS: readonly THREE.Color[] = [
-  new THREE.Color(0xcab494),
-  new THREE.Color(0xbcb7ae),
-  new THREE.Color(0xd7cab2),
-  new THREE.Color(0x838891),
+  new THREE.Color(0xd8c39e),
+  new THREE.Color(0xd9b8a9),
+  new THREE.Color(0xe6d5b8),
+  new THREE.Color(0x8e939a),
 ];
 
 interface GeoBuilderBuf {
@@ -295,6 +299,33 @@ function appendBuildingGeometry(
   }
 }
 
+/** Append a projecting Syracuse white limestone roof cornice collar around a historic OSM building. */
+function appendCorniceTrim(b: OsmBuildingRecord, corniceBuf: GeoBuilderBuf) {
+  const fp = normalizeFootprintWinding(b.fp);
+  const n = fp.length;
+  if (n < 3) return;
+  const yBot = OSM_BUILDING_BASE_Y + Math.max(2.5, b.h - 0.42);
+  const yTop = OSM_BUILDING_BASE_Y + b.h + 0.12;
+  const out = 0.24;
+
+  for (let i = 0; i < n; i++) {
+    const p0 = fp[i];
+    const p1 = fp[(i + 1) % n];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) continue;
+    const nx = dz / len;
+    const nz = -dx / len;
+    const ax = p0[0] + nx * out;
+    const az = p0[1] + nz * out;
+    const bx = p1[0] + nx * out;
+    const bz = p1[1] + nz * out;
+    pushTri(corniceBuf, ax, yBot, az, ax, yTop, az, bx, yTop, bz, nx, 0, nz, 0, 0, 0, 1, 1, 1);
+    pushTri(corniceBuf, ax, yBot, az, bx, yTop, bz, bx, yBot, bz, nx, 0, nz, 0, 0, 1, 1, 1, 0);
+  }
+}
+
 /** Append an asphalt ribbon polyline into a road buffer at height y. */
 function appendRoadRibbon(road: OsmRoadRecord, buf: GeoBuilderBuf, y: number) {
   const pts = road.pts;
@@ -376,8 +407,10 @@ export class OsmCataniaStreamer {
   // Global shared materials (NEVER disposed when individual chunks unload)
   private wallMaterials: THREE.MeshStandardMaterial[] = [];
   private roofMaterial: THREE.MeshStandardMaterial;
+  private corniceMaterial: THREE.MeshStandardMaterial;
   private lod1Material: THREE.MeshStandardMaterial;
   private roadMaterial: THREE.MeshStandardMaterial;
+  private historicRoadMaterial: THREE.MeshStandardMaterial;
   private cycleMaterial: THREE.MeshStandardMaterial;
   private parkMaterial: THREE.MeshStandardMaterial;
 
@@ -448,6 +481,7 @@ export class OsmCataniaStreamer {
       roughness: 1.0,
       metalness: 0.03,
     });
+    this.corniceMaterial = getLimestoneTrimMaterial();
 
     this.lod1Material = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -473,6 +507,7 @@ export class OsmCataniaStreamer {
       roughness: 1.0,
       metalness: 0.04,
     });
+    this.historicRoadMaterial = getBasolatoLavicoMaterial(false);
 
     this.cycleMaterial = new THREE.MeshStandardMaterial({
       color: 0x9c493b,
@@ -746,14 +781,22 @@ export class OsmCataniaStreamer {
 
     const wallBufs: GeoBuilderBuf[] = this.wallMaterials.map(() => makeBuf(false));
     const roofBuf = makeBuf(false);
+    const corniceBuf = makeBuf(false);
     const roadBuf = makeBuf(false);
     const cycleBuf = makeBuf(false);
     const parkBuf = makeBuf(false);
+
+    const cs = this.manifest?.chunkSize ?? 320;
+    const chunkDistFromDuomo = Math.hypot((data.cx + 0.5) * cs, (data.cz + 0.5) * cs);
+    const isHistoricCenterChunk = chunkDistFromDuomo < 1450;
 
     for (let i = 0; i < data.b.length; i++) {
       const b = data.b[i];
       const bucket = Math.min(3, Math.max(0, b.s)) * 2 + (b.p & 1);
       appendBuildingGeometry(b, wallBufs[bucket], roofBuf);
+      if (b.s === 0 || b.s === 2 || isHistoricCenterChunk) {
+        appendCorniceTrim(b, corniceBuf);
+      }
     }
 
     for (let i = 0; i < wallBufs.length; i++) {
@@ -772,6 +815,13 @@ export class OsmCataniaStreamer {
       g.add(roofMesh);
     }
 
+    const corniceGeo = finalizeBuf(corniceBuf);
+    if (corniceGeo) {
+      const corniceMesh = new THREE.Mesh(corniceGeo, this.corniceMaterial);
+      corniceMesh.receiveShadow = true;
+      g.add(corniceMesh);
+    }
+
     for (let i = 0; i < data.r.length; i++) {
       const rd = data.r[i];
       if (rd.c === 'cycleway') {
@@ -782,7 +832,10 @@ export class OsmCataniaStreamer {
     }
     const roadGeo = finalizeBuf(roadBuf);
     if (roadGeo) {
-      const roadMesh = new THREE.Mesh(roadGeo, this.roadMaterial);
+      const roadMesh = new THREE.Mesh(
+        roadGeo,
+        isHistoricCenterChunk ? this.historicRoadMaterial : this.roadMaterial,
+      );
       roadMesh.receiveShadow = true;
       g.add(roadMesh);
     }

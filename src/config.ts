@@ -23,18 +23,18 @@ export interface VehicleProfile {
   driftLatThreshold: number;
 }
 
-/** per-vehicle physics — arcade-fast calibration for 1:1 real-scale Catania avenues */
+/** per-vehicle physics — arcade-fast calibration for 1:1 real-scale Catania avenues (minimal off-road speed loss) */
 export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
-  taxi:       { mass: 1.0,  maxSpeed: 48, reverseSpeed: 13, grassMaxSpeed: 18, accel: 37, grassAccelMul: 0.48, brakeForce: 72, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 34, yawResponse: 3.4, drag: 0.32, grassDrag: 1.85, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
-  sedan:      { mass: 1.0,  maxSpeed: 50, reverseSpeed: 13, grassMaxSpeed: 18, accel: 38, grassAccelMul: 0.48, brakeForce: 74, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 35, yawResponse: 3.4, drag: 0.32, grassDrag: 1.85, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
-  sports:     { mass: 0.95, maxSpeed: 64, reverseSpeed: 14, grassMaxSpeed: 22, accel: 48, grassAccelMul: 0.52, brakeForce: 84, handbrakeGrip: 1.25, grip: 9.6, steerMaxLow: 0.7, steerMaxHigh: 0.25, steerSpeedRef: 42, yawResponse: 3.9, drag: 0.28, grassDrag: 1.65, collisionRadius: 1.5, collisionOffset: 1.6, collisionRestitution: 0.3, driftLatThreshold: 4.6 },
-  police:     { mass: 1.15, maxSpeed: 55, reverseSpeed: 14, grassMaxSpeed: 20, accel: 42, grassAccelMul: 0.48, brakeForce: 78, handbrakeGrip: 1.3, grip: 9.5, steerMaxLow: 0.62, steerMaxHigh: 0.23, steerSpeedRef: 38, yawResponse: 3.7, drag: 0.31, grassDrag: 1.8, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.4 },
-  ambulance:  { mass: 1.85, maxSpeed: 49, reverseSpeed: 12, grassMaxSpeed: 18, accel: 36, grassAccelMul: 0.46, brakeForce: 76, handbrakeGrip: 1.5, grip: 8.5, steerMaxLow: 0.58, steerMaxHigh: 0.21, steerSpeedRef: 34, yawResponse: 3.3, drag: 0.34, grassDrag: 1.9, collisionRadius: 1.85, collisionOffset: 1.8, collisionRestitution: 0.28, driftLatThreshold: 4.4 },
-  bus:        { mass: 3.2,  maxSpeed: 38, reverseSpeed: 10, grassMaxSpeed: 14, accel: 24, grassAccelMul: 0.42, brakeForce: 62, handbrakeGrip: 1.7, grip: 7.2, steerMaxLow: 0.5, steerMaxHigh: 0.19, steerSpeedRef: 26, yawResponse: 2.8, drag: 0.39, grassDrag: 2.15, collisionRadius: 2.15, collisionOffset: 1.9, collisionRestitution: 0.26, driftLatThreshold: 4.6 },
-  truck:      { mass: 3.6,  maxSpeed: 36, reverseSpeed: 9.5, grassMaxSpeed: 13, accel: 21, grassAccelMul: 0.4, brakeForce: 58, handbrakeGrip: 1.8, grip: 6.8, steerMaxLow: 0.46, steerMaxHigh: 0.17, steerSpeedRef: 25, yawResponse: 2.5, drag: 0.42, grassDrag: 2.25, collisionRadius: 2.2, collisionOffset: 2.05, collisionRestitution: 0.24, driftLatThreshold: 4.7 },
-  van:        { mass: 1.65, maxSpeed: 44, reverseSpeed: 11.5, grassMaxSpeed: 16, accel: 32, grassAccelMul: 0.45, brakeForce: 68, handbrakeGrip: 1.45, grip: 7.9, steerMaxLow: 0.56, steerMaxHigh: 0.21, steerSpeedRef: 31, yawResponse: 3.1, drag: 0.37, grassDrag: 1.95, collisionRadius: 1.8, collisionOffset: 1.75, collisionRestitution: 0.3, driftLatThreshold: 4.3 },
-  motorcycle: { mass: 0.45, maxSpeed: 62, reverseSpeed: 9, grassMaxSpeed: 24, accel: 46, grassAccelMul: 0.75, brakeForce: 88, handbrakeGrip: 0.9, grip: 5.2, steerMaxLow: 0.78, steerMaxHigh: 0.31, steerSpeedRef: 44, yawResponse: 4.4, drag: 0.28, grassDrag: 1.45, collisionRadius: 1.05, collisionOffset: 1.15, collisionRestitution: 0.34, driftLatThreshold: 3.2 },
-  scooter:    { mass: 0.36, maxSpeed: 42, reverseSpeed: 7, grassMaxSpeed: 17, accel: 33, grassAccelMul: 0.68, brakeForce: 74, handbrakeGrip: 1.0, grip: 5.6, steerMaxLow: 0.84, steerMaxHigh: 0.35, steerSpeedRef: 32, yawResponse: 4.8, drag: 0.32, grassDrag: 1.6, collisionRadius: 0.92, collisionOffset: 0.95, collisionRestitution: 0.32, driftLatThreshold: 3.2 },
+  taxi:       { mass: 1.0,  maxSpeed: 48, reverseSpeed: 13, grassMaxSpeed: 44, accel: 37, grassAccelMul: 0.92, brakeForce: 72, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 34, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
+  sedan:      { mass: 1.0,  maxSpeed: 50, reverseSpeed: 13, grassMaxSpeed: 46, accel: 38, grassAccelMul: 0.92, brakeForce: 74, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 35, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
+  sports:     { mass: 0.95, maxSpeed: 64, reverseSpeed: 14, grassMaxSpeed: 59, accel: 48, grassAccelMul: 0.92, brakeForce: 84, handbrakeGrip: 1.25, grip: 9.6, steerMaxLow: 0.7, steerMaxHigh: 0.25, steerSpeedRef: 42, yawResponse: 3.9, drag: 0.28, grassDrag: 0.38, collisionRadius: 1.5, collisionOffset: 1.6, collisionRestitution: 0.3, driftLatThreshold: 4.6 },
+  police:     { mass: 1.15, maxSpeed: 55, reverseSpeed: 14, grassMaxSpeed: 51, accel: 42, grassAccelMul: 0.93, brakeForce: 78, handbrakeGrip: 1.3, grip: 9.5, steerMaxLow: 0.62, steerMaxHigh: 0.23, steerSpeedRef: 38, yawResponse: 3.7, drag: 0.31, grassDrag: 0.40, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.4 },
+  ambulance:  { mass: 1.85, maxSpeed: 49, reverseSpeed: 12, grassMaxSpeed: 45, accel: 36, grassAccelMul: 0.92, brakeForce: 76, handbrakeGrip: 1.5, grip: 8.5, steerMaxLow: 0.58, steerMaxHigh: 0.21, steerSpeedRef: 34, yawResponse: 3.3, drag: 0.34, grassDrag: 0.44, collisionRadius: 1.85, collisionOffset: 1.8, collisionRestitution: 0.28, driftLatThreshold: 4.4 },
+  bus:        { mass: 3.2,  maxSpeed: 38, reverseSpeed: 10, grassMaxSpeed: 35, accel: 24, grassAccelMul: 0.90, brakeForce: 62, handbrakeGrip: 1.7, grip: 7.2, steerMaxLow: 0.5, steerMaxHigh: 0.19, steerSpeedRef: 26, yawResponse: 2.8, drag: 0.39, grassDrag: 0.50, collisionRadius: 2.15, collisionOffset: 1.9, collisionRestitution: 0.26, driftLatThreshold: 4.6 },
+  truck:      { mass: 3.6,  maxSpeed: 36, reverseSpeed: 9.5, grassMaxSpeed: 33, accel: 21, grassAccelMul: 0.90, brakeForce: 58, handbrakeGrip: 1.8, grip: 6.8, steerMaxLow: 0.46, steerMaxHigh: 0.17, steerSpeedRef: 25, yawResponse: 2.5, drag: 0.42, grassDrag: 0.54, collisionRadius: 2.2, collisionOffset: 2.05, collisionRestitution: 0.24, driftLatThreshold: 4.7 },
+  van:        { mass: 1.65, maxSpeed: 44, reverseSpeed: 11.5, grassMaxSpeed: 40, accel: 32, grassAccelMul: 0.91, brakeForce: 68, handbrakeGrip: 1.45, grip: 7.9, steerMaxLow: 0.56, steerMaxHigh: 0.21, steerSpeedRef: 31, yawResponse: 3.1, drag: 0.37, grassDrag: 0.48, collisionRadius: 1.8, collisionOffset: 1.75, collisionRestitution: 0.3, driftLatThreshold: 4.3 },
+  motorcycle: { mass: 0.45, maxSpeed: 62, reverseSpeed: 9, grassMaxSpeed: 58, accel: 46, grassAccelMul: 0.94, brakeForce: 88, handbrakeGrip: 0.9, grip: 5.2, steerMaxLow: 0.78, steerMaxHigh: 0.31, steerSpeedRef: 44, yawResponse: 4.4, drag: 0.28, grassDrag: 0.36, collisionRadius: 1.05, collisionOffset: 1.15, collisionRestitution: 0.34, driftLatThreshold: 3.2 },
+  scooter:    { mass: 0.36, maxSpeed: 42, reverseSpeed: 7, grassMaxSpeed: 39, accel: 33, grassAccelMul: 0.94, brakeForce: 74, handbrakeGrip: 1.0, grip: 5.6, steerMaxLow: 0.84, steerMaxHigh: 0.35, steerSpeedRef: 32, yawResponse: 4.8, drag: 0.32, grassDrag: 0.42, collisionRadius: 0.92, collisionOffset: 0.95, collisionRestitution: 0.32, driftLatThreshold: 3.2 },
 };
 
 export const CONFIG = {
@@ -54,9 +54,9 @@ export const CONFIG = {
   car: {
     maxSpeed: 50,          // forward m/s (arcade-fast 1:1 traversal)
     reverseSpeed: 13,
-    grassMaxSpeed: 18,
+    grassMaxSpeed: 46,
     accel: 38,             // engine force
-    grassAccelMul: 0.48,
+    grassAccelMul: 0.92,
     brakeForce: 74,
     handbrakeGrip: 1.35,   // lateral grip while handbraking
     grip: 8.6,             // normal lateral grip
@@ -65,7 +65,7 @@ export const CONFIG = {
     steerSpeedRef: 35,
     yawResponse: 3.4,
     drag: 0.32,
-    grassDrag: 1.85,
+    grassDrag: 0.42,
     wheelBase: 3.1,
     collisionRadius: 1.55,
     collisionOffset: 1.6,

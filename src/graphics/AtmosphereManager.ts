@@ -163,17 +163,17 @@ const PRESETS: Record<TimeOfDayPreset, PresetConfig> = {
     rayleigh: 0.65,
     mieCoefficient: 0.003,
     mieDirectionalG: 0.76,
-    exposure: 1.14,
-    sunColor: new THREE.Color(0x9ec0f2),
-    sunIntensity: 0.95,
-    hemiSky: new THREE.Color(0x263c66),
-    hemiGround: new THREE.Color(0x2a2420),
-    hemiIntensity: 0.58,
-    fogColor: new THREE.Color(0x0e182a),
-    fogDensity: 0.00052,
-    lampEmissive: 1.8,
-    windowEmissive: 1.45,
-    envIntensity: 0.42,
+    exposure: 1.16,
+    sunColor: new THREE.Color(0x94b8ed),
+    sunIntensity: 0.62,
+    hemiSky: new THREE.Color(0x1f335a),
+    hemiGround: new THREE.Color(0x171b24),
+    hemiIntensity: 0.38,
+    fogColor: new THREE.Color(0x0c1526),
+    fogDensity: 0.00048,
+    lampEmissive: 2.6,
+    windowEmissive: 1.68,
+    envIntensity: 0.44,
     dayFactor: 0.0,
     twilightFactor: 0.0,
     nightFactor: 1.0,
@@ -847,11 +847,11 @@ export class AtmosphereManager {
 
     if (cityMaterials.lampPoolMat) {
       cityMaterials.lampPoolMat.opacity = clamp(
-        this.currentState.nightFactor * 0.40 +
-          this.currentState.twilightFactor * 0.22 +
+        this.currentState.nightFactor * 0.60 +
+          this.currentState.twilightFactor * 0.30 +
           this.curStorm * 0.14,
         0,
-        0.42,
+        0.64,
       );
     }
   }

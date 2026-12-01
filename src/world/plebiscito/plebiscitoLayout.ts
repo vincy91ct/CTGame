@@ -43,7 +43,7 @@ const PT_PALESTRO: [number, number] = [
   MONUMENT_ORIGINS.piazzaPalestro.x,
   MONUMENT_ORIGINS.piazzaPalestro.z,
 ];
-const PT_PALESTRO_W = geoPt(37.4996, 15.0754);
+const PT_PALESTRO_W = geoPt(37.4994, 15.0725);
 const PT_VIA_PALERMO_START = l2g(-577.1, -88.7);
 
 // Piazza Dante sits cleanly east of the Monastero dei Benedettini facade (never slicing through the monastery)
