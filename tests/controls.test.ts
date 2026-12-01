@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyAxisDeadzone,
   applyRadialDeadzone,
+  applyTriggerDeadzone,
   createEmptyGamepadFrame,
   formatGamepadLabel,
   mapStandardGamepad,
@@ -77,20 +78,20 @@ test('mapStandardGamepad maps analog sticks, triggers, and D-pad fallback cleanl
   assert.ok(frame.moveY < -0.3);
   assert.ok(frame.lookX < -0.25);
   assert.ok(frame.lookY > 0.15);
-  assert.ok(Math.abs(frame.throttle - 0.72) < 1e-6);
-  assert.ok(Math.abs(frame.brake - 0.35) < 1e-6);
+  assert.ok(Math.abs(frame.throttle - applyTriggerDeadzone(0.72)) < 1e-6);
+  assert.ok(Math.abs(frame.brake - applyTriggerDeadzone(0.35)) < 1e-6);
   assert.equal(frame.fire, true);
   assert.equal(frame.aim, true);
   assert.equal(frame.handbrake, true);
 
-  // D-pad fallback when sticks are centered
+  // D-pad fallback when sticks are centered (diagonal movement normalized, full steering authority)
   const dpadGp = makePad({
     axes: [0, 0, 0, 0],
     buttons: makeButtons({ 12: { pressed: true }, 14: { pressed: true } }),
   });
   mapStandardGamepad(dpadGp, prev, frame);
-  assert.equal(frame.moveY, -1);
-  assert.equal(frame.moveX, -1);
+  assert.ok(Math.abs(frame.moveY - -Math.SQRT1_2) < 1e-6);
+  assert.ok(Math.abs(frame.moveX - -Math.SQRT1_2) < 1e-6);
   assert.equal(frame.throttle, 1);
   assert.equal(frame.steer, -1);
 });

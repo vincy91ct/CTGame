@@ -3,12 +3,13 @@ import * as THREE from 'three';
 /**
  * Procedural PBR materials & CanvasTextures for Stadio Angelo Massimino (Cibali, Catania),
  * inspired by real Google Maps, Street View, and the 2023-2024 stadium renovation:
- * - Hybrid mowed-stripe football pitch with crisp FIFA markings
- * - 8-lane red-terracotta Mondo athletics track
- * - 20,300 Rossazzurri seats + Tribuna B "CATANIA" Rossazzurri mosaic
- * - Via Cifali "50 Volti per il Cibali" street-art mural wall (Andrea Marusic)
- * - 2023-2024 glowing LED Maxischermo scoreboard at Curva Nord
- * - Historic 1937 Piazza Vincenzo Spedini rationalist facade signage
+ * - Hybrid mowed-stripe football pitch with crisp FIFA markings & worn goalmouths
+ * - True stadion (capsule) 8-lane terracotta Mondo athletics track with D-zones & finish line
+ * - 20,300 Rossazzurri bucket seats + stepped Tribuna B "CATANIA" mosaic with Rossazzurri shields
+ * - High-res continuous Via Cifali "50 Volti per il Cibali" mural (UV-split across both wings)
+ * - 2023-2024 glowing LED Maxischermo scoreboard with pixel-pitch grid
+ * - 1937 Piazza Vincenzo Spedini travertine limestone & Etna lava-stone basolato paving
+ * - Procedural diamond-mesh goal nets, safety polycarbonate glass & aviation beacons
  */
 
 export interface StadioMaterials {
@@ -16,6 +17,7 @@ export interface StadioMaterials {
   piazzaStone: THREE.MeshStandardMaterial;
   sidewalkCurb: THREE.MeshStandardMaterial;
   pitchMat: THREE.MeshStandardMaterial;
+  infieldTurfMat: THREE.MeshStandardMaterial;
   cibalinoPitchMat: THREE.MeshStandardMaterial;
   trackMat: THREE.MeshStandardMaterial;
   seatsRossazzurri: THREE.MeshStandardMaterial;
@@ -27,14 +29,19 @@ export interface StadioMaterials {
   concrete1937: THREE.MeshStandardMaterial;
   concreteDark: THREE.MeshStandardMaterial;
   roofWhite: THREE.MeshStandardMaterial;
+  canopyUnderside: THREE.MeshStandardMaterial;
   rossazzurriRed: THREE.MeshStandardMaterial;
   rossazzurriBlue: THREE.MeshStandardMaterial;
   steelDark: THREE.MeshStandardMaterial;
   skyBoxGlass: THREE.MeshStandardMaterial;
+  safetyGlass: THREE.MeshStandardMaterial;
   goalPostWhite: THREE.MeshStandardMaterial;
   goalNetMat: THREE.MeshStandardMaterial;
   floodlightLed: THREE.MeshStandardMaterial;
+  aviationRed: THREE.MeshStandardMaterial;
+  aisleYellow: THREE.MeshStandardMaterial;
   foliageGreen: THREE.MeshStandardMaterial;
+  foliageDark: THREE.MeshStandardMaterial;
   treeTrunk: THREE.MeshStandardMaterial;
 }
 
@@ -63,19 +70,25 @@ function makeCanvasTex(
 
 function createPitchTexture(): THREE.CanvasTexture {
   return makeCanvasTex(1024, 512, (ctx, w, h) => {
-    // Base mowed hybrid emerald grass stripes
-    const stripes = 16;
+    // Alternating mowed hybrid emerald grass stripes
+    const stripes = 18;
     const sw = w / stripes;
     for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#1f7036' : '#298344';
+      ctx.fillStyle = i % 2 === 0 ? '#1d6e35' : '#288242';
       ctx.fillRect(i * sw, 0, sw + 1, h);
     }
 
-    // Subtle organic turf grain
-    for (let i = 0; i < 3600; i++) {
-      const gx = ((i * 73) % w);
-      const gy = ((i * 197 + Math.floor(i / 7) * 31) % h);
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 60, 28, 0.14)' : 'rgba(120, 210, 125, 0.08)';
+    // Subtle cross-cut turf sheen
+    for (let j = 0; j < 8; j++) {
+      ctx.fillStyle = j % 2 === 0 ? 'rgba(255, 255, 255, 0.025)' : 'rgba(10, 36, 18, 0.025)';
+      ctx.fillRect(0, (h / 8) * j, w, h / 8);
+    }
+
+    // Organic turf grain
+    for (let i = 0; i < 4200; i++) {
+      const gx = (i * 73) % w;
+      const gy = (i * 197 + Math.floor(i / 7) * 31) % h;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(16, 56, 26, 0.14)' : 'rgba(130, 215, 130, 0.08)';
       ctx.fillRect(gx, gy, 3, 2);
     }
 
@@ -85,9 +98,20 @@ function createPitchTexture(): THREE.CanvasTexture {
     const fw = w - padX * 2;
     const fh = h - padY * 2;
 
-    ctx.strokeStyle = 'rgba(246, 250, 248, 0.96)';
-    ctx.fillStyle = 'rgba(246, 250, 248, 0.96)';
-    ctx.lineWidth = 4.5;
+    // Subtle worn goalmouth grass tint
+    const drawGoalWear = (gx: number) => {
+      const grad = ctx.createRadialGradient(gx, h / 2, 4, gx, h / 2, 34);
+      grad.addColorStop(0, 'rgba(128, 114, 72, 0.24)');
+      grad.addColorStop(1, 'rgba(128, 114, 72, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(gx - 36, h / 2 - 42, 72, 84);
+    };
+    drawGoalWear(padX + 10);
+    drawGoalWear(w - padX - 10);
+
+    ctx.strokeStyle = 'rgba(248, 252, 250, 0.96)';
+    ctx.fillStyle = 'rgba(248, 252, 250, 0.96)';
+    ctx.lineWidth = 4.2;
 
     // Outer touchlines & goal lines
     ctx.strokeRect(padX, padY, fw, fh);
@@ -99,7 +123,7 @@ function createPitchTexture(): THREE.CanvasTexture {
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(w / 2, h / 2, fh * 0.175, 0, Math.PI * 2);
+    ctx.arc(w / 2, h / 2, fh * 0.178, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.beginPath();
@@ -107,7 +131,7 @@ function createPitchTexture(): THREE.CanvasTexture {
     ctx.fill();
 
     // Penalty areas (18-yard) & 6-yard goal boxes
-    const penW = fw * 0.155;
+    const penW = fw * 0.156;
     const penH = fh * 0.56;
     const box6W = fw * 0.055;
     const box6H = fh * 0.25;
@@ -140,127 +164,227 @@ function createPitchTexture(): THREE.CanvasTexture {
     ctx.beginPath(); ctx.arc(w - padX, padY, cr, Math.PI / 2, Math.PI); ctx.stroke();
     ctx.beginPath(); ctx.arc(w - padX, h - padY, cr, Math.PI, Math.PI * 1.5); ctx.stroke();
     ctx.beginPath(); ctx.arc(padX, h - padY, cr, Math.PI * 1.5, Math.PI * 2); ctx.stroke();
+
+    // Technical area dashed boxes along Tribuna A touchline (top edge of canvas -> -Z)
+    ctx.save();
+    ctx.setLineDash([7, 5]);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(244, 248, 246, 0.72)';
+    ctx.strokeRect(w * 0.28, 6, w * 0.14, padY - 10);
+    ctx.strokeRect(w * 0.58, 6, w * 0.14, padY - 10);
+    ctx.restore();
   });
 }
 
+function createCibalinoPitchTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(512, 256, (ctx, w, h) => {
+    const stripes = 10;
+    const sw = w / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#23753b' : '#2c8646';
+      ctx.fillRect(i * sw, 0, sw + 1, h);
+    }
+    const padX = 20;
+    const padY = 16;
+    const fw = w - padX * 2;
+    const fh = h - padY * 2;
+    ctx.strokeStyle = 'rgba(245, 250, 248, 0.92)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(padX, padY, fw, fh);
+    ctx.beginPath();
+    ctx.moveTo(w / 2, padY);
+    ctx.lineTo(w / 2, h - padY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, fh * 0.19, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeRect(padX, (h - fh * 0.52) / 2, fw * 0.16, fh * 0.52);
+    ctx.strokeRect(w - padX - fw * 0.16, (h - fh * 0.52) / 2, fw * 0.16, fh * 0.52);
+  });
+}
+
+/**
+ * True stadion (capsule) 8-lane red-terracotta Mondo athletics track texture.
+ * Mapped planarly onto [-trackRx..+trackRx] x [-trackRz..+trackRz].
+ */
 function createTrackTexture(): THREE.CanvasTexture {
-  return makeCanvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#a24332';
+  return makeCanvasTex(1024, 512, (ctx, w, h) => {
+    // Rich terracotta Mondo rubberized base
+    ctx.fillStyle = '#a5402e';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle Mondo rubberized track speckle
-    for (let i = 0; i < 2200; i++) {
+    // Subtle rubberized granule speckle
+    for (let i = 0; i < 4500; i++) {
       const x = (i * 89) % w;
       const y = (i * 149 + Math.floor(i / 5) * 23) % h;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 42, 28, 0.24)' : 'rgba(210, 118, 92, 0.14)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(115, 36, 24, 0.22)' : 'rgba(220, 128, 102, 0.12)';
       ctx.fillRect(x, y, 2, 2);
     }
 
-    // Concentric 8-lane white lines around the ellipse
-    const cx = w / 2;
-    const cy = h / 2;
-    ctx.strokeStyle = 'rgba(244, 246, 248, 0.85)';
-    ctx.lineWidth = 2.2;
-    for (let lane = 0; lane <= 7; lane++) {
-      const t = 0.69 + lane * 0.041;
+    // World-to-canvas proportional mapping: straightHalf=21.5, trackOuterR=25.8 -> halfW=47.3, halfH=25.8
+    const halfW = 47.3;
+    const halfH = 25.8;
+    const straightHalf = 21.5;
+    const rIn = 20.4;
+    const rOut = 25.8;
+
+    const toX = (wx: number) => ((wx + halfW) / (2 * halfW)) * w;
+    const toY = (wz: number) => ((wz + halfH) / (2 * halfH)) * h;
+    const scaleX = w / (2 * halfW);
+    const scaleY = h / (2 * halfH);
+
+    const strokeCapsule = (radius: number, color: string, lineWidth: number) => {
+      const cxL = toX(-straightHalf);
+      const cxR = toX(straightHalf);
+      const cy = h / 2;
+      const rx = radius * scaleX;
+      const ry = radius * scaleY;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, cx * t, cy * t, 0, 0, Math.PI * 2);
+      ctx.moveTo(cxL, cy - ry);
+      ctx.lineTo(cxR, cy - ry);
+      ctx.ellipse(cxR, cy, rx, ry, 0, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(cxL, cy + ry);
+      ctx.ellipse(cxL, cy, rx, ry, 0, Math.PI / 2, Math.PI * 1.5);
+      ctx.closePath();
       ctx.stroke();
+    };
+
+    // Slightly darker outer apron band
+    strokeCapsule(rOut - 0.15, 'rgba(60, 26, 20, 0.35)', 4);
+
+    // 8 crisp white concentric stadion running lanes
+    const lanes = 8;
+    for (let l = 0; l <= lanes; l++) {
+      const r = rIn + ((rOut - rIn) * l) / lanes;
+      strokeCapsule(r, l === 0 ? 'rgba(252, 253, 255, 0.98)' : 'rgba(244, 246, 248, 0.85)', l === 0 ? 3.5 : 1.7);
     }
+
+    // White finish line on North (Tribuna A) straightaway
+    const finX = toX(16.5);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(finX, toY(-rIn));
+    ctx.lineTo(finX, toY(-rOut));
+    ctx.stroke();
+
+    // Subtle start-line tick marks on opposite straightaway
+    const startX = toX(-16.5);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(startX, toY(rIn));
+    ctx.lineTo(startX, toY(rOut));
+    ctx.stroke();
   });
 }
 
 function createRossazzurriSeatsTexture(withCataniaMosaic: boolean): THREE.CanvasTexture {
   return makeCanvasTex(
     withCataniaMosaic ? 1024 : 512,
-    256,
+    withCataniaMosaic ? 512 : 256,
     (ctx, w, h) => {
-      // Concrete stepped deck base
-      ctx.fillStyle = '#4e5560';
+      // Concrete stepped base
+      ctx.fillStyle = '#474e59';
       ctx.fillRect(0, 0, w, h);
 
-      const rows = 14;
+      const rows = withCataniaMosaic ? 16 : 14;
       const rowH = h / rows;
       const stripes = withCataniaMosaic ? 14 : 6;
       const stripeW = w / stripes;
 
       for (let r = 0; r < rows; r++) {
         const y = r * rowH;
-        // Concrete riser shadow
-        ctx.fillStyle = '#383e47';
-        ctx.fillRect(0, y, w, rowH * 0.28);
+        // Concrete step riser shadow band
+        ctx.fillStyle = '#313740';
+        ctx.fillRect(0, y, w, rowH * 0.26);
 
-        // Alternating Rossazzurri vertical bands of stadium bucket seats
+        // Alternating Rossazzurri vertical sectors of bucket seats
         for (let s = 0; s < stripes; s++) {
           const isRed = s % 2 === 0;
-          const baseCol = isRed ? '#cc272e' : '#146cc8';
-          const hiCol = isRed ? '#e54248' : '#2d8ae8';
-          ctx.fillStyle = baseCol;
-          ctx.fillRect(s * stripeW, y + rowH * 0.28, stripeW + 1, rowH * 0.68);
+          const baseCol = isRed ? '#c8242c' : '#1369c6';
+          const hiCol = isRed ? '#e44248' : '#308ce8';
+          const darkCol = isRed ? '#96191f' : '#0c4b91';
 
-          // Individual seat highlights
-          ctx.fillStyle = hiCol;
-          const step = withCataniaMosaic ? 8 : 10;
-          for (let sx = s * stripeW + 2; sx < (s + 1) * stripeW - 2; sx += step) {
-            ctx.fillRect(sx, y + rowH * 0.34, step - 3, rowH * 0.42);
+          ctx.fillStyle = baseCol;
+          ctx.fillRect(s * stripeW, y + rowH * 0.26, stripeW + 1, rowH * 0.72);
+
+          // Individual molded bucket-seat backrests
+          const step = withCataniaMosaic ? 7 : 9;
+          for (let sx = s * stripeW + 1.5; sx < (s + 1) * stripeW - 2; sx += step) {
+            ctx.fillStyle = hiCol;
+            ctx.fillRect(sx, y + rowH * 0.32, step - 2.5, rowH * 0.36);
+            ctx.fillStyle = darkCol;
+            ctx.fillRect(sx, y + rowH * 0.68, step - 2.5, rowH * 0.16);
           }
         }
       }
 
-      // White concrete radial aisle stairways
-      ctx.fillStyle = '#d5dbe2';
-      const aisleCount = withCataniaMosaic ? 6 : 3;
+      // Concrete radial aisle stairways with yellow safety striping
+      const aisleCount = withCataniaMosaic ? 4 : 3;
       for (let a = 1; a <= aisleCount; a++) {
         const ax = (w / (aisleCount + 1)) * a;
-        ctx.fillRect(ax - 5, 0, 10, h);
-        ctx.fillStyle = '#f2c14e';
+        ctx.fillStyle = '#cfd6de';
+        ctx.fillRect(ax - 6, 0, 12, h);
+        ctx.fillStyle = '#eab938';
         ctx.fillRect(ax - 1.5, 0, 3, h);
-        ctx.fillStyle = '#d5dbe2';
+        // Individual stair treads
+        ctx.fillStyle = 'rgba(30, 36, 44, 0.32)';
+        for (let st = 0; st < rows * 2; st++) {
+          ctx.fillRect(ax - 6, (h / (rows * 2)) * st, 12, 1.5);
+        }
       }
 
-      // Tribuna B signature "CATANIA" mosaic + vintage crest accent (2023-2024 renovation)
+      // Tribuna B signature "CATANIA" white-seat mosaic + twin Rossazzurri shields (2023-2024 renovation)
       if (withCataniaMosaic) {
         ctx.save();
-        // Dark crisp halo band behind white seat mosaic letters
-        ctx.fillStyle = 'rgba(14, 34, 68, 0.58)';
-        ctx.fillRect(w * 0.16, h * 0.26, w * 0.68, h * 0.48);
+        // Subtle dark navy contrast band behind white seats
+        ctx.fillStyle = 'rgba(11, 28, 58, 0.68)';
+        ctx.fillRect(w * 0.08, h * 0.22, w * 0.84, h * 0.56);
 
-        // Rossazzurri crest shield on left & right of wordmark
         const drawCrest = (cx: number, cy: number) => {
           ctx.save();
           ctx.beginPath();
-          ctx.moveTo(cx, cy - 38);
-          ctx.lineTo(cx + 30, cy - 22);
-          ctx.lineTo(cx + 24, cy + 20);
-          ctx.lineTo(cx, cy + 40);
-          ctx.lineTo(cx - 24, cy + 20);
-          ctx.lineTo(cx - 30, cy - 22);
+          ctx.moveTo(cx, cy - 58);
+          ctx.lineTo(cx + 44, cy - 34);
+          ctx.lineTo(cx + 36, cy + 32);
+          ctx.lineTo(cx, cy + 62);
+          ctx.lineTo(cx - 36, cy + 32);
+          ctx.lineTo(cx - 44, cy - 34);
           ctx.closePath();
-          ctx.fillStyle = '#d4292f';
+          ctx.fillStyle = '#d4262e';
           ctx.fill();
           ctx.save();
           ctx.clip();
-          ctx.fillStyle = '#136ac8';
-          ctx.fillRect(cx, cy - 40, 34, 84);
+          ctx.fillStyle = '#1369c6';
+          ctx.fillRect(cx, cy - 62, 50, 128);
           ctx.restore();
-          ctx.lineWidth = 4;
-          ctx.strokeStyle = '#f4d36a';
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = '#f2ce5e';
           ctx.stroke();
-          // Stylized Liotru elephant silhouette dot
-          ctx.fillStyle = '#f7f9fc';
+          // Stylized Liotru elephant silhouette emblem
+          ctx.fillStyle = '#f8fafc';
           ctx.beginPath();
-          ctx.arc(cx, cy + 2, 11, 0, Math.PI * 2);
+          ctx.arc(cx, cy + 4, 17, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillRect(cx + 10, cy + 4, 11, 16);
           ctx.restore();
         };
-        drawCrest(w * 0.22, h * 0.5);
-        drawCrest(w * 0.78, h * 0.5);
+        drawCrest(w * 0.16, h * 0.5);
+        drawCrest(w * 0.84, h * 0.5);
 
-        ctx.font = '900 94px "Space Grotesk", system-ui, sans-serif';
+        ctx.font = '900 132px "Space Grotesk", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#f5f8fc';
+        ctx.fillStyle = '#f7faff';
         ctx.fillText('CATANIA', w * 0.5, h * 0.52);
+
+        // Subtle seat-row horizontal grooves overlaid on the mosaic lettering so it reads like real seats
+        ctx.fillStyle = 'rgba(16, 26, 44, 0.26)';
+        for (let r = 0; r < rows; r++) {
+          ctx.fillRect(w * 0.08, r * rowH, w * 0.84, rowH * 0.2);
+        }
         ctx.restore();
       }
     },
@@ -270,26 +394,28 @@ function createRossazzurriSeatsTexture(withCataniaMosaic: boolean): THREE.Canvas
 }
 
 /**
- * Famous Via Cifali "50 Volti per il Cibali" street-art mural by Andrea Marusic:
- * 240-meter Rossazzurri tribute wall of legendary Catania FC faces, years & colors.
+ * Continuous high-resolution Via Cifali "50 Volti per il Cibali" street-art mural (Andrea Marusic).
+ * UV-split across the West (0..0.46) and East (0.54..1.0) wings so portraits never repeat!
  */
 function createCifaliMuralTexture(): THREE.CanvasTexture {
-  return makeCanvasTex(1024, 256, (ctx, w, h) => {
-    // Warm Sicilian plaster / lava-grey street wall backdrop
+  return makeCanvasTex(2048, 256, (ctx, w, h) => {
+    // Expressive Rossazzurri gradient wall backdrop
     const bg = ctx.createLinearGradient(0, 0, w, 0);
-    bg.addColorStop(0, '#132645');
-    bg.addColorStop(0.25, '#8f1f27');
-    bg.addColorStop(0.5, '#13498f');
-    bg.addColorStop(0.75, '#a8232c');
-    bg.addColorStop(1, '#12294b');
+    bg.addColorStop(0, '#102342');
+    bg.addColorStop(0.18, '#951e27');
+    bg.addColorStop(0.38, '#134c96');
+    bg.addColorStop(0.5, '#0d1b33');
+    bg.addColorStop(0.65, '#a8222b');
+    bg.addColorStop(0.84, '#1355a6');
+    bg.addColorStop(1, '#102446');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Expressive diagonal Rossazzurri street-art brush ribbons
-    for (let i = 0; i < 16; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 44, 52, 0.48)' : 'rgba(24, 122, 224, 0.45)';
+    // Diagonal Rossazzurri street-art brush ribbons
+    for (let i = 0; i < 32; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(222, 42, 50, 0.42)' : 'rgba(24, 122, 224, 0.40)';
       ctx.beginPath();
-      const x0 = i * 74 - 40;
+      const x0 = i * 72 - 40;
       ctx.moveTo(x0, h);
       ctx.lineTo(x0 + 48, 0);
       ctx.lineTo(x0 + 82, 0);
@@ -298,143 +424,161 @@ function createCifaliMuralTexture(): THREE.CanvasTexture {
       ctx.fill();
     }
 
-    // Series of 10 stylized pop-art portraits ("50 Volti per il Cibali")
-    const portraitPalette = [
-      '#f4d5b4', '#e8be96', '#f2cfb0', '#dfb089', '#f5dbc0',
-      '#e5ba92', '#f1cea8', '#dcae86', '#f3d7b8', '#e7bd95',
-    ];
-    const hairPalette = ['#1d1c21', '#2c2520', '#5a5c64', '#1b1a1f', '#3c2e24'];
+    // 20 distinct stylized pop-art portraits across the continuous 84m Via Cifali wall
+    const skinTones = ['#f4d5b4', '#e8be96', '#f2cfb0', '#dfb089', '#f5dbc0', '#e5ba92', '#ecc39d'];
+    const hairTones = ['#1c1b20', '#2e251f', '#60636c', '#18181d', '#423023', '#8b8e96'];
 
-    const count = 10;
+    const count = 20;
     const cellW = w / count;
     for (let i = 0; i < count; i++) {
       const cx = cellW * (i + 0.5);
-      const cy = h * 0.53;
+      const cy = h * 0.54;
+      const tilt = ((i % 3) - 1) * 0.08;
 
-      // Painted aura halo behind each legend
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(246, 200, 78, 0.22)' : 'rgba(255, 255, 255, 0.16)';
+      // Painted aura halo
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(246, 200, 78, 0.24)' : 'rgba(255, 255, 255, 0.18)';
       ctx.beginPath();
-      ctx.arc(cx, cy - 6, 42, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 6, 40, 0, Math.PI * 2);
       ctx.fill();
 
-      // Shoulders in Rossazzurri jersey stripes
-      ctx.fillStyle = i % 2 === 0 ? '#cc262e' : '#146cc8';
+      // Shoulders in Rossazzurri vertical stripes
+      ctx.fillStyle = i % 2 === 0 ? '#cc242c' : '#1369c6';
       ctx.beginPath();
-      ctx.ellipse(cx, h - 18, 36, 36, 0, Math.PI, Math.PI * 2);
+      ctx.ellipse(cx, h - 18, 35, 34, 0, Math.PI, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = i % 2 === 0 ? '#146cc8' : '#cc262e';
+      ctx.fillStyle = i % 2 === 0 ? '#1369c6' : '#cc242c';
       ctx.fillRect(cx - 10, h - 50, 20, 42);
 
-      // Stylized face silhouette (pop-art stencil style)
-      ctx.fillStyle = portraitPalette[i % portraitPalette.length];
+      // Pop-art stencil face
+      ctx.save();
+      ctx.translate(cx, cy - 10);
+      ctx.rotate(tilt);
+      ctx.fillStyle = skinTones[i % skinTones.length];
       ctx.beginPath();
-      ctx.ellipse(cx, cy - 10, 21, 27, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 20, 26, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Hair crown
-      ctx.fillStyle = hairPalette[i % hairPalette.length];
+      ctx.fillStyle = hairTones[i % hairTones.length];
       ctx.beginPath();
-      ctx.ellipse(cx, cy - 28, 22, 13, 0, Math.PI, Math.PI * 2);
+      ctx.ellipse(0, -18, 21, 12, 0, Math.PI, Math.PI * 2);
       ctx.fill();
 
-      // Bold graphic sunglasses / brows & expression strokes
-      ctx.fillStyle = '#1b1d24';
-      ctx.fillRect(cx - 12, cy - 16, 9, 4);
-      ctx.fillRect(cx + 3, cy - 16, 9, 4);
-      ctx.fillStyle = '#7a3b34';
-      ctx.fillRect(cx - 7, cy + 4, 14, 3);
+      // Expressive eyes, brows, and mustache/beard variation
+      ctx.fillStyle = '#181b22';
+      ctx.fillRect(-11, -6, 8, 4);
+      ctx.fillRect(3, -6, 8, 4);
+      if (i % 3 === 0) {
+        ctx.fillRect(-9, 7, 18, 4);
+      } else {
+        ctx.fillStyle = '#7a3b34';
+        ctx.fillRect(-6, 10, 12, 3);
+      }
+      ctx.restore();
     }
 
-    // Street-art top frieze & stencil banner "50 VOLTI PER IL CIBALI · 1946 · CATANIA"
-    ctx.fillStyle = 'rgba(10, 16, 28, 0.78)';
+    // Top street-art frieze banner (separate legible titles on West and East halves)
+    ctx.fillStyle = 'rgba(10, 16, 28, 0.82)';
     ctx.fillRect(0, 0, w, 46);
-    ctx.fillStyle = '#d42b32';
+    ctx.fillStyle = '#d4262e';
     ctx.fillRect(0, 44, w, 4);
-    ctx.fillStyle = '#1976d2';
+    ctx.fillStyle = '#146ed2';
     ctx.fillRect(0, 48, w, 4);
 
-    ctx.font = '800 24px "Space Grotesk", system-ui, sans-serif';
+    ctx.font = '800 26px "Space Grotesk", system-ui, sans-serif';
     ctx.fillStyle = '#f6f8fb';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('50 VOLTI PER IL CIBALI  ·  STADIO ANGELO MASSIMINO  ·  CATANIA 1946', w / 2, 24);
+    ctx.fillText('50 VOLTI PER IL CIBALI  ·  LA STORIA ROSSAZZURRA', w * 0.23, 24);
+    ctx.fillText('STADIO ANGELO MASSIMINO  ·  CATANIA 1946', w * 0.77, 24);
 
-    // Concrete wall vertical expansion joints & lower street curb plinth
-    ctx.fillStyle = 'rgba(20, 24, 30, 0.35)';
-    for (let j = 1; j < 8; j++) {
-      ctx.fillRect((w / 8) * j - 1, 52, 2, h - 52);
+    // Architectural expansion joints & lava-stone street plinth
+    ctx.fillStyle = 'rgba(18, 22, 28, 0.34)';
+    for (let j = 1; j < 16; j++) {
+      ctx.fillRect((w / 16) * j - 1, 52, 2, h - 52);
     }
-    ctx.fillStyle = '#5a5f68';
+    ctx.fillStyle = '#505660';
     ctx.fillRect(0, h - 22, w, 22);
   });
 }
 
 function createSpediniSignTexture(): THREE.CanvasTexture {
   return makeCanvasTex(1024, 128, (ctx, w, h) => {
-    // 1937 Travertine / rationalist limestone frieze
-    ctx.fillStyle = '#dfd8c8';
+    // 1937 Sicilian travertine limestone frieze
+    ctx.fillStyle = '#dfd7c6';
     ctx.fillRect(0, 0, w, h);
 
-    // Rossazzurri racing stripes at top & bottom
-    ctx.fillStyle = '#c8262d';
+    // Subtle limestone horizontal veining
+    ctx.fillStyle = 'rgba(140, 128, 108, 0.14)';
+    for (let y = 26; y < h - 24; y += 16) {
+      ctx.fillRect(0, y, w, 2);
+    }
+
+    // Rossazzurri top & bottom architectural trim stripes
+    ctx.fillStyle = '#c8242c';
     ctx.fillRect(0, 0, w, 12);
-    ctx.fillStyle = '#156ac4';
-    ctx.fillRect(0, 12, w, 10);
-    ctx.fillStyle = '#156ac4';
-    ctx.fillRect(0, h - 22, w, 10);
-    ctx.fillStyle = '#c8262d';
+    ctx.fillStyle = '#1369c6';
+    ctx.fillRect(0, 12, w, 9);
+    ctx.fillStyle = '#1369c6';
+    ctx.fillRect(0, h - 21, w, 9);
+    ctx.fillStyle = '#c8242c';
     ctx.fillRect(0, h - 12, w, 12);
 
-    ctx.font = '900 44px "Space Grotesk", system-ui, sans-serif';
-    ctx.fillStyle = '#1a2333';
+    ctx.font = '900 42px "Space Grotesk", system-ui, sans-serif';
+    ctx.fillStyle = '#182233';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('STADIO ANGELO MASSIMINO · CIBALI', w / 2, h / 2 + 2);
+    ctx.fillText('STADIO ANGELO MASSIMINO · 1937 · CIBALI', w / 2, h / 2 + 1);
   });
 }
 
 function createMaxischermoTexture(): THREE.CanvasTexture {
   return makeCanvasTex(512, 256, (ctx, w, h) => {
-    // LED screen dark backing
-    ctx.fillStyle = '#09111f';
+    ctx.fillStyle = '#070f1d';
     ctx.fillRect(0, 0, w, h);
 
     // Top Rossazzurri stadium banner
-    ctx.fillStyle = '#c9262e';
+    ctx.fillStyle = '#c8242c';
     ctx.fillRect(10, 10, w / 2 - 10, 38);
-    ctx.fillStyle = '#146cc8';
+    ctx.fillStyle = '#1369c6';
     ctx.fillRect(w / 2, 10, w / 2 - 10, 38);
 
     ctx.font = '800 20px "Space Grotesk", system-ui, sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('STADIO ANGELO MASSIMINO', w / 2, 29);
+    ctx.fillText('STADIO ANGELO MASSIMINO · CIBALI', w / 2, 29);
 
-    // Main illuminated scoreboard
+    // Scoreboard panel
     ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-    ctx.fillRect(18, 62, w - 36, 122);
+    ctx.fillRect(18, 60, w - 36, 124);
 
     ctx.font = '900 46px "Space Grotesk", system-ui, sans-serif';
-    ctx.fillStyle = '#53b3ff';
+    ctx.fillStyle = '#5bc0ff';
     ctx.textAlign = 'left';
-    ctx.fillText('CATANIA', 34, 118);
+    ctx.fillText('CATANIA', 34, 114);
 
     ctx.fillStyle = '#ffd166';
     ctx.textAlign = 'center';
-    ctx.fillText('3 - 0', w / 2 + 44, 118);
+    ctx.fillText('3 - 0', w / 2 + 56, 114);
 
     ctx.font = '700 18px ui-monospace, monospace';
-    ctx.fillStyle = '#9fe2ff';
+    ctx.fillStyle = '#a6e4ff';
     ctx.textAlign = 'center';
-    ctx.fillText('90:00  ·  FORZA ELEFANTE  ·  CIBALI', w / 2, 162);
+    ctx.fillText('90:00  ·  FORZA ELEFANTE  ·  SERIE C', w / 2, 160);
 
-    // Bottom Rossazzurri LED ticker
-    ctx.fillStyle = '#d42b32';
+    // Bottom ticker
+    ctx.fillStyle = '#d4262e';
     ctx.fillRect(18, 198, w - 36, 38);
     ctx.font = '800 20px "Space Grotesk", system-ui, sans-serif';
-    ctx.fillStyle = '#fff';
-    ctx.fillText('CATANIA FOOTBALL CLUB · 1946', w / 2, 218);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('CATANIA FOOTBALL CLUB · 1946', w / 2, 217);
+
+    // Subtle LED pixel-pitch scanline overlay
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillRect(0, y, w, 1);
+    }
   });
 }
 
@@ -443,11 +587,11 @@ function createLedBoardTexture(): THREE.CanvasTexture {
     1024,
     64,
     (ctx, w, h) => {
-      ctx.fillStyle = '#0d1a33';
+      ctx.fillStyle = '#0c1932';
       ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#cf272e';
+      ctx.fillStyle = '#cf242c';
       ctx.fillRect(0, 0, w, 10);
-      ctx.fillStyle = '#1572d4';
+      ctx.fillStyle = '#1470d4';
       ctx.fillRect(0, h - 10, w, 10);
 
       ctx.font = '900 28px "Space Grotesk", system-ui, sans-serif';
@@ -461,8 +605,110 @@ function createLedBoardTexture(): THREE.CanvasTexture {
   );
 }
 
+/** 1937 Sicilian travertine / rationalist limestone block texture */
+function createTravertineTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#d6cebe';
+      ctx.fillRect(0, 0, w, h);
+
+      const rows = 8;
+      const rh = h / rows;
+      for (let r = 0; r < rows; r++) {
+        ctx.fillStyle = r % 2 === 0 ? 'rgba(175, 164, 145, 0.16)' : 'rgba(245, 240, 228, 0.12)';
+        ctx.fillRect(0, r * rh, w, rh);
+        ctx.fillStyle = 'rgba(110, 100, 86, 0.28)';
+        ctx.fillRect(0, r * rh, w, 2);
+
+        const cols = 4;
+        const cw = w / cols;
+        const offset = (r % 2) * (cw * 0.5);
+        for (let c = 0; c <= cols; c++) {
+          ctx.fillRect((c * cw + offset) % w, r * rh, 2, rh);
+        }
+      }
+    },
+    3,
+    2,
+  );
+}
+
+/** Sicilian lava-stone & travertine geometric paving for Piazza Vincenzo Spedini */
+function createPiazzaBasolatoTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#aba69e';
+      ctx.fillRect(0, 0, w, h);
+
+      const step = 64;
+      for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+          const isDark = ((x / step + y / step) % 2) === 0;
+          ctx.fillStyle = isDark ? '#8c8882' : '#bcb6ab';
+          ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+        }
+      }
+      ctx.strokeStyle = 'rgba(48, 46, 44, 0.35)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= w; i += step) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
+      }
+    },
+    10,
+    2,
+  );
+}
+
+/** Procedural corrugated metallic canopy soffit texture */
+function createCanopyUndersideTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#cfd6df';
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 16) {
+        ctx.fillStyle = 'rgba(70, 82, 98, 0.22)';
+        ctx.fillRect(x, 0, 5, h);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+        ctx.fillRect(x + 6, 0, 4, h);
+      }
+    },
+    12,
+    3,
+  );
+}
+
+/** Procedural crisp white goal-net mesh with alpha transparency */
+function createGoalNetTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(244, 248, 255, 0.88)';
+      ctx.lineWidth = 3;
+      const step = 24;
+      for (let x = 0; x <= w; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+    },
+    3,
+    2,
+  );
+}
+
 export function createStadioMaterials(): StadioMaterials {
   const pitchTex = createPitchTexture();
+  const cibalinoTex = createCibalinoPitchTexture();
   const trackTex = createTrackTexture();
   const seatsStdTex = createRossazzurriSeatsTexture(false);
   const seatsMosaicTex = createRossazzurriSeatsTexture(true);
@@ -470,60 +716,87 @@ export function createStadioMaterials(): StadioMaterials {
   const spediniSignTex = createSpediniSignTexture();
   const maxiTex = createMaxischermoTexture();
   const ledBoardTex = createLedBoardTexture();
+  const travertineTex = createTravertineTexture();
+  const piazzaTex = createPiazzaBasolatoTexture();
+  const canopyUnderTex = createCanopyUndersideTexture();
+  const goalNetTex = createGoalNetTexture();
 
   return {
-    apronAsphalt: new THREE.MeshStandardMaterial({ color: 0x383c44, roughness: 0.92 }),
-    piazzaStone: new THREE.MeshStandardMaterial({ color: 0xb7b2a8, roughness: 0.86 }),
-    sidewalkCurb: new THREE.MeshStandardMaterial({ color: 0xc9c3b6, roughness: 0.82 }),
-    pitchMat: new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.88 }),
-    cibalinoPitchMat: new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.90 }),
-    trackMat: new THREE.MeshStandardMaterial({ map: trackTex, roughness: 0.86 }),
-    seatsRossazzurri: new THREE.MeshStandardMaterial({ map: seatsStdTex, roughness: 0.78 }),
-    seatsTribunaBMosaic: new THREE.MeshStandardMaterial({ map: seatsMosaicTex, roughness: 0.78 }),
+    apronAsphalt: new THREE.MeshStandardMaterial({ color: 0x363a42, roughness: 0.92 }),
+    piazzaStone: new THREE.MeshStandardMaterial({ map: piazzaTex, roughness: 0.84 }),
+    sidewalkCurb: new THREE.MeshStandardMaterial({ color: 0xc5bfb2, roughness: 0.82 }),
+    pitchMat: new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.86 }),
+    infieldTurfMat: new THREE.MeshStandardMaterial({ color: 0x22773b, roughness: 0.88 }),
+    cibalinoPitchMat: new THREE.MeshStandardMaterial({ map: cibalinoTex, roughness: 0.88 }),
+    trackMat: new THREE.MeshStandardMaterial({ map: trackTex, roughness: 0.84 }),
+    seatsRossazzurri: new THREE.MeshStandardMaterial({ map: seatsStdTex, roughness: 0.76 }),
+    seatsTribunaBMosaic: new THREE.MeshStandardMaterial({ map: seatsMosaicTex, roughness: 0.76 }),
     muralCifaliMat: new THREE.MeshStandardMaterial({ map: muralTex, roughness: 0.82 }),
-    spediniSignMat: new THREE.MeshStandardMaterial({ map: spediniSignTex, roughness: 0.76 }),
+    spediniSignMat: new THREE.MeshStandardMaterial({ map: spediniSignTex, roughness: 0.74 }),
     maxischermoMat: new THREE.MeshStandardMaterial({
       map: maxiTex,
       emissive: 0xffffff,
       emissiveMap: maxiTex,
-      emissiveIntensity: 0.95,
-      roughness: 0.35,
+      emissiveIntensity: 0.96,
+      roughness: 0.34,
     }),
     ledBoardMat: new THREE.MeshStandardMaterial({
       map: ledBoardTex,
       emissive: 0xffffff,
       emissiveMap: ledBoardTex,
-      emissiveIntensity: 0.42,
-      roughness: 0.42,
+      emissiveIntensity: 0.45,
+      roughness: 0.40,
     }),
-    concrete1937: new THREE.MeshStandardMaterial({ color: 0xd4ccbc, roughness: 0.84 }),
-    concreteDark: new THREE.MeshStandardMaterial({ color: 0x676d77, roughness: 0.86 }),
-    roofWhite: new THREE.MeshStandardMaterial({ color: 0xe6eaf0, roughness: 0.56, metalness: 0.14 }),
-    rossazzurriRed: new THREE.MeshStandardMaterial({ color: 0xcf262e, roughness: 0.62 }),
-    rossazzurriBlue: new THREE.MeshStandardMaterial({ color: 0x156bc8, roughness: 0.62 }),
-    steelDark: new THREE.MeshStandardMaterial({ color: 0x2b323d, roughness: 0.48, metalness: 0.68 }),
+    concrete1937: new THREE.MeshStandardMaterial({ map: travertineTex, roughness: 0.82 }),
+    concreteDark: new THREE.MeshStandardMaterial({ color: 0x5c636d, roughness: 0.86 }),
+    roofWhite: new THREE.MeshStandardMaterial({ color: 0xe8ecf2, roughness: 0.52, metalness: 0.16 }),
+    canopyUnderside: new THREE.MeshStandardMaterial({
+      map: canopyUnderTex,
+      roughness: 0.62,
+      metalness: 0.24,
+    }),
+    rossazzurriRed: new THREE.MeshStandardMaterial({ color: 0xcc242c, roughness: 0.60 }),
+    rossazzurriBlue: new THREE.MeshStandardMaterial({ color: 0x1369c6, roughness: 0.60 }),
+    steelDark: new THREE.MeshStandardMaterial({ color: 0x29303b, roughness: 0.46, metalness: 0.70 }),
     skyBoxGlass: new THREE.MeshStandardMaterial({
-      color: 0x1e3854,
-      emissive: 0x2b5074,
-      emissiveIntensity: 0.38,
-      roughness: 0.18,
-      metalness: 0.52,
+      color: 0x1b3754,
+      emissive: 0x355c82,
+      emissiveIntensity: 0.44,
+      roughness: 0.16,
+      metalness: 0.56,
     }),
-    goalPostWhite: new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.35, metalness: 0.25 }),
-    goalNetMat: new THREE.MeshStandardMaterial({
-      color: 0xeaf0f8,
-      roughness: 0.9,
+    safetyGlass: new THREE.MeshStandardMaterial({
+      color: 0x8cc2e8,
+      roughness: 0.14,
+      metalness: 0.25,
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+    }),
+    goalPostWhite: new THREE.MeshStandardMaterial({ color: 0xf6f9fc, roughness: 0.32, metalness: 0.26 }),
+    goalNetMat: new THREE.MeshStandardMaterial({
+      map: goalNetTex,
+      transparent: true,
+      opacity: 0.92,
+      alphaTest: 0.08,
+      roughness: 0.88,
       side: THREE.DoubleSide,
     }),
     floodlightLed: new THREE.MeshStandardMaterial({
-      color: 0xfff8ea,
-      emissive: 0xfff0c8,
-      emissiveIntensity: 1.85,
-      roughness: 0.25,
+      color: 0xfffaf0,
+      emissive: 0xfff1cc,
+      emissiveIntensity: 1.9,
+      roughness: 0.24,
     }),
-    foliageGreen: new THREE.MeshStandardMaterial({ color: 0x2f6838, roughness: 0.88 }),
+    aviationRed: new THREE.MeshStandardMaterial({
+      color: 0xff2a2a,
+      emissive: 0xff1e1e,
+      emissiveIntensity: 2.2,
+      roughness: 0.3,
+    }),
+    aisleYellow: new THREE.MeshStandardMaterial({ color: 0xe8b838, roughness: 0.72 }),
+    foliageGreen: new THREE.MeshStandardMaterial({ color: 0x2f6a38, roughness: 0.88 }),
+    foliageDark: new THREE.MeshStandardMaterial({ color: 0x21502a, roughness: 0.90 }),
     treeTrunk: new THREE.MeshStandardMaterial({ color: 0x5c4432, roughness: 0.92 }),
   };
 }

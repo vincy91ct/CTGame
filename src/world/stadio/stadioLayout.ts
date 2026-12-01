@@ -8,7 +8,7 @@ import { LANDMARK_BY_ID } from '../cataniaMasks';
  * - North (-Z): Piazza Vincenzo Spedini (historic 1937 rationalist main entrance, Tribuna A Coperta)
  * - South (+Z): Via Cifali (Tribuna B + Curva Sud exterior wall with "50 Volti per il Cibali" mural)
  * - West (-X): Curva Nord + 2023-2024 LED Maxischermo + Campo Cibalino adjacent training pitch
- * - East (+X): Curva Sud + Via Cibele / Via Cifali corner
+ * - East (+X): Curva Sud + Settore Ospiti + Via Cibele / Via Cifali corner
  */
 
 export interface StadioCameraPreset {
@@ -33,32 +33,41 @@ export const STADIO_METRICS = {
   /** Overall apron footprint (matches LANDMARK_BY_ID.stadio_massimino halfW=70, halfD=56) */
   apronHalfW: 68,
   apronHalfD: 55,
-  /** Pitch playing field dimensions (~1:1.6 compact realistic stadium proportion) */
-  pitchW: 66,
-  pitchD: 40,
-  /** 8-lane red terracotta athletics track outer semi-axes */
-  trackRx: 44.5,
-  trackRz: 28.5,
-  /** Stadium bowl outer semi-axes */
-  bowlRx: 58.5,
-  bowlRz: 42.5,
+  /** Pitch playing field dimensions (~1.71 FIFA ratio, fits cleanly inside stadion track) */
+  pitchW: 60,
+  pitchD: 35,
+  /** Exact FIFA line padding ratios matching createPitchTexture (padX=42/1024, padY=28/512) */
+  pitchPadXRatio: 42 / 1024,
+  pitchPadZRatio: 28 / 512,
+  /** True stadion (capsule) geometry parameters: parallel straights + 180 deg semicircles */
+  straightHalf: 21.5,
+  trackInnerR: 20.4,
+  trackOuterR: 25.8,
+  bowlInnerR: 26.6,
+  bowlOuterR: 39.8,
+  bowlWallOuterR: 41.6,
+  /** Legacy outer semi-axes preserved for external consumers */
+  trackRx: 47.3, // straightHalf + trackOuterR
+  trackRz: 25.8,
+  bowlRx: 63.1, // straightHalf + bowlWallOuterR
+  bowlRz: 41.6,
   /** Piazza Vincenzo Spedini entrance forecourt along North (-Z) */
   piazzaSpediniMinZ: -55,
-  piazzaSpediniMaxZ: -41,
+  piazzaSpediniMaxZ: -41.6,
   /** Via Cifali mural frontage along South (+Z) */
-  viaCifaliMinZ: 41.5,
+  viaCifaliMinZ: 41.6,
   viaCifaliMaxZ: 54.5,
   /** Campo Cibalino adjacent training mini-pitch on NW apron */
   cibalinoCenterX: -54,
   cibalinoCenterZ: -46.5,
   cibalinoHalfW: 12.5,
   cibalinoHalfD: 7.2,
-  /** Corner floodlight pylon local offsets */
+  /** Corner floodlight pylon local offsets (clear of curved bowl and Campo Cibalino) */
   floodlightOffsets: [
-    [-51.5, -38.5],
-    [51.5, -38.5],
-    [-51.5, 38.5],
-    [51.5, 38.5],
+    [-53.5, -34.5],
+    [53.5, -34.5],
+    [-53.5, 34.5],
+    [53.5, 34.5],
   ] as readonly (readonly [number, number])[],
 } as const;
 
@@ -67,12 +76,12 @@ export const STADIO_ENTRANCES = {
   northTunnel: {
     halfW: 4.2,
     minZ: -45.5,
-    maxZ: -23.5,
+    maxZ: -20.5,
   },
   /** South Via Cifali open service gate straight into the track & pitch */
   southGate: {
     halfW: 3.6,
-    minZ: 23.5,
+    minZ: 20.5,
     maxZ: 45.5,
   },
 } as const;
@@ -80,7 +89,7 @@ export const STADIO_ENTRANCES = {
 /** Safe, obstacle-free ground-level fast-travel spawn in Piazza Vincenzo Spedini facing the open walk-in tunnel. */
 export const STADIO_TELEPORT_POS: readonly [number, number] = [
   STADIO_ORIGIN.x,
-  STADIO_ORIGIN.z - 48.5,
+  STADIO_ORIGIN.z - 49.0,
 ];
 
 /** Center-circle pitch spawn so the user can also teleport directly onto the grass or walk in from Piazza Spedini. */
@@ -95,27 +104,46 @@ export const STADIO_CAMERA_PRESETS: readonly StadioCameraPreset[] = [
     id: 'stadio_massimino',
     name: 'Stadio Angelo Massimino (Cibali)',
     category: 'Stadio & Nord',
-    pos: [STADIO_ORIGIN.x + 26, 48, STADIO_ORIGIN.z + 92],
-    target: [STADIO_ORIGIN.x - 4, 6, STADIO_ORIGIN.z - 6],
+    pos: [STADIO_ORIGIN.x + 28, 48, STADIO_ORIGIN.z + 90],
+    target: [STADIO_ORIGIN.x - 4, 6, STADIO_ORIGIN.z - 4],
     teleportPos: [STADIO_TELEPORT_POS[0], STADIO_TELEPORT_POS[1]],
   },
   {
     id: 'stadio_campo',
     name: 'Stadio Massimino · Campo di Gioco (Visitabile)',
     category: 'Stadio & Nord',
-    pos: [STADIO_ORIGIN.x + 18, 6.2, STADIO_ORIGIN.z + 11],
-    target: [STADIO_ORIGIN.x - 28, 7.5, STADIO_ORIGIN.z - 12],
+    pos: [STADIO_ORIGIN.x + 18, 6.2, STADIO_ORIGIN.z + 10],
+    target: [STADIO_ORIGIN.x - 28, 7.5, STADIO_ORIGIN.z - 10],
     teleportPos: [STADIO_PITCH_TELEPORT_POS[0], STADIO_PITCH_TELEPORT_POS[1]],
   },
   {
     id: 'stadio_murales_cifali',
     name: 'Stadio Massimino · Murales 50 Volti & Via Cifali',
     category: 'Stadio & Nord',
-    pos: [STADIO_ORIGIN.x - 42, 11.5, STADIO_ORIGIN.z + 64],
-    target: [STADIO_ORIGIN.x + 6, 6.5, STADIO_ORIGIN.z + 41],
+    pos: [STADIO_ORIGIN.x - 40, 10.5, STADIO_ORIGIN.z + 64],
+    target: [STADIO_ORIGIN.x + 4, 5.5, STADIO_ORIGIN.z + 42],
     teleportPos: [STADIO_ORIGIN.x, STADIO_ORIGIN.z + 49.0],
   },
+  {
+    id: 'stadio_piazza_spedini',
+    name: 'Stadio Massimino · Ingresso 1937 Piazza Spedini',
+    category: 'Stadio & Nord',
+    pos: [STADIO_ORIGIN.x + 22, 11.0, STADIO_ORIGIN.z - 64],
+    target: [STADIO_ORIGIN.x, 6.5, STADIO_ORIGIN.z - 41],
+    teleportPos: [STADIO_TELEPORT_POS[0], STADIO_TELEPORT_POS[1]],
+  },
 ] as const;
+
+/** Exact signed-distance membership check for a stadium capsule (two straights + two semicircles). */
+export function isPointInStadion(
+  lx: number,
+  lz: number,
+  straightHalf: number,
+  radius: number,
+): boolean {
+  const dx = Math.max(0, Math.abs(lx) - straightHalf);
+  return dx * dx + lz * lz <= radius * radius;
+}
 
 /** Returns true if world coordinate (x, z) lies inside either walkable tunnel/gate into the stadium pitch. */
 export function isPointInStadioEntrance(x: number, z: number): boolean {
@@ -139,21 +167,24 @@ export function stadioGroundHeight(x: number, z: number, sidewalkY = 0.24): numb
     return null;
   }
 
-  // Walkable Rossazzurri entrance tunnels (North Piazza Spedini & South Via Cifali -> smooth ramp to track)
-  if (isPointInStadioEntrance(x, z)) {
-    return 0.28;
-  }
-
   // Football pitch center
   if (Math.abs(lx) <= STADIO_METRICS.pitchW * 0.5 && Math.abs(lz) <= STADIO_METRICS.pitchD * 0.5) {
     return 0.36;
   }
 
-  // Athletics running track ellipse
-  const tx = lx / STADIO_METRICS.trackRx;
-  const tz = lz / STADIO_METRICS.trackRz;
-  if (tx * tx + tz * tz <= 1.0) {
+  // Infield grass apron inside athletics track
+  if (isPointInStadion(lx, lz, STADIO_METRICS.straightHalf, STADIO_METRICS.trackInnerR)) {
+    return 0.33;
+  }
+
+  // Athletics running track capsule
+  if (isPointInStadion(lx, lz, STADIO_METRICS.straightHalf, STADIO_METRICS.trackOuterR)) {
     return 0.30;
+  }
+
+  // Walkable Rossazzurri entrance tunnels (North Piazza Spedini & South Via Cifali -> smooth ramp to track)
+  if (isPointInStadioEntrance(x, z)) {
+    return 0.28;
   }
 
   // Campo Cibalino adjacent artificial turf
@@ -204,8 +235,19 @@ export function stadioLocationName(x: number, z: number): string | null {
     return 'Stadio Angelo Massimino · Campo di Gioco';
   }
 
-  if (lx < -32) return 'Stadio Angelo Massimino · Curva Nord';
-  if (lx > 32) return 'Stadio Angelo Massimino · Curva Sud';
-  if (lz < 0) return 'Stadio Angelo Massimino · Tribuna A';
+  if (
+    isPointInStadion(lx, lz, STADIO_METRICS.straightHalf, STADIO_METRICS.trackOuterR) &&
+    !isPointInStadion(lx, lz, STADIO_METRICS.straightHalf, STADIO_METRICS.trackInnerR)
+  ) {
+    return 'Stadio Angelo Massimino · Pista di Atletica';
+  }
+
+  if (lx < -STADIO_METRICS.straightHalf) return 'Stadio Angelo Massimino · Curva Nord';
+  if (lx > STADIO_METRICS.straightHalf) {
+    return lz > 12
+      ? 'Stadio Angelo Massimino · Curva Sud / Settore Ospiti'
+      : 'Stadio Angelo Massimino · Curva Sud';
+  }
+  if (lz < 0) return 'Stadio Angelo Massimino · Tribuna A (Coperta)';
   return 'Stadio Angelo Massimino · Tribuna B';
 }
