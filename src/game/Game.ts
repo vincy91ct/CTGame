@@ -43,7 +43,7 @@ import { Pickups } from './Pickups';
 import { Sparks } from '../fx/Sparks';
 import { ObjectiveArrow } from '../fx/ObjectiveArrow';
 import { mulberry32 } from '../utils';
-import { DEFAULT_SETTINGS, loadSettings, presetToQuality, qualityPixelRatio, qualityToPreset, saveSettings, type GameSettings } from './Settings';
+import { applyGraphicsPresetDefaults, DEFAULT_SETTINGS, loadSettings, presetToQuality, qualityPixelRatio, qualityToPreset, saveSettings, type GameSettings } from './Settings';
 import { PauseMenu } from '../ui/PauseMenu';
 import { GamepadManager, createEmptyGamepadFrame, type GamepadFrame } from './GamepadManager';
 import { TouchControls, type TouchFrame } from '../ui/TouchControls';
@@ -190,7 +190,10 @@ export class Game {
     // scene & physically based Catania atmosphere (Preetham Sky + PMREM IBL + FogExp2)
     this.scene.background = new THREE.Color(0xcbe2f5);
     this.scene.fog = new THREE.FogExp2(0xcbe2f5, 0.00026);
-    this.atmosphereManager.setPreset(this.settings.timeOfDay, true);
+    this.currentEnv = this.computeEffectiveEnvironment();
+    const initialTod = this.resolveAtmospherePreset(this.currentEnv);
+    this.settings.timeOfDay = initialTod;
+    this.atmosphereManager.setPreset(initialTod, true);
     this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && this.settings.reflections, this.scene);
     const skyMesh = this.atmosphereManager.getSkyMesh();
     skyMesh.renderOrder = -10;
@@ -203,7 +206,6 @@ export class Game {
     this.sun.castShadow = !this.isSoftwareGl;
 
     // Legacy CataniaAtmosphere kept strictly for stars, lunar disc, 3D rain streaks, and thunder audio telemetry
-    this.currentEnv = this.computeEffectiveEnvironment();
     this.atmosphere = new CataniaAtmosphere(this.isSoftwareGl, {
       onThunder: (strength) => this.sfx.thunder(strength),
     });
@@ -348,7 +350,7 @@ export class Game {
         this.rig.camera.lookAt(target[0], target[1], target[2]);
         this.rig.camera.updateMatrixWorld();
         const st = this.atmosphereManager.currentState;
-        this.csmManager.update(st.sunDir, st.sunColor, st.sunIntensity, target[0], target[1], target[2]);
+        this.csmManager.update(st.sunDir, this.atmosphereManager.effectiveSunColor, this.atmosphereManager.effectiveSunIntensity, target[0], target[1], target[2]);
         this.renderFrame();
       },
       clearCameraView: () => {
@@ -714,12 +716,6 @@ export class Game {
       ],
     });
 
-    this.hud.setGraphicsControlsState(this.settings.timeOfDay, this.settings.graphicsPreset);
-    this.hud.setGraphicsControlsHandlers({
-      onTimeOfDay: (p) => this.setTimeOfDayPreset(p),
-      onQuality: (q) => this.setGraphicsPreset(q),
-    });
-
     // ————— pause menu & settings —————
     this.pauseMenu = new PauseMenu(container, this.settings, {
       onResume: () => this.setPaused(false),
@@ -753,7 +749,7 @@ export class Game {
     this.applySettings();
 
     // Prime Catania atmosphere, CSM shadows & Ionian Sea before the very first rendered frame
-    this.updateEnvironmentAndLighting(0.016, spawnX, spawnY, spawnZ);
+    this.updateEnvironmentAndLighting(0.016, spawnX, spawnY, spawnZ, true);
     this.pauseMenu.setEnvironmentSummary(this.currentEnv);
     void this.refreshCataniaWeather(false);
 
@@ -798,9 +794,27 @@ export class Game {
     });
   }
 
-  private syncEnvironmentState(nowMs: number = Date.now()) {
+  private resolveAtmospherePreset(env: EffectiveCataniaEnvironment): TimeOfDayPreset {
+    const effTime = this.settings.envSyncLive ? 'live' : this.settings.envTimePreset;
+    if (effTime === 'dawn') return 'alba';
+    if (effTime === 'morning' || effTime === 'day') return 'mattina';
+    if (effTime === 'afternoon') return 'pomeriggio';
+    if (effTime === 'sunset') return 'tramonto';
+    if (effTime === 'night') return 'notte';
+
+    // Real Catania local astronomy → physically calibrated AtmosphereManager preset
+    const a = env.astronomy;
+    if (a.nightFactor >= 0.65) return 'notte';
+    if (a.twilightFactor >= 0.45) return a.local.localHourDecimal < 12 ? 'alba' : 'tramonto';
+    return a.local.localHourDecimal < 12.5 ? 'mattina' : 'pomeriggio';
+  }
+
+  private syncEnvironmentState(nowMs: number = Date.now(), immediateAtmosphere = false) {
     this.lastAstroSyncAt = nowMs;
     this.currentEnv = this.computeEffectiveEnvironment(new Date(nowMs));
+    const targetPreset = this.resolveAtmospherePreset(this.currentEnv);
+    this.settings.timeOfDay = targetPreset;
+    this.atmosphereManager?.setPreset(targetPreset, immediateAtmosphere);
     this.pauseMenu?.setEnvironmentSummary(this.currentEnv);
   }
 
@@ -811,7 +825,7 @@ export class Game {
       const fresh = await fetchCataniaLiveWeather();
       this.liveWeather = fresh;
       this.lastEnvRefreshAt = Date.now();
-      this.syncEnvironmentState(this.lastEnvRefreshAt);
+      this.syncEnvironmentState(this.lastEnvRefreshAt, this.paused);
       if (showToast) {
         const w = this.currentEnv.weather;
         const src = fresh.source === 'live' ? 'CATANIA LIVE' : 'MODALITÀ OFFLINE';
@@ -821,7 +835,7 @@ export class Game {
         const fx = this.held ? this.held.x : this.player.x;
         const fy = this.held ? this.held.y : this.player.groundY;
         const fz = this.held ? this.held.z : this.player.z;
-        this.updateEnvironmentAndLighting(0.5, fx, fy, fz);
+        this.updateEnvironmentAndLighting(0.016, fx, fy, fz, true);
         this.renderFrame();
       }
     } finally {
@@ -858,22 +872,13 @@ export class Game {
     }
   }
 
-  private updateEnvironmentAndLighting(dt: number, fx: number, fy: number, fz: number) {
+  private updateEnvironmentAndLighting(dt: number, fx: number, fy: number, fz: number, immediate = false) {
     if (Math.abs(this.rig.camera.fov - this.lastCsmFov) > 0.05) {
       this.lastCsmFov = this.rig.camera.fov;
       this.csmManager.onCameraProjectionChanged();
     }
 
-    this.atmosphereManager.update(
-      dt,
-      this.renderer,
-      this.scene,
-      this.rig.camera,
-      this.hemi,
-      this.atmosphereCityMaterials(),
-    );
-
-    // Keep CataniaAtmosphere solely for stars, lunar disc, 3D rain, and thunder telemetry
+    // Update CataniaAtmosphere first for stars, lunar disc, 3D slanted rain streaks, and thunder/lightning telemetry
     this.atmosphere.update(
       dt,
       this.currentEnv,
@@ -885,46 +890,65 @@ export class Game {
       this._legacyAtmosSun,
       this._legacyAtmosHemi,
       this._legacyAtmosRenderer,
+      undefined,
+      immediate,
+    );
+
+    this.atmosphereManager.update(
+      dt,
+      this.renderer,
+      this.scene,
+      this.rig.camera,
+      this.hemi,
+      this.atmosphereCityMaterials(),
+      {
+        weatherKind: this.currentEnv.weather.weatherKind,
+        cloudCover: this.currentEnv.weather.cloudCover,
+        rainIntensity: this.atmosphere.rainIntensity,
+        lightningFlash: this.atmosphere.lightningPulse,
+        immediate,
+      },
     );
 
     const st = this.atmosphereManager.currentState;
-    this.csmManager.update(st.sunDir, st.sunColor, st.sunIntensity, fx, fy, fz);
+    this.csmManager.update(
+      st.sunDir,
+      this.atmosphereManager.effectiveSunColor,
+      this.atmosphereManager.effectiveSunIntensity,
+      fx,
+      fy,
+      fz,
+    );
     this.syncNightPracticalLights(fx, fy, fz);
-    this.ionianSea.update(dt, this.currentEnv, this.atmosphereManager.seaLighting);
+    this.ionianSea.update(dt, this.currentEnv, this.atmosphereManager.seaLighting, immediate);
   }
 
   setTimeOfDayPreset(preset: TimeOfDayPreset, immediate = false): void {
     this.settings.timeOfDay = preset;
-    const legacyTimeMap: Record<TimeOfDayPreset, 'day' | 'sunset' | 'night'> = {
-      mattina: 'day',
-      pomeriggio: 'day',
+    const legacyTimeMap: Record<TimeOfDayPreset, 'dawn' | 'morning' | 'afternoon' | 'sunset' | 'night'> = {
+      alba: 'dawn',
+      mattina: 'morning',
+      pomeriggio: 'afternoon',
       tramonto: 'sunset',
       notte: 'night',
     };
     this.settings.envTimePreset = legacyTimeMap[preset];
     this.settings.envSyncLive = false;
-    this.syncEnvironmentState(Date.now());
-    this.atmosphereManager.setPreset(preset, immediate);
-    this.hud.setGraphicsControlsState(this.settings.timeOfDay, this.settings.graphicsPreset);
+    this.syncEnvironmentState(Date.now(), immediate || this.paused);
     saveSettings(this.settings);
+    this.pauseMenu?.setSettings({ ...this.settings });
     if (immediate || this.paused) {
       const fx = this.held ? this.held.x : this.player.x;
       const fy = this.held ? this.held.y : this.player.groundY;
       const fz = this.held ? this.held.z : this.player.z;
-      this.updateEnvironmentAndLighting(0.016, fx, fy, fz);
+      this.updateEnvironmentAndLighting(0.016, fx, fy, fz, true);
       this.renderFrame();
     }
   }
 
   setGraphicsPreset(preset: GraphicsQualityPreset): void {
-    this.settings.graphicsPreset = preset;
-    this.settings.quality = presetToQuality(preset);
-    this.settings.ambientOcclusion = preset === 'ultra';
-    this.settings.bloom = preset !== 'performance';
-    this.settings.antiAliasing = preset !== 'performance';
-    this.settings.shadows = true;
+    applyGraphicsPresetDefaults(this.settings, preset);
     this.applySettings();
-    this.hud.setGraphicsControlsState(this.settings.timeOfDay, this.settings.graphicsPreset);
     this.pauseMenu?.setSettings({ ...this.settings });
   }
 
@@ -961,7 +985,6 @@ export class Game {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setPixelRatio(pr);
     this.postFX.setSize(w, h, pr);
-    this.hud.setGraphicsControlsState(s.timeOfDay, s.graphicsPreset);
 
     // fullscreen — only achievable inside a user gesture
     const isFs = !!document.fullscreenElement;
@@ -984,12 +1007,21 @@ export class Game {
     }
     this.hud.setHintsVisible(s.hudHints);
     this.hud.setHint(this.currentLocationHint());
-    this.syncEnvironmentState();
+    this.syncEnvironmentState(Date.now(), this.paused);
     if (this.paused && this.atmosphereManager && this.ionianSea) {
       const fx = this.held ? this.held.x : this.player.x;
       const fy = this.held ? this.held.y : this.player.groundY;
       const fz = this.held ? this.held.z : this.player.z;
-      this.updateEnvironmentAndLighting(0.8, fx, fy, fz);
+      this.updateEnvironmentAndLighting(0.016, fx, fy, fz, true);
+      this.city.updateDynamic?.(
+        0,
+        this._elapsed,
+        this.atmosphereManager.currentState.dayFactor,
+        fx,
+        fz,
+        fx,
+        fz,
+      );
       this.renderFrame();
     }
     saveSettings(s);

@@ -6,7 +6,7 @@ import type {
 } from '../world/CataniaEnvironmentData';
 
 export type GraphicsQualityPreset = 'performance' | 'alto' | 'ultra';
-export type TimeOfDayPreset = 'mattina' | 'pomeriggio' | 'tramonto' | 'notte';
+export type TimeOfDayPreset = 'alba' | 'mattina' | 'pomeriggio' | 'tramonto' | 'notte';
 
 export interface GameSettings {
   /** master volume multiplier 0..1 */
@@ -63,7 +63,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphicsPreset: 'alto',
   timeOfDay: 'mattina',
   shadows: true,
-  ambientOcclusion: true,
+  ambientOcclusion: false,
   bloom: true,
   antiAliasing: true,
   reflections: true,
@@ -82,11 +82,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
 
 const KEY = 'catania-arcane-settings';
 
-const VALID_TIME_PRESETS: EnvTimePreset[] = ['live', 'dawn', 'day', 'sunset', 'night'];
+const VALID_TIME_PRESETS: EnvTimePreset[] = ['live', 'dawn', 'morning', 'afternoon', 'day', 'sunset', 'night'];
 const VALID_WEATHER_PRESETS: EnvWeatherPreset[] = ['live', 'clear', 'partly_cloudy', 'overcast', 'fog', 'drizzle', 'rain', 'storm'];
 const VALID_SEA_PRESETS: EnvSeaPreset[] = ['live', 'calm', 'slight', 'moderate', 'rough', 'very_rough'];
 const VALID_GRAPHICS_PRESETS: GraphicsQualityPreset[] = ['performance', 'alto', 'ultra'];
-const VALID_TIME_OF_DAY_PRESETS: TimeOfDayPreset[] = ['mattina', 'pomeriggio', 'tramonto', 'notte'];
+const VALID_TIME_OF_DAY_PRESETS: TimeOfDayPreset[] = ['alba', 'mattina', 'pomeriggio', 'tramonto', 'notte'];
 
 export function qualityToPreset(q: GameSettings['quality']): GraphicsQualityPreset {
   if (q === 'low') return 'performance';
@@ -98,6 +98,17 @@ export function presetToQuality(p: GraphicsQualityPreset): GameSettings['quality
   if (p === 'performance') return 'low';
   if (p === 'ultra') return 'high';
   return 'medium';
+}
+
+/** Apply coherent graphics feature flags when switching between Performance / Alto / Ultra presets. */
+export function applyGraphicsPresetDefaults(s: GameSettings, preset: GraphicsQualityPreset): void {
+  s.graphicsPreset = preset;
+  s.quality = presetToQuality(preset);
+  s.shadows = true;
+  s.ambientOcclusion = preset === 'ultra';
+  s.bloom = preset !== 'performance';
+  s.antiAliasing = preset !== 'performance';
+  s.reflections = preset !== 'performance';
 }
 
 export function loadSettings(): GameSettings {

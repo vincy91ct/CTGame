@@ -1,5 +1,5 @@
 /** Intuitive Pause Menu & Settings — two-column sidebar navigation + quick actions */
-import { presetToQuality, qualityToPreset, type GameSettings } from '../game/Settings';
+import { applyGraphicsPresetDefaults, presetToQuality, qualityToPreset, type GameSettings } from '../game/Settings';
 import type {
   EffectiveCataniaEnvironment,
   EnvSeaPreset,
@@ -86,7 +86,7 @@ export class PauseMenu {
   private resetArmed = false;
 
   constructor(container: HTMLElement, settings: GameSettings, callbacks: PauseMenuCallbacks) {
-    this.settings = settings;
+    this.settings = { ...settings };
     this.runStats.cameraMode = settings.cameraMode;
     this.callbacks = callbacks;
 
@@ -208,7 +208,7 @@ export class PauseMenu {
 
   /** replace the settings object (e.g. after a reset) and re-render */
   setSettings(s: GameSettings) {
-    this.settings = s;
+    this.settings = { ...s };
     this.runStats.cameraMode = s.cameraMode;
     this.resetArmed = false;
     this.renderStats();
@@ -282,27 +282,39 @@ export class PauseMenu {
           val === 'performance' || val === 'alto' || val === 'ultra'
             ? presetToQuality(val)
             : (val as GameSettings['quality']);
-        this.settings.quality = q;
-        this.settings.graphicsPreset = qualityToPreset(q);
+        applyGraphicsPresetDefaults(this.settings, qualityToPreset(q));
+        this.renderPanel();
+        this.callbacks.onChange({ ...this.settings });
+        return;
       }
       else if (key === 'touchControls') this.settings.touchControls = val as GameSettings['touchControls'];
       else if (key === 'cameraMode') {
         this.settings.cameraMode = val as GameSettings['cameraMode'];
         this.runStats.cameraMode = this.settings.cameraMode;
         this.renderStats();
-      } else if (key === 'envTimePreset') {
-        this.settings.envTimePreset = val as EnvTimePreset;
-        if (val !== 'live') this.settings.envSyncLive = false;
-      } else if (key === 'envWeatherPreset') {
-        this.settings.envWeatherPreset = val as EnvWeatherPreset;
-        if (val !== 'live') this.settings.envSyncLive = false;
-      } else if (key === 'envSeaPreset') {
-        this.settings.envSeaPreset = val as EnvSeaPreset;
-        if (val !== 'live') this.settings.envSyncLive = false;
-      }
-      if (key === 'envTimePreset' || key === 'envWeatherPreset' || key === 'envSeaPreset') {
+      } else if (key === 'envTimePreset' || key === 'envWeatherPreset' || key === 'envSeaPreset') {
+        // When exiting full live-sync for the first time, keep the other two channels on 'live' instead of reviving stale overrides
+        if (this.settings.envSyncLive && val !== 'live') {
+          this.settings.envSyncLive = false;
+          this.settings.envTimePreset = 'live';
+          this.settings.envWeatherPreset = 'live';
+          this.settings.envSeaPreset = 'live';
+        }
+        if (key === 'envTimePreset') this.settings.envTimePreset = val as EnvTimePreset;
+        else if (key === 'envWeatherPreset') this.settings.envWeatherPreset = val as EnvWeatherPreset;
+        else this.settings.envSeaPreset = val as EnvSeaPreset;
+
+        const allLive =
+          this.settings.envTimePreset === 'live' &&
+          this.settings.envWeatherPreset === 'live' &&
+          this.settings.envSeaPreset === 'live';
+        this.settings.envSyncLive = allLive;
+
         const liveBtn = this.panel.querySelector('[data-bind="envSyncLive"]') as HTMLButtonElement | null;
         if (liveBtn) this.paintSwitch(liveBtn, this.settings.envSyncLive);
+        this.panel.querySelectorAll<HTMLElement>('[data-seg-group]').forEach((g) => this.paintSegments(g));
+        this.callbacks.onChange({ ...this.settings });
+        return;
       }
       if (group) this.paintSegments(group);
       this.callbacks.onChange({ ...this.settings });
@@ -493,7 +505,8 @@ export class PauseMenu {
       const timeOpts: Array<[EnvTimePreset, string]> = [
         ['live', 'Reale'],
         ['dawn', 'Alba'],
-        ['day', 'Giorno'],
+        ['morning', 'Mattina'],
+        ['afternoon', 'Pomeriggio'],
         ['sunset', 'Tramonto'],
         ['night', 'Notte'],
       ];
@@ -512,7 +525,8 @@ export class PauseMenu {
         ['moderate', 'Mosso'],
         ['very_rough', 'Agitato'],
       ];
-      const effTime = s.envSyncLive ? 'live' : s.envTimePreset;
+      const normalizedTime = s.envTimePreset === 'day' ? 'morning' : s.envTimePreset;
+      const effTime = s.envSyncLive ? 'live' : normalizedTime;
       const effWeather = s.envSyncLive ? 'live' : s.envWeatherPreset;
       const effSea = s.envSyncLive ? 'live' : s.envSeaPreset;
       html = `
@@ -654,10 +668,14 @@ export class PauseMenu {
       | 'envTimePreset'
       | 'envWeatherPreset'
       | 'envSeaPreset';
+    const rawVal =
+      key === 'envTimePreset' && this.settings.envTimePreset === 'day'
+        ? 'morning'
+        : String(this.settings[key]);
     const current =
       this.settings.envSyncLive && (key === 'envTimePreset' || key === 'envWeatherPreset' || key === 'envSeaPreset')
         ? 'live'
-        : String(this.settings[key]);
+        : rawVal;
     container.querySelectorAll<HTMLButtonElement>('[data-seg]').forEach((b) => {
       const active = b.dataset.seg === current;
       b.classList.toggle('active', active);

@@ -1,9 +1,18 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import type { SeaLightingParams } from '../world/IonianSea';
+import type { WeatherKind } from '../world/CataniaEnvironmentData';
 import { clamp, damp, lerp } from '../utils';
 
-export type TimeOfDayPreset = 'mattina' | 'pomeriggio' | 'tramonto' | 'notte';
+export type TimeOfDayPreset = 'alba' | 'mattina' | 'pomeriggio' | 'tramonto' | 'notte';
+
+export interface AtmosphereWeatherInput {
+  weatherKind: WeatherKind;
+  cloudCover: number;
+  rainIntensity?: number;
+  lightningFlash?: number;
+  immediate?: boolean;
+}
 
 export interface AtmosphereCityMaterials {
   asphaltMat?: THREE.MeshStandardMaterial | null;
@@ -60,6 +69,28 @@ interface PresetConfig {
 }
 
 const PRESETS: Record<TimeOfDayPreset, PresetConfig> = {
+  alba: {
+    sunDir: new THREE.Vector3(0.92, 0.20, 0.34).normalize(),
+    turbidity: 3.6,
+    rayleigh: 1.9,
+    mieCoefficient: 0.0046,
+    mieDirectionalG: 0.76,
+    exposure: 1.0,
+    sunColor: new THREE.Color(0xffb478),
+    sunIntensity: 1.95,
+    hemiSky: new THREE.Color(0xb896b8),
+    hemiGround: new THREE.Color(0x52423a),
+    hemiIntensity: 0.50,
+    fogColor: new THREE.Color(0xdba48c),
+    fogDensity: 0.00036,
+    lampEmissive: 0.65,
+    windowEmissive: 0.45,
+    envIntensity: 0.48,
+    dayFactor: 0.35,
+    twilightFactor: 0.92,
+    nightFactor: 0.12,
+    skyNightWeight: 0.0,
+  },
   mattina: {
     sunDir: new THREE.Vector3(0.62, 0.72, 0.32).normalize(),
     turbidity: 1.4,
@@ -156,6 +187,21 @@ const PRESET_DAMP_LAMBDA = 3.2;
 
 const _skySunVec = new THREE.Vector3();
 const _nightColor = new THREE.Color(NIGHT_SKY_HEX);
+const _overcastFogDay = new THREE.Color(0x8793a1);
+const _overcastFogNight = new THREE.Color(0x1b2434);
+const _stormFogDay = new THREE.Color(0x4c5664);
+const _stormFogNight = new THREE.Color(0x121824);
+const _mistFogDay = new THREE.Color(0xb8c3cf);
+const _mistFogNight = new THREE.Color(0x1f2b3d);
+const _overcastHemiDay = new THREE.Color(0x8fa0b2);
+const _overcastHemiNight = new THREE.Color(0x283650);
+const _stormHemiDay = new THREE.Color(0x5b6778);
+const _stormHemiNight = new THREE.Color(0x1b2538);
+const _tmpWeatherCol = new THREE.Color();
+const _effFogColor = new THREE.Color();
+const _effHemiSky = new THREE.Color();
+const _effHemiGround = new THREE.Color();
+const _effSunColor = new THREE.Color();
 
 const ENV_DOME_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -214,13 +260,23 @@ export class AtmosphereManager {
   private curMieG = PRESETS.mattina.mieDirectionalG;
   private curSkyNightWeight = PRESETS.mattina.skyNightWeight;
 
+  // Interpolated weather state
+  private curCloudCover = 0.22;
+  private curRain = 0;
+  private curStorm = 0;
+  private curFogBoost = 0;
+
   // Last IBL snapshot for thresholded regeneration
   private lastIblSunDir = new THREE.Vector3(99, 99, 99);
   private lastIblTurbidity = -1;
   private lastIblNightWeight = -1;
+  private lastIblCloud = -1;
+  private lastIblStorm = -1;
 
   readonly currentState: AtmosphereState;
   readonly seaLighting: AtmosphereSeaLighting;
+  readonly effectiveSunColor = new THREE.Color(0xfff6e5);
+  effectiveSunIntensity = PRESETS.mattina.sunIntensity;
 
   constructor(isSoftwareGl = false) {
     this.isSoftwareGl = isSoftwareGl;
@@ -359,6 +415,7 @@ export class AtmosphereManager {
     camera: THREE.Camera,
     hemiLight?: THREE.HemisphereLight,
     cityMaterials?: AtmosphereCityMaterials,
+    weather?: AtmosphereWeatherInput,
   ): void {
     if (!this.rendererConfigured) {
       this.configureRenderer(renderer);
@@ -368,7 +425,11 @@ export class AtmosphereManager {
     this.elapsed += clampedDt;
 
     const target = PRESETS[this.targetPreset];
-    const alpha = clampedDt > 0 ? damp(PRESET_DAMP_LAMBDA, clampedDt) : 0;
+    const alpha = weather?.immediate
+      ? 1
+      : clampedDt > 0
+        ? damp(PRESET_DAMP_LAMBDA, clampedDt)
+        : 0;
 
     // Interpolate directional sun/moon key & sky scattering parameters
     if (alpha > 0) {
@@ -439,8 +500,52 @@ export class AtmosphereManager {
       );
     }
 
+    // Interpolate meteorological modulation (clouds, fog, rain, storm, lightning)
+    let flashPulse = 0;
+    if (weather) {
+      const wk = weather.weatherKind;
+      const targetCloud = clamp(weather.cloudCover, 0, 1);
+      const targetRain =
+        weather.rainIntensity !== undefined
+          ? clamp(weather.rainIntensity, 0, 1)
+          : wk === 'storm'
+            ? 1.0
+            : wk === 'rain'
+              ? 0.72
+              : wk === 'drizzle'
+                ? 0.36
+                : 0;
+      const targetStorm = wk === 'storm' ? 1.0 : wk === 'rain' ? 0.35 : 0;
+      const targetFog =
+        wk === 'fog'
+          ? 1.0
+          : wk === 'storm'
+            ? 0.62
+            : wk === 'rain'
+              ? 0.42
+              : wk === 'drizzle'
+                ? 0.22
+                : wk === 'overcast'
+                  ? 0.16
+                  : 0;
+
+      const wkAlpha = weather.immediate
+        ? 1
+        : clampedDt > 0
+          ? damp(2.6, clampedDt)
+          : 0;
+      if (wkAlpha > 0) {
+        this.curCloudCover = lerp(this.curCloudCover, targetCloud, wkAlpha);
+        this.curRain = lerp(this.curRain, targetRain, wkAlpha);
+        this.curStorm = lerp(this.curStorm, targetStorm, wkAlpha);
+        this.curFogBoost = lerp(this.curFogBoost, targetFog, wkAlpha);
+      }
+      flashPulse = clamp(weather.lightningFlash ?? 0, 0, 1);
+    }
+
     const nightWeight = clamp(this.curSkyNightWeight, 0, 1);
     const dayWeight = 1 - nightWeight;
+    const dayLum = clamp(this.currentState.dayFactor + this.currentState.twilightFactor * 0.35, 0, 1);
 
     // Dip the Preetham sun below the horizon as nightWeight approaches 1 so the sky
     // fades smoothly before skyMesh.visible flips off at dayWeight <= 0.03.
@@ -450,68 +555,146 @@ export class AtmosphereManager {
       _skySunVec.normalize();
     }
 
-    // Update main Sky dome
+    // Weather-modulated fog color & density
+    _effFogColor.copy(this.currentState.fogColor);
+    const overcastWeight = clamp(this.curCloudCover * 0.78, 0, 0.82);
+    if (overcastWeight > 0.02) {
+      _tmpWeatherCol.copy(_overcastFogNight).lerp(_overcastFogDay, dayLum);
+      _effFogColor.lerp(_tmpWeatherCol, overcastWeight * 0.72);
+    }
+    if (this.curFogBoost > 0.02) {
+      _tmpWeatherCol.copy(_mistFogNight).lerp(_mistFogDay, dayLum);
+      _effFogColor.lerp(_tmpWeatherCol, clamp(this.curFogBoost * 0.65, 0, 0.75));
+    }
+    if (this.curStorm > 0.02) {
+      _tmpWeatherCol.copy(_stormFogNight).lerp(_stormFogDay, dayLum);
+      _effFogColor.lerp(_tmpWeatherCol, this.curStorm * 0.68);
+    }
+    if (flashPulse > 0.01) {
+      _effFogColor.r = Math.min(1, _effFogColor.r + flashPulse * 0.24);
+      _effFogColor.g = Math.min(1, _effFogColor.g + flashPulse * 0.28);
+      _effFogColor.b = Math.min(1, _effFogColor.b + flashPulse * 0.38);
+    }
+
+    const effFogDensity =
+      this.currentState.fogDensity +
+      this.curFogBoost * 0.00215 +
+      this.curRain * 0.00055 +
+      this.curStorm * 0.00045;
+
+    // Weather-modulated sun & hemisphere lighting (stored back on currentState for CSM consumers)
+    const cloudAtten = 1 - this.curCloudCover * 0.42 - this.curStorm * 0.26 - this.curFogBoost * 0.18;
+    const effSunScale = clamp(lerp(1.0, cloudAtten, dayWeight), 0.28, 1.0);
+    _effSunColor.copy(this.currentState.sunColor);
+    if (overcastWeight > 0.05) {
+      _tmpWeatherCol.setRGB(0.86, 0.90, 0.96);
+      _effSunColor.lerp(_tmpWeatherCol, overcastWeight * 0.45 * dayWeight);
+    }
+    const effSunIntensity = this.currentState.sunIntensity * effSunScale + flashPulse * 2.4;
+
+    _effHemiSky.copy(this.currentState.hemiSky);
+    _effHemiGround.copy(this.currentState.hemiGround);
+    if (overcastWeight > 0.02) {
+      _tmpWeatherCol.copy(_overcastHemiNight).lerp(_overcastHemiDay, dayLum);
+      _effHemiSky.lerp(_tmpWeatherCol, overcastWeight * 0.65);
+    }
+    if (this.curStorm > 0.02) {
+      _tmpWeatherCol.copy(_stormHemiNight).lerp(_stormHemiDay, dayLum);
+      _effHemiSky.lerp(_tmpWeatherCol, this.curStorm * 0.58);
+    }
+    const effHemiIntensity =
+      this.currentState.hemiIntensity * (1 - this.curStorm * 0.16 + this.curFogBoost * 0.08) +
+      flashPulse * 0.72;
+
+    const effExposure =
+      this.currentState.exposure * (1 - this.curStorm * 0.08 * dayWeight) +
+      flashPulse * 0.14;
+
+    // Update main Sky dome (Preetham scattering + dynamic weather clouds)
     this.sky.position.set(camera.position.x, 0, camera.position.z);
-    this.sky.visible = dayWeight > 0.03;
+    const skyOpacityVisible = dayWeight > 0.03 && this.curFogBoost < 0.92;
+    this.sky.visible = skyOpacityVisible;
     if (this.sky.visible) {
+      const effTurbidity = clamp(
+        this.curTurbidity + this.curCloudCover * 3.2 + this.curFogBoost * 4.5 + this.curStorm * 3.8,
+        1.0,
+        14.0,
+      );
+      const effRayleigh = clamp(
+        this.curRayleigh * (1 - this.curCloudCover * 0.45 - this.curStorm * 0.32),
+        0.18,
+        3.5,
+      );
+      const effMie = clamp(
+        this.curMieCoeff + this.curFogBoost * 0.012 + this.curCloudCover * 0.004,
+        0.001,
+        0.03,
+      );
       this.applySkyUniforms(
         this.sky,
         _skySunVec,
-        this.curTurbidity,
-        this.curRayleigh,
-        this.curMieCoeff,
+        effTurbidity,
+        effRayleigh,
+        effMie,
         this.curMieG,
       );
-      this.sky.material.uniforms.time.value = this.elapsed;
+      const su = this.sky.material.uniforms;
+      su.cloudCoverage.value = lerp(0.05, 0.96, this.curCloudCover);
+      su.cloudDensity.value = lerp(0.18, 0.95, clamp(this.curCloudCover * 0.78 + this.curStorm * 0.42, 0, 1));
+      su.time.value = this.elapsed;
     }
 
     // Scene background & FogExp2
     if (scene.background instanceof THREE.Color) {
-      scene.background.copy(this.currentState.fogColor);
-      if (nightWeight > 0.85) {
+      scene.background.copy(_effFogColor);
+      if (nightWeight > 0.85 && this.curFogBoost < 0.2) {
         scene.background.lerp(_nightColor, (nightWeight - 0.85) / 0.15);
       }
     } else {
-      scene.background = this.currentState.fogColor.clone();
+      scene.background = _effFogColor.clone();
     }
 
     if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.copy(this.currentState.fogColor);
-      scene.fog.density = this.currentState.fogDensity;
+      scene.fog.color.copy(_effFogColor);
+      scene.fog.density = effFogDensity;
     } else {
       scene.fog = new THREE.FogExp2(
-        this.currentState.fogColor.getHex(),
-        this.currentState.fogDensity,
+        _effFogColor.getHex(),
+        effFogDensity,
       );
     }
 
     // Renderer tone-mapping exposure
-    renderer.toneMappingExposure = this.currentState.exposure;
+    renderer.toneMappingExposure = effExposure;
 
     // Hemisphere fill light
     if (hemiLight) {
-      hemiLight.color.copy(this.currentState.hemiSky);
-      hemiLight.groundColor.copy(this.currentState.hemiGround);
-      hemiLight.intensity = this.currentState.hemiIntensity;
+      hemiLight.color.copy(_effHemiSky);
+      hemiLight.groundColor.copy(_effHemiGround);
+      hemiLight.intensity = effHemiIntensity;
     }
 
     // Dynamic PMREM IBL
-    this.updateIbl(renderer, scene, _skySunVec, nightWeight, dayWeight);
+    this.updateIbl(renderer, scene, _skySunVec, nightWeight, dayWeight, _effHemiSky, _effFogColor, _effHemiGround, _effSunColor);
+
+    // Expose effective sun & fog on currentState for CSM / lighting consumers (without corrupting base preset interpolation next frame: expose effective copies on seaLighting & helper getters)
+    this.effectiveSunColor.copy(_effSunColor);
+    this.effectiveSunIntensity = effSunIntensity;
 
     // Expose seaLighting (compatible with IonianSea + fogDensity)
     this.seaLighting.sunDir.copy(this.currentState.sunDir);
-    this.seaLighting.sunColor.copy(this.currentState.sunColor);
+    this.seaLighting.sunColor.copy(_effSunColor);
     this.seaLighting.sunIntensity =
-      this.currentState.dayFactor + this.currentState.twilightFactor * 0.45;
+      (this.currentState.dayFactor + this.currentState.twilightFactor * 0.45) * effSunScale;
     this.seaLighting.moonDir.copy(PRESETS.notte.sunDir);
     this.seaLighting.moonColor.copy(PRESETS.notte.sunColor);
-    this.seaLighting.moonIntensity = this.currentState.nightFactor * 0.95;
-    this.seaLighting.skyHorizon.copy(this.currentState.fogColor).lerp(this.currentState.hemiSky, 0.22);
-    this.seaLighting.skyZenith.copy(this.currentState.hemiSky).multiplyScalar(lerp(0.85, 0.52, this.currentState.dayFactor));
-    this.seaLighting.fogColor.copy(this.currentState.fogColor);
-    this.seaLighting.fogDensity = this.currentState.fogDensity;
-    this.seaLighting.fogNear = lerp(420, 220, this.currentState.twilightFactor * 0.6);
-    this.seaLighting.fogFar = clamp(2.2 / Math.max(this.currentState.fogDensity, 1e-5), 1400, 6200);
+    this.seaLighting.moonIntensity = this.currentState.nightFactor * 0.95 * (1 - this.curCloudCover * 0.55);
+    this.seaLighting.skyHorizon.copy(_effFogColor).lerp(_effHemiSky, 0.22);
+    this.seaLighting.skyZenith.copy(_effHemiSky).multiplyScalar(lerp(0.85, 0.52, this.currentState.dayFactor));
+    this.seaLighting.fogColor.copy(_effFogColor);
+    this.seaLighting.fogDensity = effFogDensity;
+    this.seaLighting.fogNear = lerp(420, 120, clamp(this.curFogBoost + this.currentState.twilightFactor * 0.3, 0, 1));
+    this.seaLighting.fogFar = clamp(2.2 / Math.max(effFogDensity, 1e-5), 650, 6200);
     this.seaLighting.dayFactor = this.currentState.dayFactor;
 
     // City material responses
@@ -568,6 +751,10 @@ export class AtmosphereManager {
     skySunDir: THREE.Vector3,
     nightWeight: number,
     dayWeight: number,
+    hemiSky: THREE.Color,
+    fogCol: THREE.Color,
+    hemiGround: THREE.Color,
+    sunCol: THREE.Color,
   ): void {
     if (this.isSoftwareGl || !this.iblEnabled) return;
 
@@ -578,22 +765,26 @@ export class AtmosphereManager {
     const sunDelta = skySunDir.distanceTo(this.lastIblSunDir);
     const turbDelta = Math.abs(this.curTurbidity - this.lastIblTurbidity);
     const nightDelta = Math.abs(nightWeight - this.lastIblNightWeight);
+    const cloudDelta = Math.abs(this.curCloudCover - this.lastIblCloud);
+    const stormDelta = Math.abs(this.curStorm - this.lastIblStorm);
 
     const needsRefresh =
       this.forceIblRefresh ||
       this.envTarget === null ||
       sunDelta > IBL_THRESHOLD ||
       turbDelta > IBL_THRESHOLD ||
-      nightDelta > IBL_THRESHOLD;
+      nightDelta > IBL_THRESHOLD ||
+      cloudDelta > 0.08 ||
+      stormDelta > 0.08;
 
     if (needsRefresh) {
       const u = this.envDomeMat.uniforms;
-      (u.uZenith.value as THREE.Color).copy(this.currentState.hemiSky).multiplyScalar(lerp(0.65, 0.85, dayWeight));
-      (u.uHorizon.value as THREE.Color).copy(this.currentState.fogColor).multiplyScalar(lerp(0.75, 0.72, dayWeight));
-      (u.uGround.value as THREE.Color).copy(this.currentState.hemiGround).multiplyScalar(0.65);
+      (u.uZenith.value as THREE.Color).copy(hemiSky).multiplyScalar(lerp(0.65, 0.85, dayWeight));
+      (u.uHorizon.value as THREE.Color).copy(fogCol).multiplyScalar(lerp(0.75, 0.72, dayWeight));
+      (u.uGround.value as THREE.Color).copy(hemiGround).multiplyScalar(0.65);
       (u.uSunDir.value as THREE.Vector3).copy(skySunDir);
-      (u.uSunCol.value as THREE.Color).copy(this.currentState.sunColor);
-      u.uSunWeight.value = dayWeight;
+      (u.uSunCol.value as THREE.Color).copy(sunCol);
+      u.uSunWeight.value = dayWeight * (1 - this.curCloudCover * 0.65);
 
       if (this.envScene.background instanceof THREE.Color) {
         this.envScene.background.copy(u.uHorizon.value as THREE.Color);
@@ -608,12 +799,14 @@ export class AtmosphereManager {
       this.lastIblSunDir.copy(skySunDir);
       this.lastIblTurbidity = this.curTurbidity;
       this.lastIblNightWeight = nightWeight;
+      this.lastIblCloud = this.curCloudCover;
+      this.lastIblStorm = this.curStorm;
       this.forceIblRefresh = false;
     }
 
     if (this.envTarget) {
       scene.environment = this.envTarget.texture;
-      scene.environmentIntensity = this.currentState.envIntensity;
+      scene.environmentIntensity = this.currentState.envIntensity * (1 - this.curStorm * 0.22);
     }
   }
 
@@ -623,34 +816,40 @@ export class AtmosphereManager {
       0,
       1,
     );
+    const rainWetness = clamp(this.curRain, 0, 1);
 
     if (cityMaterials.asphaltMat) {
       if (cityMaterials.wetReflectionsEnabled !== false) {
-        cityMaterials.asphaltMat.roughness = lerp(0.84, 0.56, duskOrNight);
-        cityMaterials.asphaltMat.envMapIntensity = lerp(0.5, 1.1, duskOrNight);
+        const dryRough = lerp(0.84, 0.56, duskOrNight);
+        const dryEnv = lerp(0.5, 1.1, duskOrNight);
+        cityMaterials.asphaltMat.roughness = lerp(dryRough, 0.24, rainWetness);
+        cityMaterials.asphaltMat.envMapIntensity = lerp(dryEnv, 1.48, rainWetness);
       } else {
-        cityMaterials.asphaltMat.roughness = 0.92;
+        cityMaterials.asphaltMat.roughness = lerp(0.92, 0.58, rainWetness);
         cityMaterials.asphaltMat.envMapIntensity = 0.35;
       }
     }
 
+    const stormLampBoost = this.curStorm * 0.65 + this.curRain * 0.3;
     if (cityMaterials.lampMats) {
+      const lampVal = Math.max(this.currentState.lampEmissive, stormLampBoost);
       for (let i = 0; i < cityMaterials.lampMats.length; i++) {
-        cityMaterials.lampMats[i].emissiveIntensity = this.currentState.lampEmissive;
+        cityMaterials.lampMats[i].emissiveIntensity = lampVal;
       }
     }
 
     if (cityMaterials.facadeMats) {
+      const winVal = Math.max(this.currentState.windowEmissive, this.curStorm * 0.45);
       for (let i = 0; i < cityMaterials.facadeMats.length; i++) {
-        cityMaterials.facadeMats[i].emissiveIntensity =
-          this.currentState.windowEmissive;
+        cityMaterials.facadeMats[i].emissiveIntensity = winVal;
       }
     }
 
     if (cityMaterials.lampPoolMat) {
       cityMaterials.lampPoolMat.opacity = clamp(
         this.currentState.nightFactor * 0.40 +
-          this.currentState.twilightFactor * 0.22,
+          this.currentState.twilightFactor * 0.22 +
+          this.curStorm * 0.14,
         0,
         0.42,
       );

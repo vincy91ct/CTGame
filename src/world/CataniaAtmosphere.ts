@@ -342,6 +342,7 @@ export class CataniaAtmosphere {
   private curFogBoost = 0;
   private curStorm = 0;
   private lightningFlash = 0;
+  private curFlashPulse = 0;
   private lightningCooldown = 5.5;
   private callbacks: AtmosphereCallbacks;
 
@@ -517,6 +518,11 @@ export class CataniaAtmosphere {
     return this.curRain;
   }
 
+  /** Instantaneous thunderstorm lightning pulse (0..1) for AtmosphereManager sky/light flashes */
+  get lightningPulse(): number {
+    return this.curFlashPulse;
+  }
+
   /** Toggle dynamic PMREM image-based lighting on or off for the target scene. */
   setIblEnabled(enabled: boolean, scene: THREE.Scene) {
     this.iblEnabled = enabled;
@@ -575,11 +581,12 @@ export class CataniaAtmosphere {
       lampPoolMat?: THREE.MeshBasicMaterial | null;
       wetReflectionsEnabled?: boolean;
     },
+    immediate = false,
   ) {
     this.elapsed += dt;
     const astro = env.astronomy;
     const w = env.weather;
-    const k = damp(2.4, dt);
+    const k = immediate ? 1 : damp(2.4, dt);
 
     // Smooth meteorological intensities
     const targetRain =
@@ -616,6 +623,7 @@ export class CataniaAtmosphere {
       : this.lightningFlash > 0.15
         ? Math.sin(((this.lightningFlash - 0.15) / 0.3) * Math.PI) * 0.72
         : 0;
+    this.curFlashPulse = flashPulse;
 
     // ---- Sun & Moon 3D directions ----
     const sunDir = this.seaLighting.sunDir.set(astro.sunDir.x, astro.sunDir.y, astro.sunDir.z).normalize();

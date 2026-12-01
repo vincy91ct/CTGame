@@ -425,10 +425,10 @@ export class IonianSea {
   }
 
   /** Advance Gerstner swells smoothly in sync with Catania real wave height, period & lighting */
-  update(dt: number, env: EffectiveCataniaEnvironment, lighting: SeaLightingParams) {
+  update(dt: number, env: EffectiveCataniaEnvironment, lighting: SeaLightingParams, immediate = false) {
     this.elapsed += dt;
     const w = env.weather;
-    const k = damp(1.8, dt);
+    const k = immediate ? 1 : damp(1.8, dt);
 
     // Map real significant wave height (0.05..4.5 m) into physically expressive 3D Gerstner swell amplitude
     const targetAmp = clamp(0.11 + w.waveHeightM * 0.46, 0.10, 2.05);

@@ -32,7 +32,7 @@ export type SeaStateKind =
   | 'rough'
   | 'very_rough';
 
-export type EnvTimePreset = 'live' | 'dawn' | 'day' | 'sunset' | 'night';
+export type EnvTimePreset = 'live' | 'dawn' | 'morning' | 'afternoon' | 'day' | 'sunset' | 'night';
 export type EnvWeatherPreset = 'live' | WeatherKind;
 export type EnvSeaPreset = 'live' | SeaStateKind;
 
@@ -477,7 +477,9 @@ export async function fetchCataniaLiveWeather(timeoutMs = 7500): Promise<Catania
 
 const TIME_PRESET_HOURS: Record<Exclude<EnvTimePreset, 'live'>, number> = {
   dawn: 6.35,
+  morning: 9.5,
   day: 13.0,
+  afternoon: 15.5,
   sunset: 18.25,
   night: 23.0,
 };

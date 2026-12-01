@@ -169,7 +169,23 @@ export class PostFXPipeline {
   applyPreset(preset: PostFXPreset, overrides?: PostFXOverrides): void {
     this.currentPreset = preset;
 
-    if (this.isSoftwareGl || preset === 'performance') {
+    if (this.isSoftwareGl) {
+      this.activeComposer = false;
+      this.gtaoPass.enabled = false;
+      this.bloomPass.enabled = false;
+      this.smaaPass.enabled = false;
+      return;
+    }
+
+    const defaultAo = preset === 'ultra';
+    const defaultBloom = preset !== 'performance';
+    const defaultSmaa = preset !== 'performance';
+
+    const aoOn = overrides?.ambientOcclusion ?? defaultAo;
+    const bloomOn = overrides?.bloom ?? defaultBloom;
+    const smaaOn = overrides?.antiAliasing ?? defaultSmaa;
+
+    if (!aoOn && !bloomOn && !smaaOn) {
       this.activeComposer = false;
       this.gtaoPass.enabled = false;
       this.bloomPass.enabled = false;
@@ -178,18 +194,10 @@ export class PostFXPipeline {
     }
 
     this.activeComposer = true;
-    this.gtaoPass.updateGtaoMaterial({ samples: 12 });
-
-    if (preset === 'alto') {
-      this.gtaoPass.enabled = overrides?.ambientOcclusion ?? false;
-      this.bloomPass.enabled = overrides?.bloom ?? true;
-      this.smaaPass.enabled = overrides?.antiAliasing ?? true;
-    } else {
-      // 'ultra'
-      this.gtaoPass.enabled = overrides?.ambientOcclusion ?? true;
-      this.bloomPass.enabled = overrides?.bloom ?? true;
-      this.smaaPass.enabled = overrides?.antiAliasing ?? true;
-    }
+    this.gtaoPass.updateGtaoMaterial({ samples: preset === 'ultra' ? 12 : 8 });
+    this.gtaoPass.enabled = aoOn;
+    this.bloomPass.enabled = bloomOn;
+    this.smaaPass.enabled = smaaOn;
 
     this.syncNightWeights();
   }

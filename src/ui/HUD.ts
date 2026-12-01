@@ -1,7 +1,6 @@
 import { CATANIA_Z } from '../world/duomoEtneaLayout';
 import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
 import { CORSO_ANGLE_RAD, CORSO_METRICS, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
-import type { GraphicsQualityPreset, TimeOfDayPreset } from '../game/Settings';
 
 export interface MinimapStreetNS {
   x: number;
@@ -115,37 +114,12 @@ export class HUD {
   private lastCrossAim: boolean | null = null;
   private lastCrossTarget: boolean | null = null;
   private restartHandler: (() => void) | null = null;
-  private envBarEl: HTMLDivElement;
-  private timeBtns: HTMLButtonElement[] = [];
-  private qualityBtns: HTMLButtonElement[] = [];
-  private currentTimeOfDay: TimeOfDayPreset = 'mattina';
-  private currentQuality: GraphicsQualityPreset = 'alto';
-  private graphicsControlsHandlers: {
-    onTimeOfDay: (p: TimeOfDayPreset) => void;
-    onQuality: (q: GraphicsQualityPreset) => void;
-  } | null = null;
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
     this.root.id = 'hud';
 
     this.root.innerHTML = `
-      <div class="hud-env-bar" id="hudEnvBar" role="region" aria-label="Controlli rapidi orario e qualità">
-        <div class="hud-env-group" role="group" aria-label="Orario">
-          <span class="hud-env-label">Orario</span>
-          <button type="button" class="hud-env-btn active" data-time="mattina" aria-pressed="true">Mattina</button>
-          <button type="button" class="hud-env-btn" data-time="pomeriggio" aria-pressed="false">Pomeriggio</button>
-          <button type="button" class="hud-env-btn" data-time="tramonto" aria-pressed="false">Tramonto</button>
-          <button type="button" class="hud-env-btn" data-time="notte" aria-pressed="false">Notte</button>
-        </div>
-        <span class="hud-env-sep" aria-hidden="true"></span>
-        <div class="hud-env-group" role="group" aria-label="Qualità">
-          <span class="hud-env-label">Qualità</span>
-          <button type="button" class="hud-env-btn" data-quality="performance" title="Performance" aria-label="Performance" aria-pressed="false">Perf</button>
-          <button type="button" class="hud-env-btn active" data-quality="alto" aria-pressed="true">Alto</button>
-          <button type="button" class="hud-env-btn" data-quality="ultra" aria-pressed="false">Ultra</button>
-        </div>
-      </div>
       <div class="hud-top">
         <div class="wanted-panel" id="wantedPanel">
           <div class="wanted-stars" id="wantedStars"></div>
@@ -257,63 +231,7 @@ export class HUD {
     const restartBtn = this.root.querySelector<HTMLButtonElement>('#gameOverRestartBtn');
     restartBtn?.addEventListener('click', () => this.restartHandler?.());
 
-    this.envBarEl = this.root.querySelector<HTMLDivElement>('#hudEnvBar')!;
-    this.timeBtns = Array.from(this.envBarEl.querySelectorAll<HTMLButtonElement>('button[data-time]'));
-    this.qualityBtns = Array.from(this.envBarEl.querySelectorAll<HTMLButtonElement>('button[data-quality]'));
-    this.wireEnvBar();
-
     this.updateHearts(3);
-  }
-
-  private wireEnvBar() {
-    const stopOnly = (e: Event) => {
-      e.stopPropagation();
-    };
-    this.envBarEl.addEventListener('pointerdown', stopOnly);
-    this.envBarEl.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      // Keep canvas/keyboard focus on gameplay so Spacebar never re-triggers a clicked HUD pill
-      e.preventDefault();
-    });
-    this.envBarEl.addEventListener('touchstart', stopOnly, { passive: true });
-    this.envBarEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const target = (e.target as HTMLElement | null)?.closest('button') as HTMLButtonElement | null;
-      if (!target) return;
-      const timeVal = target.dataset.time as TimeOfDayPreset | undefined;
-      if (timeVal) {
-        this.setGraphicsControlsState(timeVal, this.currentQuality);
-        this.graphicsControlsHandlers?.onTimeOfDay(timeVal);
-        return;
-      }
-      const qualVal = target.dataset.quality as GraphicsQualityPreset | undefined;
-      if (qualVal) {
-        this.setGraphicsControlsState(this.currentTimeOfDay, qualVal);
-        this.graphicsControlsHandlers?.onQuality(qualVal);
-      }
-    });
-  }
-
-  setGraphicsControlsHandlers(handlers: {
-    onTimeOfDay: (p: TimeOfDayPreset) => void;
-    onQuality: (q: GraphicsQualityPreset) => void;
-  }): void {
-    this.graphicsControlsHandlers = handlers;
-  }
-
-  setGraphicsControlsState(timeOfDay: TimeOfDayPreset, quality: GraphicsQualityPreset): void {
-    this.currentTimeOfDay = timeOfDay;
-    this.currentQuality = quality;
-    for (const btn of this.timeBtns) {
-      const active = btn.dataset.time === timeOfDay;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    }
-    for (const btn of this.qualityBtns) {
-      const active = btn.dataset.quality === quality;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    }
   }
 
   private triggerPop(el: HTMLElement, timerKey: 'cashPopTimer' | 'multPopTimer') {
