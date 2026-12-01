@@ -23,7 +23,10 @@ describe('Stadio Angelo Massimino modular layout', () => {
     const pitchY = stadioGroundHeight(STADIO_ORIGIN.x, STADIO_ORIGIN.z);
     assert.equal(pitchY, 0.36);
 
-    const trackY = stadioGroundHeight(STADIO_ORIGIN.x + 38, STADIO_ORIGIN.z);
+    const infieldY = stadioGroundHeight(STADIO_ORIGIN.x + 38, STADIO_ORIGIN.z);
+    assert.equal(infieldY, 0.33);
+
+    const trackY = stadioGroundHeight(STADIO_ORIGIN.x + 44.5, STADIO_ORIGIN.z);
     assert.equal(trackY, 0.30);
 
     const spediniY = stadioGroundHeight(STADIO_TELEPORT_POS[0], STADIO_TELEPORT_POS[1], 0.24);
