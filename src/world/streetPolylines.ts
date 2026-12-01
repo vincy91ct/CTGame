@@ -164,10 +164,91 @@ export function clearancePointToPolyline(px: number, pz: number, poly: StreetPol
   return bestClearance;
 }
 
+export interface PolylineBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  maxHalfW: number;
+}
+
+const _polyBoundsCache = new WeakMap<StreetPolyline, PolylineBounds>();
+
+/** Returns cached world-space AABB (including half-width) for a StreetPolyline. */
+export function getPolylineBounds(poly: StreetPolyline): PolylineBounds {
+  let b = _polyBoundsCache.get(poly);
+  if (b) return b;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let maxW = poly.width;
+  if (poly.segmentWidths) {
+    for (let i = 0; i < poly.segmentWidths.length; i++) {
+      if (poly.segmentWidths[i] > maxW) maxW = poly.segmentWidths[i];
+    }
+  }
+  const half = maxW * 0.5;
+  const pts = poly.points;
+  for (let i = 0; i < pts.length; i++) {
+    const x = pts[i][0];
+    const z = pts[i][1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  b = { minX: minX - half, maxX: maxX + half, minZ: minZ - half, maxZ: maxZ + half, maxHalfW: half };
+  _polyBoundsCache.set(poly, b);
+  return b;
+}
+
+const POLY_CELL_SIZE = 64;
+const POLY_INV_CELL = 1 / POLY_CELL_SIZE;
+const POLY_KEY_BIAS = 4096;
+const POLY_KEY_STRIDE = 8192;
+let _polyGrid: Map<number, StreetPolyline[]> | null = null;
+
+function getPolylineGrid(): Map<number, StreetPolyline[]> {
+  if (_polyGrid) return _polyGrid;
+  const grid = new Map<number, StreetPolyline[]>();
+  const pad = 6; // extra margin for road/location queries
+  for (let i = 0; i < STREET_POLYLINES.length; i++) {
+    const poly = STREET_POLYLINES[i];
+    if (poly.points.length < 2) continue;
+    const b = getPolylineBounds(poly);
+    const minCx = Math.floor((b.minX - pad) * POLY_INV_CELL);
+    const maxCx = Math.floor((b.maxX + pad) * POLY_INV_CELL);
+    const minCz = Math.floor((b.minZ - pad) * POLY_INV_CELL);
+    const maxCz = Math.floor((b.maxZ + pad) * POLY_INV_CELL);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const k = (cx + POLY_KEY_BIAS) * POLY_KEY_STRIDE + (cz + POLY_KEY_BIAS);
+        let arr = grid.get(k);
+        if (!arr) {
+          arr = [];
+          grid.set(k, arr);
+        }
+        arr.push(poly);
+      }
+    }
+  }
+  _polyGrid = grid;
+  return grid;
+}
+
 /** True if point (x, z) lies on any curved/angled polyline roadway (plus optional extra margin). */
 export function isPointOnPolylineRoad(x: number, z: number, extraMargin = 0): boolean {
-  for (let i = 0; i < STREET_POLYLINES.length; i++) {
-    const p = STREET_POLYLINES[i];
+  const cx = Math.floor(x * POLY_INV_CELL);
+  const cz = Math.floor(z * POLY_INV_CELL);
+  const bucket = getPolylineGrid().get((cx + POLY_KEY_BIAS) * POLY_KEY_STRIDE + (cz + POLY_KEY_BIAS));
+  if (!bucket) return false;
+  for (let i = 0; i < bucket.length; i++) {
+    const p = bucket[i];
+    const b = getPolylineBounds(p);
+    if (x < b.minX - extraMargin || x > b.maxX + extraMargin || z < b.minZ - extraMargin || z > b.maxZ + extraMargin) {
+      continue;
+    }
     if (p.segmentWidths) {
       if (clearancePointToPolyline(x, z, p) <= extraMargin) return true;
     } else {
@@ -180,10 +261,18 @@ export function isPointOnPolylineRoad(x: number, z: number, extraMargin = 0): bo
 
 /** Returns the name of the curved/angled polyline street if (x, z) is on or immediately beside it. */
 export function polylineLocationName(x: number, z: number, margin = 2.0): string | null {
+  const cx = Math.floor(x * POLY_INV_CELL);
+  const cz = Math.floor(z * POLY_INV_CELL);
+  const bucket = getPolylineGrid().get((cx + POLY_KEY_BIAS) * POLY_KEY_STRIDE + (cz + POLY_KEY_BIAS));
+  if (!bucket) return null;
   let bestName: string | null = null;
   let bestClearance = Infinity;
-  for (let i = 0; i < STREET_POLYLINES.length; i++) {
-    const p = STREET_POLYLINES[i];
+  for (let i = 0; i < bucket.length; i++) {
+    const p = bucket[i];
+    const b = getPolylineBounds(p);
+    if (x < b.minX - margin || x > b.maxX + margin || z < b.minZ - margin || z > b.maxZ + margin) {
+      continue;
+    }
     const clearance = p.segmentWidths
       ? clearancePointToPolyline(x, z, p)
       : distPointToPolyline(x, z, p) - p.width * 0.5;

@@ -1088,22 +1088,22 @@ export const BLOCKS: CityBlock[] = [
   { x: +27.6, z: +57.875, w: 12.5, d: 21.25, type: 'plaza', style: 'bare', name: 'Piazza Alcalà Est' },
   { x: +69.1, z: +68.0, w: 61.75, d: 41.5, type: 'buildings', name: 'Via Dusmet · Marina' },
 
-  // ————— Via Etnea 1:1: Quattro Canti (z = -451) → Piazza Stesicoro (z = -636) —————
-  // Band QC-1: z ∈ [-517.0, -454.5], cz = -485.75, d = 62.5
-  { x: -67, z: -485.75, w: 66, d: 62.5, type: 'buildings', name: 'Quattro Canti ovest' },
-  { x: -19.75, z: -485.75, w: 28.5, d: 62.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-ovest' },
-  { x: 19.75, z: -485.75, w: 28.5, d: 62.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-est' },
-  { x: 67, z: -485.75, w: 66, d: 62.5, type: 'buildings', name: 'Quattro Canti est' },
-  // Band QC-2: z ∈ [-585.75, -523.0], cz = -554.375, d = 62.75
-  { x: -67, z: -554.375, w: 66, d: 62.75, type: 'buildings', name: 'Via Prefettura / Via Etnea Ovest' },
-  { x: -19.75, z: -554.375, w: 28.5, d: 62.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Ovest' },
-  { x: 19.75, z: -554.375, w: 28.5, d: 62.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Est' },
-  { x: 67, z: -554.375, w: 66, d: 62.75, type: 'buildings', name: 'Via Minoriti / Via Etnea Est' },
-  // Band QC-3: z ∈ [-613.0, -592.25], cz = -602.625, d = 20.75 (McDonald's / ex Cinema Olympia + approach to Stesicoro)
-  { x: -67, z: -602.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea ovest (approccio Stesicoro)' },
-  { x: -19.75, z: -602.625, w: 28.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord ovest' },
-  { x: 19.75, z: -602.625, w: 28.5, d: 20.75, type: 'plaza', style: 'bare', name: "McDonald's · Piazza Stesicoro (ex Cinema Olympia)" },
-  { x: 67, z: -602.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea est (approccio Stesicoro)' },
+  // ————— Via Etnea 1:1: Quattro Canti (z = -338) → Piazza Stesicoro (z = -589) —————
+  // Band QC-1: z ∈ [-437.0, -341.5], cz = -389.25, d = 95.5
+  { x: -67, z: -389.25, w: 66, d: 95.5, type: 'buildings', name: 'Quattro Canti ovest' },
+  { x: -19.75, z: -389.25, w: 28.5, d: 95.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-ovest' },
+  { x: 19.75, z: -389.25, w: 28.5, d: 95.5, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-est' },
+  { x: 67, z: -389.25, w: 66, d: 95.5, type: 'buildings', name: 'Quattro Canti est' },
+  // Band QC-2: z ∈ [-538.75, -443.0], cz = -490.875, d = 95.75
+  { x: -67, z: -490.875, w: 66, d: 95.75, type: 'buildings', name: 'Via Prefettura / Via Etnea Ovest' },
+  { x: -19.75, z: -490.875, w: 28.5, d: 95.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Ovest' },
+  { x: 19.75, z: -490.875, w: 28.5, d: 95.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Est' },
+  { x: 67, z: -490.875, w: 66, d: 95.75, type: 'buildings', name: 'Via Minoriti / Via Etnea Est' },
+  // Band QC-3: z ∈ [-566.0, -545.25], cz = -555.625, d = 20.75 (McDonald's / ex Cinema Olympia + approach to Stesicoro)
+  { x: -67, z: -555.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea ovest (approccio Stesicoro)' },
+  { x: -19.75, z: -555.625, w: 28.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord ovest' },
+  { x: 19.75, z: -555.625, w: 28.5, d: 20.75, type: 'plaza', style: 'bare', name: "McDonald's · Piazza Stesicoro (ex Cinema Olympia)" },
+  { x: 67, z: -555.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea est (approccio Stesicoro)' },
   // Piazza Stesicoro (z = -640.0, d = 46.0 -> [-663.0, -617.0]) — Catania Vecchia amphitheatre, Bellini monument, Metro FCE, Fera 'o Luni & Corso Sicilia
   { x: -23.75, z: STESICORO_Z, w: 36.5, d: 46, type: 'plaza', style: 'bare', name: 'Anfiteatro romano' },
   { x: -52, z: STESICORO_Z - 1, w: 20, d: 20, type: 'historic-buildings', style: 'bare', name: "Chiesa di San Biagio (Sant'Agata alla Fornace)" },
@@ -1830,6 +1830,7 @@ export function buildCity(isSoftwareGl = false): City {
 
   // —— Dedicated Modular Piazza Dante & Monastero dei Benedettini ——
   const benedettiniGroup = buildBenedettiniModule(colliders, circles, isSoftwareGl);
+  mergeStaticMeshes(benedettiniGroup);
   group.add(benedettiniGroup);
 
   // —— Dedicated Modular 4 High-Detail Catania Monument Plazas (Ursino, Teatro Massimo, Porta Garibaldi, Stazione & Ciminiere) ——

@@ -166,19 +166,20 @@ export function altAzToWorldDir(altitudeRad: number, azimuthRad: number): Vec3Li
   };
 }
 
+const CATANIA_TIME_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: CATANIA_COORDS.timeZone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
 /** Extract exact Catania local date/time (Europe/Rome, automatic CET/CEST handling) */
 export function getCataniaLocalTime(date: Date = new Date()): CataniaLocalTime {
-  const fmt = new Intl.DateTimeFormat('en-GB', {
-    timeZone: CATANIA_COORDS.timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
-  const parts = fmt.formatToParts(date);
+  const parts = CATANIA_TIME_FMT.formatToParts(date);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
   const year = get('year');
   const month = get('month');

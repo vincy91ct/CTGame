@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CONFIG } from '../config';
 import { clamp, damp, lerp } from '../utils';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
+import { getColliderGrid } from '../world/colliderGrid';
 
 export interface PlayerCollisionInfo {
   colliders: OrientedAABB[];
@@ -1530,15 +1531,15 @@ export class Player {
     this.x = clamp(this.x, info.bounds.xMin, info.bounds.xMax);
     this.z = clamp(this.z, info.bounds.zMin, info.bounds.zMax);
 
-    // collide with buildings (exact OBB narrow-phase for rotated corridors + AABB broad-phase)
+    // collide with buildings (exact OBB narrow-phase via spatial hash grid)
     const r = CONFIG.player.radius;
-    for (const b of info.colliders) {
+    getColliderGrid(info.colliders).forEachInAABB(this.x - r, this.x + r, this.z - r, this.z + r, (b) => {
       const hit = resolveCircleAgainstCollider(this.x, this.z, r, b);
       if (hit) {
         this.x += hit.pushX;
         this.z += hit.pushZ;
       }
-    }
+    });
     // collide with circles (trees, planters, cars)
     for (const c of info.circles) {
       const dx = this.x - c.x, dz = this.z - c.z;

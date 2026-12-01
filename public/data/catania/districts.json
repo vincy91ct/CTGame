@@ -30,10 +30,10 @@
     {
       "name": "Castello Ursino · San Cristoforo",
       "place": "quarter",
-      "lat": 37.49888,
-      "lon": 15.0846,
-      "x": -215.6,
-      "z": 362,
+      "lat": 37.49897,
+      "lon": 15.08439,
+      "x": -234.2,
+      "z": 352.1,
       "r": 520
     },
     {
@@ -57,37 +57,37 @@
     {
       "name": "Fortino · Palestro",
       "place": "quarter",
-      "lat": 37.50096,
-      "lon": 15.0751,
-      "x": -1055.6,
-      "z": 131.2,
+      "lat": 37.49966,
+      "lon": 15.07392,
+      "x": -1159.9,
+      "z": 275.5,
       "r": 480
     },
     {
       "name": "Antico Corso · Benedettini",
       "place": "quarter",
-      "lat": 37.50378,
-      "lon": 15.08011,
-      "x": -612.6,
-      "z": -181.8,
+      "lat": 37.50427,
+      "lon": 15.07939,
+      "x": -676.3,
+      "z": -236.2,
       "r": 460
     },
     {
       "name": "Borgo · Piazza Cavour",
       "place": "quarter",
-      "lat": 37.51949,
-      "lon": 15.08256,
-      "x": -396,
-      "z": -1925.4,
+      "lat": 37.51741,
+      "lon": 15.08352,
+      "x": -311.1,
+      "z": -1694.6,
       "r": 520
     },
     {
       "name": "Cibali · Stadio Massimino",
       "place": "quarter",
-      "lat": 37.51592,
-      "lon": 15.07168,
-      "x": -1358,
-      "z": -1529.2,
+      "lat": 37.51528,
+      "lon": 15.07213,
+      "x": -1318.2,
+      "z": -1458.1,
       "r": 620
     },
     {
@@ -102,19 +102,19 @@
     {
       "name": "Corso Italia · Piazza Verga",
       "place": "quarter",
-      "lat": 37.51428,
-      "lon": 15.0959,
-      "x": 783.5,
-      "z": -1347.2,
+      "lat": 37.51417,
+      "lon": 15.09287,
+      "x": 515.6,
+      "z": -1335,
       "r": 460
     },
     {
       "name": "Piazza Europa · Borghetto Europa",
       "place": "quarter",
-      "lat": 37.51519,
-      "lon": 15.10722,
-      "x": 1784.3,
-      "z": -1448.2,
+      "lat": 37.51695,
+      "lon": 15.10618,
+      "x": 1692.4,
+      "z": -1643.5,
       "r": 480
     },
     {
@@ -192,10 +192,10 @@
     {
       "name": "Stazione Centrale · Le Ciminiere",
       "place": "quarter",
-      "lat": 37.5086,
+      "lat": 37.5079,
       "lon": 15.1012,
       "x": 1252.1,
-      "z": -716.8,
+      "z": -639.1,
       "r": 420
     }
   ]

@@ -146,11 +146,11 @@ float vnoise(vec2 p) {
 
 float fbm(vec2 p) {
   float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 3; i++) {
+  float a = 0.55;
+  for (int i = 0; i < 2; i++) {
     v += a * vnoise(p);
     p = p * 2.07 + vec2(17.1, 31.7);
-    a *= 0.5;
+    a *= 0.45;
   }
   return v;
 }
@@ -243,9 +243,11 @@ void main() {
     color += uMoonColor * (glintMoon + specMoon + broadMoon) * uMoonIntensity;
   }
 
-  // Dual-octave animated seafoam noise (primary surging lace + finer aerated filigree)
+  // Dual-octave animated seafoam noise (primary surging lace + finer aerated filigree near camera)
   float foamOct1 = fbm(vWorldPos.xz * 0.34 - uWaveDir * (uTime * 0.68));
-  float foamOct2 = fbm(vWorldPos.xz * 0.88 + vec2(uWaveDir.y, -uWaveDir.x) * (uTime * 0.44) - uWaveDir * (uTime * 0.32));
+  float foamOct2 = detailFade > 0.05
+    ? fbm(vWorldPos.xz * 0.88 + vec2(uWaveDir.y, -uWaveDir.x) * (uTime * 0.44) - uWaveDir * (uTime * 0.32))
+    : foamOct1;
   float dualFoam = mix(foamOct1, foamOct1 * 0.62 + foamOct2 * 0.38, detailFade);
 
   // Dynamic whitecaps on steep crests (visible when sea is mosso / molto mosso / agitato)
@@ -365,11 +367,13 @@ export class IonianSea {
         Math.max(8, Math.round(segZ * segMul)),
       );
       geo.rotateX(-Math.PI / 2);
+      geo.computeBoundingSphere();
+      if (geo.boundingSphere) geo.boundingSphere.radius += 6;
       const mesh = new THREE.Mesh(geo, this.material);
       mesh.name = 'ionian-sea';
       mesh.userData.excludeFromGtao = true;
       mesh.position.set((x0 + x1) * 0.5, SEA_MEAN_Y, (z0 + z1) * 0.5);
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = true;
       parent.add(mesh);
       return mesh;
     };

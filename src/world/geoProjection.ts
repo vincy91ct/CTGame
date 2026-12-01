@@ -103,37 +103,37 @@ export const PURE_NORTH_1TO1_CALIBRATION: SimilarityCalibration = {
 
 /**
  * Exact CCW yaw (radians, Three.js rotation.y) aligning a local -Z axis onto Catania's
- * real Google Maps Via Etnea corridor (Piazza del Duomo -> Piazza Cavour / Il Borgo, ~13.30° W of North).
+ * real OpenStreetMap / Google Maps Via Etnea corridor (Piazza del Duomo -> Piazza Cavour / Il Borgo, ~10.4° W of North).
  */
 export const VIA_ETNEA_YAW_RAD = Math.atan2(
-  (DUOMO_ORIGIN_GEO.lon - 15.08190) * METERS_PER_DEG_LON,
-  (37.51945 - DUOMO_ORIGIN_GEO.lat) * METERS_PER_DEG_LAT,
+  (DUOMO_ORIGIN_GEO.lon - 15.08352) * METERS_PER_DEG_LON,
+  (37.51741 - DUOMO_ORIGIN_GEO.lat) * METERS_PER_DEG_LAT,
 );
 
 export const VIA_ETNEA_YAW_DEG = (VIA_ETNEA_YAW_RAD * 180) / Math.PI;
 
-/** Verified Google Maps WGS84 coordinates for key Catania squares & landmarks. */
+/** Verified OpenStreetMap / Google Maps WGS84 coordinates for key Catania squares & landmarks. */
 export const CATANIA_GEO_ANCHORS = {
   duomo: { lat: 37.502142, lon: 15.087039 },
-  universita: { lat: 37.50350, lon: 15.08680 },
-  quattroCanti: { lat: 37.50580, lon: 15.08580 },
-  stesicoro: { lat: 37.50745, lon: 15.08546 },
-  villaBellini: { lat: 37.51080, lon: 15.08360 },
-  roma: { lat: 37.51370, lon: 15.08355 },
-  borgo: { lat: 37.51945, lon: 15.08190 },
-  tondoGioeni: { lat: 37.52620, lon: 15.08030 },
-  trento: { lat: 37.51355, lon: 15.09130 },
-  verga: { lat: 37.51420, lon: 15.09585 },
-  europa: { lat: 37.51520, lon: 15.10720 },
+  universita: { lat: 37.503651, lon: 15.087162 },
+  quattroCanti: { lat: 37.505230, lon: 15.086596 },
+  stesicoro: { lat: 37.507425, lon: 15.085898 },
+  villaBellini: { lat: 37.511011, lon: 15.083502 },
+  roma: { lat: 37.513250, lon: 15.082890 },
+  borgo: { lat: 37.517410, lon: 15.083522 },
+  tondoGioeni: { lat: 37.526543, lon: 15.081560 },
+  trento: { lat: 37.514055, lon: 15.089599 },
+  verga: { lat: 37.514169, lon: 15.092868 },
+  europa: { lat: 37.516953, lon: 15.106179 },
   castelloUrsino: { lat: 37.498925, lon: 15.084468 },
-  benedettini: { lat: 37.50370, lon: 15.07995 },
+  benedettini: { lat: 37.504270, lon: 15.079390 },
   portaGaribaldi: { lat: 37.49968, lon: 15.07392 },
-  teatroMassimo: { lat: 37.50425, lon: 15.09335 },
-  stazioneCentrale: { lat: 37.50690, lon: 15.10035 },
-  leCiminiere: { lat: 37.51030, lon: 15.10210 },
+  teatroMassimo: { lat: 37.504160, lon: 15.089830 },
+  stazioneCentrale: { lat: 37.506713, lon: 15.099929 },
+  leCiminiere: { lat: 37.509094, lon: 15.102486 },
   portoCatania: { lat: 37.49650, lon: 15.09550 },
   ognina: { lat: 37.52680, lon: 15.11540 },
-  stadioMassimino: { lat: 37.51590, lon: 15.07170 },
+  stadioMassimino: { lat: 37.515280, lon: 15.072134 },
 } as const;
 
 export function projectWithCalibration(

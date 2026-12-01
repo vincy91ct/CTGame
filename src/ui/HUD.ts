@@ -8,6 +8,7 @@ import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
 import { CORSO_ANGLE_RAD, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { LUNGOMARE_METRICS, lungomareLocalToWorld } from '../world/lungomare/lungomareLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+import { getPolylineBounds, type StreetPolyline } from '../world/streetPolylines';
 
 export interface MinimapStreetNS {
   x: number;
@@ -674,10 +675,16 @@ export class HUD {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      const minVisX = state.x - visRadiusM;
+      const maxVisX = state.x + visRadiusM;
+      const minVisZ = state.z - visRadiusM;
+      const maxVisZ = state.z + visRadiusM;
       for (let i = 0; i < data.streetPolylines.length; i++) {
         const poly = data.streetPolylines[i];
         const pts = poly.points;
         if (pts.length < 2) continue;
+        const b = getPolylineBounds(poly as StreetPolyline);
+        if (b.maxX < minVisX || b.minX > maxVisX || b.maxZ < minVisZ || b.minZ > maxVisZ) continue;
         ctx.strokeStyle = poly.major ? '#c9a85c' : '#656e7d';
         ctx.lineWidth = poly.width;
         ctx.beginPath();

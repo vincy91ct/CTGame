@@ -51,11 +51,19 @@ import { routeAllowedForVehicle } from '../src/traffic/TrafficDirector.ts';
 import { BLOCKS, getGroundHeight, getLocationName } from '../src/world/City.ts';
 
 describe('Catania 1:1 Pure Geographic North Layout, Curved Streets, Duomo & Traffic Zoning', () => {
-  it('maintains true 1:1 Google Maps distances along Via Etnea from Duomo to Il Borgo (~1974 m) and Circonvallazione (~2770 m)', () => {
+  it('maintains true 1:1 OpenStreetMap distances along Via Etnea from Duomo to Il Borgo (~1686 m) and Circonvallazione (~2714 m)', () => {
+    const duomoToUniv = Math.abs(CATANIA_Z.piazzaUniversita - CATANIA_Z.duomoCenter);
+    assert.ok(duomoToUniv >= 125 && duomoToUniv <= 145, `Duomo -> Università (${duomoToUniv}) must be ~134 m (OSM 1:1)`);
+    const duomoToQC = Math.abs(CATANIA_Z.quattroCanti - CATANIA_Z.duomoCenter);
+    assert.ok(duomoToQC >= 295 && duomoToQC <= 320, `Duomo -> Quattro Canti (${duomoToQC}) must be ~307 m (OSM 1:1)`);
+    const duomoToStesicoro = Math.abs(CATANIA_Z.piazzaStesicoro - CATANIA_Z.duomoCenter);
+    assert.ok(duomoToStesicoro >= 545 && duomoToStesicoro <= 575, `Duomo -> Stesicoro (${duomoToStesicoro}) must be ~558 m (OSM 1:1)`);
+    const duomoToRoma = Math.abs(CATANIA_Z.piazzaRomaCenter - CATANIA_Z.duomoCenter);
+    assert.ok(duomoToRoma >= 1230 && duomoToRoma <= 1275, `Duomo -> Piazza Roma (${duomoToRoma}) must be ~1251 m (OSM 1:1)`);
     const duomoToBorgo = Math.abs(CATANIA_Z.piazzaCavourBorgo - CATANIA_Z.duomoCenter);
-    assert.ok(duomoToBorgo >= 1900 && duomoToBorgo <= 2060, `Duomo -> Borgo distance (${duomoToBorgo}) must be ~1974 m (true 1:1)`);
+    assert.ok(duomoToBorgo >= 1660 && duomoToBorgo <= 1715, `Duomo -> Borgo distance (${duomoToBorgo}) must be ~1686 m (OSM 1:1)`);
     const duomoToCirc = Math.abs(CATANIA_Z.circonvallazione - CATANIA_Z.duomoCenter);
-    assert.ok(duomoToCirc >= 2650 && duomoToCirc <= 2900, `Duomo -> Circonvallazione distance (${duomoToCirc}) must be ~2770 m (true 1:1)`);
+    assert.ok(duomoToCirc >= 2650 && duomoToCirc <= 2780, `Duomo -> Circonvallazione distance (${duomoToCirc}) must be ~2714 m (OSM 1:1)`);
 
     // Strictly monotonic north progression along Via Etnea (-z is north)
     const anchors = [

@@ -13,6 +13,7 @@ import {
   makeRoofTexture,
 } from './Textures';
 import { LANDMARK_ZONES } from './cataniaMasks';
+import { markCollidersDirty } from './colliderGrid';
 import { pointInOBB } from './orientedFrame';
 import {
   getBasolatoLavicoMaterial,
@@ -118,11 +119,11 @@ const OSM_ROAD_Y = 0.04;
 const OSM_PARK_Y = 0.10;
 const OSM_BUILDING_BASE_Y = 0.0;
 
-const LOD0_RADIUS = 2; // Chebyshev <= 2 (~640-800 m detailed textured blocks at 1:1)
-const LOD1_RADIUS = 5; // Chebyshev 3..5 (~960-1600 m horizon blocks at 1:1)
-const UNLOAD_RADIUS = 6; // Chebyshev > 6 -> unload & dispose geometries
+const LOD0_RADIUS = 1; // Chebyshev <= 1 (~320-480 m detailed textured blocks at 1:1; 9 chunks instead of 25)
+const LOD1_RADIUS = 4; // Chebyshev 2..4 (~640-1280 m horizon blocks at 1:1)
+const UNLOAD_RADIUS = 5; // Chebyshev > 5 -> unload & dispose geometries
 const MAX_CONCURRENT_FETCHES = 4;
-const MAX_BUILDS_PER_FRAME = 2;
+const MAX_BUILDS_PER_FRAME = 1;
 
 // Catania authentic Sicilian Baroque / 19th-century architectural color palettes per style bucket
 const STYLE_HEX: readonly [string, string][] = [
@@ -420,6 +421,8 @@ export class OsmCataniaStreamer {
   private activeOsmColliderCount = 0;
   private lod0Count = 0;
   private lod1Count = 0;
+  private lastFocusChunkKey = '';
+  private chunksDirty = true;
 
   private onManifestReady?: (manifest: OsmManifest) => void;
 
@@ -583,8 +586,10 @@ export class OsmCataniaStreamer {
     return [
       ...this.wallMaterials,
       this.roofMaterial,
+      this.corniceMaterial,
       this.lod1Material,
       this.roadMaterial,
+      this.historicRoadMaterial,
       this.cycleMaterial,
       this.parkMaterial,
     ];
@@ -613,52 +618,62 @@ export class OsmCataniaStreamer {
     const cs = this.manifest.chunkSize;
     const fcx = Math.floor(focusX / cs);
     const fcz = Math.floor(focusZ / cs);
+    const focusKey = `${fcx}_${fcz}`;
 
-    const fetchCandidates: { chunk: ManagedChunk; dist: number }[] = [];
+    if (focusKey !== this.lastFocusChunkKey || this.chunksDirty) {
+      this.lastFocusChunkKey = focusKey;
+      this.chunksDirty = false;
 
-    for (const ch of this.chunks.values()) {
-      const dist = Math.max(Math.abs(ch.entry.cx - fcx), Math.abs(ch.entry.cz - fcz));
-      let desired: ChunkLodState = 'none';
-      if (dist <= LOD0_RADIUS) desired = 'lod0';
-      else if (dist <= LOD1_RADIUS) desired = 'lod1';
+      const fetchCandidates: { chunk: ManagedChunk; dist: number }[] = [];
 
-      ch.desiredLod = desired;
+      for (const ch of this.chunks.values()) {
+        const dist = Math.max(Math.abs(ch.entry.cx - fcx), Math.abs(ch.entry.cz - fcz));
+        let desired: ChunkLodState = 'none';
+        if (dist <= LOD0_RADIUS) desired = 'lod0';
+        else if (dist <= LOD1_RADIUS) desired = 'lod1';
 
-      // Unload chunks strictly beyond UNLOAD_RADIUS
-      if (dist > UNLOAD_RADIUS && ch.lod !== 'none') {
-        this.unloadChunkMeshes(ch);
-        continue;
-      }
+        ch.desiredLod = desired;
 
-      if (desired === 'none') {
-        // Hysteresis zone (dist === UNLOAD_RADIUS): keep existing LOD until > UNLOAD_RADIUS
-        continue;
-      }
-
-      if (!ch.data) {
-        if (!ch.fetching && !ch.failed) {
-          fetchCandidates.push({ chunk: ch, dist });
+        // Unload chunks strictly beyond UNLOAD_RADIUS
+        if (dist > UNLOAD_RADIUS && ch.lod !== 'none') {
+          this.unloadChunkMeshes(ch);
+          continue;
         }
-        continue;
+
+        if (desired === 'none') {
+          // Hysteresis zone (dist === UNLOAD_RADIUS): keep existing LOD until > UNLOAD_RADIUS
+          continue;
+        }
+
+        if (!ch.data) {
+          if (!ch.fetching && !ch.failed) {
+            fetchCandidates.push({ chunk: ch, dist });
+          }
+          continue;
+        }
+
+        // Data ready: transition LOD if needed
+        if (ch.lod !== desired) {
+          if (!this.buildQueue.includes(ch)) {
+            this.buildQueue.push(ch);
+          }
+        }
       }
 
-      // Data ready: transition LOD if needed
-      if (ch.lod !== desired) {
-        if (!this.buildQueue.includes(ch)) {
-          this.buildQueue.push(ch);
+      // Prioritize closest chunks for HTTP fetching
+      if (fetchCandidates.length > 0 && this.activeFetches < MAX_CONCURRENT_FETCHES) {
+        fetchCandidates.sort((a, b) => a.dist - b.dist);
+        for (let i = 0; i < fetchCandidates.length && this.activeFetches < MAX_CONCURRENT_FETCHES; i++) {
+          this.startFetchChunk(fetchCandidates[i].chunk);
         }
+      }
+      if (fetchCandidates.length > 0) {
+        // More chunks still need fetching once active slots free up
+        this.chunksDirty = true;
       }
     }
 
-    // Prioritize closest chunks for HTTP fetching
-    if (fetchCandidates.length > 0 && this.activeFetches < MAX_CONCURRENT_FETCHES) {
-      fetchCandidates.sort((a, b) => a.dist - b.dist);
-      for (let i = 0; i < fetchCandidates.length && this.activeFetches < MAX_CONCURRENT_FETCHES; i++) {
-        this.startFetchChunk(fetchCandidates[i].chunk);
-      }
-    }
-
-    // Time-sliced mesh construction (max 2 chunks per frame)
+    // Time-sliced mesh construction (max 1 chunk per frame)
     if (this.buildQueue.length > 0) {
       // Prioritize LOD0 builds closest to focus
       this.buildQueue.sort((a, b) => {
@@ -691,6 +706,7 @@ export class OsmCataniaStreamer {
         ch.fetching = false;
         this.activeFetches = Math.max(0, this.activeFetches - 1);
         this.colliderDirty = true;
+        this.chunksDirty = true;
         if (ch.desiredLod !== 'none' && !this.buildQueue.includes(ch)) {
           this.buildQueue.push(ch);
         }
@@ -699,6 +715,7 @@ export class OsmCataniaStreamer {
         ch.fetching = false;
         ch.failed = true;
         this.activeFetches = Math.max(0, this.activeFetches - 1);
+        this.chunksDirty = true;
       });
   }
 
@@ -915,6 +932,7 @@ export class OsmCataniaStreamer {
       }
     }
     this.activeOsmColliderCount = added;
+    markCollidersDirty(targetColliders);
   }
 
   /** Ground elevation fallback for OSM Catania outside Hero Zones. */

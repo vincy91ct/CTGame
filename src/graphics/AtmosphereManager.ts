@@ -272,6 +272,7 @@ export class AtmosphereManager {
   private lastIblNightWeight = -1;
   private lastIblCloud = -1;
   private lastIblStorm = -1;
+  private lastIblUpdateTime = -999;
 
   readonly currentState: AtmosphereState;
   readonly seaLighting: AtmosphereSeaLighting;
@@ -768,14 +769,17 @@ export class AtmosphereManager {
     const cloudDelta = Math.abs(this.curCloudCover - this.lastIblCloud);
     const stormDelta = Math.abs(this.curStorm - this.lastIblStorm);
 
+    const cooledDown = (this.elapsed - this.lastIblUpdateTime) >= 2.5;
     const needsRefresh =
       this.forceIblRefresh ||
       this.envTarget === null ||
-      sunDelta > IBL_THRESHOLD ||
-      turbDelta > IBL_THRESHOLD ||
-      nightDelta > IBL_THRESHOLD ||
-      cloudDelta > 0.08 ||
-      stormDelta > 0.08;
+      (cooledDown && (
+        sunDelta > Math.max(IBL_THRESHOLD, 0.12) ||
+        turbDelta > Math.max(IBL_THRESHOLD, 0.18) ||
+        nightDelta > Math.max(IBL_THRESHOLD, 0.12) ||
+        cloudDelta > 0.18 ||
+        stormDelta > 0.18
+      ));
 
     if (needsRefresh) {
       const u = this.envDomeMat.uniforms;
@@ -801,6 +805,7 @@ export class AtmosphereManager {
       this.lastIblNightWeight = nightWeight;
       this.lastIblCloud = this.curCloudCover;
       this.lastIblStorm = this.curStorm;
+      this.lastIblUpdateTime = this.elapsed;
       this.forceIblRefresh = false;
     }
 

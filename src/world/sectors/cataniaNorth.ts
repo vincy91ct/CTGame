@@ -51,16 +51,16 @@ const NORTH_COLS: GridCol[] = [
 ];
 
 const NORTH_ROWS: GridRow[] = [
-  { cz: -1352.625, d: 34.75, label: 'Piazza Roma / Ingresso Nord Villa Bellini' }, // [-1370.0, -1335.25]
-  { cz: -1436.5, d: 121.0, label: "Via D'Annunzio / Via Caronda Sud" },            // [-1497.0, -1376.0]
-  { cz: -1557.5, d: 109.0, label: 'Via Alberto Mario / Via Etnea Nord' },          // [-1612.0, -1503.0]
-  { cz: -1675.0, d: 114.0, label: 'Via Imbriani / Via Monserrato' },               // [-1732.0, -1618.0]
-  { cz: -1800.0, d: 124.0, label: 'Via Canfora / Approccio Borgo' },               // [-1862.0, -1738.0]
-  { cz: -1934.5, d: 133.0, label: 'Piazza Cavour Sud (Il Borgo)' },                // [-2001.0, -1868.0]
-  { cz: -2075.375, d: 132.75, label: 'Il Borgo Nord / Passo Gravina' },            // [-2141.75, -2009.0]
-  { cz: -2235.0, d: 173.5, label: 'Via Cibele / Vulcania Ovest' },                 // [-2321.75, -2148.25]
-  { cz: -2420.0, d: 183.5, label: 'Via Santa Sofia / Via Etnea Alta' },            // [-2511.75, -2328.25]
-  { cz: -2639.875, d: 243.25, label: 'Circonvallazione / Tondo Gioeni' },          // [-2761.5, -2518.25]
+  { cz: -1282.625, d: 34.75, label: 'Piazza Roma / Ingresso Nord Villa Bellini' }, // [-1300.0, -1265.25]
+  { cz: -1345.5, d: 79.0, label: "Via D'Annunzio / Via Caronda Sud" },             // [-1385.0, -1306.0]
+  { cz: -1429.0, d: 76.0, label: 'Via Alberto Mario / Via Etnea Nord' },           // [-1467.0, -1391.0]
+  { cz: -1511.0, d: 76.0, label: 'Via Imbriani / Via Monserrato' },                // [-1549.0, -1473.0]
+  { cz: -1593.0, d: 76.0, label: 'Via Canfora / Approccio Borgo' },                // [-1631.0, -1555.0]
+  { cz: -1675.0, d: 76.0, label: 'Piazza Cavour Sud (Il Borgo)' },                 // [-1713.0, -1637.0]
+  { cz: -1768.875, d: 95.75, label: 'Il Borgo Nord / Passo Gravina' },             // [-1816.75, -1721.0]
+  { cz: -1972.5, d: 298.5, label: 'Via Cibele / Vulcania Ovest' },                 // [-2121.75, -1823.25]
+  { cz: -2280.0, d: 303.5, label: 'Via Santa Sofia / Via Etnea Alta' },            // [-2431.75, -2128.25]
+  { cz: -2588.875, d: 301.25, label: 'Circonvallazione / Tondo Gioeni' },          // [-2739.5, -2438.25]
 ];
 
 function buildNorthGridBlocks(): CityBlock[] {
@@ -110,9 +110,9 @@ export const CATANIA_NORTH_BLOCKS: CityBlock[] = buildNorthGridBlocks();
 const CATANIA_NORTH_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
   { name: 'Piazza Roma', x: -31.5, z: CATANIA_Z.piazzaRomaCenter },
   { name: 'Piazza Cavour (Il Borgo)', x: 0, z: CATANIA_Z.piazzaCavourBorgo },
-  { name: 'Via Caronda', x: -53.0, z: -1680.0 },
+  { name: 'Via Caronda', x: -53.0, z: -1500.0 },
   { name: 'Tondo Gioeni · Circonvallazione', x: 0, z: CATANIA_Z.circonvallazione },
-  { name: 'Parco Gioeni', x: -27.875, z: -2639.875 },
+  { name: 'Parco Gioeni', x: -27.875, z: -2588.875 },
 ];
 
 /** World-space (1:1 Pure North) landmarks for the northern Via Etnea corridor. */

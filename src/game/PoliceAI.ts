@@ -5,7 +5,8 @@ import type { City } from '../world/City';
 import { mulberry32, clamp, angleDiff, damp, lerp } from '../utils';
 import { CONFIG } from '../config';
 import type { NpcShotEvent } from '../people/GangMember';
-import { circleIntersectsCollider, type OrientedAABB } from '../world/orientedFrame';
+import type { OrientedAABB } from '../world/orientedFrame';
+import { circleIntersectsColliderList } from '../world/colliderGrid';
 
 export interface PoliceTarget {
   x: number;
@@ -421,11 +422,7 @@ export class PoliceOfficer {
   }
 
   private collidesWall(x: number, z: number, colliders: OrientedAABB[]): boolean {
-    const r = 0.5;
-    for (let i = 0; i < colliders.length; i++) {
-      if (circleIntersectsCollider(x, z, r, colliders[i])) return true;
-    }
-    return false;
+    return circleIntersectsColliderList(x, z, 0.5, colliders);
   }
 
   private applyPose(dt: number, moving: boolean) {
@@ -985,11 +982,7 @@ export class PoliceAI {
     z: number,
     colliders: OrientedAABB[],
   ): boolean {
-    const r = 0.65;
-    for (let i = 0; i < colliders.length; i++) {
-      if (circleIntersectsCollider(x, z, r, colliders[i])) return false;
-    }
-    return true;
+    return !circleIntersectsColliderList(x, z, 0.65, colliders);
   }
 
   /** Always dismount 2 armed officers (driver + passenger) from clear doors around the cruiser */

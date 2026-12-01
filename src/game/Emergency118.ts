@@ -4,7 +4,7 @@ import { ArcadeCar, type CollisionInfo } from '../vehicles/ArcadeCar';
 import type { City } from '../world/City';
 import { CONFIG } from '../config';
 import { angleDiff, clamp, damp, lerp, mulberry32 } from '../utils';
-import { circleIntersectsCollider } from '../world/orientedFrame';
+import { circleIntersectsColliderList } from '../world/colliderGrid';
 
 export interface EmergencyCasualty {
   x: number;
@@ -629,11 +629,7 @@ export class Emergency118 {
   }
 
   private collidesBuilding(x: number, z: number, r: number): boolean {
-    const cols = this.city.colliders;
-    for (let i = 0; i < cols.length; i++) {
-      if (circleIntersectsCollider(x, z, r, cols[i])) return true;
-    }
-    return false;
+    return circleIntersectsColliderList(x, z, r, this.city.colliders);
   }
 
   /** Smooth obstacle-avoiding emergency driving (allowed in pedestrian zones!) */

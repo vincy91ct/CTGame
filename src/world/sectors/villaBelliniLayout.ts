@@ -173,22 +173,22 @@ function makeVillaNorthParkRowBlocks(
 }
 
 export const VILLA_BELLINI_BLOCKS: CityBlock[] = [
-  // 3 exact 1:1 intermediate Via Etnea bands between Palazzo del Toscano (-682) and Via Pacini/Umberto (-992)
-  ...makeEtneaRowBlocks(-783.0, -688.0, 'Neve'),
-  ...makeEtneaRowBlocks(-887.0, -789.0, 'Gemmellaro'),
-  ...makeEtneaRowBlocks(-992.0, -893.0, 'Teocrito'),
+  // 3 exact 1:1 intermediate Via Etnea bands between Palazzo del Toscano (-635) and Via Pacini/Umberto (-897)
+  ...makeEtneaRowBlocks(-723.0, -641.0, 'Neve'),
+  ...makeEtneaRowBlocks(-809.0, -729.0, 'Gemmellaro'),
+  ...makeEtneaRowBlocks(-897.0, -815.0, 'Teocrito'),
 
-  // Fascia Monumentale Villa Bellini tra Via Pacini / Via Umberto I (-998) e z = -1082 (~1,008 m dal Duomo)
+  // Fascia Monumentale Villa Bellini tra Via Pacini / Via Umberto I (-903) e z = -987 (~914 m dal Duomo)
   { x: -89.5, z: CATANIA_Z.villaBelliniCenter, w: 21.0, d: 84, type: 'buildings', name: 'Via Salvatore Tomaselli Ovest' },
   { x: -39.25, z: CATANIA_Z.villaBelliniCenter, w: 67.5, d: 84, type: 'park', style: 'bare', name: 'Giardino Bellini (Villa Bellini)' },
   { x: eastEtneaX, z: CATANIA_Z.villaBelliniCenter, w: eastEtneaW, d: 84, type: 'historic-buildings', style: 'lots', name: 'Via Etnea / Villa Bellini Est' },
   { x: 69.125, z: CATANIA_Z.villaBelliniCenter, w: 61.75, d: 84, type: 'buildings', name: 'Quartiere Umberto Nord' },
 
-  // Estensione Nord Giardino Bellini (viali alberati e piazzale nord) + palazzi Via Etnea Est fino a Viale Regina Margherita (-1328.75)
-  ...makeVillaNorthParkRowBlocks(-1164.0, -1088.0, 'Viale dei Platani'),
-  ...makeVillaNorthParkRowBlocks(-1246.0, -1170.0, 'Piazzale delle Carrozze'),
-  // East blocks trimmed south of oblique Viale XX Settembre / Corso Italia origin (-1332)
-  ...makeVillaNorthParkRowBlocks(-1328.75, -1252.0, 'Ingresso Piazza Roma', 20.0),
+  // Estensione Nord Giardino Bellini (viali alberati e piazzale nord) + palazzi Via Etnea Est fino a Viale Regina Margherita (-1258.75)
+  ...makeVillaNorthParkRowBlocks(-1077.0, -993.0, 'Viale dei Platani'),
+  ...makeVillaNorthParkRowBlocks(-1167.0, -1083.0, 'Piazzale delle Carrozze'),
+  // East blocks trimmed south of oblique Viale XX Settembre / Corso Italia origin (-1262)
+  ...makeVillaNorthParkRowBlocks(-1258.75, -1173.0, 'Ingresso Piazza Roma', 20.0),
 ];
 
 const VILLA_BELLINI_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [

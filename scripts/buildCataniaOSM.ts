@@ -204,16 +204,16 @@ const CURATED_DISTRICTS = [
   { name: 'Centro Storico · Duomo', lat: 37.50214, lon: 15.08704, r: 420 },
   { name: 'Civita', lat: 37.5025, lon: 15.0938, r: 380 },
   { name: 'San Berillo', lat: 37.5078, lon: 15.0935, r: 380 },
-  { name: 'Castello Ursino · San Cristoforo', lat: 37.49888, lon: 15.0846, r: 520 },
+  { name: 'Castello Ursino · San Cristoforo', lat: 37.49897, lon: 15.08439, r: 520 },
   { name: 'Porto di Catania', lat: 37.4964, lon: 15.0956, r: 580 },
   { name: 'Playa di Catania', lat: 37.484, lon: 15.085, r: 780 },
-  { name: 'Fortino · Palestro', lat: 37.50096, lon: 15.0751, r: 480 },
-  { name: 'Antico Corso · Benedettini', lat: 37.50378, lon: 15.08011, r: 460 },
-  { name: 'Borgo · Piazza Cavour', lat: 37.51949, lon: 15.08256, r: 520 },
-  { name: 'Cibali · Stadio Massimino', lat: 37.51592, lon: 15.07168, r: 620 },
+  { name: 'Fortino · Palestro', lat: 37.49966, lon: 15.07392, r: 480 },
+  { name: 'Antico Corso · Benedettini', lat: 37.50427, lon: 15.07939, r: 460 },
+  { name: 'Borgo · Piazza Cavour', lat: 37.51741, lon: 15.08352, r: 520 },
+  { name: 'Cibali · Stadio Massimino', lat: 37.51528, lon: 15.07213, r: 620 },
   { name: 'Vulcania · Piazza Aldo Moro', lat: 37.5235, lon: 15.091, r: 540 },
-  { name: 'Corso Italia · Piazza Verga', lat: 37.51428, lon: 15.0959, r: 460 },
-  { name: 'Piazza Europa · Borghetto Europa', lat: 37.51519, lon: 15.10722, r: 480 },
+  { name: 'Corso Italia · Piazza Verga', lat: 37.51417, lon: 15.09287, r: 460 },
+  { name: 'Piazza Europa · Borghetto Europa', lat: 37.51695, lon: 15.10618, r: 480 },
   { name: 'Picanello', lat: 37.5218, lon: 15.1045, r: 620 },
   { name: 'Ognina · Porticciolo', lat: 37.52682, lon: 15.11542, r: 680 },
   { name: 'Scogliera · Lungomare Nord', lat: 37.5335, lon: 15.1205, r: 700 },
@@ -222,8 +222,242 @@ const CURATED_DISTRICTS = [
   { name: 'Nesima', lat: 37.5145, lon: 15.0595, r: 740 },
   { name: 'Monte Po', lat: 37.5015, lon: 15.0565, r: 720 },
   { name: 'Zia Lisa · Angeli Custodi', lat: 37.491, lon: 15.0755, r: 620 },
-  { name: 'Stazione Centrale · Le Ciminiere', lat: 37.5086, lon: 15.1012, r: 420 },
+  { name: 'Stazione Centrale · Le Ciminiere', lat: 37.5079, lon: 15.1012, r: 420 },
 ];
+
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+function polygonAreaAbs(pts: [number, number][]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, z1] = pts[i];
+    const [x2, z2] = pts[(i + 1) % pts.length];
+    a += x1 * z2 - x2 * z1;
+  }
+  return Math.abs(a) * 0.5;
+}
+
+function simplifyRing(pts: [number, number][], minEdgeSq = 2.25, maxVerts = 16): [number, number][] {
+  if (pts.length < 3) return [];
+  const out: [number, number][] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = out[out.length - 1];
+    const dx = pts[i][0] - prev[0];
+    const dz = pts[i][1] - prev[1];
+    if (dx * dx + dz * dz >= minEdgeSq) {
+      out.push(pts[i]);
+    }
+  }
+  if (out.length >= 2) {
+    const first = out[0];
+    const last = out[out.length - 1];
+    if ((first[0] - last[0]) ** 2 + (first[1] - last[1]) ** 2 < minEdgeSq) {
+      out.pop();
+    }
+  }
+  if (out.length > maxVerts) {
+    const step = out.length / maxVerts;
+    const decimated: [number, number][] = [];
+    for (let i = 0; i < maxVerts; i++) {
+      decimated.push(out[Math.floor(i * step)]);
+    }
+    return decimated;
+  }
+  return out;
+}
+
+function parseOsmBuildingHeight(tags: Record<string, string> | undefined, id: number): { h: number; est: number } {
+  if (tags?.height) {
+    const m = parseFloat(tags.height);
+    if (Number.isFinite(m) && m >= 3 && m <= 70) return { h: round1(m), est: 0 };
+  }
+  if (tags?.['building:levels']) {
+    const lv = parseFloat(tags['building:levels']);
+    if (Number.isFinite(lv) && lv >= 1 && lv <= 20) return { h: round1(lv * 3.3 + 1.2), est: 0 };
+  }
+  const bType = tags?.building ?? 'yes';
+  if (bType === 'church' || bType === 'cathedral') return { h: 19.0, est: 1 };
+  if (bType === 'industrial' || bType === 'warehouse' || bType === 'retail') return { h: 8.5, est: 1 };
+  if (bType === 'house' || bType === 'detached' || bType === 'garage') return { h: 7.5, est: 1 };
+  const u = (hashInt(id) % 1000) / 1000;
+  return { h: round1(11.0 + u * 8.5), est: 1 };
+}
+
+function classifyOsmStyle(tags: Record<string, string> | undefined, cx: number, cz: number): number {
+  const bType = tags?.building ?? 'yes';
+  if (bType === 'industrial' || bType === 'warehouse' || bType === 'commercial') return 3;
+  if (bType === 'public' || bType === 'civic' || bType === 'school' || bType === 'university' || bType === 'church') return 2;
+  if (Math.hypot(cx, cz) < 950) return 0; // Centro Storico Baroque
+  return 1;
+}
+
+async function fetchOverpassTile(
+  tileName: string,
+  south: number,
+  west: number,
+  north: number,
+  east: number,
+): Promise<{ elements?: Array<{ type: string; id: number; tags?: Record<string, string>; geometry?: Array<{ lat: number; lon: number }> }> } | null> {
+  const cachePath = path.join(CACHE_DIR, `${tileName}.json`);
+  try {
+    const cached = await fs.readFile(cachePath, 'utf8');
+    return JSON.parse(cached);
+  } catch {
+    // not cached yet
+  }
+
+  const query = `[out:json][timeout:35];
+(
+  way["building"](${south},${west},${north},${east});
+  way["leisure"~"^(park|garden|recreation_ground|pitch)$"](${south},${west},${north},${east});
+  way["landuse"~"^(grass|forest|meadow|village_green|recreation_ground)$"](${south},${west},${north},${east});
+);
+out tags geom;`;
+
+  for (let m = 0; m < OVERPASS_MIRRORS.length; m++) {
+    const url = OVERPASS_MIRRORS[m];
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 35000);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'CataniaGameBuilder/2.0' },
+        body: 'data=' + encodeURIComponent(query),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (!text.trim().startsWith('{')) continue;
+      const json = JSON.parse(text);
+      if (Array.isArray(json.elements)) {
+        await fs.writeFile(cachePath, text);
+        return json;
+      }
+    } catch {
+      // try next mirror
+    }
+  }
+  return null;
+}
+
+/**
+ * Fetches REAL OpenStreetMap building & park polygons for Catania's core urban area
+ * (Duomo, Civita, San Berillo, Antico Corso, Borgo, Corso Italia, Picanello, Cibali, Ognina)
+ * and projects them into exact 1:1 Pure Geographic North chunks.
+ */
+async function fetchLiveOsmCatania(
+  getChunk: (cx: number, cz: number) => {
+    cx: number;
+    cz: number;
+    buildings: OsmBuildingRec[];
+    roads: OsmRoadRec[];
+    parks: OsmParkRec[];
+  },
+): Promise<{
+  totalBuildings: number;
+  excludedBuildings: number;
+  estimatedHeights: number;
+  totalParks: number;
+  coveredChunks: Set<string>;
+}> {
+  const coreBbox = { south: 37.494, west: 15.068, north: 37.528, east: 15.118 };
+  const rows = 2;
+  const cols = 2;
+  const dLat = (coreBbox.north - coreBbox.south) / rows;
+  const dLon = (coreBbox.east - coreBbox.west) / cols;
+
+  const seenIds = new Set<number>();
+  const coveredChunks = new Set<string>();
+  let totalBuildings = 0;
+  let excludedBuildings = 0;
+  let estimatedHeights = 0;
+  let totalParks = 0;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = Number((coreBbox.south + r * dLat).toFixed(5));
+      const n = Number((coreBbox.south + (r + 1) * dLat).toFixed(5));
+      const w = Number((coreBbox.west + c * dLon).toFixed(5));
+      const e = Number((coreBbox.west + (c + 1) * dLon).toFixed(5));
+      const tileName = `catania_core_${r}_${c}`;
+      console.log(`Fetching OSM tile ${tileName} (${s},${w},${n},${e})...`);
+      const data = await fetchOverpassTile(tileName, s, w, n, e);
+      if (!data?.elements) {
+        console.warn(`  -> Tile ${tileName} unavailable, outer fallback will cover it.`);
+        continue;
+      }
+
+      for (const el of data.elements) {
+        if (el.type !== 'way' || !el.geometry || el.geometry.length < 3 || seenIds.has(el.id)) continue;
+        seenIds.add(el.id);
+
+        const rawPts: [number, number][] = [];
+        for (const pt of el.geometry) {
+          const wp = latLonToWorld(pt.lat, pt.lon);
+          rawPts.push([round1(wp.x), round1(wp.z)]);
+        }
+        const fp = simplifyRing(rawPts, 2.25, 16);
+        if (fp.length < 3) continue;
+
+        const area = polygonAreaAbs(fp);
+        if (area < 18) continue; // skip tiny sheds/kiosks
+
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const [x, z] of fp) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (z < minZ) minZ = z;
+          if (z > maxZ) maxZ = z;
+        }
+        const cx = (minX + maxX) * 0.5;
+        const cz = (minZ + maxZ) * 0.5;
+        const chunkX = Math.floor(cx / CHUNK_SIZE);
+        const chunkZ = Math.floor(cz / CHUNK_SIZE);
+        coveredChunks.add(`${chunkX}_${chunkZ}`);
+
+        const tags = el.tags;
+        if (tags?.building) {
+          if (isBoxExcluded1to1(minX, maxX, minZ, maxZ, 2.2)) {
+            excludedBuildings++;
+            continue;
+          }
+          const { h, est } = parseOsmBuildingHeight(tags, el.id);
+          if (est) estimatedHeights++;
+          const style = classifyOsmStyle(tags, cx, cz);
+          const palette = (hashInt(el.id) >>> 8) & 7;
+          getChunk(chunkX, chunkZ).buildings.push({
+            id: el.id,
+            fp,
+            h,
+            s: style,
+            p: palette,
+            ...(est ? { est: 1 } : {}),
+          });
+          totalBuildings++;
+        } else if (tags?.leisure || tags?.landuse) {
+          if (area < 60) continue;
+          if (isBoxInHeroZone(minX, maxX, minZ, maxZ, 1.5) || isBoxInLandmarkZone(minX, maxX, minZ, maxZ, 1.5)) {
+            continue;
+          }
+          if (isInIonianSea(cx, cz)) continue;
+          getChunk(chunkX, chunkZ).parks.push({
+            k: tags.leisure || tags.landuse || 'park',
+            fp,
+          });
+          totalParks++;
+        }
+      }
+      await new Promise((res) => setTimeout(res, 1200));
+    }
+  }
+
+  return { totalBuildings, excludedBuildings, estimatedHeights, totalParks, coveredChunks };
+}
 
 /**
  * Generates authentic, georeferenced 1:1 Sicilian urban blocks across all intermediate
@@ -242,6 +476,7 @@ function synthesizeGeoreferenced1to1Catania(
     roads: OsmRoadRec[];
     parks: OsmParkRec[];
   },
+  skipChunks?: Set<string>,
 ) {
   let totalBuildings = 0;
   let excludedBuildings = 0;
@@ -297,6 +532,9 @@ function synthesizeGeoreferenced1to1Catania(
 
         const u1 = ((seed >>> 10) % 1000) / 1000;
         const u2 = ((seed >>> 20) % 1000) / 1000;
+
+        const cellKey = `${Math.floor(gx / CHUNK_SIZE)}_${Math.floor(gz / CHUNK_SIZE)}`;
+        if (skipChunks && skipChunks.has(cellKey)) continue;
 
         // Deterministic micro-pocket park in ~7% of outer residential cells
         if (u0 < 0.065 && band.style === 1) {
@@ -428,8 +666,27 @@ async function main() {
     return ch;
   };
 
-  // Generate clean 1:1 georeferenced Catania urban fabric strictly outside Hero OBBs, Landmarks, Roads & Ionian Sea
-  const synth = synthesizeGeoreferenced1to1Catania(getChunk);
+  const useLive = process.argv.includes('--live');
+  let live = {
+    totalBuildings: 0,
+    excludedBuildings: 0,
+    estimatedHeights: 0,
+    totalParks: 0,
+    coveredChunks: new Set<string>(),
+  };
+  if (useLive) {
+    live = await fetchLiveOsmCatania(getChunk);
+    console.log(
+      `Live OSM core: ${live.totalBuildings} real buildings, ${live.totalParks} real parks across ${live.coveredChunks.size} chunks (${live.excludedBuildings} excluded by Hero/Landmark/Road/Sea)`,
+    );
+  }
+
+  // Fill outer peripheral chunks not covered by live OSM tiles
+  const synth = synthesizeGeoreferenced1to1Catania(getChunk, live.coveredChunks);
+  const totalBuildings = live.totalBuildings + synth.totalBuildings;
+  const excludedBuildings = live.excludedBuildings + synth.excludedBuildings;
+  const totalParks = live.totalParks + synth.totalParks;
+  const estimatedHeights = live.estimatedHeights + synth.totalBuildings;
 
   // Build districts list in 1:1 Pure North world coordinates
   const finalDistricts = CURATED_DISTRICTS.map((cd) => {
@@ -505,7 +762,9 @@ async function main() {
   const manifest = {
     version: 2,
     generatedAt: new Date().toISOString(),
-    attribution: 'Catania 1:1 Georeferenced Urban Fabric · Pure Geographic North',
+    attribution: useLive
+      ? '© OpenStreetMap contributors (ODbL) · Catania 1:1 Pure Geographic North'
+      : 'Catania 1:1 Georeferenced Urban Fabric · Pure Geographic North',
     bbox: BBOX,
     projection: {
       worldScale: Number(WORLD_SCALE.toFixed(6)),
@@ -521,12 +780,12 @@ async function main() {
     },
     stats: {
       chunks: chunkIndex.length,
-      buildings: synth.totalBuildings,
-      buildingsExcluded: synth.excludedBuildings,
+      buildings: totalBuildings,
+      buildingsExcluded: excludedBuildings,
       buildingsDegenerate: 0,
-      buildingsEstimatedHeight: synth.totalBuildings,
+      buildingsEstimatedHeight: estimatedHeights,
       roads: 0,
-      parks: synth.totalParks,
+      parks: totalParks,
       coastlineSegments: 0,
       piers: 0,
       districts: finalDistricts.length,
@@ -549,7 +808,7 @@ async function main() {
   const elapsedS = ((Date.now() - t0) / 1000).toFixed(2);
   console.log(`Done in ${elapsedS}s: ${chunkIndex.length} chunks (${manifest.stats.totalChunkKB} KB)`);
   console.log(
-    `Buildings: ${synth.totalBuildings} placed (${synth.excludedBuildings} excluded by Hero OBBs / Landmarks / Roads / Sea), Parks: ${synth.totalParks}`,
+    `Buildings: ${totalBuildings} placed (${live.totalBuildings} real OSM + ${synth.totalBuildings} peripheral; ${excludedBuildings} excluded), Parks: ${totalParks} (${live.totalParks} real OSM + ${synth.totalParks} peripheral)`,
   );
   console.log(
     `World bounds: x=[${manifest.worldBounds.minX}, ${manifest.worldBounds.maxX}], z=[${manifest.worldBounds.minZ}, ${manifest.worldBounds.maxZ}]`,

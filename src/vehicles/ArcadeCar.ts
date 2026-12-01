@@ -3,6 +3,7 @@ import { CONFIG, VEHICLE_PROFILES, type VehicleProfile } from '../config';
 import { clamp, damp } from '../utils';
 import { buildCar, type CarType, type BuiltCar } from '../world/CarFactory';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
+import { getColliderGrid } from '../world/colliderGrid';
 
 export interface CarInput {
   throttle: number;    // -1..1 (1 = forward)
@@ -92,6 +93,24 @@ export class ArcadeCar {
   private bodyColor = new THREE.Color();
   private cabinColor = new THREE.Color();
   private fireEmissive = new THREE.Color(0xff4a10);
+  private hasUniqueDamageMats = false;
+
+  /** Lazily clones shared paint/glass materials only when this car is damaged/burning/exploded */
+  private ensureUniqueDamageMats() {
+    if (this.hasUniqueDamageMats) return;
+    this.hasUniqueDamageMats = true;
+    const oldBody = this.mesh.bodyMat;
+    const oldCabin = this.mesh.cabinMat;
+    const newBody = oldBody.clone();
+    const newCabin = oldCabin === oldBody ? newBody : oldCabin.clone();
+    this.group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === oldBody) obj.material = newBody;
+      else if (obj.material === oldCabin) obj.material = newCabin;
+    });
+    this.mesh.bodyMat = newBody;
+    this.mesh.cabinMat = newCabin;
+  }
 
   constructor(type: CarType, x: number, z: number, heading: number) {
     this.type = type;
@@ -265,8 +284,10 @@ export class ArcadeCar {
     this.stopFootBlend = 1;
     this.health = 100;
     this.exploded = false;
-    this.mesh.bodyMat.color.copy(this.bodyColor);
-    this.mesh.cabinMat.color.copy(this.cabinColor);
+    if (this.hasUniqueDamageMats) {
+      this.mesh.bodyMat.color.copy(this.bodyColor);
+      this.mesh.cabinMat.color.copy(this.cabinColor);
+    }
     for (const m of this.mesh.taillightMats) m.emissiveIntensity = 1.3;
     if (this.mesh.lightBar) {
       this.mesh.lightBar.left.visible = true;
@@ -286,8 +307,10 @@ export class ArcadeCar {
     this.terrainPitch = 0;
     this.terrainRoll = 0;
     this.prevHeading = heading;
-    this.mesh.bodyMat.emissive.setHex(0x000000);
-    this.mesh.bodyMat.emissiveIntensity = 0;
+    if (this.hasUniqueDamageMats) {
+      this.mesh.bodyMat.emissive.setHex(0x000000);
+      this.mesh.bodyMat.emissiveIntensity = 0;
+    }
     if (this.mesh.chassisGroup) {
       this.mesh.chassisGroup.rotation.set(0, 0, 0);
       this.mesh.chassisGroup.position.y = 0;
@@ -391,17 +414,18 @@ export class ArcadeCar {
     this.x = clamp(this.x, B.xMin, B.xMax);
     this.z = clamp(this.z, B.zMin, B.zMax);
 
-    // ---- collisions (two circles) ----
+    // ---- collisions (two circles via O(1) spatial hash grid) ----
     this.impactImpulse = 0;
     const r = p.collisionRadius;
     const off = p.collisionOffset;
+    const colGrid = getColliderGrid(info.colliders);
     for (let dir = 1; dir >= -1; dir -= 2) {
       const cx = this.x + nfx * off * dir;
       const cz = this.z + nfz * off * dir;
       let pushX = 0, pushZ = 0;
-      for (const b of info.colliders) {
+      colGrid.forEachInAABB(cx - r, cx + r, cz - r, cz + r, (b) => {
         const hit = resolveCircleAgainstCollider(cx, cz, r, b);
-        if (!hit) continue;
+        if (!hit) return;
         pushX += hit.pushX;
         pushZ += hit.pushZ;
         const vn = this.vx * hit.nx + this.vz * hit.nz;
@@ -411,7 +435,7 @@ export class ArcadeCar {
           this.vz -= (1 + restitution) * vn * hit.nz;
           this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
         }
-      }
+      });
       this.x += pushX; this.z += pushZ;
     }
 
@@ -692,6 +716,7 @@ export class ArcadeCar {
   /** apply damage; ignites vehicle progressively below fire threshold, returns true on immediate explosion */
   addDamage(amount: number, allowImmediateExplode = true): boolean {
     if (this.exploded) return false;
+    this.ensureUniqueDamageMats();
     this.health = Math.max(0, this.health - amount);
     const t = 1 - this.health / 100;
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
@@ -729,6 +754,7 @@ export class ArcadeCar {
       return { ignited: false, exploded: false };
     }
 
+    this.ensureUniqueDamageMats();
     this.health = Math.max(1, this.health - totalDmg);
     const t = 1 - this.health / 100;
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
@@ -760,6 +786,7 @@ export class ArcadeCar {
     this.fireIntensity = 0.35 + progress * 0.95;
     this.health = Math.max(0, (1 - progress) * CONFIG.combat.carFireThreshold);
     const flicker = 0.7 + 0.3 * Math.sin(this.time * 24 + this.x);
+    this.ensureUniqueDamageMats();
     this.mesh.bodyMat.emissive.copy(this.fireEmissive);
     this.mesh.bodyMat.emissiveIntensity = (0.12 + progress * 0.52) * flicker;
     if (this.burnTimer <= 0) {
@@ -772,6 +799,7 @@ export class ArcadeCar {
   /** explode — turns the car into a burnt-out wreck */
   explode() {
     if (this.exploded) return;
+    this.ensureUniqueDamageMats();
     this.exploded = true;
     this.onFire = false;
     this.fireIntensity = 0;

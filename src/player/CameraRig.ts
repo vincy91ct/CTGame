@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { CONFIG, type VehicleType } from '../config';
 import { angleLerp, clamp, damp, lerp } from '../utils';
 import type { ArcadeCar } from '../vehicles/ArcadeCar';
-import { rayIntersectColliderXZ, type OrientedAABB } from '../world/orientedFrame';
+import type { OrientedAABB } from '../world/orientedFrame';
+import { getColliderGrid } from '../world/colliderGrid';
 
 export type CameraMode = 'top' | 'third' | 'first';
 
@@ -447,11 +448,8 @@ export class CameraRig {
     const len = dir.length();
     if (len < 1e-4) return this._pulled.copy(desired);
     dir.divideScalar(len);
-    let best = len;
-    for (let i = 0; i < this.colliders.length; i++) {
-      const tHit = rayIntersectColliderXZ(headX, headZ, dir.x, dir.z, this.colliders[i], 0, best);
-      if (tHit !== null && tHit < best) best = Math.max(tHit - 0.35, 0.85);
-    }
+    const tHit = getColliderGrid(this.colliders).raycastXZ(headX, headZ, dir.x, dir.z, len);
+    const best = tHit !== null ? Math.max(tHit - 0.35, 0.85) : len;
     return this._pulled.set(headX + dir.x * best, headY + dir.y * best, headZ + dir.z * best);
   }
 

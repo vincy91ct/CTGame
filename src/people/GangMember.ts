@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CONFIG } from '../config';
 import { pick, clamp, damp, lerp, angleDiff } from '../utils';
-import { circleIntersectsCollider, type OrientedAABB } from '../world/orientedFrame';
+import type { OrientedAABB } from '../world/orientedFrame';
+import { circleIntersectsColliderList } from '../world/colliderGrid';
 
 export type GangId = 0 | 1 | 2;
 
@@ -948,11 +949,7 @@ export class GangMember {
   }
 
   private collidesWall(x: number, z: number, colliders: OrientedAABB[]): boolean {
-    const r = 0.52;
-    for (let i = 0; i < colliders.length; i++) {
-      if (circleIntersectsCollider(x, z, r, colliders[i])) return true;
-    }
-    return false;
+    return circleIntersectsColliderList(x, z, 0.52, colliders);
   }
 
   private applyPose(dt: number) {

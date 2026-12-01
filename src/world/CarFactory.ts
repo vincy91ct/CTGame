@@ -655,30 +655,32 @@ function roundedBox(w: number, h: number, d: number, segs: number, radius: numbe
 function makeCarPaintMat(
   color: number,
   opts?: { roughness?: number; metalness?: number; clearcoat?: number; bumpMap?: THREE.Texture; bumpScale?: number }
-): THREE.MeshPhysicalMaterial {
-  const flake = getPaintFlakeMap();
-  return new THREE.MeshPhysicalMaterial({
-    color,
-    roughness: opts?.roughness ?? 0.28,
-    metalness: opts?.metalness ?? 0.34,
-    clearcoat: opts?.clearcoat ?? 0.85,
-    clearcoatRoughness: 0.14,
-    reflectivity: 0.9,
-    roughnessMap: flake,
-    bumpMap: opts?.bumpMap ?? flake,
-    bumpScale: opts?.bumpScale ?? 0.008,
+): THREE.MeshStandardMaterial {
+  const r = opts?.roughness ?? 0.24;
+  const m = opts?.metalness ?? 0.38;
+  const bs = opts?.bumpScale ?? 0.008;
+  const bumpId = opts?.bumpMap ? opts.bumpMap.uuid : 'flake';
+  return cachedMat(`car_paint|${color}|${r}|${m}|${bs}|${bumpId}`, () => {
+    const flake = getPaintFlakeMap();
+    return new THREE.MeshStandardMaterial({
+      color,
+      roughness: r,
+      metalness: m,
+      envMapIntensity: 1.25,
+      roughnessMap: flake,
+      bumpMap: opts?.bumpMap ?? flake,
+      bumpScale: bs,
+    });
   });
 }
 
-function makeGlassMat(hex: string, pillars = 0): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
+function makeGlassMat(hex: string, pillars = 0): THREE.MeshStandardMaterial {
+  return cachedMat(`car_glass|${hex}|${pillars}`, () => new THREE.MeshStandardMaterial({
     map: getGlassMap(hex, pillars),
     roughness: 0.08,
-    metalness: 0.15,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.35,
-  });
+    metalness: 0.24,
+    envMapIntensity: 1.45,
+  }));
 }
 
 function headlightMat(): THREE.MeshStandardMaterial {

@@ -30,6 +30,7 @@ import {
   resolveCircleAgainstCollider,
   type OrientedAABB,
 } from '../world/orientedFrame';
+import { getColliderGrid } from '../world/colliderGrid';
 import {
   buildFallbackCataniaWeather,
   fetchCataniaLiveWeather,
@@ -2027,8 +2028,10 @@ export class Game {
       const p = this.pedestrians[i];
       const dx = p.x - focusX, dz = p.z - focusZ;
       const d2 = dx * dx + dz * dz;
-      p.group.visible = d2 < 115 * 115 || p.isDead || p.isInjured;
-      p.update(dt, this.city.getGroundHeight(p.x, p.z, p.pos3.y), d2 < 90 * 90);
+      const near = d2 < 115 * 115;
+      p.group.visible = near || p.isDead || p.isInjured;
+      const gy = (p.isDead || !near) ? p.pos3.y : this.city.getGroundHeight(p.x, p.z, p.pos3.y);
+      p.update(dt, gy, d2 < 90 * 90);
     }
     const ax = focusX;
     const az = focusZ;
@@ -2036,8 +2039,10 @@ export class Game {
       const a = this.animals[i];
       const dx = a.x - focusX, dz = a.z - focusZ;
       const d2 = dx * dx + dz * dz;
-      a.group.visible = d2 < 105 * 105;
-      a.update(dt, ax, az, this.city.getGroundHeight(a.x, a.z), d2 < 85 * 85);
+      const near = d2 < 105 * 105;
+      a.group.visible = near;
+      const gy = near ? this.city.getGroundHeight(a.x, a.z) : a.group.position.y;
+      a.update(dt, ax, az, gy, d2 < 85 * 85);
     }
     this.resolveCharacterCollisions(focusX, focusZ);
     for (let i = 0; i < this.birds.length; i++) this.birds[i].update(dt, this._elapsed);
@@ -2440,8 +2445,11 @@ export class Game {
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
       const dx = g.x - px, dz = g.z - pz;
-      g.group.visible = dx * dx + dz * dz < 140 * 140 || !g.alive;
-      g.update(dt, this.city.getGroundHeight(g.x, g.z), this._gangCtx);
+      const d2 = dx * dx + dz * dz;
+      const near = d2 < 140 * 140;
+      g.group.visible = near || !g.alive;
+      const gy = (!g.alive || !near) ? g.pos3.y : this.city.getGroundHeight(g.x, g.z);
+      g.update(dt, gy, this._gangCtx);
     }
     this.maintainRandomGangSquads(dt, px, pz);
   }
@@ -2624,9 +2632,15 @@ export class Game {
 
   /** Collision damage: cars vs pedestrians/gangs/officers/animals/player (zero allocations) */
   private checkVehicleHits() {
+    const fx = this.held ? this.held.x : this.player.x;
+    const fz = this.held ? this.held.z : this.player.z;
+    const maxDistSq = 155 * 155;
     if (this.held) this.checkSingleVehicleHits(this.held);
     for (let i = 0; i < this.traffic.cars.length; i++) {
-      this.checkSingleVehicleHits(this.traffic.cars[i]);
+      const c = this.traffic.cars[i];
+      const dx = c.x - fx, dz = c.z - fz;
+      if (dx * dx + dz * dz > maxDistSq) continue;
+      this.checkSingleVehicleHits(c);
     }
     for (let i = 0; i < this.police.live.length; i++) {
       this.checkSingleVehicleHits(this.police.live[i]);
@@ -2751,14 +2765,14 @@ export class Game {
     let hit = cx !== x || cz !== z;
 
     const cols = this.city.colliders;
-    for (let i = 0; i < cols.length; i++) {
-      const res = resolveCircleAgainstCollider(cx, cz, r, cols[i]);
+    getColliderGrid(cols).forEachInAABB(cx - r, cx + r, cz - r, cz + r, (b) => {
+      const res = resolveCircleAgainstCollider(cx, cz, r, b);
       if (res) {
         hit = true;
         cx += res.pushX;
         cz += res.pushZ;
       }
-    }
+    });
 
     const circs = this.city.circles;
     for (let i = 0; i < circs.length; i++) {
@@ -2766,12 +2780,16 @@ export class Game {
       const min = r + c.r;
       const dx = cx - c.x, dz = cz - c.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 < min * min && d2 > 1e-8) {
+      if (d2 < min * min) {
         hit = true;
-        const d = Math.sqrt(d2);
-        const pen = min - d;
-        cx += (dx / d) * pen;
-        cz += (dz / d) * pen;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          const pen = min - d;
+          cx += (dx / d) * pen;
+          cz += (dz / d) * pen;
+        } else {
+          cx += min;
+        }
       }
     }
 

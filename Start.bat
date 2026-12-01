@@ -29,11 +29,11 @@ if not exist "node_modules\.bin\vite.cmd" (
 )
 
 echo [INFO] Avvio del server di gioco...
-echo [INFO] Apertura browser su http://localhost:5173
+echo [INFO] Apertura browser su http://localhost:3000
 echo.
 
 :: Avvia il browser dopo 2 secondi
-start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:5173"
+start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:3000"
 
 :: Avvia Vite
 call npm run dev

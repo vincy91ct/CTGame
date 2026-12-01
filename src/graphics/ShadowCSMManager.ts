@@ -123,9 +123,10 @@ export class ShadowCSMManager {
 
   private createCSM(): void {
     const isUltra = this.quality === 'ultra';
-    const cascades = isUltra ? 4 : 3;
-    const maxFar = isUltra ? 520 : 420;
-    const lightMargin = isUltra ? 140 : 120;
+    const cascades = isUltra ? 3 : 2;
+    const maxFar = isUltra ? 400 : 280;
+    const shadowMapSize = isUltra ? 2048 : 1536;
+    const lightMargin = isUltra ? 130 : 100;
     const shadowBias = isUltra ? -0.00035 : -0.0004;
 
     const csm = new CSM({
@@ -134,11 +135,11 @@ export class ShadowCSMManager {
       cascades,
       maxFar,
       mode: 'practical',
-      shadowMapSize: 2048,
+      shadowMapSize,
       lightMargin,
       shadowBias,
       lightNear: 1,
-      lightFar: 2000,
+      lightFar: 1600,
     });
 
     // CSM constructor initializes fade=false before updateFrustums(); enable and re-fit bounds.

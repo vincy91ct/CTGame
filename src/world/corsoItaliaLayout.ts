@@ -71,11 +71,11 @@ const EUROPA_COAST_PT = corsoPoint(EUROPA_S + 45.0, 0);
 export const CORSO_METRICS = {
   /** Start of boulevard right outside Via Etnea eastern curb */
   startS: 6.0,
-  /** Transition from Viale XX Settembre to Corso Italia at Piazza Trento (real Google Maps ~670 m) */
-  trentoS: 670.0,
-  /** Piazza Giovanni Verga along Corso Italia (real Google Maps ~1,075 m) */
-  vergaS: 1075.0,
-  /** Piazza Europa overlooking the Ionian Sea (real Google Maps ~2,084 m) */
+  /** Transition from Viale XX Settembre to Corso Italia at Piazza Trento (real OSM ~455 m from Piazza Roma) */
+  trentoS: 455.0,
+  /** Piazza Giovanni Verga along Corso Italia (real OSM ~745 m from Piazza Roma) */
+  vergaS: 745.0,
+  /** Piazza Europa overlooking the Ionian Sea (real OSM ~1,956 m from Piazza Roma) */
   europaS: EUROPA_S,
   /** End of Piazza Europa coastal terrace before Lungomare / Viale Ruggero di Lauria */
   endS: END_S,
