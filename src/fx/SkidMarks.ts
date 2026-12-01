@@ -31,7 +31,7 @@ export class SkidMarks {
     }
   }
 
-  add(x: number, z: number, heading: number, opacity = 0.55) {
+  add(x: number, z: number, heading: number, opacity = 0.55, y = 0.06) {
     const m = this.marks[this.cursor];
     this.cursor = (this.cursor + 1) % this.marks.length;
     if (!m) return;
@@ -39,7 +39,7 @@ export class SkidMarks {
     m.age = 0;
     m.life = CONFIG.fx.skidLifetime;
     m.mesh.visible = true;
-    m.mesh.position.set(x, 0.08, z);
+    m.mesh.position.set(x, y, z);
     m.mesh.rotation.y = heading + (Math.random() - 0.5) * 0.06;
     (m.mesh.material as THREE.MeshBasicMaterial).opacity = opacity;
   }

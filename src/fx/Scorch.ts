@@ -21,11 +21,11 @@ export class Scorch {
     }
   }
 
-  add(x: number, z: number, radius = 1) {
+  add(x: number, z: number, radius = 1, y = 0.05) {
     const item = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.items.length;
     item.mesh.visible = true;
-    item.mesh.position.set(x + (Math.random() - 0.5), 0.055, z + (Math.random() - 0.5));
+    item.mesh.position.set(x + (Math.random() - 0.5), y, z + (Math.random() - 0.5));
     item.mesh.scale.setScalar(radius * (2.1 + Math.random() * 0.5));
     item.mesh.rotation.y = Math.random() * Math.PI;
     (item.mesh.material as THREE.MeshBasicMaterial).opacity = 0.78;

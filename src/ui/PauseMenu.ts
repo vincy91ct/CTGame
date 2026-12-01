@@ -1,19 +1,72 @@
-/** Pause menu + settings — DOM-based, flat/vector style (GTA2-inspired) */
-import type { GameSettings } from '../game/Settings';
+/** Intuitive Pause Menu & Settings — two-column sidebar navigation + quick actions */
+import { presetToQuality, qualityToPreset, type GameSettings } from '../game/Settings';
+import type {
+  EffectiveCataniaEnvironment,
+  EnvSeaPreset,
+  EnvTimePreset,
+  EnvWeatherPreset,
+} from '../world/CataniaEnvironmentData';
 
-type Tab = 'game' | 'audio' | 'graphics' | 'system';
+type Tab = 'game' | 'env' | 'audio' | 'graphics' | 'system';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'game', label: 'Game' },
-  { id: 'audio', label: 'Audio' },
-  { id: 'graphics', label: 'Graphics' },
-  { id: 'system', label: 'System' },
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  {
+    id: 'game',
+    label: 'Gioco & Visuale',
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/></svg>',
+  },
+  {
+    id: 'env',
+    label: 'Clima & Ora',
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>',
+  },
+  {
+    id: 'audio',
+    label: 'Audio',
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+  },
+  {
+    id: 'graphics',
+    label: 'Grafica',
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>',
+  },
+  {
+    id: 'system',
+    label: 'Comandi & Aiuto',
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4m7-1h.01M18 11h.01"/></svg>',
+  },
 ];
+
+const CAMERA_LABELS: Record<GameSettings['cameraMode'], string> = {
+  top: "Dall'alto",
+  third: 'Terza persona',
+  first: 'Prima persona',
+};
+
+const QUALITY_LABELS: Record<GameSettings['quality'], string> = {
+  low: 'Performance',
+  medium: 'Alto',
+  high: 'Ultra',
+};
+
+const TOUCH_LABELS: Record<GameSettings['touchControls'], string> = {
+  auto: 'Auto',
+  on: 'Sempre',
+  off: 'Off',
+};
+
+export interface PauseRunStats {
+  cash: number;
+  wanted: number;
+  cameraMode: GameSettings['cameraMode'];
+}
 
 export interface PauseMenuCallbacks {
   onResume(): void;
   onRestart(): void;
   onResetSettings(): void;
+  onRefreshEnv?(): void;
+  onOpenDirector?(): void;
   /** fired on every settings mutation (live, unsaved) — Game saves + applies */
   onChange(s: GameSettings): void;
   beep?(): void;
@@ -22,53 +75,103 @@ export interface PauseMenuCallbacks {
 export class PauseMenu {
   private root: HTMLDivElement;
   private settings: GameSettings;
+  private runStats: PauseRunStats = { cash: 0, wanted: 0, cameraMode: 'top' };
+  private envSummary: EffectiveCataniaEnvironment | null = null;
   private tab: Tab = 'game';
   private callbacks: PauseMenuCallbacks;
   private panel: HTMLDivElement;
+  private statsCashEl: HTMLElement;
+  private statsWantedEl: HTMLElement;
+  private statsCameraEl: HTMLElement;
   private resetArmed = false;
 
   constructor(container: HTMLElement, settings: GameSettings, callbacks: PauseMenuCallbacks) {
     this.settings = settings;
+    this.runStats.cameraMode = settings.cameraMode;
     this.callbacks = callbacks;
 
     this.root = document.createElement('div');
     this.root.id = 'pauseMenu';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
-    this.root.setAttribute('aria-label', 'Pause menu — settings');
+    this.root.setAttribute('aria-label', 'Menu di pausa e impostazioni');
     this.root.innerHTML = `
       <div class="pause-scrim" data-action="resume"></div>
       <div class="pause-card" role="document">
-        <header class="pause-head">
+        <aside class="pause-rail">
           <div class="pause-brand">
-            <span class="pause-logo">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.4"/><rect x="14" y="4" width="4" height="16" rx="1.4"/></svg>
+            <span class="pause-logo" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.4"/><rect x="14" y="4" width="4" height="16" rx="1.4"/></svg>
             </span>
             <div class="pause-titles">
-              <div class="pause-title">PAUSED</div>
-              <div class="pause-subtitle">Catania Arcade Night · settings</div>
+              <div class="pause-title">PAUSA</div>
+              <div class="pause-subtitle">Catania 3D · Menu</div>
             </div>
           </div>
-          <div class="pause-esc"><span class="key">ESC</span> RESUME</div>
-        </header>
-        <nav class="pause-tabs" role="tablist" aria-label="Settings sections"></nav>
-        <div class="pause-panel" role="tabpanel"></div>
-        <footer class="pause-foot">
-          <button type="button" class="pause-btn primary" data-action="resume">Resume</button>
-          <button type="button" class="pause-btn danger" data-action="restart">Restart Run</button>
-          <span class="pause-foot-note">Settings save automatically</span>
-        </footer>
+
+          <div class="pause-quick-actions" aria-label="Azioni rapide">
+            <button type="button" class="pause-btn primary full" data-action="resume">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span>Riprendi</span>
+              <span class="pause-btn-sub">ESC</span>
+            </button>
+            <button type="button" class="pause-btn map-cta full" data-action="open-director">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+              <span>Mappa &amp; Regia</span>
+              <span class="pause-btn-sub">M</span>
+            </button>
+          </div>
+
+          <div class="pause-nav-label">Impostazioni</div>
+          <nav class="pause-tabs" role="tablist" aria-label="Sezioni impostazioni"></nav>
+
+          <div class="pause-rail-foot">
+            <button type="button" class="pause-btn danger full" data-action="restart">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              <span>Ricomincia partita</span>
+            </button>
+            <span class="pause-foot-note">Impostazioni salvate in automatico</span>
+          </div>
+        </aside>
+
+        <section class="pause-main">
+          <header class="pause-main-head">
+            <div class="pause-stats" aria-label="Riepilogo partita">
+              <div class="pause-stat">
+                <span class="pause-stat-label">Denaro</span>
+                <span class="pause-stat-val gold" data-stat="cash">€0</span>
+              </div>
+              <div class="pause-stat">
+                <span class="pause-stat-label">Ricercato</span>
+                <span class="pause-stat-val" data-stat="wanted">0 / 6</span>
+              </div>
+              <div class="pause-stat">
+                <span class="pause-stat-label">Visuale</span>
+                <span class="pause-stat-val" data-stat="camera">Dall'alto</span>
+              </div>
+            </div>
+            <button type="button" class="pause-close-btn" data-action="resume" aria-label="Chiudi menu di pausa">
+              <span class="key">ESC</span>
+              <span>Chiudi</span>
+            </button>
+          </header>
+          <div class="pause-panel" role="tabpanel"></div>
+        </section>
       </div>
     `;
     container.appendChild(this.root);
 
     this.panel = this.root.querySelector('.pause-panel')!;
+    this.statsCashEl = this.root.querySelector('[data-stat="cash"]')!;
+    this.statsWantedEl = this.root.querySelector('[data-stat="wanted"]')!;
+    this.statsCameraEl = this.root.querySelector('[data-stat="camera"]')!;
+
     const tabsEl = this.root.querySelector('.pause-tabs')!;
     for (const t of TABS) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'pause-tab';
-      b.textContent = t.label;
+      b.innerHTML = `${t.icon}<span>${t.label}</span>`;
       b.setAttribute('role', 'tab');
       b.dataset.tab = t.id;
       tabsEl.appendChild(b);
@@ -78,7 +181,8 @@ export class PauseMenu {
     this.root.addEventListener('keydown', (e) => this.onKeydown(e));
     this.root.addEventListener('input', (e) => this.onInput(e));
     this.root.addEventListener('change', (e) => this.onChangeEvent(e));
-    // small focus trap so keyboard users stay inside the card
+
+    // Focus trap inside pause dialog
     this.root.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
       const card = this.root.querySelector('.pause-card')!;
@@ -88,19 +192,41 @@ export class PauseMenu {
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+      if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     });
 
     this.renderTabs();
+    this.renderStats();
     this.renderPanel();
   }
 
   /** replace the settings object (e.g. after a reset) and re-render */
   setSettings(s: GameSettings) {
     this.settings = s;
+    this.runStats.cameraMode = s.cameraMode;
     this.resetArmed = false;
+    this.renderStats();
     this.renderPanel();
+  }
+
+  /** update live run summary shown in the pause strip */
+  setRunStats(stats: PauseRunStats) {
+    this.runStats = stats;
+    this.renderStats();
+  }
+
+  /** update real-time Catania environment telemetry displayed in the Clima & Ora tab */
+  setEnvironmentSummary(env: EffectiveCataniaEnvironment) {
+    this.envSummary = env;
+    if (this.visible && this.tab === 'env') {
+      this.paintEnvSummary();
+    }
   }
 
   /** sync just the fullscreen switch (e.g. after F11 or the native toggle) */
@@ -112,6 +238,7 @@ export class PauseMenu {
 
   show() {
     this.root.classList.add('show');
+    this.renderStats();
     this.renderPanel();
     const primary = this.root.querySelector<HTMLButtonElement>('.pause-btn.primary');
     primary?.focus();
@@ -122,41 +249,91 @@ export class PauseMenu {
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
-  get visible() { return this.root.classList.contains('show'); }
+  get visible() {
+    return this.root.classList.contains('show');
+  }
 
   // ————— internals —————
 
+  private renderStats() {
+    this.statsCashEl.textContent = '€' + (this.runStats.cash ?? 0).toLocaleString('it-IT');
+    this.statsWantedEl.textContent = `${this.runStats.wanted} / 6 stelle`;
+    this.statsWantedEl.classList.toggle('alert', this.runStats.wanted > 0);
+    this.statsCameraEl.textContent = CAMERA_LABELS[this.settings.cameraMode];
+  }
+
   private onClick(e: MouseEvent) {
-    // segmented groups (quality, camera mode) — resolve before the target guard
     const segBtn = (e.target as HTMLElement).closest('[data-seg]') as HTMLElement | null;
     if (segBtn) {
       const group = segBtn.closest('[data-seg-group]') as HTMLElement | null;
-      const key = group?.dataset.segGroup as 'quality' | 'cameraMode' | undefined;
+      const key = group?.dataset.segGroup as
+        | 'quality'
+        | 'cameraMode'
+        | 'touchControls'
+        | 'envTimePreset'
+        | 'envWeatherPreset'
+        | 'envSeaPreset'
+        | undefined;
       if (!key) return;
       this.callbacks.beep?.();
-      if (key === 'quality') this.settings.quality = segBtn.dataset.seg as GameSettings['quality'];
-      else if (key === 'cameraMode') this.settings.cameraMode = segBtn.dataset.seg as GameSettings['cameraMode'];
+      const val = segBtn.dataset.seg!;
+      if (key === 'quality') {
+        const q =
+          val === 'performance' || val === 'alto' || val === 'ultra'
+            ? presetToQuality(val)
+            : (val as GameSettings['quality']);
+        this.settings.quality = q;
+        this.settings.graphicsPreset = qualityToPreset(q);
+      }
+      else if (key === 'touchControls') this.settings.touchControls = val as GameSettings['touchControls'];
+      else if (key === 'cameraMode') {
+        this.settings.cameraMode = val as GameSettings['cameraMode'];
+        this.runStats.cameraMode = this.settings.cameraMode;
+        this.renderStats();
+      } else if (key === 'envTimePreset') {
+        this.settings.envTimePreset = val as EnvTimePreset;
+        if (val !== 'live') this.settings.envSyncLive = false;
+      } else if (key === 'envWeatherPreset') {
+        this.settings.envWeatherPreset = val as EnvWeatherPreset;
+        if (val !== 'live') this.settings.envSyncLive = false;
+      } else if (key === 'envSeaPreset') {
+        this.settings.envSeaPreset = val as EnvSeaPreset;
+        if (val !== 'live') this.settings.envSyncLive = false;
+      }
+      if (key === 'envTimePreset' || key === 'envWeatherPreset' || key === 'envSeaPreset') {
+        const liveBtn = this.panel.querySelector('[data-bind="envSyncLive"]') as HTMLButtonElement | null;
+        if (liveBtn) this.paintSwitch(liveBtn, this.settings.envSyncLive);
+      }
       if (group) this.paintSegments(group);
       this.callbacks.onChange({ ...this.settings });
       return;
     }
+
     const target = (e.target as HTMLElement).closest('[data-action],[data-tab],[data-bind]') as HTMLElement | null;
     if (!target) return;
     this.callbacks.beep?.();
 
     if (target.dataset.action === 'resume') return this.callbacks.onResume();
     if (target.dataset.action === 'restart') return this.callbacks.onRestart();
+    if (target.dataset.action === 'open-director') {
+      this.callbacks.onOpenDirector?.();
+      return;
+    }
+    if (target.dataset.action === 'refresh-env') {
+      this.callbacks.onRefreshEnv?.();
+      return;
+    }
     if (target.dataset.action === 'reset-settings') {
       if (this.resetArmed) {
         this.resetArmed = false;
         this.callbacks.onResetSettings();
       } else {
         this.resetArmed = true;
-        target.textContent = 'Click again to confirm';
+        target.textContent = 'Clicca ancora per confermare';
         setTimeout(() => {
           this.resetArmed = false;
           const b = this.root.querySelector('[data-action="reset-settings"]');
-          if (b) b.textContent = 'Reset settings to defaults';
+          if (b) b.textContent = 'Ripristina predefinite';
         }, 2600);
       }
       return;
@@ -168,12 +345,29 @@ export class PauseMenu {
       return;
     }
     if (target.dataset.bind) {
-      // toggle switch
-      const key = target.dataset.bind as 'fullscreen' | 'shadows' | 'ambientOcclusion' | 'screenShake' | 'hudHints' | 'damageFlash';
+      const key = target.dataset.bind as
+        | 'fullscreen'
+        | 'shadows'
+        | 'ambientOcclusion'
+        | 'bloom'
+        | 'antiAliasing'
+        | 'reflections'
+        | 'screenShake'
+        | 'hudHints'
+        | 'damageFlash'
+        | 'gamepadVibration'
+        | 'envSyncLive';
       this.settings[key] = !this.settings[key];
+      if (key === 'envSyncLive' && this.settings.envSyncLive) {
+        this.settings.envTimePreset = 'live';
+        this.settings.envWeatherPreset = 'live';
+        this.settings.envSeaPreset = 'live';
+        this.callbacks.onChange({ ...this.settings });
+        this.renderPanel();
+        return;
+      }
       this.paintSwitch(target as HTMLButtonElement, this.settings[key]);
       this.callbacks.onChange({ ...this.settings });
-      return;
     }
   }
 
@@ -189,14 +383,13 @@ export class PauseMenu {
   }
 
   private onChangeEvent(e: Event) {
-    // range inputs committed by keyboard also fire change — re-sync labels (no-op for already-synced input events)
     const el = e.target as HTMLElement;
     if (el instanceof HTMLInputElement && el.type === 'range' && el.dataset.bind) this.paintRangeValue(el);
   }
 
   private onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' || e.key === 'Enter') return; // let the Game loop handle Escape
-    if (/^[1-4]$/.test(e.key)) {
+    if (e.key === 'Escape' || e.key === 'Enter') return;
+    if (/^[1-5]$/.test(e.key)) {
       const idx = parseInt(e.key, 10) - 1;
       const t = TABS[idx];
       if (t) {
@@ -231,20 +424,26 @@ export class PauseMenu {
 
   private toggleHtml(bind: string, label: string, hint?: string) {
     const on = this.settings[bind as keyof GameSettings] as boolean;
-    return this.itemRow(label, `
-      <button type="button" class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-bind="${bind}" aria-label="${label}">
+    return this.itemRow(
+      label,
+      `<button type="button" class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-bind="${bind}" aria-label="${label}">
         <span class="switch-knob"></span>
-      </button>`, hint);
+      </button>`,
+      hint,
+    );
   }
 
   private sliderHtml(bind: string, label: string, min: number, max: number, step: number, hint?: string) {
     const v = this.settings[bind as keyof GameSettings] as number;
     const pct = ((v - min) / (max - min)) * 100;
-    return this.itemRow(label, `
-      <div class="slider-wrap">
+    return this.itemRow(
+      label,
+      `<div class="slider-wrap">
         <input type="range" min="${min}" max="${max}" step="${step}" value="${v}" data-bind="${bind}" style="--pct:${pct}%" aria-label="${label}" />
         <span class="slider-value" data-value-for="${bind}">${this.formatRange(bind, v)}</span>
-      </div>`, hint);
+      </div>`,
+      hint,
+    );
   }
 
   private formatRange(bind: string, v: number) {
@@ -258,63 +457,163 @@ export class PauseMenu {
 
     if (this.tab === 'game') {
       html = `
-        <p class="pause-note">How the world feels while you play. Changes apply instantly and are saved.</p>
+        <div class="pause-section-title">Gioco &amp; Visuale</div>
+        <p class="pause-note">Personalizza la telecamera, la sensibilità e i feedback. Per spostarti rapidamente in città usa <strong>Mappa &amp; Regia</strong> nella colonna a sinistra.</p>
+
+        <div class="pause-group-label">Visuale &amp; Controllo</div>
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Camera<span class="pause-row-hint">GTA2 top-down or shooter framing (on foot — glide in and out) · key C</span></div>
-            <div class="seg-group" data-seg-group="cameraMode" role="radiogroup" aria-label="Camera mode">
-              ${([['top', 'Top-down'], ['third', 'Third-person'], ['first', 'First-person']] as const).map(([v, label]) => `<button type="button" class="seg-btn ${s.cameraMode === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.cameraMode === v}">${label}</button>`).join('')}
+            <div class="pause-row-label">Modalità visuale<span class="pause-row-hint">A piedi e alla guida · scorciatoia tasto C</span></div>
+            <div class="seg-group" data-seg-group="cameraMode" role="radiogroup" aria-label="Modalità visuale">
+              ${([['top', "Dall'alto"], ['third', '3ª Persona'], ['first', '1ª Persona']] as const)
+                .map(([v, label]) => `<button type="button" class="seg-btn ${s.cameraMode === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.cameraMode === v}">${label}</button>`)
+                .join('')}
             </div>
           </div>
         </div>
-        ${this.sliderHtml('mouseSensitivity', 'Mouse sensitivity', 0.4, 2.0, 0.05, 'how strongly the camera leans toward your crosshair (top-down)')}
-        ${this.toggleHtml('screenShake', 'Screen shake', 'camera impulses when you drive, hit things or take damage')}
-        ${this.toggleHtml('hudHints', 'HUD hints', 'bottom-left hint bar showing controls')}
-        ${this.toggleHtml('damageFlash', 'Damage flash', 'red vignette when you take a hit')}
+        ${this.sliderHtml('mouseSensitivity', 'Sensibilità visuale', 0.4, 2.0, 0.05, 'Velocità di rotazione con mouse, touch o stick destro')}
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Controlli touch<span class="pause-row-hint">Joystick e pedali su smartphone e tablet</span></div>
+            <div class="seg-group" data-seg-group="touchControls" role="radiogroup" aria-label="Controlli touch">
+              ${(['auto', 'on', 'off'] as const)
+                .map((m) => `<button type="button" class="seg-btn ${s.touchControls === m ? 'active' : ''}" data-seg="${m}" role="radio" aria-checked="${s.touchControls === m}">${TOUCH_LABELS[m]}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="pause-group-label">Feedback &amp; Interfaccia</div>
+        ${this.toggleHtml('hudHints', 'Suggerimenti a schermo', 'Mostra la barra comandi in basso a sinistra')}
+        ${this.toggleHtml('screenShake', 'Vibrazione telecamera', 'Scosse durante urti, spari ed esplosioni')}
+        ${this.toggleHtml('damageFlash', 'Lampo danni', 'Alone rosso ai bordi quando subisci danni')}
+        ${this.toggleHtml('gamepadVibration', 'Vibrazione controller', 'Feedback aptico per gamepad collegati')}
+      `;
+    } else if (this.tab === 'env') {
+      const timeOpts: Array<[EnvTimePreset, string]> = [
+        ['live', 'Reale'],
+        ['dawn', 'Alba'],
+        ['day', 'Giorno'],
+        ['sunset', 'Tramonto'],
+        ['night', 'Notte'],
+      ];
+      const weatherOpts: Array<[EnvWeatherPreset, string]> = [
+        ['live', 'Reale'],
+        ['clear', 'Sereno'],
+        ['overcast', 'Nuvoloso'],
+        ['fog', 'Foschia'],
+        ['rain', 'Pioggia'],
+        ['storm', 'Temporale'],
+      ];
+      const seaOpts: Array<[EnvSeaPreset, string]> = [
+        ['live', 'Reale'],
+        ['calm', 'Calmo'],
+        ['slight', 'Poco mosso'],
+        ['moderate', 'Mosso'],
+        ['very_rough', 'Agitato'],
+      ];
+      const effTime = s.envSyncLive ? 'live' : s.envTimePreset;
+      const effWeather = s.envSyncLive ? 'live' : s.envWeatherPreset;
+      const effSea = s.envSyncLive ? 'live' : s.envSeaPreset;
+      html = `
+        <div class="pause-section-title">Clima, Ora &amp; Mar Ionio</div>
+        <p class="pause-note">Sincronizzato dal vivo con Catania (37.51°N, 15.08°E) oppure personalizzabile a piacere.</p>
+        <div class="pause-env-grid" aria-label="Condizioni Catania">
+          <div class="pause-env-cell"><span class="pause-env-k">Ora Catania</span><span class="pause-env-v gold" data-env="time">--:--</span></div>
+          <div class="pause-env-cell"><span class="pause-env-k">Meteo · Vento</span><span class="pause-env-v" data-env="weather">--</span></div>
+          <div class="pause-env-cell"><span class="pause-env-k">Fase Lunare</span><span class="pause-env-v" data-env="moon">--</span></div>
+          <div class="pause-env-cell"><span class="pause-env-k">Mar Ionio</span><span class="pause-env-v sea" data-env="sea">--</span></div>
+        </div>
+        ${this.toggleHtml('envSyncLive', 'Sincronizza con Catania reale', 'Aggiorna automaticamente ora, meteo e onde dal vivo')}
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Aggiornamento meteo<span class="pause-row-hint">Ricarica subito i dati reali per la costa ionica</span></div>
+            <button type="button" class="pause-btn ghost" data-action="refresh-env">Aggiorna ora</button>
+          </div>
+        </div>
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Ora del giorno<span class="pause-row-hint">Luce solare e illuminazione stradale</span></div>
+            <div class="seg-group wrap" data-seg-group="envTimePreset" role="radiogroup" aria-label="Ora del giorno">
+              ${timeOpts.map(([v, label]) => `<button type="button" class="seg-btn ${effTime === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${effTime === v}">${label}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Condizioni meteo<span class="pause-row-hint">Cielo, pioggia e temporali</span></div>
+            <div class="seg-group wrap" data-seg-group="envWeatherPreset" role="radiogroup" aria-label="Condizioni meteo">
+              ${weatherOpts.map(([v, label]) => `<button type="button" class="seg-btn ${effWeather === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${effWeather === v}">${label}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Stato del mare<span class="pause-row-hint">Onde sul Lungomare, Li Cuti e Porto</span></div>
+            <div class="seg-group wrap" data-seg-group="envSeaPreset" role="radiogroup" aria-label="Stato del mare">
+              ${seaOpts.map(([v, label]) => `<button type="button" class="seg-btn ${effSea === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${effSea === v}">${label}</button>`).join('')}
+            </div>
+          </div>
+        </div>
       `;
     } else if (this.tab === 'audio') {
       html = `
-        <p class="pause-note">Sound is synthesized live — no audio files. The police siren counts as SFX.</p>
-        ${this.sliderHtml('masterVolume', 'Master volume', 0, 1, 0.01, 'overall output level')}
-        ${this.sliderHtml('sfxVolume', 'SFX volume', 0, 1, 0.01, 'gunfire, impacts, siren, UI cues')}
+        <div class="pause-section-title">Audio</div>
+        <p class="pause-note">Regola i livelli audio in tempo reale. Le sirene e i suoni ambientali seguono il volume effetti.</p>
+        ${this.sliderHtml('masterVolume', 'Volume generale', 0, 1, 0.01, 'Livello sonoro complessivo')}
+        ${this.sliderHtml('sfxVolume', 'Volume effetti', 0, 1, 0.01, 'Motori, sirene, spari e clic interfaccia')}
       `;
     } else if (this.tab === 'graphics') {
       html = `
-        <p class="pause-note">Graphics quality is picked for your machine. Everything applies live.</p>
+        <div class="pause-section-title">Grafica &amp; Schermo</div>
+        <p class="pause-note">Tutte le opzioni grafiche vengono applicate subito senza riavviare la partita.</p>
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Quality<span class="pause-row-hint">resolution, shadows and post-processing</span></div>
-            <div class="seg-group" data-seg-group="quality" role="radiogroup" aria-label="Quality">
-              ${(['low', 'medium', 'high'] as const).map(q => `<button type="button" class="seg-btn ${s.quality === q ? 'active' : ''}" data-seg="${q}" role="radio" aria-checked="${s.quality === q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
+            <div class="pause-row-label">Qualità grafica<span class="pause-row-hint">Risoluzione di rendering e dettaglio ombre</span></div>
+            <div class="seg-group" data-seg-group="quality" role="radiogroup" aria-label="Qualità grafica">
+              ${(['low', 'medium', 'high'] as const)
+                .map((q) => `<button type="button" class="seg-btn ${s.quality === q ? 'active' : ''}" data-seg="${q}" role="radio" aria-checked="${s.quality === q}">${QUALITY_LABELS[q]}</button>`)
+                .join('')}
             </div>
           </div>
         </div>
-        ${this.toggleHtml('shadows', 'Shadows', 'directional sun shadows — the diorama feel')}
-        ${this.toggleHtml('ambientOcclusion', 'Ambient occlusion', 'GTAO pass for soft contact shading')}
-        ${this.toggleHtml('fullscreen', 'Fullscreen', 'borderless window — toggled with F11 as well')}
+        ${this.toggleHtml('shadows', 'Ombre dinamiche', 'Ombre proiettate da edifici, veicoli e monumenti')}
+        ${this.toggleHtml('ambientOcclusion', 'Occlusione ambientale', 'Ombreggiatura morbida di contatto sui marciapiedi')}
+        ${this.toggleHtml('bloom', 'Bloom luminoso', 'Bagliore selettivo su lampioni, fari, sirene e fiamme')}
+        ${this.toggleHtml('antiAliasing', 'Anti-aliasing (SMAA)', 'Attenua i bordi seghettati di edifici e veicoli')}
+        ${this.toggleHtml('reflections', 'Riflessi & IBL cielo', 'Illuminazione ambientale dinamica e riflessi su asfalto bagnato')}
+        ${this.toggleHtml('fullscreen', 'Schermo intero', 'Attiva modalità a tutto schermo (anche tasto F11)')}
       `;
     } else {
       html = `
-        <p class="pause-note">System — maintenance and the control cheat sheet.</p>
+        <div class="pause-section-title">Comandi &amp; Ripristino</div>
+        <p class="pause-note">Supporto completo per Tastiera/Mouse, Gamepad e Touch.</p>
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Reset settings<span class="pause-row-hint">restore the factory defaults</span></div>
+            <div class="pause-row-label">Ripristina impostazioni<span class="pause-row-hint">Riporta tutte le preferenze ai valori predefiniti</span></div>
             <div class="slider-wrap reset">
-              <button type="button" class="pause-btn ghost" data-action="reset-settings">Reset settings to defaults</button>
+              <button type="button" class="pause-btn ghost" data-action="reset-settings">Ripristina predefinite</button>
             </div>
           </div>
         </div>
+        <div class="pause-cheat-title">Tastiera e Mouse</div>
         <dl class="pause-cheat">
-          <div><dt>Move</dt><dd>W A S D / arrows</dd></div>
-          <div><dt>Aim</dt><dd>Mouse · click to shoot</dd></div>
-          <div><dt>Sprint</dt><dd>Shift</dd></div>
-          <div><dt>Enter / exit car</dt><dd>E / Enter</dd></div>
-          <div><dt>Handbrake</dt><dd>Space</dd></div>
-          <div><dt>Reload</dt><dd>R</dd></div>
-          <div><dt>Pause</dt><dd>Esc or P</dd></div>
-          <div><dt>Camera</dt><dd>C</dd></div>
+          <div><dt>Muovi / Guida</dt><dd>W A S D / Frecce</dd></div>
+          <div><dt>Spara / Mira</dt><dd>Clic SX / DX</dd></div>
+          <div><dt>Corri / Freno a mano</dt><dd>Shift / Spazio</dd></div>
+          <div><dt>Sali / Scendi veicolo</dt><dd>E</dd></div>
+          <div><dt>Visuale / Mappa &amp; Regia</dt><dd>C / M</dd></div>
+          <div><dt>Ricarica / Pausa</dt><dd>R / Esc</dd></div>
         </dl>
-        <p class="pause-credits">Catania Arcade Night · v0.1.0 — Vite · TypeScript · Three.js</p>
+        <div class="pause-cheat-title">Gamepad / Controller</div>
+        <dl class="pause-cheat">
+          <div><dt>Muovi / Sterza</dt><dd>Stick SX / D-Pad</dd></div>
+          <div><dt>Ruota visuale</dt><dd>Stick DX</dd></div>
+          <div><dt>Spara / Gas</dt><dd>RT / R2</dd></div>
+          <div><dt>Mira / Freno-Retro</dt><dd>LT / L2</dd></div>
+          <div><dt>Sali / Scendi veicolo</dt><dd>Y (△)</dd></div>
+          <div><dt>Visuale / Pausa</dt><dd>Select-R3 / Start</dd></div>
+        </dl>
       `;
     }
 
@@ -323,6 +622,23 @@ export class PauseMenu {
       const bind = el.dataset.valueFor!;
       el.textContent = this.formatRange(bind, this.settings[bind as keyof GameSettings] as number);
     });
+    if (this.tab === 'env') {
+      this.paintEnvSummary();
+    }
+  }
+
+  private paintEnvSummary() {
+    if (!this.envSummary) return;
+    const a = this.envSummary.astronomy;
+    const w = this.envSummary.weather;
+    const set = (k: string, txt: string) => {
+      const el = this.panel.querySelector<HTMLElement>(`[data-env="${k}"]`);
+      if (el) el.textContent = txt;
+    };
+    set('time', `${a.local.timeStr} · ${a.phaseLabelIt} (${a.local.dateStr})`);
+    set('weather', `${Math.round(w.temperatureC)}°C · ${w.weatherLabelIt} · ${Math.round(w.windSpeedKmh)} km/h`);
+    set('moon', `${a.moon.nameIt} (${Math.round(a.moon.illumination * 100)}%)`);
+    set('sea', `${w.seaLabelIt} · onde ${w.waveHeightM.toFixed(1)} m (${w.wavePeriodS.toFixed(1)}s)`);
   }
 
   private paintSwitch(el: HTMLButtonElement, on: boolean) {
@@ -331,9 +647,19 @@ export class PauseMenu {
   }
 
   private paintSegments(container: HTMLElement) {
-    const key = container.dataset.segGroup as 'quality' | 'cameraMode';
+    const key = container.dataset.segGroup as
+      | 'quality'
+      | 'cameraMode'
+      | 'touchControls'
+      | 'envTimePreset'
+      | 'envWeatherPreset'
+      | 'envSeaPreset';
+    const current =
+      this.settings.envSyncLive && (key === 'envTimePreset' || key === 'envWeatherPreset' || key === 'envSeaPreset')
+        ? 'live'
+        : String(this.settings[key]);
     container.querySelectorAll<HTMLButtonElement>('[data-seg]').forEach((b) => {
-      const active = b.dataset.seg === String(this.settings[key]);
+      const active = b.dataset.seg === current;
       b.classList.toggle('active', active);
       b.setAttribute('aria-checked', String(active));
     });

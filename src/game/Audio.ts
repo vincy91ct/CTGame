@@ -221,6 +221,102 @@ export class Sfx {
     setTimeout(() => { try { osc.stop(); lfo.stop(); } catch { /* already stopped */ } }, 600);
   }
 
+  /** procedural distant thunderstorm rumble (zero external audio files) */
+  thunder(strength = 0.8) {
+    if (!this.ctx || !this.sfxBus) return;
+    const ctx = this.ctx;
+    const t = this.now() + 0.25 + Math.random() * 0.55;
+    const dur = 2.6 + Math.random() * 1.4;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < data.length; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.04 * white) / 1.04;
+      const env = Math.pow(1 - i / data.length, 1.35) * (0.7 + 0.3 * Math.sin(i / (ctx.sampleRate * 0.14)));
+      data[i] = last * 3.6 * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(210, t);
+    lp.frequency.exponentialRampToValueAtTime(75, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32 * Math.min(1.2, strength), t + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxBus);
+    src.start(t);
+  }
+
+  private ambience: {
+    rainGain: GainNode;
+    seaGain: GainNode;
+    seaFilter: BiquadFilterNode;
+  } | null = null;
+
+  /** subtle procedural rain patter & Ionian breaking surf ambience (starts only after user gesture) */
+  setWeatherAmbience(rainIntensity: number, seaRoughness: number, coastProximity: number) {
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+    const wantRain = rainIntensity > 0.05;
+    const wantSea = coastProximity > 0.05 && seaRoughness > 0.05;
+    if (!this.ambience && !wantRain && !wantSea) return;
+
+    const ctx = this.ctx;
+    if (!this.ambience) {
+      const len = ctx.sampleRate * 3;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.029;
+        b1 = 0.985 * b1 + w * 0.032;
+        b2 = 0.950 * b2 + w * 0.048;
+        data[i] = (b0 + b1 + b2 + w * 0.14) * 0.42;
+      }
+
+      const rainSrc = ctx.createBufferSource();
+      rainSrc.buffer = buf;
+      rainSrc.loop = true;
+      const rainBp = ctx.createBiquadFilter();
+      rainBp.type = 'bandpass';
+      rainBp.frequency.value = 1850;
+      rainBp.Q.value = 0.55;
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = 0.0001;
+      rainSrc.connect(rainBp);
+      rainBp.connect(rainGain);
+      rainGain.connect(this.sfxBus);
+      rainSrc.start();
+
+      const seaSrc = ctx.createBufferSource();
+      seaSrc.buffer = buf;
+      seaSrc.loop = true;
+      const seaFilter = ctx.createBiquadFilter();
+      seaFilter.type = 'lowpass';
+      seaFilter.frequency.value = 340;
+      const seaGain = ctx.createGain();
+      seaGain.gain.value = 0.0001;
+      seaSrc.connect(seaFilter);
+      seaFilter.connect(seaGain);
+      seaGain.connect(this.sfxBus);
+      seaSrc.start();
+
+      this.ambience = { rainGain, seaGain, seaFilter };
+    }
+
+    const t = ctx.currentTime;
+    const rTarget = Math.max(0.0001, Math.min(1, rainIntensity) * 0.085);
+    const sTarget = Math.max(0.0001, Math.min(1, coastProximity) * (0.02 + Math.min(1, seaRoughness) * 0.09));
+    this.ambience.rainGain.gain.setTargetAtTime(rTarget, t, 0.25);
+    this.ambience.seaGain.gain.setTargetAtTime(sTarget, t, 0.35);
+    this.ambience.seaFilter.frequency.setTargetAtTime(240 + Math.min(1, seaRoughness) * 320, t, 0.35);
+  }
+
   /** short UI beep */
   beep() {
     this.ensure();

@@ -1,7 +1,8 @@
 /** Tunable game parameters — Soft 3D GTA2 prototype */
-export type VehicleType = 'taxi' | 'sedan' | 'sports' | 'police' | 'bus' | 'van' | 'motorcycle';
+export type VehicleType = 'taxi' | 'sedan' | 'sports' | 'police' | 'bus' | 'van' | 'motorcycle' | 'scooter' | 'truck';
 
 export interface VehicleProfile {
+  mass: number;              // relative collision mass (1 = sedan, >3 = heavy truck/bus)
   maxSpeed: number;          // forward units/s
   reverseSpeed: number;
   grassMaxSpeed: number;
@@ -24,13 +25,15 @@ export interface VehicleProfile {
 
 /** per-vehicle physics — the arcade model runs per type */
 export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
-  taxi:       { maxSpeed: 32, reverseSpeed: 10, grassMaxSpeed: 13, accel: 26, grassAccelMul: 0.45, brakeForce: 55, handbrakeGrip: 1.35, grip: 8.0, steerMaxLow: 0.62, steerMaxHigh: 0.24, steerSpeedRef: 22, yawResponse: 3.2, drag: 0.35, grassDrag: 1.9, collisionRadius: 1.5, collisionOffset: 1.5, collisionRestitution: 0.32, driftLatThreshold: 3.5 },
-  sedan:      { maxSpeed: 34, reverseSpeed: 10, grassMaxSpeed: 13, accel: 26, grassAccelMul: 0.45, brakeForce: 55, handbrakeGrip: 1.35, grip: 8.0, steerMaxLow: 0.62, steerMaxHigh: 0.24, steerSpeedRef: 22, yawResponse: 3.2, drag: 0.35, grassDrag: 1.9, collisionRadius: 1.5, collisionOffset: 1.5, collisionRestitution: 0.32, driftLatThreshold: 3.5 },
-  sports:     { maxSpeed: 42, reverseSpeed: 10, grassMaxSpeed: 15, accel: 33, grassAccelMul: 0.5, brakeForce: 60, handbrakeGrip: 1.25, grip: 8.8, steerMaxLow: 0.7, steerMaxHigh: 0.27, steerSpeedRef: 26, yawResponse: 3.7, drag: 0.3, grassDrag: 1.7, collisionRadius: 1.45, collisionOffset: 1.5, collisionRestitution: 0.3, driftLatThreshold: 3.8 },
-  police:     { maxSpeed: 36, reverseSpeed: 10, grassMaxSpeed: 13, accel: 28, grassAccelMul: 0.45, brakeForce: 58, handbrakeGrip: 1.3, grip: 9.0, steerMaxLow: 0.62, steerMaxHigh: 0.25, steerSpeedRef: 24, yawResponse: 3.5, drag: 0.34, grassDrag: 1.85, collisionRadius: 1.5, collisionOffset: 1.5, collisionRestitution: 0.32, driftLatThreshold: 3.6 },
-  bus:        { maxSpeed: 27, reverseSpeed: 8, grassMaxSpeed: 11, accel: 17, grassAccelMul: 0.4, brakeForce: 48, handbrakeGrip: 1.7, grip: 6.8, steerMaxLow: 0.5, steerMaxHigh: 0.2, steerSpeedRef: 18, yawResponse: 2.7, drag: 0.42, grassDrag: 2.2, collisionRadius: 2.05, collisionOffset: 1.75, collisionRestitution: 0.28, driftLatThreshold: 4.2 },
-  van:        { maxSpeed: 30, reverseSpeed: 9, grassMaxSpeed: 12, accel: 22, grassAccelMul: 0.42, brakeForce: 52, handbrakeGrip: 1.45, grip: 7.4, steerMaxLow: 0.56, steerMaxHigh: 0.22, steerSpeedRef: 21, yawResponse: 2.9, drag: 0.4, grassDrag: 2.0, collisionRadius: 1.7, collisionOffset: 1.6, collisionRestitution: 0.3, driftLatThreshold: 3.9 },
-  motorcycle: { maxSpeed: 42, reverseSpeed: 7, grassMaxSpeed: 17, accel: 31, grassAccelMul: 0.75, brakeForce: 70, handbrakeGrip: 0.9, grip: 4.6, steerMaxLow: 0.78, steerMaxHigh: 0.33, steerSpeedRef: 30, yawResponse: 4.3, drag: 0.3, grassDrag: 1.5, collisionRadius: 1.0, collisionOffset: 1.05, collisionRestitution: 0.34, driftLatThreshold: 2.7 },
+  taxi:       { mass: 1.0,  maxSpeed: 32, reverseSpeed: 10, grassMaxSpeed: 13, accel: 26, grassAccelMul: 0.45, brakeForce: 55, handbrakeGrip: 1.35, grip: 8.0, steerMaxLow: 0.62, steerMaxHigh: 0.24, steerSpeedRef: 22, yawResponse: 3.2, drag: 0.35, grassDrag: 1.9, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.5 },
+  sedan:      { mass: 1.0,  maxSpeed: 34, reverseSpeed: 10, grassMaxSpeed: 13, accel: 26, grassAccelMul: 0.45, brakeForce: 55, handbrakeGrip: 1.35, grip: 8.0, steerMaxLow: 0.62, steerMaxHigh: 0.24, steerSpeedRef: 22, yawResponse: 3.2, drag: 0.35, grassDrag: 1.9, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.5 },
+  sports:     { mass: 0.95, maxSpeed: 42, reverseSpeed: 10, grassMaxSpeed: 15, accel: 33, grassAccelMul: 0.5, brakeForce: 60, handbrakeGrip: 1.25, grip: 8.8, steerMaxLow: 0.7, steerMaxHigh: 0.27, steerSpeedRef: 26, yawResponse: 3.7, drag: 0.3, grassDrag: 1.7, collisionRadius: 1.5, collisionOffset: 1.6, collisionRestitution: 0.3, driftLatThreshold: 3.8 },
+  police:     { mass: 1.1,  maxSpeed: 36, reverseSpeed: 10, grassMaxSpeed: 13, accel: 28, grassAccelMul: 0.45, brakeForce: 58, handbrakeGrip: 1.3, grip: 9.0, steerMaxLow: 0.62, steerMaxHigh: 0.25, steerSpeedRef: 24, yawResponse: 3.5, drag: 0.34, grassDrag: 1.85, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 3.6 },
+  bus:        { mass: 3.2,  maxSpeed: 27, reverseSpeed: 8, grassMaxSpeed: 11, accel: 17, grassAccelMul: 0.4, brakeForce: 48, handbrakeGrip: 1.7, grip: 6.8, steerMaxLow: 0.5, steerMaxHigh: 0.2, steerSpeedRef: 18, yawResponse: 2.7, drag: 0.42, grassDrag: 2.2, collisionRadius: 2.15, collisionOffset: 1.9, collisionRestitution: 0.26, driftLatThreshold: 4.2 },
+  truck:      { mass: 3.6,  maxSpeed: 25, reverseSpeed: 7.5, grassMaxSpeed: 10, accel: 15, grassAccelMul: 0.38, brakeForce: 45, handbrakeGrip: 1.8, grip: 6.4, steerMaxLow: 0.46, steerMaxHigh: 0.18, steerSpeedRef: 18, yawResponse: 2.4, drag: 0.45, grassDrag: 2.3, collisionRadius: 2.2, collisionOffset: 2.05, collisionRestitution: 0.24, driftLatThreshold: 4.3 },
+  van:        { mass: 1.65, maxSpeed: 30, reverseSpeed: 9, grassMaxSpeed: 12, accel: 22, grassAccelMul: 0.42, brakeForce: 52, handbrakeGrip: 1.45, grip: 7.4, steerMaxLow: 0.56, steerMaxHigh: 0.22, steerSpeedRef: 21, yawResponse: 2.9, drag: 0.4, grassDrag: 2.0, collisionRadius: 1.8, collisionOffset: 1.75, collisionRestitution: 0.3, driftLatThreshold: 3.9 },
+  motorcycle: { mass: 0.45, maxSpeed: 42, reverseSpeed: 7, grassMaxSpeed: 17, accel: 31, grassAccelMul: 0.75, brakeForce: 70, handbrakeGrip: 0.9, grip: 4.6, steerMaxLow: 0.78, steerMaxHigh: 0.33, steerSpeedRef: 30, yawResponse: 4.3, drag: 0.3, grassDrag: 1.5, collisionRadius: 1.05, collisionOffset: 1.15, collisionRestitution: 0.34, driftLatThreshold: 2.7 },
+  scooter:    { mass: 0.36, maxSpeed: 29, reverseSpeed: 5.5, grassMaxSpeed: 13, accel: 23, grassAccelMul: 0.68, brakeForce: 62, handbrakeGrip: 1.0, grip: 5.2, steerMaxLow: 0.84, steerMaxHigh: 0.38, steerSpeedRef: 22, yawResponse: 4.8, drag: 0.34, grassDrag: 1.65, collisionRadius: 0.92, collisionOffset: 0.95, collisionRestitution: 0.32, driftLatThreshold: 2.8 },
 };
 
 export const CONFIG = {
@@ -41,11 +44,11 @@ export const CONFIG = {
     sidewalkThickness: 0.55,
   },
   player: {
-    radius: 0.85,
-    speed: 9.5,
+    radius: 0.5,
+    speed: 8.4,
     sprintMultiplier: 1.45,
     accel: 60,
-    interactDist: 2.9,  // interaction radius for vehicles
+    interactDist: 3.2,  // interaction radius for vehicles
   },
   car: {
     maxSpeed: 34,          // forward units/s
@@ -63,26 +66,44 @@ export const CONFIG = {
     drag: 0.35,
     grassDrag: 1.9,
     wheelBase: 3.1,
-    collisionRadius: 1.5,
-    collisionOffset: 1.5,
+    collisionRadius: 1.55,
+    collisionOffset: 1.6,
     collisionRestitution: 0.32,
     impactShake: 0.4,
     driftLatThreshold: 3.5,
   },
   /** first/third-person shooter framing (on foot) */
   shooter: {
-    lookSens: 0.0026,      // radians per pixel at mouseSensitivity 1.0
-    maxPitch: 1.15,
-    minPitch: -1.2,
-    thirdDist: 6.3,
-    thirdHeight: 2.35,
-    thirdFov: 56,
-    firstHeight: 1.62,
+    lookSens: 0.0024,      // radians per pixel at mouseSensitivity 1.0
+    adsSensMul: 0.68,      // mouse sensitivity multiplier while ADS
+    maxPitch: 0.95,
+    minPitch: -0.95,
+    thirdDist: 4.45,
+    thirdAdsDist: 2.95,
+    thirdHeight: 1.52,
+    shoulderOffset: 0.62,
+    adsShoulderOffset: 0.52,
+    thirdFov: 58,
+    thirdAdsFov: 44,
+    firstHeight: 1.54,
     firstFov: 74,
-    sprintFovKick: 9,
-    headBobAmp: 0.045,
-    headBobAmpSprint: 0.075,
-    fovDamp: 6,
+    firstAdsFov: 56,
+    sprintFovKick: 8,
+    headBobAmp: 0.036,
+    headBobAmpSprint: 0.062,
+    fovDamp: 8,
+  },
+  /** third-person chase & first-person cockpit framing inside vehicles */
+  vehicleCam: {
+    thirdFov: 60,
+    thirdSpeedFovKick: 10,
+    firstFov: 74,
+    firstSpeedFovKick: 6,
+    autoCenterDelay: 0.9,
+    autoCenterRate: 3.2,
+    firstYawLimit: 1.85,
+    firstMinPitch: -0.45,
+    firstMaxPitch: 0.55,
   },
   camera: {
     fov: 33,
@@ -95,7 +116,7 @@ export const CONFIG = {
     smoothing: 4.6,
     aimPeek: 3.2,
     impactShakeDecay: 6.5,
-    shooterShakeMul: 0.5,
+    shooterShakeMul: 0.45,
   },
   fx: {
     skidLifetime: 9.0,
@@ -110,9 +131,9 @@ export const CONFIG = {
     magSize: 12,
     reserveStart: 36,
     reloadTime: 1.15,
-    maxRange: 62,
-    figureHitR: 1.15,
-    carHitR: 2.0,
+    maxRange: 72,
+    figureHitR: 0.85,
+    carHitR: 2.15,
     policeBulletDamage: 11,
     ramDamage: 30,        // full heart on ram
     armorAbsorb: 0.85,    // armor reduces damage by this fraction
@@ -133,7 +154,7 @@ export const CONFIG = {
     stuckRescueDelay: 3.2,
   },
   gangs: {
-    names: ['Crimson', 'Jade', 'Azure'] as const,
+    names: ['Rossi', 'Giada', 'Azzurri'] as const,
     colors: [0xf0564a, 0x52c48c, 0x4aa8ff] as const,
     cssColors: ['#f0564a', '#52c48c', '#4aa8ff'] as const,
     membersPerGang: 5,

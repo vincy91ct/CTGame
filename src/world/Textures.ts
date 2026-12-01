@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 const canvasCache = new Map<string, HTMLCanvasElement>();
+const sharedTextureCache = new Map<string, THREE.CanvasTexture>();
 
 function canvasOf(w: number, h: number) {
   const c = document.createElement('canvas');
@@ -66,16 +67,142 @@ function getOrBuildCanvas(
 function finish(c: HTMLCanvasElement, repeat = false): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   if (repeat) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
+  } else {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
   }
   tex.needsUpdate = true;
   return tex;
 }
 
-/** Base asfalto realistica con aggregati minerali, usura e micro-crepe */
+function finishShared(key: string, c: HTMLCanvasElement, repeat = false): THREE.CanvasTexture {
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  const tex = finish(c, repeat);
+  sharedTextureCache.set(key, tex);
+  return tex;
+}
+
+/** Cached linear-data texture helper (NoColorSpace — for bump, roughness, normal maps). */
+export function finishDataShared(key: string, c: HTMLCanvasElement, repeat = false): THREE.CanvasTexture {
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = 4;
+  if (repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  } else {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  tex.needsUpdate = true;
+  sharedTextureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Generates a tangent-space normal map canvas from a grayscale height canvas using
+ * a 3x3 Sobel gradient filter with optional seamless wrap-around sampling.
+ */
+export function buildNormalCanvasFromHeight(
+  heightCanvas: HTMLCanvasElement,
+  strength = 2.4,
+  seamless = true
+): HTMLCanvasElement {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const { c: out, ctx: outCtx } = canvasOf(w, h);
+  const srcCtx = heightCanvas.getContext('2d')!;
+  const src = srcCtx.getImageData(0, 0, w, h).data;
+  const dstImg = outCtx.createImageData(w, h);
+  const dst = dstImg.data;
+
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4;
+    lum[i] = (0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2]) / 255;
+  }
+
+  const sample = (x: number, y: number): number => {
+    let sx = x;
+    let sy = y;
+    if (seamless) {
+      sx = ((x % w) + w) % w;
+      sy = ((y % h) + h) % h;
+    } else {
+      if (sx < 0) sx = 0;
+      else if (sx >= w) sx = w - 1;
+      if (sy < 0) sy = 0;
+      else if (sy >= h) sy = h - 1;
+    }
+    return lum[sy * w + sx];
+  };
+
+  const k = strength * 0.25;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const tc = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const ml = sample(x - 1, y);
+      const mr = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const bc = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const gx = tr + 2 * mr + br - (tl + 2 * ml + bl);
+      const gy = bl + 2 * bc + br - (tl + 2 * tc + tr);
+
+      // Canvas Y points down while Three.js tangent-space +V points up
+      const nxRaw = -gx * k;
+      const nyRaw = gy * k;
+      const nzRaw = 1.0;
+      const invLen = 1 / Math.hypot(nxRaw, nyRaw, nzRaw);
+
+      const nx = nxRaw * invLen;
+      const ny = nyRaw * invLen;
+      const nz = nzRaw * invLen;
+
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.max(0, Math.min(255, Math.round((nx * 0.5 + 0.5) * 255)));
+      dst[idx + 1] = Math.max(0, Math.min(255, Math.round((ny * 0.5 + 0.5) * 255)));
+      dst[idx + 2] = Math.max(0, Math.min(255, Math.round((nz * 0.5 + 0.5) * 255)));
+      dst[idx + 3] = 255;
+    }
+  }
+
+  outCtx.putImageData(dstImg, 0, 0);
+  return out;
+}
+
+/**
+ * Cached Sobel tangent-space normal map derived from a height canvas (NoColorSpace).
+ */
+export function finishNormalFromHeightKey(
+  key: string,
+  heightCanvas: HTMLCanvasElement,
+  strength = 2.4,
+  repeat = true,
+  seamless = true
+): THREE.CanvasTexture {
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  let normalCanvas = canvasCache.get(key);
+  if (!normalCanvas) {
+    normalCanvas = buildNormalCanvasFromHeight(heightCanvas, strength, seamless);
+    canvasCache.set(key, normalCanvas);
+  }
+  return finishDataShared(key, normalCanvas, repeat);
+}
+
+/** Base asfalto realistica con aggregati minerali, tracce longitudinali, micro-toppe e micro-crepe */
 function paintAsphaltBase(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -107,19 +234,47 @@ function paintAsphaltBase(
     }
   }
 
-  // Granulometria fine + sassolini chiari e scuri
-  const count = Math.floor((w * h) / 14);
+  // Sottili tracce longitudinali di scorrimento pneumatici (seamless in Y)
+  for (const lx of [w * 0.24, w * 0.74]) {
+    const g = ctx.createLinearGradient(lx - 22, 0, lx + 22, 0);
+    g.addColorStop(0, 'rgba(16,18,22,0)');
+    g.addColorStop(0.5, 'rgba(16,18,22,0.09)');
+    g.addColorStop(1, 'rgba(16,18,22,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(lx - 22, 0, 44, h);
+  }
+
+  // Rare micro-toppe bituminose di riparazione
+  for (let p = 0; p < 3; p++) {
+    const px = rand() * w;
+    const py = rand() * h;
+    const pr = 14 + rand() * 20;
+    if (seamless) {
+      drawWrappedBlob(ctx, w, h, px, py, pr, 'rgba(24,26,30,0.22)', 'rgba(24,26,30,0)');
+    } else {
+      const pg = ctx.createRadialGradient(px, py, 0, px, py, pr);
+      pg.addColorStop(0, 'rgba(24,26,30,0.22)');
+      pg.addColorStop(1, 'rgba(24,26,30,0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Granulometria minerale fine + sassolini vulcanici/calcarei chiari e scuri
+  const count = Math.floor((w * h) / 10);
   for (let i = 0; i < count; i++) {
     const x = rand() * w;
     const y = rand() * h;
     const v = rand();
-    const s = v > 0.92 ? 2.1 : 1.1 + rand() * 0.9;
+    const s = v > 0.93 ? 1.9 : 0.9 + rand() * 0.85;
     if (v < 0.48) {
       ctx.fillStyle = 'rgba(16,18,22,0.24)';
     } else if (v < 0.88) {
       ctx.fillStyle = 'rgba(128,136,148,0.14)';
     } else {
-      ctx.fillStyle = 'rgba(195,200,208,0.15)';
+      ctx.fillStyle = 'rgba(195,200,208,0.16)';
     }
     ctx.fillRect(x, y, s, s);
   }
@@ -231,7 +386,7 @@ export function makeCrosswalkTexture(): THREE.CanvasTexture {
   return finish(c, true);
 }
 
-/** Stone sidewalk tiles with micro-bevels, grout AO & concrete speckle */
+/** Stone sidewalk tiles with micro-bevels, grout AO, curb weathering & concrete speckle */
 export function makeSidewalkTexture(): THREE.CanvasTexture {
   const c = getOrBuildCanvas('sidewalk_v2', 512, 512, (ctx, w, h) => {
     const rand = mulberry32(404);
@@ -265,6 +420,14 @@ export function makeSidewalkTexture(): THREE.CanvasTexture {
         ctx.fillStyle = 'rgba(110,104,90,0.34)';
         ctx.fillRect(i + 3, j + tile - 5, tile - 6, 2);
         ctx.fillRect(i + tile - 5, j + 3, 2, tile - 6);
+
+        // Usura e scheggiature leggere lungo i bordi dei giunti
+        for (let e = 0; e < 7; e++) {
+          const ex = i + 4 + rand() * (tile - 12);
+          ctx.fillStyle = 'rgba(92,86,74,0.16)';
+          ctx.fillRect(ex, j + 3, 3 + rand() * 5, 1.5);
+          ctx.fillRect(ex, j + tile - 5, 3 + rand() * 5, 1.5);
+        }
 
         // Piccolo giunto centrale decorativo
         ctx.fillStyle = 'rgba(120,112,96,0.28)';
@@ -355,7 +518,7 @@ export function makeGrassTexture(): THREE.CanvasTexture {
   return finish(c, true);
 }
 
-/** Warm travertine plaza pavement with inset stone borders */
+/** Warm travertine plaza pavement with sedimentary veining, slab joints & inset stone borders */
 export function makePlazaTexture(): THREE.CanvasTexture {
   const c = getOrBuildCanvas('plaza_v2', 512, 512, (ctx, w, h) => {
     const rand = mulberry32(606);
@@ -368,6 +531,27 @@ export function makePlazaTexture(): THREE.CanvasTexture {
         const delta = Math.floor(rand() * 16) - 8;
         ctx.fillStyle = `rgb(${232 + delta},${216 + delta},${180 + delta})`;
         ctx.fillRect(i + 3, j + 3, tile - 6, tile - 6);
+
+        // Venature calcaree del travertino interno alla lastra
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(i + 4, j + 4, tile - 8, tile - 8);
+        ctx.clip();
+        for (let v = 0; v < 5; v++) {
+          let vx = i + 4;
+          let vy = j + 14 + rand() * (tile - 28);
+          ctx.strokeStyle = v % 2 === 0 ? 'rgba(176,156,120,0.18)' : 'rgba(255,248,232,0.22)';
+          ctx.lineWidth = 1.2 + rand() * 1.3;
+          ctx.beginPath();
+          ctx.moveTo(vx, vy);
+          for (let s = 0; s < 5; s++) {
+            vx += (tile - 8) / 5;
+            vy += (rand() - 0.5) * 7;
+            ctx.lineTo(vx, vy);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
 
         // Cornice interna decorativa
         ctx.strokeStyle = 'rgba(164,144,108,0.35)';
@@ -389,12 +573,12 @@ export function makePlazaTexture(): THREE.CanvasTexture {
     for (let i = 0; i < 4200; i++) {
       const x = rand() * w;
       const y = rand() * h;
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(128,112,84,0.11)' : 'rgba(255,250,236,0.14)';
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(128,112,84,0.12)' : 'rgba(255,250,236,0.14)';
       ctx.fillRect(x, y, 2.2, 1.4);
     }
 
     // Fughe
-    ctx.strokeStyle = 'rgba(138,122,92,0.5)';
+    ctx.strokeStyle = 'rgba(138,122,92,0.54)';
     ctx.lineWidth = 2.5;
     for (let i = 0; i <= w; i += tile) {
       ctx.beginPath();
@@ -410,74 +594,187 @@ export function makePlazaTexture(): THREE.CanvasTexture {
   return finish(c, true);
 }
 
-/** Building facade: textured plaster, floor cornices, recessed reflective/lit windows */
+function facadeBucketsAndSeed(base: string, cols: number, rows: number, litRatio: number) {
+  const cBucket = cols <= 2 ? 2 : cols <= 3 ? 3 : cols <= 5 ? 4 : 6;
+  const rBucket = rows <= 3 ? 3 : rows <= 4 ? 4 : rows <= 5 ? 5 : 6;
+  const litBucket = Math.round(litRatio * 10);
+  let seed = cBucket * 131 + rBucket * 977 + litBucket * 53;
+  for (let i = 0; i < base.length; i++) seed = (seed * 31 + base.charCodeAt(i)) | 0;
+  return { cBucket, rBucket, litBucket, seed };
+}
+
+interface FacadeWindowCell {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lit: boolean;
+  tint: number;
+  hasBlind: boolean;
+  blindFrac: number;
+  hasShutters: boolean;
+  shutterOpen: boolean;
+}
+
+interface FacadeLayout {
+  W: number;
+  H: number;
+  cBucket: number;
+  rBucket: number;
+  mx: number;
+  my: number;
+  seed: number;
+  floorTones: number[];
+  windows: FacadeWindowCell[];
+}
+
+function buildFacadeLayout(base: string, cols: number, rows: number, litRatio: number): FacadeLayout {
+  const { cBucket, rBucket, seed } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const rand = mulberry32(seed);
+  const decoRand = mulberry32(seed ^ 0x517cc1b7);
+  const W = 512;
+  const H = 512;
+  const mx = W / cBucket;
+  const my = H / rBucket;
+
+  // Consume initial plaster speckle RNG calls identically to v1
+  for (let i = 0; i < 3600; i++) rand();
+
+  const floorTones: number[] = [];
+  for (let j = 0; j < rBucket; j++) {
+    floorTones.push(Math.round((decoRand() - 0.5) * 16));
+  }
+
+  const windows: FacadeWindowCell[] = [];
+  for (let i = 0; i < cBucket; i++) {
+    for (let j = 0; j < rBucket; j++) {
+      const x = i * mx + mx * 0.2;
+      const y = j * my + my * 0.18;
+      const w = mx * 0.6;
+      const h = my * 0.6;
+
+      const lit = rand() < litRatio;
+      const tint = lit ? 0 : Math.floor(rand() * 22);
+      const hasBlind = rand() < 0.32;
+      const blindFrac = hasBlind ? 0.25 + rand() * 0.35 : 0;
+
+      const hasShutters = decoRand() < 0.44;
+      const shutterOpen = hasShutters ? decoRand() < 0.78 : false;
+
+      windows.push({ x, y, w, h, lit, tint, hasBlind, blindFrac, hasShutters, shutterOpen });
+    }
+  }
+
+  return { W, H, cBucket, rBucket, mx, my, seed, floorTones, windows };
+}
+
+/** Building facade: textured plaster, floor cornices, recessed reflective/lit windows & shutters */
 export function makeFacadeTexture(
   base: string,
   cols: number,
   rows: number,
   litRatio = 0.3
 ): THREE.CanvasTexture {
-  const W = 512;
-  const H = 512;
-  const { c, ctx } = canvasOf(W, H);
+  const { cBucket, rBucket, litBucket, seed } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const key = `facade_v1_${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
 
-  // Base intonaco
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, W, H);
+  const layout = buildFacadeLayout(base, cols, rows, litRatio);
+  const { W, H, mx, my, floorTones, windows } = layout;
 
-  // Micro-grana intonaco
-  for (let i = 0; i < 4500; i++) {
-    const x = Math.random() * W;
-    const y = Math.random() * H;
-    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.05)';
-    ctx.fillRect(x, y, 2, 2);
-  }
+  const c = getOrBuildCanvas(key, W, H, (ctx) => {
+    const decoRand = mulberry32(seed ^ 0x6b2f19a3);
 
-  // Sfumatura verticale (luce dall'alto, AO in basso)
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, 'rgba(255,255,255,0.16)');
-  grad.addColorStop(0.65, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.26)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+    // Base intonaco
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, W, H);
 
-  const mx = W / cols;
-  const my = H / rows;
+    // Sottile variazione tonale per piano
+    for (let j = 0; j < rBucket; j++) {
+      const delta = floorTones[j];
+      if (delta !== 0) {
+        ctx.fillStyle = delta > 0 ? `rgba(255,250,238,${delta * 0.004})` : `rgba(24,20,16,${-delta * 0.0045})`;
+        ctx.fillRect(0, j * my, W, my);
+      }
+    }
 
-  // Cornici / marcapiani orizzontali tra i piani
-  for (let j = 0; j < rows; j++) {
-    const ly = j * my;
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    ctx.fillRect(0, ly, W, 2.5);
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    ctx.fillRect(0, ly + 2.5, W, 3);
-  }
-
-  for (let i = 0; i < cols; i++) {
-    for (let j = 0; j < rows; j++) {
-      const x = i * mx + mx * 0.2;
-      const y = j * my + my * 0.18;
-      const w = mx * 0.6;
-      const h = my * 0.6;
-
-      // Imbotte / incasso della finestra
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    // Bugnato leggero al piano terra
+    const groundY = (rBucket - 1) * my;
+    ctx.fillStyle = 'rgba(32,28,24,0.06)';
+    ctx.fillRect(0, groundY, W, my);
+    ctx.strokeStyle = 'rgba(28,24,20,0.13)';
+    ctx.lineWidth = 1.5;
+    for (let by = groundY + 18; by < H; by += 22) {
       ctx.beginPath();
-      ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 3);
+      ctx.moveTo(0, by);
+      ctx.lineTo(W, by);
+      ctx.stroke();
+    }
+
+    // Micro-grana intonaco arricchita + leggere colature di dilavamento
+    for (let i = 0; i < 2400; i++) {
+      const x = decoRand() * W;
+      const y = decoRand() * H;
+      ctx.fillStyle = decoRand() < 0.52 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,252,0.055)';
+      ctx.fillRect(x, y, 1.8, 1.8);
+    }
+
+    // Sfumatura verticale (luce dall'alto, AO in basso)
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(255,255,255,0.16)');
+    grad.addColorStop(0.65, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.26)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Cornici / marcapiani orizzontali in pietra tra i piani
+    for (let j = 0; j < rBucket; j++) {
+      const ly = j * my;
+      ctx.fillStyle = 'rgba(255,252,244,0.28)';
+      ctx.fillRect(0, ly, W, 2.5);
+      ctx.fillStyle = 'rgba(232,226,214,0.22)';
+      ctx.fillRect(0, ly + 2.5, W, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(0, ly + 5.5, W, 2.5);
+    }
+
+    // Scegli tinta persiane coerente per edificio (verde siciliano, noce o grigio ardesia)
+    const shutterStyle = decoRand();
+    const shutterColor =
+      shutterStyle < 0.45 ? '#35503b' : shutterStyle < 0.78 ? '#5c4230' : '#4a535c';
+
+    for (const win of windows) {
+      const { x, y, w, h, lit, tint, hasBlind, blindFrac, hasShutters, shutterOpen } = win;
+
+      // Persiane laterali aperte (stile siciliano)
+      if (hasShutters && shutterOpen) {
+        const sw = Math.min(mx * 0.14, w * 0.24);
+        for (const sx of [x - sw - 3, x + w + 3]) {
+          ctx.fillStyle = 'rgba(0,0,0,0.24)';
+          ctx.fillRect(sx + 1, y + 1, sw, h);
+          ctx.fillStyle = shutterColor;
+          ctx.fillRect(sx, y, sw, h);
+          ctx.fillStyle = 'rgba(0,0,0,0.26)';
+          for (let ly = y + 4; ly < y + h - 3; ly += 5) {
+            ctx.fillRect(sx + 2, ly, sw - 4, 1.5);
+          }
+        }
+      }
+
+      // Imbotte / incasso della finestra con profondità
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.roundRect(x - 2.5, y - 2.5, w + 5, h + 5, 3);
       ctx.fill();
 
-      const lit = Math.random() < litRatio;
-
       if (lit) {
-        // Interno illuminato caldo con leggera sfumatura
         const wGrad = ctx.createLinearGradient(x, y, x, y + h);
         wGrad.addColorStop(0, '#fff4c8');
         wGrad.addColorStop(0.55, '#ffd984');
         wGrad.addColorStop(1, '#e8a850');
         ctx.fillStyle = wGrad;
       } else {
-        // Vetro scuro con riflesso del cielo
-        const tint = Math.floor(Math.random() * 22);
         const wGrad = ctx.createLinearGradient(x, y, x, y + h);
         wGrad.addColorStop(0, `rgb(${64 + tint},${88 + tint},${114 + tint})`);
         wGrad.addColorStop(0.55, `rgb(${36 + tint},${52 + tint},${72 + tint})`);
@@ -490,8 +787,8 @@ export function makeFacadeTexture(
       ctx.fill();
 
       // Veneziana / tenda parziale su alcune finestre
-      if (Math.random() < 0.32) {
-        const blindH = h * (0.25 + Math.random() * 0.35);
+      if (hasBlind) {
+        const blindH = h * blindFrac;
         ctx.fillStyle = lit ? 'rgba(255,220,150,0.35)' : 'rgba(200,210,220,0.16)';
         ctx.fillRect(x, y, w, blindH);
       }
@@ -511,20 +808,279 @@ export function makeFacadeTexture(
       ctx.fill();
       ctx.restore();
 
-      // Infissi (montante verticale + traverso orizzontale)
-      ctx.fillStyle = 'rgba(20,24,30,0.48)';
-      ctx.fillRect(x + w / 2 - 1.2, y, 2.4, h);
-      ctx.fillRect(x, y + h * 0.56, w, 2);
+      // Infissi con spessore (cornice interna + montante verticale + traverso orizzontale)
+      ctx.strokeStyle = 'rgba(26,30,36,0.58)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      ctx.fillStyle = 'rgba(20,24,30,0.56)';
+      ctx.fillRect(x + w / 2 - 1.3, y, 2.6, h);
+      ctx.fillRect(x, y + h * 0.56, w, 2.2);
 
       // Davanzale inferiore sporgente + ombra portata sotto
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(x - 3, y + h + 3, w + 6, 4);
-      ctx.fillStyle = 'rgba(245,244,238,0.62)';
-      ctx.fillRect(x - 3, y + h, w + 6, 3.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.fillRect(x - 3, y + h + 3.5, w + 6, 4.5);
+      ctx.fillStyle = 'rgba(245,244,238,0.68)';
+      ctx.fillRect(x - 3, y + h, w + 6, 3.8);
     }
-  }
+  });
 
-  return finish(c);
+  return finishShared(key, c);
+}
+
+/**
+ * Nighttime facade emissive map matching makeFacadeTexture 1:1.
+ * Draws ONLY warm-lit windows (#ffdfa8 -> #ffd089) over pure #000000 background (SRGBColorSpace).
+ */
+export function makeFacadeEmissiveMap(
+  base: string,
+  cols: number,
+  rows: number,
+  litRatio = 0.3
+): THREE.CanvasTexture {
+  const { cBucket, rBucket, litBucket } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const key = `facade_emissive_v1_${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const layout = buildFacadeLayout(base, cols, rows, litRatio);
+  const { W, H, windows } = layout;
+
+  const c = getOrBuildCanvas(key, W, H, (ctx) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+
+    for (const win of windows) {
+      if (!win.lit) continue;
+      const { x, y, w, h, hasBlind, blindFrac } = win;
+
+      const wGrad = ctx.createLinearGradient(x, y, x, y + h);
+      wGrad.addColorStop(0, '#ffdfa8');
+      wGrad.addColorStop(1, '#ffd089');
+      ctx.fillStyle = wGrad;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 2);
+      ctx.fill();
+
+      if (hasBlind) {
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.fillRect(x, y, w, h * blindFrac);
+      }
+
+      // Keep window mullions dark so only the glass panes emit
+      ctx.fillStyle = 'rgba(0,0,0,0.84)';
+      ctx.fillRect(x + w / 2 - 1.3, y, 2.6, h);
+      ctx.fillRect(x, y + h * 0.56, w, 2.2);
+    }
+  });
+
+  return finishShared(key, c);
+}
+
+/**
+ * Facade PBR roughness map (NoColorSpace) aligned 1:1 with makeFacadeTexture:
+ * matte plaster (0.88–0.94), semi-rough stone cornices/sills (0.72), shutters (0.60), glossy glass (0.14–0.20).
+ */
+export function makeFacadeRoughnessMap(
+  base: string,
+  cols: number,
+  rows: number,
+  litRatio = 0.3
+): THREE.CanvasTexture {
+  const { cBucket, rBucket, litBucket, seed } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const key = `facade_roughness_v1_${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const layout = buildFacadeLayout(base, cols, rows, litRatio);
+  const { W, H, mx, my, windows } = layout;
+
+  const c = getOrBuildCanvas(key, W, H, (ctx) => {
+    const rand = mulberry32(seed ^ 0x3b9aca07);
+
+    // Matte plaster (0.88 - 0.94 => 225 - 240)
+    ctx.fillStyle = 'rgb(232,232,232)';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < 2400; i++) {
+      const x = rand() * W;
+      const y = rand() * H;
+      const v = rand() < 0.5 ? 225 : 240;
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // Ground bugnato stone trim slightly smoother than plaster
+    const groundY = (rBucket - 1) * my;
+    ctx.fillStyle = 'rgb(204,204,204)';
+    ctx.fillRect(0, groundY, W, my);
+
+    // Stone marcapiano cornices (0.72 => ~184)
+    for (let j = 0; j < rBucket; j++) {
+      const ly = j * my;
+      ctx.fillStyle = 'rgb(184,184,184)';
+      ctx.fillRect(0, ly, W, 5.5);
+    }
+
+    for (const win of windows) {
+      const { x, y, w, h, hasBlind, blindFrac, hasShutters, shutterOpen } = win;
+
+      // Painted/wood shutters (0.60 => ~154)
+      if (hasShutters && shutterOpen) {
+        const sw = Math.min(mx * 0.14, w * 0.24);
+        for (const sx of [x - sw - 3, x + w + 3]) {
+          ctx.fillStyle = 'rgb(154,154,154)';
+          ctx.fillRect(sx, y, sw, h);
+        }
+      }
+
+      // Stone/plaster imbotte border
+      ctx.fillStyle = 'rgb(208,208,208)';
+      ctx.beginPath();
+      ctx.roundRect(x - 2.5, y - 2.5, w + 5, h + 5, 3);
+      ctx.fill();
+
+      // Glossy reflective window glass (0.14 - 0.20 => 36 - 51)
+      const gVal = Math.round(36 + rand() * 15);
+      ctx.fillStyle = `rgb(${gVal},${gVal},${gVal})`;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 2);
+      ctx.fill();
+
+      // Partial interior blind diffuses glass response slightly
+      if (hasBlind) {
+        ctx.fillStyle = 'rgb(108,108,108)';
+        ctx.fillRect(x, y, w, h * blindFrac);
+      }
+
+      // Window frame & mullions (painted metal/wood ~0.52 => 132)
+      ctx.strokeStyle = 'rgb(132,132,132)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      ctx.fillStyle = 'rgb(132,132,132)';
+      ctx.fillRect(x + w / 2 - 1.3, y, 2.6, h);
+      ctx.fillRect(x, y + h * 0.56, w, 2.2);
+
+      // Stone window sill (0.72 => 184)
+      ctx.fillStyle = 'rgb(184,184,184)';
+      ctx.fillRect(x - 3, y + h, w + 6, 3.8);
+    }
+  });
+
+  return finishDataShared(key, c, false);
+}
+
+function getFacadeBumpCanvas(base: string, cols: number, rows: number, litRatio: number): HTMLCanvasElement {
+  const { cBucket, rBucket, litBucket, seed } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const key = `facade_bump_v1_${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const layout = buildFacadeLayout(base, cols, rows, litRatio);
+  const { W, H, mx, my, windows } = layout;
+
+  return getOrBuildCanvas(key, W, H, (ctx) => {
+    const rand = mulberry32(seed ^ 0x47c9b11d);
+
+    // Base plaster elevation
+    ctx.fillStyle = 'rgb(154,154,154)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Ground-floor bugnato stone rustication
+    const groundY = (rBucket - 1) * my;
+    ctx.fillStyle = 'rgb(174,174,174)';
+    ctx.fillRect(0, groundY, W, my);
+    ctx.strokeStyle = 'rgb(112,112,112)';
+    ctx.lineWidth = 2;
+    for (let by = groundY + 18; by < H; by += 22) {
+      ctx.beginPath();
+      ctx.moveTo(0, by);
+      ctx.lineTo(W, by);
+      ctx.stroke();
+    }
+
+    // Stucco micro-grain
+    for (let i = 0; i < 2400; i++) {
+      const x = rand() * W;
+      const y = rand() * H;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(136,136,136,0.35)' : 'rgba(176,176,176,0.35)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // Protruding marcapiano stone cornices
+    for (let j = 0; j < rBucket; j++) {
+      const ly = j * my;
+      ctx.fillStyle = 'rgb(232,232,232)';
+      ctx.fillRect(0, ly, W, 5.5);
+      ctx.fillStyle = 'rgb(118,118,118)';
+      ctx.fillRect(0, ly + 5.5, W, 2.5);
+    }
+
+    for (const win of windows) {
+      const { x, y, w, h, hasShutters, shutterOpen } = win;
+
+      // Louvered shutters proud of wall
+      if (hasShutters && shutterOpen) {
+        const sw = Math.min(mx * 0.14, w * 0.24);
+        for (const sx of [x - sw - 3, x + w + 3]) {
+          ctx.fillStyle = 'rgb(172,172,172)';
+          ctx.fillRect(sx, y, sw, h);
+          ctx.fillStyle = 'rgb(134,134,134)';
+          for (let ly = y + 4; ly < y + h - 3; ly += 5) {
+            ctx.fillRect(sx + 2, ly, sw - 4, 1.5);
+          }
+        }
+      }
+
+      // Recessed window imbotte reveal
+      ctx.fillStyle = 'rgb(92,92,92)';
+      ctx.beginPath();
+      ctx.roundRect(x - 2.5, y - 2.5, w + 5, h + 5, 3);
+      ctx.fill();
+
+      // Deeply recessed glass plane
+      ctx.fillStyle = 'rgb(44,44,44)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 2);
+      ctx.fill();
+
+      // Window mullions slightly forward of glass
+      ctx.strokeStyle = 'rgb(104,104,104)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      ctx.fillStyle = 'rgb(104,104,104)';
+      ctx.fillRect(x + w / 2 - 1.3, y, 2.6, h);
+      ctx.fillRect(x, y + h * 0.56, w, 2.2);
+
+      // Protruding stone window sill + recessed undercut
+      ctx.fillStyle = 'rgb(108,108,108)';
+      ctx.fillRect(x - 3, y + h + 3.5, w + 6, 4);
+      ctx.fillStyle = 'rgb(238,238,238)';
+      ctx.fillRect(x - 3, y + h, w + 6, 3.8);
+    }
+  });
+}
+
+/** Facade bump map (NoColorSpace): recessed window openings & protruding sills/cornices/bugnato. */
+export function makeFacadeBumpMap(
+  base: string,
+  cols: number,
+  rows: number,
+  litRatio = 0.3
+): THREE.CanvasTexture {
+  const { cBucket, rBucket, litBucket } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const key = `facade_bump_v1_${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const c = getFacadeBumpCanvas(base, cols, rows, litRatio);
+  return finishDataShared(key, c, false);
+}
+
+/** Facade tangent-space normal map (NoColorSpace) derived via Sobel from facade height map. */
+export function makeFacadeNormalMap(
+  base: string,
+  cols: number,
+  rows: number,
+  litRatio = 0.3
+): THREE.CanvasTexture {
+  const { cBucket, rBucket, litBucket } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const key = `facade_normal_v1_${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const heightCanvas = getFacadeBumpCanvas(base, cols, rows, litRatio);
+  return finishNormalFromHeightKey(key, heightCanvas, 2.4, false, false);
 }
 
 /** Smoke sprite: multi-lobe volumetric puff */
@@ -554,7 +1110,7 @@ export function makeSmokeTexture(): THREE.CanvasTexture {
       ctx.fill();
     }
   });
-  return finish(c);
+  return finishShared('smoke_v2', c);
 }
 
 /** Skid mark streak with rubber tread grooves & feathered ends */
@@ -591,64 +1147,237 @@ export function makeSkidTexture(): THREE.CanvasTexture {
     }
     ctx.restore();
   });
-  return finish(c);
+  return finishShared('skid_v2', c);
+}
+
+function isTerracottaRoofBase(base: string): boolean {
+  const low = base.trim().toLowerCase();
+  if (low.includes('terracotta') || low.includes('coppi')) return true;
+  if (low.startsWith('#') && low.length === 7) {
+    const r = parseInt(low.slice(1, 3), 16);
+    const b = parseInt(low.slice(5, 7), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(b) && r - b > 30) return true;
+  }
+  return false;
 }
 
 /** Rooftop texture: tar-and-gravel membrane with welded seams & weathering */
 export function makeRoofTexture(base: string): THREE.CanvasTexture {
-  const { c, ctx } = canvasOf(256, 256);
-  const rand = mulberry32(808 + base.length * 31);
+  const key = `roof_v1_${base}`;
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
 
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, 256, 256);
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(808 + base.length * 31);
 
-  // Pannelli guaina leggermente alternati
-  for (let i = 0; i < 256; i += 32) {
-    for (let j = 0; j < 256; j += 32) {
-      if ((i + j) % 64 === 0) {
-        ctx.fillStyle = 'rgba(0,0,0,0.05)';
-        ctx.fillRect(i, j, 32, 32);
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+
+    // Pannelli guaina leggermente alternati
+    for (let i = 0; i < w; i += 32) {
+      for (let j = 0; j < h; j += 32) {
+        if ((i + j) % 64 === 0) {
+          ctx.fillStyle = 'rgba(0,0,0,0.05)';
+          ctx.fillRect(i, j, 32, 32);
+        }
       }
     }
-  }
 
-  // Chiazze leggere di umidità / usura (seamless)
-  for (let i = 0; i < 8; i++) {
-    drawWrappedBlob(
-      ctx,
-      256,
-      256,
-      rand() * 256,
-      rand() * 256,
-      24 + rand() * 36,
-      'rgba(0,0,0,0.08)',
-      'rgba(0,0,0,0)'
-    );
-  }
+    // Chiazze leggere di umidità / usura (seamless)
+    for (let i = 0; i < 8; i++) {
+      drawWrappedBlob(
+        ctx,
+        w,
+        h,
+        rand() * w,
+        rand() * h,
+        24 + rand() * 36,
+        'rgba(0,0,0,0.08)',
+        'rgba(0,0,0,0)'
+      );
+    }
 
-  // Ghiaietta fine del tetto
-  for (let i = 0; i < 2400; i++) {
-    const x = rand() * 256;
-    const y = rand() * 256;
-    ctx.fillStyle = rand() < 0.5 ? 'rgba(0,0,0,0.11)' : 'rgba(255,255,255,0.09)';
-    ctx.fillRect(x, y, 1.5, 1.5);
-  }
+    // Ghiaietta fine del tetto
+    for (let i = 0; i < 1000; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(0,0,0,0.11)' : 'rgba(255,255,255,0.09)';
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
 
-  // Giunzioni saldate dei rotoli impermeabili
-  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i <= 256; i += 32) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 256);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(256, i);
-    ctx.stroke();
-  }
+    // Giunzioni saldate dei rotoli impermeabili
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= w; i += 32) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(w, i);
+      ctx.stroke();
+    }
+  });
 
-  return finish(c, true);
+  return finishShared(key, c, true);
+}
+
+/**
+ * Roof roughness map (NoColorSpace): supports Sicilian terracotta coppi tiles and modern gravel/bituminous terraces.
+ */
+export function makeRoofRoughnessMap(base = '#8a7f74'): THREE.CanvasTexture {
+  const terracotta = isTerracottaRoofBase(base);
+  const key = terracotta ? 'roof_roughness_v1_terracotta' : 'roof_roughness_v1_flat';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(terracotta ? 1809 : 1810);
+    if (terracotta) {
+      ctx.fillStyle = 'rgb(212,212,212)';
+      ctx.fillRect(0, 0, w, h);
+
+      const tileW = 16;
+      const tileH = 24;
+      for (let x = 0; x < w; x += tileW) {
+        for (let y = 0; y < h; y += tileH) {
+          const d = Math.floor(rand() * 20) - 10;
+          const grad = ctx.createLinearGradient(x, y, x + tileW, y);
+          grad.addColorStop(0, `rgb(${216 + d},${216 + d},${216 + d})`);
+          grad.addColorStop(0.5, `rgb(${182 + d},${182 + d},${182 + d})`);
+          grad.addColorStop(1, `rgb(${218 + d},${218 + d},${218 + d})`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, y, tileW - 1, tileH - 1);
+
+          // Rough weathered overlap groove
+          ctx.fillStyle = 'rgb(242,242,242)';
+          ctx.fillRect(x, y + tileH - 3, tileW, 3);
+        }
+      }
+    } else {
+      // Bituminous gravel terrace
+      ctx.fillStyle = 'rgb(218,218,218)';
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 8; i++) {
+        drawWrappedBlob(
+          ctx,
+          w,
+          h,
+          rand() * w,
+          rand() * h,
+          24 + rand() * 36,
+          'rgba(132,132,132,0.45)',
+          'rgba(132,132,132,0)'
+        );
+      }
+
+      // Fine matte roof gravel
+      for (let i = 0; i < 1400; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        ctx.fillStyle = rand() < 0.4 ? 'rgba(170,170,170,0.35)' : 'rgba(244,244,244,0.36)';
+        ctx.fillRect(x, y, 1.6, 1.6);
+      }
+
+      // Welded bituminous membrane seams (smoother tar)
+      ctx.strokeStyle = 'rgb(142,142,142)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= w; i += 32) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+    }
+  });
+
+  return finishDataShared(key, c, true);
+}
+
+function getRoofBumpCanvas(base = '#8a7f74'): HTMLCanvasElement {
+  const terracotta = isTerracottaRoofBase(base);
+  const key = terracotta ? 'roof_bump_v1_terracotta' : 'roof_bump_v1_flat';
+
+  return getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(terracotta ? 1811 : 1812);
+    if (terracotta) {
+      ctx.fillStyle = 'rgb(90,90,90)';
+      ctx.fillRect(0, 0, w, h);
+
+      const tileW = 16;
+      const tileH = 24;
+      for (let x = 0; x < w; x += tileW) {
+        for (let y = 0; y < h; y += tileH) {
+          const d = Math.floor(rand() * 18) - 9;
+          const grad = ctx.createLinearGradient(x, y, x + tileW, y);
+          grad.addColorStop(0, `rgb(${78 + d},${78 + d},${78 + d})`);
+          grad.addColorStop(0.5, `rgb(${224 + d},${224 + d},${224 + d})`);
+          grad.addColorStop(1, `rgb(${74 + d},${74 + d},${74 + d})`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, y, tileW - 1, tileH - 1);
+
+          ctx.fillStyle = 'rgb(44,44,44)';
+          ctx.fillRect(x, y + tileH - 3, tileW, 3);
+        }
+      }
+    } else {
+      ctx.fillStyle = 'rgb(132,132,132)';
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < w; i += 32) {
+        for (let j = 0; j < h; j += 32) {
+          if ((i + j) % 64 === 0) {
+            ctx.fillStyle = 'rgb(122,122,122)';
+            ctx.fillRect(i, j, 32, 32);
+          }
+        }
+      }
+
+      for (let i = 0; i < 1400; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        ctx.fillStyle = rand() < 0.45 ? 'rgba(72,72,72,0.34)' : 'rgba(208,208,208,0.34)';
+        ctx.fillRect(x, y, 1.6, 1.6);
+      }
+
+      // Welded overlap ridges
+      ctx.strokeStyle = 'rgb(168,168,168)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= w; i += 32) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+/**
+ * Roof bump map (NoColorSpace): Sicilian coppi tiles or modern gravel/bituminous terrace membrane.
+ */
+export function makeRoofBumpMap(base = '#8a7f74'): THREE.CanvasTexture {
+  const terracotta = isTerracottaRoofBase(base);
+  const key = terracotta ? 'roof_bump_v1_terracotta' : 'roof_bump_v1_flat';
+  const c = getRoofBumpCanvas(base);
+  return finishDataShared(key, c, true);
+}
+
+/** Roof tangent-space normal map (NoColorSpace) derived via Sobel from roof height canvas. */
+export function makeRoofNormalMap(base = '#8a7f74'): THREE.CanvasTexture {
+  const terracotta = isTerracottaRoofBase(base);
+  const key = terracotta ? 'roof_normal_v1_terracotta' : 'roof_normal_v1_flat';
+  return finishNormalFromHeightKey(key, getRoofBumpCanvas(base), 2.2, true, true);
 }
 
 // ============================================================================
@@ -728,11 +1457,11 @@ export function makeCathedralMarbleTexture(): THREE.CanvasTexture {
   return finish(c, true);
 }
 
-/** Pietra lavica dell'Etna a conci squadrati (per absidi normanne, basamenti e inserti) */
+/** Pietra lavica dell'Etna a conci squadrati (per basamenti, basolato, absidi normanne e inserti) */
 export function makeLavaStoneTexture(): THREE.CanvasTexture {
   const c = getOrBuildCanvas('lava_stone_v1', 512, 512, (ctx, w, h) => {
     const rand = mulberry32(922);
-    ctx.fillStyle = '#42454c';
+    ctx.fillStyle = '#33363c';
     ctx.fillRect(0, 0, w, h);
 
     const rowH = 56;
@@ -745,20 +1474,34 @@ export function makeLavaStoneTexture(): THREE.CanvasTexture {
         const d = Math.floor(rand() * 22) - 11;
         ctx.fillStyle = `rgb(${68 + d},${70 + d},${76 + d})`;
         ctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+
+        // Leggero smusso scalpellato sui bordi del blocco
+        ctx.fillStyle = 'rgba(210,216,226,0.08)';
+        ctx.fillRect(x + 2, y + 2, colW - 4, 2);
+        ctx.fillRect(x + 2, y + 2, 2, rowH - 4);
+        ctx.fillStyle = 'rgba(12,14,18,0.22)';
+        ctx.fillRect(x + 2, y + rowH - 4, colW - 4, 2);
+        ctx.fillRect(x + colW - 4, y + 2, 2, rowH - 4);
       }
     }
 
-    // Porosità vulcanica della pietra lavica
-    for (let i = 0; i < 6500; i++) {
+    // Porosità vulcanica della pietra lavica (vescicole scure e cristalli grigio-argento)
+    for (let i = 0; i < 7200; i++) {
       const x = rand() * w;
       const y = rand() * h;
-      ctx.fillStyle = rand() < 0.6 ? 'rgba(20,22,26,0.28)' : 'rgba(130,136,144,0.16)';
-      ctx.fillRect(x, y, 1.8, 1.8);
+      const v = rand();
+      ctx.fillStyle =
+        v < 0.62
+          ? 'rgba(16,18,22,0.34)'
+          : v < 0.9
+            ? 'rgba(130,136,144,0.16)'
+            : 'rgba(178,184,194,0.13)';
+      ctx.fillRect(x, y, v < 0.25 ? 2.1 : 1.5, v < 0.25 ? 2.1 : 1.5);
     }
 
-    // Fughe di malta chiara tipiche delle absidi normanne
-    ctx.strokeStyle = 'rgba(155,148,136,0.42)';
-    ctx.lineWidth = 2.2;
+    // Fughe di malta scura vulcanica con leggero bordo chiaro
+    ctx.strokeStyle = 'rgba(24,25,29,0.78)';
+    ctx.lineWidth = 2.6;
     for (let row = 0; row <= h / rowH + 1; row++) {
       const y = row * rowH;
       ctx.beginPath();
@@ -837,7 +1580,7 @@ export function makeCathedralPortalTexture(): THREE.CanvasTexture {
       ctx.fill();
     }
   });
-  return finish(c, false);
+  return finishShared('cathedral_portal_v1', c, false);
 }
 
 /** Coppi siciliani in terracotta per i tetti delle navate e del transetto */
@@ -865,5 +1608,1008 @@ export function makeTerracottaRoofTexture(): THREE.CanvasTexture {
       }
     }
   });
-  return finish(c, true);
+  return finishShared('terracotta_roof_v1', c, true);
+}
+
+// ============================================================================
+// PBR DATA MAPS (Linear / NoColorSpace) & NIGHT STREETLAMP LIGHT-POOL DECAL
+// ============================================================================
+
+/** Seamless 512x512 patchy asphalt roughness map (smooth puddle patches + rough aggregate grain). */
+export function makeAsphaltRoughnessMap(): THREE.CanvasTexture {
+  const key = 'asphalt_roughness_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1101);
+    ctx.fillStyle = 'rgb(218,218,218)';
+    ctx.fillRect(0, 0, w, h);
+
+    // Smooth dark puddle/tar-wear patches & rough bright aggregate patches (seamless)
+    for (let i = 0; i < 24; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 34 + rand() * 72;
+      const smoothPatch = i < 15;
+      drawWrappedBlob(
+        ctx,
+        w,
+        h,
+        x,
+        y,
+        r,
+        smoothPatch ? 'rgba(98,98,98,0.52)' : 'rgba(248,248,248,0.32)',
+        smoothPatch ? 'rgba(98,98,98,0)' : 'rgba(248,248,248,0)'
+      );
+    }
+
+    // Subtle longitudinal tire-polished wear strips
+    for (const lx of [w * 0.24, w * 0.74]) {
+      const g = ctx.createLinearGradient(lx - 22, 0, lx + 22, 0);
+      g.addColorStop(0, 'rgba(128,128,128,0)');
+      g.addColorStop(0.5, 'rgba(128,128,128,0.32)');
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(lx - 22, 0, 44, h);
+    }
+
+    // Fine aggregate grain (rough mineral bits vs smoother binder)
+    const count = Math.floor((w * h) / 11);
+    for (let i = 0; i < count; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const v = rand();
+      const s = v > 0.92 ? 1.9 : 0.9 + rand() * 0.85;
+      ctx.fillStyle = v < 0.38 ? 'rgba(128,128,128,0.26)' : 'rgba(246,246,246,0.28)';
+      ctx.fillRect(x, y, s, s);
+    }
+
+    // Sealed tar micro-cracks (smooth glossy tar)
+    ctx.strokeStyle = 'rgba(102,102,102,0.42)';
+    ctx.lineWidth = 1.2;
+    for (let k = 0; k < 3; k++) {
+      let cx = rand() * w;
+      let cy = rand() * h;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 9; s++) {
+        cx += (rand() - 0.5) * 26;
+        cy += (rand() - 0.5) * 26;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+  });
+  return finishDataShared(key, c, true);
+}
+
+function getAsphaltBumpCanvas(): HTMLCanvasElement {
+  return getOrBuildCanvas('asphalt_bump_v1', 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1102);
+    ctx.fillStyle = 'rgb(128,128,128)';
+    ctx.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < 18; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 36 + rand() * 75;
+      const low = rand() < 0.55;
+      drawWrappedBlob(
+        ctx,
+        w,
+        h,
+        x,
+        y,
+        r,
+        low ? 'rgba(98,98,98,0.2)' : 'rgba(158,158,158,0.18)',
+        low ? 'rgba(98,98,98,0)' : 'rgba(158,158,158,0)'
+      );
+    }
+
+    const count = Math.floor((w * h) / 10);
+    for (let i = 0; i < count; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const v = rand();
+      const s = v > 0.93 ? 1.9 : 0.9 + rand() * 0.85;
+      ctx.fillStyle =
+        v < 0.45
+          ? 'rgba(58,58,58,0.3)'
+          : v < 0.88
+            ? 'rgba(176,176,176,0.26)'
+            : 'rgba(220,220,220,0.34)';
+      ctx.fillRect(x, y, s, s);
+    }
+
+    ctx.strokeStyle = 'rgba(34,34,34,0.48)';
+    ctx.lineWidth = 1.1;
+    for (let k = 0; k < 3; k++) {
+      let cx = rand() * w;
+      let cy = rand() * h;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 10; s++) {
+        cx += (rand() - 0.5) * 28;
+        cy += (rand() - 0.5) * 28;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+  });
+}
+
+/** Seamless 512x512 asphalt bump map matching aggregate grain & micro-cracks (NoColorSpace). */
+export function makeAsphaltBumpMap(): THREE.CanvasTexture {
+  const key = 'asphalt_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  return finishDataShared(key, getAsphaltBumpCanvas(), true);
+}
+
+/** Seamless 512x512 asphalt tangent-space normal map derived via Sobel (NoColorSpace). */
+export function makeAsphaltNormalMap(): THREE.CanvasTexture {
+  return finishNormalFromHeightKey('asphalt_normal_v1', getAsphaltBumpCanvas(), 2.0, true, true);
+}
+
+function getSidewalkBumpCanvas(): HTMLCanvasElement {
+  return getOrBuildCanvas('sidewalk_bump_v1', 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1103);
+    ctx.fillStyle = 'rgb(48,48,48)';
+    ctx.fillRect(0, 0, w, h);
+
+    const tile = 128;
+    for (let i = 0; i < w; i += tile) {
+      for (let j = 0; j < h; j += tile) {
+        const d = Math.floor(rand() * 16) - 8;
+        const v = 194 + d;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(i + 3, j + 3, tile - 6, tile - 6);
+
+        // Beveled rim
+        ctx.strokeStyle = 'rgb(154,154,154)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(i + 4, j + 4, tile - 8, tile - 8);
+
+        // Edge curb weathering chips
+        for (let e = 0; e < 7; e++) {
+          const ex = i + 4 + rand() * (tile - 12);
+          ctx.fillStyle = 'rgb(118,118,118)';
+          ctx.fillRect(ex, j + 3, 3 + rand() * 5, 1.5);
+          ctx.fillRect(ex, j + tile - 5, 3 + rand() * 5, 1.5);
+        }
+
+        // Central decorative joint recess
+        ctx.fillStyle = 'rgb(84,84,84)';
+        ctx.fillRect(i + tile / 2 - 2, j + tile / 2 - 2, 4, 4);
+      }
+    }
+
+    for (let k = 0; k < 5500; k++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.55 ? 'rgba(92,92,92,0.22)' : 'rgba(232,232,232,0.2)';
+      ctx.fillRect(x, y, 1.6, 1.6);
+    }
+
+    ctx.strokeStyle = 'rgb(40,40,40)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i <= w; i += tile) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(w, i);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Seamless 512x512 sidewalk tile bump map matching makeSidewalkTexture joints & bevels (NoColorSpace). */
+export function makeSidewalkBumpMap(): THREE.CanvasTexture {
+  const key = 'sidewalk_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  return finishDataShared(key, getSidewalkBumpCanvas(), true);
+}
+
+/** Seamless 512x512 sidewalk roughness map: foot-worn slab centers vs rough joints (NoColorSpace). */
+export function makeSidewalkRoughnessMap(): THREE.CanvasTexture {
+  const key = 'sidewalk_roughness_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1113);
+    ctx.fillStyle = 'rgb(238,238,238)';
+    ctx.fillRect(0, 0, w, h);
+
+    const tile = 128;
+    for (let i = 0; i < w; i += tile) {
+      for (let j = 0; j < h; j += tile) {
+        const d = Math.floor(rand() * 18) - 9;
+        const v = 182 + d;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(i + 3, j + 3, tile - 6, tile - 6);
+
+        // Slightly smoother worn slab center
+        const g = ctx.createRadialGradient(
+          i + tile / 2,
+          j + tile / 2,
+          6,
+          i + tile / 2,
+          j + tile / 2,
+          tile * 0.45
+        );
+        g.addColorStop(0, 'rgba(164,164,164,0.45)');
+        g.addColorStop(1, 'rgba(164,164,164,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(i + 3, j + 3, tile - 6, tile - 6);
+      }
+    }
+
+    for (let k = 0; k < 4500; k++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(155,155,155,0.22)' : 'rgba(225,225,225,0.22)';
+      ctx.fillRect(x, y, 1.6, 1.6);
+    }
+
+    ctx.strokeStyle = 'rgb(242,242,242)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i <= w; i += tile) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(w, i);
+      ctx.stroke();
+    }
+  });
+  return finishDataShared(key, c, true);
+}
+
+/** Seamless 512x512 sidewalk tangent-space normal map derived via Sobel (NoColorSpace). */
+export function makeSidewalkNormalMap(): THREE.CanvasTexture {
+  return finishNormalFromHeightKey('sidewalk_normal_v1', getSidewalkBumpCanvas(), 2.2, true, true);
+}
+
+function getPlazaBumpCanvas(): HTMLCanvasElement {
+  return getOrBuildCanvas('plaza_bump_v1', 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1104);
+    ctx.fillStyle = 'rgb(52,52,52)';
+    ctx.fillRect(0, 0, w, h);
+
+    const tile = 128;
+    for (let i = 0; i < w; i += tile) {
+      for (let j = 0; j < h; j += tile) {
+        const d = Math.floor(rand() * 14) - 7;
+        const v = 204 + d;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(i + 3, j + 3, tile - 6, tile - 6);
+
+        // Carved inner border groove
+        ctx.strokeStyle = 'rgb(120,120,120)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(i + 12, j + 12, tile - 24, tile - 24);
+      }
+    }
+
+    // Travertine pores
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.65 ? 'rgba(84,84,84,0.28)' : 'rgba(232,232,232,0.16)';
+      ctx.fillRect(x, y, 2.2, 1.4);
+    }
+
+    ctx.strokeStyle = 'rgb(46,46,46)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i <= w; i += tile) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(w, i);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Seamless 512x512 travertine plaza bump map matching makePlazaTexture (NoColorSpace). */
+export function makePlazaBumpMap(): THREE.CanvasTexture {
+  const key = 'plaza_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  return finishDataShared(key, getPlazaBumpCanvas(), true);
+}
+
+/** Seamless 512x512 travertine plaza roughness map (NoColorSpace): honed slabs vs rough pores & joints. */
+export function makePlazaRoughnessMap(): THREE.CanvasTexture {
+  const key = 'plaza_roughness_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1114);
+    ctx.fillStyle = 'rgb(228,228,228)';
+    ctx.fillRect(0, 0, w, h);
+
+    const tile = 128;
+    for (let i = 0; i < w; i += tile) {
+      for (let j = 0; j < h; j += tile) {
+        const d = Math.floor(rand() * 20) - 10;
+        const v = 114 + d;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(i + 3, j + 3, tile - 6, tile - 6);
+
+        // Carved border groove (rougher)
+        ctx.strokeStyle = 'rgb(214,214,214)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(i + 12, j + 12, tile - 24, tile - 24);
+      }
+    }
+
+    // Travertine pores (matte pits)
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.65 ? 'rgba(182,182,182,0.36)' : 'rgba(96,96,96,0.22)';
+      ctx.fillRect(x, y, 2.2, 1.4);
+    }
+
+    ctx.strokeStyle = 'rgb(232,232,232)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i <= w; i += tile) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(w, i);
+      ctx.stroke();
+    }
+  });
+  return finishDataShared(key, c, true);
+}
+
+/** Seamless 512x512 travertine plaza tangent-space normal map derived via Sobel (NoColorSpace). */
+export function makePlazaNormalMap(): THREE.CanvasTexture {
+  return finishNormalFromHeightKey('plaza_normal_v1', getPlazaBumpCanvas(), 2.2, true, true);
+}
+
+function getLavaStoneBumpCanvas(): HTMLCanvasElement {
+  return getOrBuildCanvas('lava_stone_bump_v1', 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1105);
+    ctx.fillStyle = 'rgb(52,52,52)';
+    ctx.fillRect(0, 0, w, h);
+
+    const rowH = 56;
+    const colW = 112;
+    for (let row = 0; row < h / rowH + 1; row++) {
+      const offset = (row % 2) * (colW / 2);
+      for (let col = -1; col <= w / colW + 1; col++) {
+        const x = col * colW + offset;
+        const y = row * rowH;
+        const d = Math.floor(rand() * 24) - 12;
+        const v = 188 + d;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+
+        // Chiseled block bevel
+        ctx.strokeStyle = `rgb(${v - 34},${v - 34},${v - 34})`;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 3, y + 3, colW - 6, rowH - 6);
+      }
+    }
+
+    // Volcanic vesicular pores
+    for (let i = 0; i < 6800; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.65 ? 'rgba(34,34,34,0.46)' : 'rgba(222,222,222,0.22)';
+      ctx.fillRect(x, y, 1.8, 1.8);
+    }
+
+    // Recessed mortar joints
+    ctx.strokeStyle = 'rgb(48,48,48)';
+    ctx.lineWidth = 2.6;
+    for (let row = 0; row <= h / rowH + 1; row++) {
+      const y = row * rowH;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+      const offset = (row % 2) * (colW / 2);
+      for (let col = 0; col <= w / colW + 1; col++) {
+        const x = col * colW + offset;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + rowH);
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+/** Seamless 512x512 volcanic Etna basalt ashlar bump map (NoColorSpace). */
+export function makeLavaStoneBumpMap(): THREE.CanvasTexture {
+  const key = 'lava_stone_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+  return finishDataShared(key, getLavaStoneBumpCanvas(), true);
+}
+
+/**
+ * Seamless 512x512 volcanic Etna basalt roughness map (NoColorSpace):
+ * worn polished basola centers (0.42–0.58), porous pits (0.80–0.88), rough mortar joints (0.95).
+ */
+export function makeLavaStoneRoughnessMap(): THREE.CanvasTexture {
+  const key = 'lava_stone_roughness_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1115);
+    ctx.fillStyle = 'rgb(242,242,242)';
+    ctx.fillRect(0, 0, w, h);
+
+    const rowH = 56;
+    const colW = 112;
+    for (let row = 0; row < h / rowH + 1; row++) {
+      const offset = (row % 2) * (colW / 2);
+      for (let col = -1; col <= w / colW + 1; col++) {
+        const x = col * colW + offset;
+        const y = row * rowH;
+        const d = Math.floor(rand() * 20) - 10;
+        const baseV = 136 + d;
+        ctx.fillStyle = `rgb(${baseV},${baseV},${baseV})`;
+        ctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+
+        // Polished worn basola center (0.42–0.50 => ~107–128)
+        const g = ctx.createRadialGradient(
+          x + colW / 2,
+          y + rowH / 2,
+          4,
+          x + colW / 2,
+          y + rowH / 2,
+          colW * 0.45
+        );
+        g.addColorStop(0, 'rgba(108,108,108,0.68)');
+        g.addColorStop(1, 'rgba(108,108,108,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+      }
+    }
+
+    // Porous volcanic pits (rougher)
+    for (let i = 0; i < 6200; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.68 ? 'rgba(216,216,216,0.44)' : 'rgba(116,116,116,0.22)';
+      ctx.fillRect(x, y, 1.8, 1.8);
+    }
+
+    // Rough mortar joints (0.95 => 242)
+    ctx.strokeStyle = 'rgb(242,242,242)';
+    ctx.lineWidth = 2.6;
+    for (let row = 0; row <= h / rowH + 1; row++) {
+      const y = row * rowH;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+      const offset = (row % 2) * (colW / 2);
+      for (let col = 0; col <= w / colW + 1; col++) {
+        const x = col * colW + offset;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + rowH);
+        ctx.stroke();
+      }
+    }
+  });
+  return finishDataShared(key, c, true);
+}
+
+/** Seamless 512x512 volcanic Etna basalt tangent-space normal map derived via Sobel (NoColorSpace). */
+export function makeLavaStoneNormalMap(): THREE.CanvasTexture {
+  return finishNormalFromHeightKey('lava_stone_normal_v1', getLavaStoneBumpCanvas(), 2.6, true, true);
+}
+
+/** Seamless 512x512 Carrara marble / limestone ashlar bump map (NoColorSpace). */
+export function makeCathedralMarbleBumpMap(): THREE.CanvasTexture {
+  const key = 'cathedral_marble_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 512, 512, (ctx, w, h) => {
+    const rand = mulberry32(1106);
+    ctx.fillStyle = 'rgb(84,84,84)';
+    ctx.fillRect(0, 0, w, h);
+
+    const rowH = 64;
+    const colW = 128;
+    for (let row = 0; row < h / rowH; row++) {
+      const offset = (row % 2) * (colW / 2);
+      for (let col = -1; col <= w / colW; col++) {
+        const x = col * colW + offset;
+        const y = row * rowH;
+        const d = Math.floor(rand() * 14) - 7;
+        const v = 212 + d;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(x + 1, y + 1, colW - 2, rowH - 2);
+      }
+    }
+
+    // Subtle stone grain
+    for (let i = 0; i < 2400; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(155,155,155,0.14)' : 'rgba(235,235,235,0.12)';
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+
+    ctx.strokeStyle = 'rgb(80,80,80)';
+    ctx.lineWidth = 1.5;
+    for (let row = 0; row <= h / rowH; row++) {
+      const y = row * rowH;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+      const offset = (row % 2) * (colW / 2);
+      for (let col = 0; col <= w / colW + 1; col++) {
+        const x = col * colW + offset;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + rowH);
+        ctx.stroke();
+      }
+    }
+  });
+  return finishDataShared(key, c, true);
+}
+
+/** Seamless 256x256 Sicilian terracotta barrel-tile bump map (NoColorSpace). */
+export function makeTerracottaRoofBumpMap(): THREE.CanvasTexture {
+  const key = 'terracotta_roof_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(1107);
+    ctx.fillStyle = 'rgb(90,90,90)';
+    ctx.fillRect(0, 0, w, h);
+
+    const tileW = 16;
+    const tileH = 24;
+    for (let x = 0; x < w; x += tileW) {
+      for (let y = 0; y < h; y += tileH) {
+        const d = Math.floor(rand() * 18) - 9;
+        const grad = ctx.createLinearGradient(x, y, x + tileW, y);
+        grad.addColorStop(0, `rgb(${78 + d},${78 + d},${78 + d})`);
+        grad.addColorStop(0.5, `rgb(${224 + d},${224 + d},${224 + d})`);
+        grad.addColorStop(1, `rgb(${74 + d},${74 + d},${74 + d})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, tileW - 1, tileH - 1);
+
+        // Lower overlap step recess
+        ctx.fillStyle = 'rgb(44,44,44)';
+        ctx.fillRect(x, y + tileH - 3, tileW, 3);
+      }
+    }
+  });
+  return finishDataShared(key, c, true);
+}
+
+/** Radial soft warm glow texture for streetlamp ground light-pool decals (SRGBColorSpace). */
+export function makeLampPoolTexture(): THREE.CanvasTexture {
+  const key = 'lamp_pool_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 128, 128, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = w / 2;
+    ctx.clearRect(0, 0, w, h);
+
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, 'rgba(255, 224, 160, 1.0)');
+    g.addColorStop(0.28, 'rgba(255, 200, 120, 0.56)');
+    g.addColorStop(0.62, 'rgba(255, 178, 92, 0.16)');
+    g.addColorStop(1, 'rgba(255, 160, 70, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  return finishShared(key, c);
+}
+
+// ============================================================================
+// ORGANIC VEGETATION TEXTURES (ALPHA-TESTED FOLIAGE, PALM FRONDS & PALM BARK)
+// ============================================================================
+
+/**
+ * Crisp 256x256 Mediterranean leaf cluster sprig with opaque leaf blades (alpha >= 0.9)
+ * over clean transparent background (alpha = 0) for alphaTest: 0.45 (SRGBColorSpace).
+ */
+export function makeFoliageAlphaTexture(): THREE.CanvasTexture {
+  const key = 'foliage_alpha_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(1401);
+    ctx.clearRect(0, 0, w, h);
+
+    // Central woody olive/citrus twig
+    ctx.strokeStyle = '#53432b';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, h * 0.96);
+    ctx.quadraticCurveTo(w * 0.48, h * 0.55, w * 0.51, h * 0.18);
+    ctx.stroke();
+
+    const drawLeaf = (cx: number, cy: number, len: number, wid: number, angle: number, hueShift: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+
+      const g = ctx.createLinearGradient(0, 0, 0, -len);
+      const r0 = Math.round(48 + hueShift);
+      const g0 = Math.round(98 + hueShift * 1.2);
+      const b0 = Math.round(42 + hueShift * 0.4);
+      const r1 = Math.round(104 + hueShift);
+      const g1 = Math.round(162 + hueShift);
+      const b1 = Math.round(68 + hueShift * 0.5);
+      g.addColorStop(0, `rgb(${r0},${g0},${b0})`);
+      g.addColorStop(0.65, `rgb(${r1},${g1},${b1})`);
+      g.addColorStop(1, `rgb(${Math.min(255, r1 + 22)},${Math.min(255, g1 + 20)},${b1 + 10})`);
+
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-wid, -len * 0.28, -wid * 0.72, -len * 0.78, 0, -len);
+      ctx.bezierCurveTo(wid * 0.72, -len * 0.78, wid, -len * 0.28, 0, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle central midrib
+      ctx.strokeStyle = 'rgba(186,216,132,0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -3);
+      ctx.lineTo(0, -len * 0.86);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const leaves = [
+      { x: 128, y: 214, len: 68, wid: 26, a: -0.95, h: -6 },
+      { x: 128, y: 210, len: 68, wid: 26, a: 0.92, h: -4 },
+      { x: 126, y: 178, len: 74, wid: 27, a: -1.18, h: 4 },
+      { x: 130, y: 174, len: 76, wid: 27, a: 1.15, h: 8 },
+      { x: 126, y: 140, len: 78, wid: 28, a: -0.88, h: 10 },
+      { x: 130, y: 138, len: 76, wid: 27, a: 0.86, h: 12 },
+      { x: 126, y: 108, len: 72, wid: 25, a: -0.58, h: 14 },
+      { x: 130, y: 106, len: 72, wid: 25, a: 0.56, h: 16 },
+      { x: 128, y: 164, len: 66, wid: 24, a: -0.22, h: 18 },
+      { x: 128, y: 132, len: 64, wid: 24, a: 0.24, h: 20 },
+      { x: 128, y: 82, len: 68, wid: 24, a: -0.28, h: 22 },
+      { x: 130, y: 80, len: 66, wid: 23, a: 0.3, h: 22 },
+      { x: 129, y: 66, len: 58, wid: 20, a: 0.02, h: 24 },
+    ];
+
+    for (const lf of leaves) {
+      drawLeaf(
+        lf.x + (rand() - 0.5) * 4,
+        lf.y + (rand() - 0.5) * 4,
+        lf.len,
+        lf.wid,
+        lf.a + (rand() - 0.5) * 0.08,
+        lf.h
+      );
+    }
+  });
+
+  return finishShared(key, c, false);
+}
+
+/**
+ * Crisp 256x256 arched pinnate date-palm frond with serrated leaflets and clean
+ * transparent background (alphaTest: 0.45, SRGBColorSpace, ClampToEdgeWrapping).
+ */
+export function makePalmFrondTexture(): THREE.CanvasTexture {
+  const key = 'palm_frond_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(1402);
+    ctx.clearRect(0, 0, w, h);
+
+    const rachisPoint = (t: number) => {
+      // Gentle natural arch from base (bottom center) to tip (top)
+      const x = w * 0.5 + Math.sin(t * Math.PI * 0.85) * 6;
+      const y = h * (0.96 - t * 0.9);
+      return { x, y };
+    };
+
+    // Draw pairs of long lanceolate pinnate leaflets along the rachis
+    const pairs = 22;
+    for (let i = 1; i <= pairs; i++) {
+      const t = i / (pairs + 1);
+      const { x, y } = rachisPoint(t);
+      // Envelope: shorter at base and apex, longest in middle
+      const env = Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const leafletLen = 28 + env * 74 + (rand() - 0.5) * 4;
+      const leafletWid = 4.2 + env * 2.8;
+
+      for (const side of [-1, 1]) {
+        const splay = (1.18 - t * 0.76) * side;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(splay);
+
+        const g = ctx.createLinearGradient(0, 0, 0, -leafletLen);
+        g.addColorStop(0, '#467432');
+        g.addColorStop(0.55, '#629842');
+        g.addColorStop(1, '#84b856');
+        ctx.fillStyle = g;
+
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(side * leafletWid, -leafletLen * 0.38, side * leafletWid * 0.25, -leafletLen);
+        ctx.quadraticCurveTo(-side * leafletWid * 0.55, -leafletLen * 0.42, 0, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp central rib per leaflet
+        ctx.strokeStyle = 'rgba(176,208,112,0.5)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(0, -1);
+        ctx.lineTo(side * leafletWid * 0.18, -leafletLen * 0.88);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    // Central woody-green rachis spine on top
+    ctx.strokeStyle = '#6f8740';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 24; i++) {
+      const t0 = i / 24;
+      const t1 = (i + 1) / 24;
+      const p0 = rachisPoint(t0);
+      const p1 = rachisPoint(t1);
+      ctx.lineWidth = 6.5 * (1 - t0 * 0.72);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+  });
+
+  return finishShared(key, c, false);
+}
+
+/**
+ * Seamless 256x256 date-palm trunk bark texture with diamond leaf-base scars & fibrous husks (SRGBColorSpace).
+ */
+export function makePalmBarkTexture(): THREE.CanvasTexture {
+  const key = 'palm_bark_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(1403);
+    ctx.fillStyle = '#3c2a1d';
+    ctx.fillRect(0, 0, w, h);
+
+    const cols = 6;
+    const rows = 8;
+    const cw = w / cols;
+    const rh = h / rows;
+
+    const drawDiamond = (cx: number, cy: number, shade: number) => {
+      const hw = cw * 0.56;
+      const hh = rh * 0.62;
+      const g = ctx.createLinearGradient(cx, cy - hh, cx, cy + hh);
+      g.addColorStop(0, `rgb(${128 + shade},${98 + shade},${68 + shade})`);
+      g.addColorStop(0.55, `rgb(${94 + shade},${68 + shade},${46 + shade})`);
+      g.addColorStop(1, `rgb(${48 + shade},${34 + shade},${22 + shade})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - hh);
+      ctx.lineTo(cx + hw, cy);
+      ctx.lineTo(cx, cy + hh);
+      ctx.lineTo(cx - hw, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Fibrous golden-tan leaf-scar rim
+      ctx.strokeStyle = 'rgba(168,134,92,0.42)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw * 0.86, cy);
+      ctx.lineTo(cx, cy - hh * 0.86);
+      ctx.lineTo(cx + hw * 0.86, cy);
+      ctx.stroke();
+
+      // Dark crevice below scar
+      ctx.strokeStyle = 'rgba(22,14,9,0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw * 0.9, cy);
+      ctx.lineTo(cx, cy + hh * 0.9);
+      ctx.lineTo(cx + hw * 0.9, cy);
+      ctx.stroke();
+    };
+
+    for (let r = -1; r <= rows + 1; r++) {
+      const xOff = (Math.abs(r) % 2) * (cw * 0.5);
+      for (let col = -1; col <= cols + 1; col++) {
+        const cx = col * cw + xOff;
+        const cy = r * rh;
+        const shade = Math.floor(rand() * 22) - 11;
+        drawDiamond(cx, cy, shade);
+      }
+    }
+
+    // Fibrous husk strands
+    for (let i = 0; i < 1200; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.55 ? 'rgba(26,18,12,0.28)' : 'rgba(176,144,102,0.18)';
+      ctx.fillRect(x, y, 1.4, 3.5 + rand() * 5);
+    }
+  });
+
+  return finishShared(key, c, true);
+}
+
+/**
+ * Seamless 256x256 date-palm trunk bark bump map with diamond/ringed relief (NoColorSpace, RepeatWrapping).
+ */
+export function makePalmBarkBumpMap(): THREE.CanvasTexture {
+  const key = 'palm_bark_bump_v1';
+  const cached = sharedTextureCache.get(key);
+  if (cached) return cached;
+
+  const c = getOrBuildCanvas(key, 256, 256, (ctx, w, h) => {
+    const rand = mulberry32(1404);
+    ctx.fillStyle = 'rgb(42,42,42)';
+    ctx.fillRect(0, 0, w, h);
+
+    const cols = 6;
+    const rows = 8;
+    const cw = w / cols;
+    const rh = h / rows;
+
+    for (let r = -1; r <= rows + 1; r++) {
+      const xOff = (Math.abs(r) % 2) * (cw * 0.5);
+      for (let col = -1; col <= cols + 1; col++) {
+        const cx = col * cw + xOff;
+        const cy = r * rh;
+        const hw = cw * 0.54;
+        const hh = rh * 0.6;
+        const d = Math.floor(rand() * 20) - 10;
+
+        const g = ctx.createLinearGradient(cx, cy - hh, cx, cy + hh);
+        g.addColorStop(0, `rgb(${224 + d},${224 + d},${224 + d})`);
+        g.addColorStop(0.55, `rgb(${168 + d},${168 + d},${168 + d})`);
+        g.addColorStop(1, 'rgb(64,64,64)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - hh);
+        ctx.lineTo(cx + hw, cy);
+        ctx.lineTo(cx, cy + hh);
+        ctx.lineTo(cx - hw, cy);
+        ctx.closePath();
+        ctx.fill();
+
+        // Deep interstitial scar recess
+        ctx.strokeStyle = 'rgb(36,36,36)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+    }
+
+    // Bark fiber roughness
+    for (let i = 0; i < 1200; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() < 0.55 ? 'rgba(56,56,56,0.34)' : 'rgba(232,232,232,0.24)';
+      ctx.fillRect(x, y, 1.4, 3.5 + rand() * 5);
+    }
+  });
+
+  return finishDataShared(key, c, true);
+}
+
+// ============================================================================
+// UNIFIED PBR MATERIAL MAP SET HELPER
+// ============================================================================
+
+export interface PBRMapSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  emissiveMap?: THREE.CanvasTexture;
+}
+
+/**
+ * Returns a complete cached PBR texture map set (sRGB color/emissive + NoColorSpace data maps)
+ * for any primary Catania surface category.
+ */
+export function makePBRMaterialSet(
+  kind: 'facade' | 'lava' | 'plaza' | 'sidewalk' | 'asphalt' | 'roof',
+  opts?: { base?: string; cols?: number; rows?: number; litRatio?: number }
+): PBRMapSet {
+  switch (kind) {
+    case 'facade': {
+      const base = opts?.base ?? '#e0d6c4';
+      const cols = opts?.cols ?? 4;
+      const rows = opts?.rows ?? 4;
+      const litRatio = opts?.litRatio ?? 0.3;
+      return {
+        map: makeFacadeTexture(base, cols, rows, litRatio),
+        roughnessMap: makeFacadeRoughnessMap(base, cols, rows, litRatio),
+        bumpMap: makeFacadeBumpMap(base, cols, rows, litRatio),
+        normalMap: makeFacadeNormalMap(base, cols, rows, litRatio),
+        emissiveMap: makeFacadeEmissiveMap(base, cols, rows, litRatio),
+      };
+    }
+    case 'lava':
+      return {
+        map: makeLavaStoneTexture(),
+        roughnessMap: makeLavaStoneRoughnessMap(),
+        bumpMap: makeLavaStoneBumpMap(),
+        normalMap: makeLavaStoneNormalMap(),
+      };
+    case 'plaza':
+      return {
+        map: makePlazaTexture(),
+        roughnessMap: makePlazaRoughnessMap(),
+        bumpMap: makePlazaBumpMap(),
+        normalMap: makePlazaNormalMap(),
+      };
+    case 'sidewalk':
+      return {
+        map: makeSidewalkTexture(),
+        roughnessMap: makeSidewalkRoughnessMap(),
+        bumpMap: makeSidewalkBumpMap(),
+        normalMap: makeSidewalkNormalMap(),
+      };
+    case 'asphalt':
+      return {
+        map: makeAsphaltTexture(),
+        roughnessMap: makeAsphaltRoughnessMap(),
+        bumpMap: makeAsphaltBumpMap(),
+        normalMap: makeAsphaltNormalMap(),
+      };
+    case 'roof': {
+      const base = opts?.base ?? '#8a7f74';
+      return {
+        map: isTerracottaRoofBase(base) && base.trim().toLowerCase() === 'terracotta'
+          ? makeTerracottaRoofTexture()
+          : makeRoofTexture(base),
+        roughnessMap: makeRoofRoughnessMap(base),
+        bumpMap: makeRoofBumpMap(base),
+        normalMap: makeRoofNormalMap(base),
+      };
+    }
+  }
 }

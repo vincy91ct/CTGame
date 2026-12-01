@@ -1,9 +1,58 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pick, damp, lerp } from '../utils';
 
 // ============================================================================
-// PROCEDURAL PEDESTRIAN TEXTURES (CACHED)
+// TIPI PUBBLICI
+// ============================================================================
+
+/** Tipologia di pedone. 'stroller' = adulto che spinge un passeggino con un neonato. */
+export type PedKind = 'adult' | 'child' | 'stroller' | 'elder';
+
+export interface PedOptions {
+  /** Se omesso, la tipologia viene estratta con pickPedKind(rng). */
+  kind?: PedKind;
+}
+
+/** Distribuzione di default: ~62% adulti, 14% bambini, 8% passeggini, 16% anziani. */
+export function pickPedKind(rng: () => number): PedKind {
+  const r = rng();
+  if (r < 0.62) return 'adult';
+  if (r < 0.76) return 'child';
+  if (r < 0.84) return 'stroller';
+  return 'elder';
+}
+
+type ShirtPattern = 'plain' | 'striped' | 'plaid' | 'dots' | 'knit';
+type Upper = 'tee' | 'long' | 'hoodie' | 'jacket' | 'tank' | 'dress';
+type Lower = 'pants' | 'shorts' | 'skirt';
+type HairStyle =
+  | 'short' | 'buzz' | 'bob' | 'long' | 'ponytail' | 'pigtails' | 'bun'
+  | 'curly' | 'afro' | 'bald' | 'cap' | 'beanie' | 'flatcap' | 'sunhat'
+  | 'hijab' | 'turban';
+
+// ============================================================================
+// PALETTE
+// ============================================================================
+
+const SKIN_TONES = [0xf6dcc4, 0xefc7a0, 0xe3b58b, 0xcd9468, 0xa8704a, 0x8a5634, 0x6b4128, 0x4a2c1c];
+
+const ADULT_TOPS = [0xf0c040, 0x5ab8b8, 0xe27494, 0x7dc262, 0xb48cd8, 0xf29f68, 0xded9cf, 0x4b749f,
+  0x2f4f6f, 0xb23a48, 0x4f7a5a, 0x808c98, 0xd9a441, 0x6a4c93, 0x1f2328, 0xff7043];
+const KID_TOPS = [0xff6b6b, 0xffd93d, 0x6bcB77, 0x4d96ff, 0xff9f45, 0xc77dff, 0xff7eb6, 0x2ec4b6];
+const ELDER_TOPS = [0xb9a99a, 0x7d8a8f, 0x8a6f6a, 0xcbbfa5, 0x5b6770, 0x9a8c7a, 0x6f7f6a];
+const JACKET_COLORS = [0x2f3948, 0x6b5b49, 0x3b5c49, 0x7a3b3b, 0x8f8f94, 0x1f2328, 0xb08a4a, 0x35557a];
+const PANTS_COLORS = [0x2f3c4f, 0x262930, 0x6b5b49, 0x434d59, 0x8f7c64, 0x3f5f8a, 0x2e4468, 0xc9b99a];
+const SKIRT_COLORS = [0x2f3c4f, 0x7a3b4a, 0x3b6e62, 0xc9a96a, 0x1f2328, 0x8f5fa8, 0xd9a0a8];
+const SHOE_COLORS = [0x282c34, 0xdcdad2, 0x5c3c28, 0x3b4d63, 0x7a2f2f];
+const KID_SHOE_COLORS = [0xe74c3c, 0x3498db, 0xf1c40f, 0x2ecc71, 0xffffff, 0xff8fb1];
+const SCARF_COLORS = [0xf2f0ea, 0x2f3948, 0x7a3b4a, 0x3b6e62, 0xc9a96a, 0x1f2328, 0x8f5fa8];
+const HAT_COLORS = [0x2f547a, 0x3b6e52, 0xd49638, 0x343840, 0x9e4b4b, 0xe8e2d4];
+const BALLOON_COLORS = [0xff4d4d, 0xffd93d, 0x4d96ff, 0x6bcb77, 0xc77dff, 0xff8fb1];
+
+// ============================================================================
+// TEXTURE PROCEDURALI (CACHE)
 // ============================================================================
 
 const pedTexCache = new Map<string, THREE.CanvasTexture>();
@@ -54,16 +103,35 @@ function getPedFabricBump(): THREE.CanvasTexture {
   );
 }
 
-/** Tessuto neutro per maglie/camicie (tinto dal colore del materiale) */
-function getShirtTex(striped: boolean): THREE.CanvasTexture {
-  return getPedTex(striped ? 'ped_shirt_striped' : 'ped_shirt_plain', 256, 256, (ctx, w, h) => {
+/** Tessuto neutro per maglie/camicie/vestiti (tinto dal colore del materiale) */
+function getShirtTex(pattern: ShirtPattern): THREE.CanvasTexture {
+  return getPedTex(`ped_shirt_${pattern}`, 256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#eceef2';
     ctx.fillRect(0, 0, w, h);
 
-    if (striped) {
+    if (pattern === 'striped') {
       ctx.fillStyle = 'rgba(0,0,0,0.16)';
-      for (let y = 0; y < h; y += 28) {
-        ctx.fillRect(0, y, w, 10);
+      for (let y = 0; y < h; y += 28) ctx.fillRect(0, y, w, 10);
+    } else if (pattern === 'plaid') {
+      ctx.fillStyle = 'rgba(0,0,0,0.13)';
+      for (let x = 0; x < w; x += 64) ctx.fillRect(x, 0, 22, h);
+      for (let y = 0; y < h; y += 64) ctx.fillRect(0, y, w, 22);
+      ctx.fillStyle = 'rgba(0,0,0,0.05)';
+      for (let x = 32; x < w; x += 64) ctx.fillRect(x, 0, 4, h);
+      for (let y = 32; y < h; y += 64) ctx.fillRect(0, y, w, 4);
+    } else if (pattern === 'dots') {
+      ctx.fillStyle = 'rgba(0,0,0,0.17)';
+      for (let y = 12, row = 0; y < h; y += 26, row++) {
+        for (let x = (row % 2) * 13 + 6; x < w; x += 26) {
+          ctx.beginPath();
+          ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (pattern === 'knit') {
+      for (let x = 0; x < w; x += 8) {
+        ctx.fillStyle = (x / 8) % 2 === 0 ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.10)';
+        ctx.fillRect(x, 0, 4, h);
       }
     } else {
       ctx.strokeStyle = 'rgba(0,0,0,0.045)';
@@ -123,13 +191,133 @@ function getNeutralSkinTex(): THREE.CanvasTexture {
 }
 
 // ============================================================================
-// PEDESTRIAN CLASS
+// CACHE GEOMETRIE E MATERIALI
 // ============================================================================
 
-/** Sidewalk-ring walker with articulated human rig & fall/knockdown behavior */
+const pedGeoCache = new Map<string, THREE.BufferGeometry>();
+function cachedGeo<T extends THREE.BufferGeometry>(key: string, create: () => T): T {
+  let g = pedGeoCache.get(key) as T | undefined;
+  if (!g) { g = create(); pedGeoCache.set(key, g); }
+  return g;
+}
+
+const pedMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function cachedMat(key: string, create: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  let m = pedMatCache.get(key);
+  if (!m) { m = create(); pedMatCache.set(key, m); }
+  return m;
+}
+
+const getScleraMat = () => cachedMat('ped_sclera', () => new THREE.MeshStandardMaterial({ color: 0xf7f8fa, roughness: 0.22 }));
+const getPupilMat = () => cachedMat('ped_pupil', () => new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.15 }));
+
+function addMesh(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  x = 0, y = 0, z = 0,
+  shadow = false
+): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  if (shadow) { m.castShadow = true; m.receiveShadow = true; }
+  parent.add(m);
+  return m;
+}
+
+/** Quota z della superficie del cranio in (x, y) — usata per appoggiare i tratti del viso. */
+function faceZ(x: number, y: number): number {
+  const nx = x / 0.2162;
+  const ny = (y - 0.18) / 0.2438;
+  return 0.23 * Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny));
+}
+
+/** Punti distribuiti (spirale di Fibonacci) sulla semisfera superiore, y in [yMin, 1]. */
+function fibHemisphere(n: number, yMin: number): Array<[number, number, number]> {
+  const pts: Array<[number, number, number]> = [];
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (1 - yMin) * ((i + 0.5) / n);
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = i * 2.39996323;
+    pts.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+  }
+  return pts;
+}
+
+/** Ciuffi ricci: tante piccole sfere unite in un'unica geometria. */
+function curlyHairGeo() {
+  return cachedGeo('ped_curly_hair', () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (const [x, y, z] of fibHemisphere(18, 0.05)) {
+      if (z > 0.45 && y < 0.62) continue; // lascia libera la fronte
+      const g = new THREE.SphereGeometry(0.078, 6, 5);
+      g.translate(x * 0.215, 0.2 + y * 0.22, -0.01 + z * 0.215);
+      parts.push(g);
+    }
+    return mergeGeometries(parts, false)!;
+  });
+}
+
+/** Capelli afro / voluminosi. */
+function afroHairGeo() {
+  return cachedGeo('ped_afro_hair', () => {
+    const parts: THREE.BufferGeometry[] = [];
+    const core = new THREE.SphereGeometry(0.26, 12, 10);
+    core.scale(1.02, 0.96, 1.0);
+    core.translate(0, 0.31, -0.07);
+    parts.push(core);
+    for (const [x, y, z] of fibHemisphere(16, -0.1)) {
+      if (z > 0.35 && y < 0.7) continue;
+      const g = new THREE.SphereGeometry(0.085, 6, 5);
+      g.translate(x * 0.265, 0.31 + y * 0.25, -0.07 + z * 0.265);
+      parts.push(g);
+    }
+    return mergeGeometries(parts, false)!;
+  });
+}
+
+/** Turbante: calotta + tre anelli sovrapposti. */
+function turbanGeo() {
+  return cachedGeo('ped_turban', () => {
+    const parts: THREE.BufferGeometry[] = [];
+    const dome = new THREE.SphereGeometry(0.235, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    dome.translate(0, 0.3, -0.01);
+    parts.push(dome);
+    const rings: Array<[number, number, number]> = [[0.2, 0.06, 0.33], [0.17, 0.06, 0.385], [0.12, 0.055, 0.43]];
+    for (const [r, tube, y] of rings) {
+      const t = new THREE.TorusGeometry(r, tube, 8, 14);
+      t.rotateX(Math.PI / 2);
+      t.translate(0, y, -0.01);
+      parts.push(t);
+    }
+    return mergeGeometries(parts, false)!;
+  });
+}
+
+// ============================================================================
+// CLASSE PEDESTRIAN
+// ============================================================================
+
+/**
+ * Pedone che cammina lungo un anello di marciapiede, con rig umano articolato
+ * e comportamento di caduta/knockdown.
+ *
+ * Tipologie: adulto, bambino, adulto con passeggino (con neonato), anziano
+ * (bastone, andatura curva). Carnagione, capelli (lisci/ricci/afro), copricapi
+ * (cappellino, cappello di paglia, coppola, berretto, hijab, turbante),
+ * abbigliamento e corporatura sono tutti variabili.
+ *
+ * Struttura: `group` = radice (posizione + imbardata); dentro c'è `body`,
+ * il perno che si inclina quando il pedone cade. Il passeggino è figlio di
+ * `group`, quindi resta in piedi anche se il genitore cade.
+ */
 export class Pedestrian {
   group = new THREE.Group();
   x = 0; z = 0; heading = 0;
+  readonly kind: PedKind;
+
+  private baseGroundY = 0;
+  private _pos3 = new THREE.Vector3();
   private homeX: number; private homeZ: number;
   private ring: number;
   private waypoints: Array<{ x: number; z: number }> = [];
@@ -144,14 +332,26 @@ export class Pedestrian {
   private fallTilt = 0;
   private fallRoll = 0;
   private fallDur = 2.6;
+  private fallSign = 1;
   private bobT = 0;
   private time = 0;
   private blinkTimer = 3.0;
   private fallCooldown = 0;
-  private bodyMat: THREE.MeshStandardMaterial;
-  private headMat: THREE.MeshStandardMaterial;
+  private bodyMat!: THREE.MeshStandardMaterial;
+  private headMat!: THREE.MeshStandardMaterial;
 
-  // Articulated human rig pivots
+  // Parametri di andatura (variano per tipologia)
+  private stepRate = 1;
+  private stepBounce = 0.036;
+  private hipAmp = 0.46;
+  private armAmp = 0.36;
+  private stoop = 0;
+  private pelvisBaseY = 0.995;
+  private pushPose = false;
+  private calmRightArm = false;
+
+  // Perno di inclinazione (caduta) + rig
+  private body = new THREE.Group();
   private pelvisPivot = new THREE.Group();
   private torsoPivot = new THREE.Group();
   private headPivot = new THREE.Group();
@@ -165,317 +365,632 @@ export class Pedestrian {
   private rightKnee = new THREE.Group();
   private eyelids: THREE.Mesh[] = [];
 
-  constructor(homeX: number, homeZ: number, rng: () => number, ring = 17.6) {
-    this.x = homeX; this.z = homeZ;
-    this.homeX = homeX; this.homeZ = homeZ; this.rng = rng; this.ring = ring;
-    this.speed = 1.55 + rng() * 0.9;
-    this.blinkTimer = 1.4 + rng() * 3.8;
-    this.waypoints = [
-      { x: homeX, z: homeZ - ring },
-      { x: homeX + ring, z: homeZ },
-      { x: homeX, z: homeZ + ring },
-      { x: homeX - ring, z: homeZ },
-    ];
-    this.targetIdx = Math.floor(rng() * 4);
+  // Extra
+  private handItem: THREE.Group | null = null;   // bastone o palloncino (mano destra)
+  private isBalloon = false;
+  private stroller: THREE.Group | null = null;
+  private wheels: THREE.Group[] = [];
+  private wheelR: number[] = [];
 
-    // Palette abbigliamento civile (distinta dal blu/rosso del player)
-    const bodyColors = [0xf0c040, 0x5ab8b8, 0xe27494, 0x7dc262, 0xb48cd8, 0xf29f68, 0xded9cf, 0x4b749f];
-    const pantsColors = [0x2f3c4f, 0x262930, 0x6b5b49, 0x434d59, 0x8f7c64];
-    const skinColors = [0xf0c9a0, 0xd9a879, 0xa8704a, 0xf5d7b3];
-    const hairColors = [0x221a15, 0x4a3222, 0x7c5434, 0xc8a468, 0x6f737a, 0x16161a];
-    const shoeColors = [0x282c34, 0xdcdad2, 0x5c3c28, 0x3b4d63];
+  constructor(
+    homeX: number,
+    homeZ: number,
+    rng: () => number,
+    ring = 14,
+    initialGroundY = 0,
+    customWaypoints?: Array<{ x: number; z: number }>,
+    opts?: PedOptions
+  ) {
+    this.x = homeX; this.z = homeZ;
+    this.baseGroundY = initialGroundY;
+    this.homeX = homeX; this.homeZ = homeZ; this.rng = rng; this.ring = ring;
+
+    const kind = opts?.kind ?? pickPedKind(rng);
+    this.kind = kind;
+
+    // Velocità e ritmo del passo per tipologia
+    if (kind === 'child') { this.speed = 1.6 + rng() * 0.9; this.stepRate = 1.25; this.stepBounce = 0.06; this.hipAmp = 0.52; this.armAmp = 0.5; }
+    else if (kind === 'elder') { this.speed = 0.85 + rng() * 0.5; this.stepRate = 0.8; this.stepBounce = 0.02; this.hipAmp = 0.34; this.armAmp = 0.22; this.stoop = 0.16; }
+    else if (kind === 'stroller') { this.speed = 1.1 + rng() * 0.5; this.stepBounce = 0.03; this.hipAmp = 0.4; this.pushPose = true; }
+    else { this.speed = 1.45 + rng() * 0.9; }
+    this.blinkTimer = 1.4 + rng() * 3.8;
+
+    this.waypoints = customWaypoints && customWaypoints.length >= 2
+      ? customWaypoints
+      : [
+          { x: homeX, z: homeZ - ring },
+          { x: homeX + ring, z: homeZ },
+          { x: homeX, z: homeZ + ring },
+          { x: homeX - ring, z: homeZ },
+        ];
+    this.targetIdx = Math.floor(rng() * this.waypoints.length);
+    if (customWaypoints && customWaypoints.length >= 2) {
+      const startWp = this.waypoints[this.targetIdx];
+      this.x = startWp.x;
+      this.z = startWp.z;
+      this.targetIdx = (this.targetIdx + 1) % this.waypoints.length;
+      const nextWp = this.waypoints[this.targetIdx];
+      this.heading = Math.atan2(nextWp.x - this.x, nextWp.z - this.z);
+    }
+
+    this.body.rotation.order = 'XZY';
+    this.group.add(this.body);
+    if (kind === 'stroller') this.fallSign = -1; // il genitore cade all'indietro, lontano dal passeggino
+
+    this.build(rng, kind);
+
+    this.group.position.set(this.x, initialGroundY, this.z);
+    this.group.rotation.y = this.heading;
+  }
+
+  // --------------------------------------------------------------------------
+  // COSTRUZIONE DEL RIG
+  // --------------------------------------------------------------------------
+
+  private build(rng: () => number, kind: PedKind) {
+    const isChild = kind === 'child';
+    const isElder = kind === 'elder';
+    const isStroller = kind === 'stroller';
+    const fem = rng() < 0.5;
+
+    // ---- Carnagione, capelli, occhi ----
+    const skinIdx = Math.floor(rng() * SKIN_TONES.length);
+    const skinCol = SKIN_TONES[skinIdx];
+
+    let hairCol: number;
+    if (isElder) hairCol = pick(rng, [0xd8d8dc, 0xb9bcc2, 0x8d9096, 0x6f737a, 0xe6e2da]);
+    else if (skinIdx >= 3) hairCol = pick(rng, [0x16161a, 0x16161a, 0x221a15, 0x2b1d14, 0x3a2618]);
+    else hairCol = pick(rng, [0x16161a, 0x221a15, 0x4a3222, 0x7c5434, 0xc8a468, 0xe0c58a, 0x8a3b22, 0x2b1d14]);
+
+    const irisCol = skinIdx >= 3
+      ? pick(rng, [0x3b2417, 0x2a1a10, 0x4a3020])
+      : pick(rng, [0x3b2417, 0x4a3020, 0x5b7aa3, 0x5f8f6a, 0x7b8a96, 0x6b4a2b]);
+
+    // ---- Stile capelli ----
+    let hairStyle: HairStyle;
+    if (isChild) {
+      hairStyle = fem
+        ? pick(rng, ['pigtails', 'ponytail', 'bun', 'short', 'curly', 'beanie', 'cap'] as const)
+        : pick(rng, ['short', 'short', 'buzz', 'curly', 'cap', 'beanie'] as const);
+    } else if (isElder) {
+      hairStyle = fem
+        ? pick(rng, ['bun', 'short', 'short', 'hijab', 'sunhat'] as const)
+        : pick(rng, ['bald', 'short', 'flatcap', 'flatcap', 'buzz'] as const);
+    } else if (fem) {
+      hairStyle = pick(rng, ['bob', 'long', 'long', 'ponytail', 'bun', 'short', 'hijab', 'cap', 'sunhat', 'curly', 'afro'] as const);
+    } else {
+      hairStyle = pick(rng, ['short', 'short', 'buzz', 'curly', 'afro', 'bald', 'cap', 'beanie', 'flatcap', 'turban', 'sunhat'] as const);
+    }
+    // capelli ricci/crespi più frequenti con carnagioni scure
+    const straightStyles: HairStyle[] = ['short', 'bob', 'long', 'ponytail', 'pigtails', 'buzz'];
+    if (skinIdx >= 5 && rng() < 0.5 && straightStyles.includes(hairStyle)) {
+      hairStyle = isChild || rng() < 0.5 ? 'curly' : 'afro';
+    }
+    if (isChild && hairStyle === 'afro') hairStyle = 'curly';
+
+    // ---- Vestiti ----
+    let upper: Upper;
+    if (isChild) upper = fem ? pick(rng, ['tee', 'hoodie', 'dress', 'long', 'dress'] as const) : pick(rng, ['tee', 'tee', 'hoodie', 'long'] as const);
+    else if (isElder) upper = fem && rng() < 0.35 ? 'dress' : pick(rng, ['long', 'jacket', 'jacket', 'tee'] as const);
+    else if (fem) upper = pick(rng, ['tee', 'long', 'hoodie', 'jacket', 'tank', 'dress', 'dress'] as const);
+    else upper = pick(rng, ['tee', 'tee', 'long', 'hoodie', 'jacket', 'tank'] as const);
+
+    const sleeve: 'short' | 'long' | 'none' =
+      upper === 'tank' ? 'none' : upper === 'tee' || upper === 'dress' ? 'short' : 'long';
+
+    let lower: Lower;
+    if (upper === 'dress') lower = 'skirt';
+    else if (fem && rng() < 0.14) lower = 'skirt';
+    else if (!isElder && rng() < 0.2) lower = 'shorts';
+    else lower = 'pants';
+
+    const pattern: ShirtPattern =
+      upper === 'tee' ? pick(rng, ['plain', 'plain', 'striped', 'plaid', 'dots'] as const)
+      : upper === 'long' ? pick(rng, ['plain', 'plain', 'striped', 'plaid', 'knit'] as const)
+      : upper === 'jacket' ? pick(rng, ['plain', 'striped'] as const)
+      : upper === 'dress' ? pick(rng, ['plain', 'dots', 'plaid'] as const)
+      : 'plain';
+
+    const topPalette = isChild ? KID_TOPS : isElder ? ELDER_TOPS : ADULT_TOPS;
+    const bodyCol = pick(rng, topPalette);
+    const pantsCol = pick(rng, PANTS_COLORS);
+    const shoeCol = isChild ? pick(rng, KID_SHOE_COLORS) : pick(rng, SHOE_COLORS);
 
     const fabricBump = getPedFabricBump();
-    const striped = rng() < 0.35;
-    const shortSleeves = rng() < 0.55;
-    const hasGlasses = rng() < 0.25;
-    const accessory = pick(rng, ['none', 'none', 'backpack', 'tote'] as const);
-    const hairStyle = pick(rng, ['short', 'bob', 'bun', 'cap', 'sunhat'] as const);
 
-    this.bodyMat = new THREE.MeshStandardMaterial({
-      color: pick(rng, bodyColors),
-      map: getShirtTex(striped),
+    this.bodyMat = cachedMat(`ped_body|${bodyCol}|${pattern}`, () => new THREE.MeshStandardMaterial({
+      color: bodyCol,
+      map: getShirtTex(pattern),
       bumpMap: fabricBump,
       bumpScale: 0.01,
       roughness: 0.72,
-    });
-    this.headMat = new THREE.MeshStandardMaterial({
-      color: pick(rng, skinColors),
+    }));
+    let jacketMat: THREE.MeshStandardMaterial | null = null;
+    if (upper === 'jacket') {
+      const jc = pick(rng, JACKET_COLORS);
+      jacketMat = cachedMat(`ped_jacket|${jc}`, () => new THREE.MeshStandardMaterial({
+        color: jc, map: getShirtTex('plain'), bumpMap: fabricBump, bumpScale: 0.014, roughness: 0.68,
+      }));
+    }
+    const topMat = jacketMat ?? this.bodyMat;
+
+    this.headMat = cachedMat(`ped_skin|${skinCol}`, () => new THREE.MeshStandardMaterial({
+      color: skinCol,
       map: getNeutralSkinTex(),
       roughness: 0.54,
-    });
-    const pantsMat = new THREE.MeshStandardMaterial({
-      color: pick(rng, pantsColors),
+    }));
+    const headMat = this.headMat;
+
+    const pantsMat = cachedMat(`ped_pants|${pantsCol}`, () => new THREE.MeshStandardMaterial({
+      color: pantsCol,
       map: getTrousersTex(),
       bumpMap: fabricBump,
       bumpScale: 0.012,
       roughness: 0.82,
-    });
-    const hairMat = new THREE.MeshStandardMaterial({
-      color: pick(rng, hairColors),
-      roughness: 0.84,
-    });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: pick(rng, shoeColors), roughness: 0.7 });
-    const soleMat = new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.76 });
-    const beltMat = new THREE.MeshStandardMaterial({ color: 0x2b221c, roughness: 0.55 });
+    }));
+    const hairMat = cachedMat(`ped_hair|${hairCol}`, () => new THREE.MeshStandardMaterial({ color: hairCol, roughness: 0.84 }));
+    const shoeMat = cachedMat(`ped_shoe|${shoeCol}`, () => new THREE.MeshStandardMaterial({ color: shoeCol, roughness: 0.7 }));
+    const soleMat = cachedMat('ped_sole', () => new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.76 }));
+    const beltMat = cachedMat('ped_belt', () => new THREE.MeshStandardMaterial({ color: 0x2b221c, roughness: 0.55 }));
 
-    // Leggera varietà di statura e corporatura
-    const scaleY = 1.08 + rng() * 0.1;
-    const scaleXZ = 1.04 + rng() * 0.1;
+    let skirtMat = topMat;
+    if (lower === 'skirt' && upper !== 'dress') {
+      const sc = pick(rng, SKIRT_COLORS);
+      skirtMat = cachedMat(`ped_skirt|${sc}`, () => new THREE.MeshStandardMaterial({
+        color: sc, map: getShirtTex('plain'), bumpMap: fabricBump, bumpScale: 0.01, roughness: 0.78,
+      }));
+    }
+    // gambe scoperte (shorts / gonna senza calze) oppure collant
+    const bareLegs = lower === 'shorts' || (lower === 'skirt' && rng() < 0.55);
+    const legMat = lower === 'pants' ? pantsMat : bareLegs ? headMat : pantsMat;
+
+    // ---- Proporzioni ----
+    let scaleY: number, scaleXZ: number;
+    if (isChild) { scaleY = 0.42 + rng() * 0.1; scaleXZ = 0.45 + rng() * 0.07; }
+    else if (isElder) { scaleY = 0.63 + rng() * 0.07; scaleXZ = 0.64 + rng() * 0.09; }
+    else { scaleY = 0.66 + rng() * 0.1; scaleXZ = 0.62 + rng() * 0.14; }
+
+    const heft = 0.94 + rng() * 0.18;
+    const torsoSX = (isChild ? 0.95 : fem ? 0.92 : 1.04) * heft;
+    const pelvisSX = (isChild ? 0.95 : fem ? 1.08 : 0.98) * heft;
+
     const rigRoot = new THREE.Group();
     rigRoot.scale.set(scaleXZ, scaleY, scaleXZ);
-    this.group.add(rigRoot);
+    this.body.add(rigRoot);
 
-    // ---- PELVIS ----
-    this.pelvisPivot.position.set(0, 0.98, 0);
+    // I bambini hanno le gambe più corte (rispetto al busto)
+    const legScale = isChild ? 0.85 : 1;
+    if (isChild) this.pelvisBaseY = 0.86;
+
+    // ---- BACINO ----
+    this.pelvisPivot.position.set(0, this.pelvisBaseY, 0);
     rigRoot.add(this.pelvisPivot);
 
-    const pelvis = new THREE.Mesh(new RoundedBoxGeometry(0.48, 0.2, 0.3, 2, 0.08), pantsMat);
-    pelvis.position.y = -0.02;
-    this.pelvisPivot.add(pelvis);
+    const pelvis = addMesh(this.pelvisPivot, cachedGeo('ped_pelvis', () => new RoundedBoxGeometry(0.48, 0.2, 0.3, 2, 0.08)), lower === 'pants' || lower === 'shorts' ? pantsMat : legMat, 0, -0.02, 0, true);
+    pelvis.scale.x = pelvisSX;
 
-    const belt = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.06, 0.32, 2, 0.02), beltMat);
-    belt.position.y = 0.075;
-    this.pelvisPivot.add(belt);
+    if (lower !== 'skirt') {
+      const belt = addMesh(this.pelvisPivot, cachedGeo('ped_belt', () => new RoundedBoxGeometry(0.5, 0.06, 0.32, 1, 0.02)), beltMat, 0, 0.075, 0);
+      belt.scale.x = pelvisSX;
+    } else {
+      // gonna / parte bassa del vestito
+      const skirtH = isChild ? 0.8 : 1;
+      const skirt = addMesh(this.pelvisPivot, cachedGeo('ped_skirt', () => new THREE.CylinderGeometry(0.2, 0.31, 0.34, 16)), skirtMat, 0, -0.2 * skirtH, 0, true);
+      skirt.scale.set(pelvisSX, skirtH, pelvisSX);
+    }
 
-    // ---- TORSO ----
+    // ---- BUSTO ----
     this.torsoPivot.position.set(0, 0.09, 0);
     this.pelvisPivot.add(this.torsoPivot);
 
-    const torso = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.54, 0.31, 2, 0.1), this.bodyMat);
-    torso.position.set(0, 0.27, 0);
-    this.torsoPivot.add(torso);
+    const torso = addMesh(this.torsoPivot, cachedGeo('ped_torso', () => new RoundedBoxGeometry(0.52, 0.54, 0.31, 2, 0.1)), topMat, 0, 0.27, 0, true);
+    torso.scale.x = torsoSX;
 
-    // Zainetto o borsa a tracolla
-    if (accessory === 'backpack') {
-      const bagMat = new THREE.MeshStandardMaterial({
-        color: pick(rng, [0x2f3948, 0x7c4632, 0x3b5c49, 0x4a4652]),
-        roughness: 0.76,
-      });
-      const pack = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.42, 0.16, 2, 0.06), bagMat);
-      pack.position.set(0, 0.29, -0.21);
-      this.torsoPivot.add(pack);
+    if (upper === 'jacket') {
+      // giacca aperta: maglia visibile al centro + colletto
+      addMesh(this.torsoPivot, cachedGeo('ped_inner_tee', () => new RoundedBoxGeometry(0.2, 0.46, 0.02, 1, 0.008)), this.bodyMat, 0, 0.27, 0.158);
+      addMesh(this.torsoPivot, cachedGeo('ped_collar_big', () => new THREE.TorusGeometry(0.125, 0.04, 6, 12).rotateX(Math.PI / 2)), jacketMat!, 0, 0.55, -0.005);
+    } else if (upper === 'hoodie') {
+      const hood = addMesh(this.torsoPivot, cachedGeo('ped_hood', () => new THREE.SphereGeometry(0.17, 10, 8)), topMat, 0, 0.56, -0.13);
+      hood.scale.set(1.2, 0.8, 0.9);
+      addMesh(this.torsoPivot, cachedGeo('ped_hoodie_pocket', () => new RoundedBoxGeometry(0.3, 0.12, 0.04, 1, 0.02)), topMat, 0, 0.1, 0.158);
+    } else if (upper !== 'tank') {
+      addMesh(this.torsoPivot, cachedGeo('ped_collar', () => new THREE.TorusGeometry(0.108, 0.022, 6, 12).rotateX(Math.PI / 2)), topMat, 0, 0.545, 0.0);
+    }
 
-      const frontPocket = new THREE.Mesh(new RoundedBoxGeometry(0.26, 0.18, 0.06, 2, 0.025), bagMat);
-      frontPocket.position.set(0, 0.2, -0.29);
-      this.torsoPivot.add(frontPocket);
+    // ---- ACCESSORI SUL BUSTO ----
+    let accessory: 'none' | 'backpack' | 'tote' | 'schoolbag' = 'none';
+    if (isChild) accessory = rng() < 0.55 ? 'schoolbag' : 'none';
+    else if (isElder) accessory = rng() < 0.25 ? 'tote' : 'none';
+    else if (!isStroller) accessory = pick(rng, ['none', 'none', 'backpack', 'tote'] as const);
+
+    if (accessory === 'backpack' || accessory === 'schoolbag') {
+      const bagCol = accessory === 'schoolbag' ? pick(rng, KID_TOPS) : pick(rng, [0x2f3948, 0x7c4632, 0x3b5c49, 0x4a4652]);
+      const bagMat = cachedMat(`ped_bag|${bagCol}`, () => new THREE.MeshStandardMaterial({ color: bagCol, roughness: 0.76 }));
+      const big = accessory === 'schoolbag' ? 1.12 : 1;
+      const pack = addMesh(this.torsoPivot, cachedGeo('ped_pack', () => new RoundedBoxGeometry(0.36, 0.42, 0.16, 2, 0.06)), bagMat, 0, 0.29, -0.21);
+      pack.scale.setScalar(big);
+      pack.castShadow = true;
+      addMesh(this.torsoPivot, cachedGeo('ped_pocket', () => new RoundedBoxGeometry(0.26, 0.18, 0.06, 1, 0.025)), bagMat, 0, 0.2, -0.29 * big);
     } else if (accessory === 'tote') {
-      const toteMat = new THREE.MeshStandardMaterial({
-        color: pick(rng, [0xd8c8a8, 0x9e4b4b, 0x3e5266, 0x6b7c54]),
-        roughness: 0.8,
-      });
-      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.016, 6, 16), toteMat);
-      strap.position.set(0.05, 0.28, 0);
+      const toteCol = pick(rng, [0xd8c8a8, 0x9e4b4b, 0x3e5266, 0x6b7c54]);
+      const toteMat = cachedMat(`ped_tote|${toteCol}`, () => new THREE.MeshStandardMaterial({ color: toteCol, roughness: 0.8 }));
+      const strap = addMesh(this.torsoPivot, cachedGeo('ped_strap', () => new THREE.TorusGeometry(0.28, 0.016, 6, 14)), toteMat, 0.05, 0.28, 0);
       strap.rotation.y = Math.PI / 2;
       strap.rotation.x = 0.38;
-      this.torsoPivot.add(strap);
-
-      const bag = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.28, 0.28, 2, 0.03), toteMat);
-      bag.position.set(0.32, 0.04, -0.02);
-      this.torsoPivot.add(bag);
+      addMesh(this.torsoPivot, cachedGeo('ped_tote_bag', () => new RoundedBoxGeometry(0.11, 0.28, 0.28, 1, 0.03)), toteMat, 0.32, 0.04, -0.02);
     }
 
-    // ---- COLLO E TESTA ----
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.15, 10), this.headMat);
-    neck.position.set(0, 0.59, 0.01);
-    this.torsoPivot.add(neck);
+    // ---- COLLO ----
+    addMesh(this.torsoPivot, cachedGeo('ped_neck', () => new THREE.CylinderGeometry(0.095, 0.11, 0.15, 10)), headMat, 0, 0.59, 0.01);
 
+    // ---- TESTA ----
     this.headPivot.position.set(0, 0.67, 0.015);
+    if (isChild) this.headPivot.scale.setScalar(1.28);
     this.torsoPivot.add(this.headPivot);
+    const head = this.headPivot;
 
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 14), this.headMat);
-    skull.scale.set(0.94, 1.06, 1.0);
-    skull.position.set(0, 0.18, 0);
-    this.headPivot.add(skull);
+    addMesh(head, cachedGeo('ped_skull', () => new THREE.SphereGeometry(0.23, 14, 12)), headMat, 0, 0.18, 0, true).scale.set(0.94, 1.06, 1.0);
+    addMesh(head, cachedGeo('ped_jaw', () => new RoundedBoxGeometry(0.24, 0.13, 0.22, 1, 0.06)), headMat, 0, 0.06, 0.045);
 
-    const jaw = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.13, 0.22, 2, 0.06), this.headMat);
-    jaw.position.set(0, 0.06, 0.045);
-    this.headPivot.add(jaw);
-
-    // Orecchie e naso
+    // Orecchie
+    const earGeo = cachedGeo('ped_ear', () => new THREE.SphereGeometry(0.046, 8, 8));
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), this.headMat);
-      ear.scale.set(0.45, 1.05, 0.7);
-      ear.position.set(side * 0.215, 0.175, -0.01);
-      this.headPivot.add(ear);
+      addMesh(head, earGeo, headMat, side * 0.215, 0.175, -0.01).scale.set(0.45, 1.05, 0.7);
     }
 
-    const nose = new THREE.Mesh(new RoundedBoxGeometry(0.046, 0.08, 0.065, 2, 0.02), this.headMat);
-    nose.position.set(0, 0.16, 0.225);
+    // Naso (dimensioni variabili; più piccolo nei bambini)
+    const noseK = isChild ? 0.78 : 1;
+    const nose = addMesh(head, cachedGeo('ped_nose', () => new RoundedBoxGeometry(0.046, 0.08, 0.065, 1, 0.02)), headMat, 0, 0.16, faceZ(0, 0.16) + 0.012);
+    nose.scale.set((0.85 + rng() * 0.4) * noseK, (0.9 + rng() * 0.25) * noseK, (0.9 + rng() * 0.3) * noseK);
     nose.rotation.x = -0.16;
-    this.headPivot.add(nose);
 
-    // Occhi + battito di ciglia + sopracciglia
-    const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf7f8fa, roughness: 0.22 });
-    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.15 });
+    // Occhi: sclera + iride colorata + pupilla + palpebre
+    const irisMat = cachedMat(`ped_iris|${irisCol}`, () => new THREE.MeshStandardMaterial({ color: irisCol, roughness: 0.25 }));
+    const eyeWhiteGeo = cachedGeo('ped_ew', () => new THREE.SphereGeometry(0.031, 8, 6));
+    const irisGeo = cachedGeo('ped_iris', () => new THREE.SphereGeometry(0.021, 8, 6));
+    const pupilGeo = cachedGeo('ped_pup', () => new THREE.SphereGeometry(0.011, 6, 6));
+    const lidGeo = cachedGeo('ped_lid', () => new RoundedBoxGeometry(0.075, 0.056, 0.028, 1, 0.01));
+    const browGeo = cachedGeo('ped_brow', () => new RoundedBoxGeometry(0.082, 0.02, 0.026, 1, 0.008));
+    const browThick = isChild ? 0.8 : isElder ? 1.2 : 0.9 + rng() * 0.5;
+
     for (const side of [-1, 1]) {
       const ex = side * 0.082;
       const ey = 0.2;
-      const ez = 0.198;
+      const ez = faceZ(ex, ey) - 0.003;
 
-      const eyeWhite = new THREE.Mesh(new THREE.SphereGeometry(0.031, 8, 8), scleraMat);
-      eyeWhite.scale.set(1.1, 0.84, 0.5);
-      eyeWhite.position.set(ex, ey, ez);
-      this.headPivot.add(eyeWhite);
+      addMesh(head, eyeWhiteGeo, getScleraMat(), ex, ey, ez).scale.set(1.1, 0.84, 0.5);
+      addMesh(head, irisGeo, irisMat, ex, ey, ez + 0.012).scale.set(1, 1, 0.4);
+      addMesh(head, pupilGeo, getPupilMat(), ex, ey, ez + 0.0145).scale.set(1, 1, 0.4);
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), pupilMat);
-      pupil.scale.set(1, 1, 0.4);
-      pupil.position.set(ex, ey, ez + 0.016);
-      this.headPivot.add(pupil);
-
-      const lid = new THREE.Mesh(new RoundedBoxGeometry(0.075, 0.056, 0.028, 1, 0.01), this.headMat);
-      lid.position.set(ex, ey + 0.015, ez + 0.012);
+      const lid = addMesh(head, lidGeo, headMat, ex, ey + 0.015, ez + 0.012);
       lid.scale.y = 0.14;
-      this.headPivot.add(lid);
       this.eyelids.push(lid);
 
-      const brow = new THREE.Mesh(new RoundedBoxGeometry(0.082, 0.02, 0.026, 1, 0.008), hairMat);
-      brow.position.set(ex, ey + 0.05, ez + 0.01);
-      this.headPivot.add(brow);
+      const brow = addMesh(head, browGeo, hairMat, ex, ey + 0.05, faceZ(ex, ey + 0.05) + 0.004);
+      brow.scale.y = browThick;
+      brow.rotation.z = side * -0.06;
     }
 
-    // Occhiali opzionali
-    if (hasGlasses) {
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.25, metalness: 0.65 });
+    // Guance rosee nei bambini
+    if (isChild) {
+      const blushMat = cachedMat('ped_blush', () => new THREE.MeshStandardMaterial({ color: 0xe58a8a, roughness: 0.9, transparent: true, opacity: 0.35 }));
+      const blushGeo = cachedGeo('ped_blush_geo', () => new THREE.SphereGeometry(0.04, 8, 6));
       for (const side of [-1, 1]) {
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.009, 6, 12), glassMat);
-        rim.position.set(side * 0.082, 0.2, 0.228);
-        this.headPivot.add(rim);
+        addMesh(head, blushGeo, blushMat, side * 0.13, 0.12, faceZ(side * 0.13, 0.12) - 0.004).scale.set(1, 0.7, 0.3);
       }
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.014), glassMat);
-      bridge.position.set(0, 0.205, 0.228);
-      this.headPivot.add(bridge);
     }
 
-    // Bocca
-    const mouthMat = new THREE.MeshStandardMaterial({ color: 0xa8645a, roughness: 0.65 });
-    const mouth = new THREE.Mesh(new RoundedBoxGeometry(0.095, 0.02, 0.022, 1, 0.008), mouthMat);
-    mouth.position.set(0, 0.08, 0.21);
-    this.headPivot.add(mouth);
+    // Bocca (colore derivato dalla carnagione)
+    const mouthMat = cachedMat(`ped_mouth|${skinCol}`, () => new THREE.MeshStandardMaterial({
+      color: new THREE.Color(skinCol).lerp(new THREE.Color(0x9a4a48), 0.45),
+      roughness: 0.65,
+    }));
+    const mouth = addMesh(head, cachedGeo('ped_mouth_geo', () => new RoundedBoxGeometry(0.095, 0.02, 0.022, 1, 0.008)), mouthMat, 0, 0.08, faceZ(0, 0.08) - 0.004);
+    mouth.scale.set(0.9 + rng() * 0.3, 0.9 + rng() * 0.5, 1);
 
-    // Capelli / copricapo
-    const baseHair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.242, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.6),
-      hairMat
-    );
-    baseHair.scale.set(0.96, 1.02, 1.02);
-    baseHair.position.set(0, 0.2, -0.015);
-    this.headPivot.add(baseHair);
+    // Occhiali
+    const hasGlasses = rng() < (isElder ? 0.55 : isChild ? 0.06 : 0.22);
+    if (hasGlasses) {
+      const glassMat = cachedMat('ped_glasses', () => new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.25, metalness: 0.65 }));
+      const rimGeo = cachedGeo('ped_glass_rim', () => new THREE.TorusGeometry(0.048, 0.009, 6, 12));
+      for (const side of [-1, 1]) addMesh(head, rimGeo, glassMat, side * 0.082, 0.2, 0.232);
+      addMesh(head, cachedGeo('ped_glass_bridge', () => new THREE.BoxGeometry(0.055, 0.014, 0.014)), glassMat, 0, 0.205, 0.232);
+    }
 
-    if (hairStyle === 'bob') {
-      const backHair = new THREE.Mesh(new RoundedBoxGeometry(0.45, 0.28, 0.34, 2, 0.1), hairMat);
-      backHair.position.set(0, 0.14, -0.08);
-      this.headPivot.add(backHair);
-    } else if (hairStyle === 'bun') {
-      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), hairMat);
-      bun.position.set(0, 0.34, -0.18);
-      this.headPivot.add(bun);
-    } else if (hairStyle === 'cap') {
-      const capMat = new THREE.MeshStandardMaterial({
-        color: pick(rng, [0x2f547a, 0x3b6e52, 0xd49638, 0x343840]),
-        roughness: 0.65,
-      });
-      const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(0.252, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54),
-        capMat
-      );
-      dome.position.set(0, 0.225, -0.005);
-      this.headPivot.add(dome);
+    // Barba / baffi (solo adulti e anziani non femminili)
+    if (!fem && !isChild) {
+      if (rng() < (isElder ? 0.3 : 0.18)) {
+        addMesh(head, cachedGeo('ped_beard', () => new RoundedBoxGeometry(0.22, 0.14, 0.2, 2, 0.06)), hairMat, 0, 0.0, 0.115);
+      } else if (rng() < (isElder ? 0.18 : 0.12)) {
+        addMesh(head, cachedGeo('ped_mustache', () => new RoundedBoxGeometry(0.11, 0.03, 0.04, 1, 0.012)), hairMat, 0, 0.108, faceZ(0, 0.108) + 0.006);
+      }
+    }
 
-      const brim = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.03, 0.24, 2, 0.012), capMat);
-      brim.position.set(0, 0.26, 0.23);
-      brim.rotation.x = 0.08;
-      this.headPivot.add(brim);
-    } else if (hairStyle === 'sunhat') {
-      const hatMat = new THREE.MeshStandardMaterial({ color: 0xdec492, roughness: 0.82 });
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.14, 14), hatMat);
-      crown.position.set(0, 0.34, -0.01);
-      this.headPivot.add(crown);
+    // ---- CAPELLI E COPRICAPO ----
+    const addShell = (long: boolean) => {
+      const cap = addMesh(head, cachedGeo('ped_hair_cap', () => new THREE.SphereGeometry(0.247, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.33)), hairMat, 0, 0.18, -0.005);
+      cap.scale.set(0.94, 1.06, 1.0);
+      const sideGeo = long
+        ? cachedGeo('ped_hair_side_long', () => new THREE.SphereGeometry(0.247, 14, 10, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, Math.PI * 0.33, Math.PI * 0.37))
+        : cachedGeo('ped_hair_side_short', () => new THREE.SphereGeometry(0.247, 14, 10, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, Math.PI * 0.33, Math.PI * 0.25));
+      const side = addMesh(head, sideGeo, hairMat, 0, 0.18, -0.005);
+      side.scale.set(0.94, 1.06, 1.0);
+    };
 
-      const wideBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.4, 0.025, 16), hatMat);
-      wideBrim.position.set(0, 0.275, -0.01);
-      this.headPivot.add(wideBrim);
+    switch (hairStyle) {
+      case 'short':
+        addShell(false);
+        break;
+      case 'buzz': {
+        const m1 = addMesh(head, cachedGeo('ped_buzz_cap', () => new THREE.SphereGeometry(0.236, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.36)), hairMat, 0, 0.18, -0.003);
+        m1.scale.set(0.94, 1.06, 1.0);
+        const m2 = addMesh(head, cachedGeo('ped_buzz_side', () => new THREE.SphereGeometry(0.236, 14, 10, Math.PI / 2 + 1.05, Math.PI * 2 - 2.1, Math.PI * 0.36, Math.PI * 0.22)), hairMat, 0, 0.18, -0.003);
+        m2.scale.set(0.94, 1.06, 1.0);
+        break;
+      }
+      case 'bob':
+        addShell(true);
+        addMesh(head, cachedGeo('ped_bob_hair', () => new RoundedBoxGeometry(0.45, 0.28, 0.34, 1, 0.1)), hairMat, 0, 0.12, -0.085);
+        break;
+      case 'long':
+        addShell(true);
+        addMesh(head, cachedGeo('ped_long_back', () => new RoundedBoxGeometry(0.4, 0.46, 0.12, 1, 0.05)), hairMat, 0, -0.02, -0.17);
+        for (const side of [-1, 1]) {
+          addMesh(head, cachedGeo('ped_long_lock', () => new RoundedBoxGeometry(0.06, 0.3, 0.14, 1, 0.025)), hairMat, side * 0.205, 0.04, -0.03);
+        }
+        break;
+      case 'ponytail': {
+        addShell(false);
+        addMesh(head, cachedGeo('ped_tie', () => new THREE.SphereGeometry(0.035, 6, 6)), hairMat, 0, 0.2, -0.235);
+        const tail = addMesh(head, cachedGeo('ped_tail', () => new THREE.CapsuleGeometry(0.045, 0.2, 4, 8)), hairMat, 0, 0.1, -0.27);
+        tail.rotation.x = 0.5;
+        break;
+      }
+      case 'pigtails':
+        addShell(false);
+        for (const side of [-1, 1]) {
+          addMesh(head, cachedGeo('ped_pig_ball', () => new THREE.SphereGeometry(0.085, 8, 8)), hairMat, side * 0.27, 0.17, -0.04);
+          addMesh(head, cachedGeo('ped_pig_tail', () => new THREE.CapsuleGeometry(0.04, 0.14, 4, 8)), hairMat, side * 0.29, 0.03, -0.05);
+        }
+        break;
+      case 'bun':
+        addShell(false);
+        addMesh(head, cachedGeo('ped_bun_hair', () => new THREE.SphereGeometry(0.11, 10, 8)), hairMat, 0, 0.34, -0.18);
+        break;
+      case 'curly':
+        addShell(false);
+        addMesh(head, curlyHairGeo(), hairMat, 0, 0, 0);
+        break;
+      case 'afro':
+        addMesh(head, afroHairGeo(), hairMat, 0, 0, 0, true);
+        break;
+      case 'bald':
+        break;
+      case 'cap':
+      case 'beanie':
+      case 'flatcap':
+      case 'sunhat': {
+        addShell(false);
+        const hatCol = pick(rng, HAT_COLORS);
+        const hatMat = cachedMat(`ped_hat|${hatCol}`, () => new THREE.MeshStandardMaterial({ color: hatCol, map: getShirtTex(hairStyle === 'beanie' ? 'knit' : 'plain'), roughness: 0.7 }));
+        if (hairStyle === 'cap') {
+          const dome = addMesh(head, cachedGeo('ped_cap_dome2', () => new THREE.SphereGeometry(0.25, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), hatMat, 0, 0.29, -0.01);
+          dome.rotation.x = -0.1;
+          const brim = addMesh(head, cachedGeo('ped_cap_brim2', () => new RoundedBoxGeometry(0.3, 0.025, 0.2, 1, 0.01)), hatMat, 0, 0.295, 0.265);
+          brim.rotation.x = 0.1;
+        } else if (hairStyle === 'beanie') {
+          addMesh(head, cachedGeo('ped_beanie', () => new THREE.SphereGeometry(0.25, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), hatMat, 0, 0.285, -0.01);
+          addMesh(head, cachedGeo('ped_beanie_cuff', () => new THREE.TorusGeometry(0.248, 0.032, 6, 14).rotateX(Math.PI / 2)), hatMat, 0, 0.285, -0.01);
+          addMesh(head, cachedGeo('ped_pompom', () => new THREE.SphereGeometry(0.05, 8, 6)), hatMat, 0, 0.54, -0.01);
+        } else if (hairStyle === 'flatcap') {
+          const body = addMesh(head, cachedGeo('ped_flatcap', () => new THREE.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5)), hatMat, 0, 0.3, 0.005);
+          body.scale.set(1.0, 0.45, 1.05);
+          addMesh(head, cachedGeo('ped_flatcap_brim', () => new RoundedBoxGeometry(0.26, 0.02, 0.13, 1, 0.008)), hatMat, 0, 0.3, 0.255);
+        } else {
+          const hatMatS = cachedMat('ped_sunhat', () => new THREE.MeshStandardMaterial({ color: 0xdec492, roughness: 0.82 }));
+          addMesh(head, cachedGeo('ped_sunhat_crown', () => new THREE.CylinderGeometry(0.2, 0.24, 0.14, 12)), hatMatS, 0, 0.38, -0.01);
+          addMesh(head, cachedGeo('ped_sunhat_brim', () => new THREE.CylinderGeometry(0.39, 0.4, 0.025, 14)), hatMatS, 0, 0.31, -0.01);
+        }
+        break;
+      }
+      case 'hijab': {
+        const sc = pick(rng, SCARF_COLORS);
+        const scarfMat = cachedMat(`ped_scarf|${sc}`, () => new THREE.MeshStandardMaterial({
+          color: sc, map: getShirtTex('knit'), roughness: 0.8, side: THREE.DoubleSide,
+        }));
+        const capG = addMesh(head, cachedGeo('ped_hijab_cap', () => new THREE.SphereGeometry(0.262, 14, 10, 0, Math.PI * 2, 0, 0.9)), scarfMat, 0, 0.18, -0.01, true);
+        capG.scale.set(0.94, 1.06, 1.0);
+        const sideG = addMesh(head, cachedGeo('ped_hijab_side', () => new THREE.SphereGeometry(0.262, 16, 12, Math.PI / 2 + 0.85, Math.PI * 2 - 1.7, 0.9, 1.45)), scarfMat, 0, 0.18, -0.01, true);
+        sideG.scale.set(0.94, 1.06, 1.0);
+        addMesh(head, cachedGeo('ped_hijab_drape', () => new THREE.CylinderGeometry(0.185, 0.33, 0.32, 14, 1, true)), scarfMat, 0, -0.17, -0.01, true);
+        break;
+      }
+      case 'turban': {
+        const tc = pick(rng, [0xf2f0ea, 0x1f3a5f, 0x7a1f2b, 0xd9a441, 0x2f3948]);
+        const turbanMat = cachedMat(`ped_turban|${tc}`, () => new THREE.MeshStandardMaterial({ color: tc, map: getShirtTex('knit'), roughness: 0.82 }));
+        addMesh(head, turbanGeo(), turbanMat, 0, 0, 0, true);
+        break;
+      }
     }
 
     // ---- BRACCIA ARTICOLATE (sinistra = +X, destra = -X) ----
+    const armX = 0.26 * torsoSX + 0.06;
+    const deltoidGeo = cachedGeo('ped_deltoid', () => new THREE.SphereGeometry(0.098, 8, 8));
+    const sleeveGeo = cachedGeo('ped_sleeve', () => new THREE.CylinderGeometry(0.086, 0.078, 0.18, 10));
+    const upperSkinGeo = cachedGeo('ped_up_skin', () => new THREE.CapsuleGeometry(0.065, 0.14, 4, 8));
+    const upperSkinLongGeo = cachedGeo('ped_up_skin_long', () => new THREE.CapsuleGeometry(0.065, 0.21, 4, 8));
+    const upperLongGeo = cachedGeo('ped_up_long', () => new THREE.CapsuleGeometry(0.078, 0.21, 4, 8));
+    const forearmGeo = cachedGeo('ped_forearm', () => new THREE.CylinderGeometry(0.068, 0.058, 0.23, 8));
+    const handGeo = cachedGeo('ped_hand', () => new RoundedBoxGeometry(0.068, 0.095, 0.082, 1, 0.022));
+
     const buildArm = (shoulder: THREE.Group, elbow: THREE.Group, side: 1 | -1) => {
-      shoulder.position.set(side * 0.32, 0.47, 0);
+      shoulder.position.set(side * armX, 0.47, 0);
       this.torsoPivot.add(shoulder);
 
-      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8), this.bodyMat);
-      shoulder.add(deltoid);
+      addMesh(shoulder, deltoidGeo, sleeve === 'none' ? headMat : topMat);
 
-      if (shortSleeves) {
-        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.078, 0.18, 10), this.bodyMat);
-        sleeve.position.y = -0.1;
-        shoulder.add(sleeve);
-
-        const upperSkin = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.14, 4, 8), this.headMat);
-        upperSkin.position.y = -0.22;
-        shoulder.add(upperSkin);
+      if (sleeve === 'short') {
+        addMesh(shoulder, sleeveGeo, topMat, 0, -0.1, 0);
+        addMesh(shoulder, upperSkinGeo, headMat, 0, -0.22, 0);
+      } else if (sleeve === 'long') {
+        addMesh(shoulder, upperLongGeo, topMat, 0, -0.16, 0);
       } else {
-        const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.21, 4, 10), this.bodyMat);
-        upper.position.y = -0.16;
-        shoulder.add(upper);
+        addMesh(shoulder, upperSkinLongGeo, headMat, 0, -0.16, 0);
       }
 
       elbow.position.set(0, -0.3, 0);
       shoulder.add(elbow);
 
-      const foreMat = shortSleeves ? this.headMat : this.bodyMat;
-      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.23, 8), foreMat);
-      forearm.position.y = -0.12;
-      elbow.add(forearm);
-
-      const hand = new THREE.Mesh(new RoundedBoxGeometry(0.068, 0.095, 0.082, 2, 0.022), this.headMat);
-      hand.position.y = -0.275;
-      elbow.add(hand);
+      addMesh(elbow, forearmGeo, sleeve === 'long' ? topMat : headMat, 0, -0.12, 0);
+      addMesh(elbow, handGeo, headMat, 0, -0.275, 0);
     };
 
     buildArm(this.leftShoulder, this.leftElbow, 1);
     buildArm(this.rightShoulder, this.rightElbow, -1);
 
+    // ---- OGGETTI IN MANO: bastone (anziani) / palloncino (bambini) ----
+    const hasCane = isElder && rng() < 0.55;
+    const hasBalloon = isChild && rng() < 0.22;
+    if (hasCane || hasBalloon) {
+      const pivot = new THREE.Group();
+      pivot.position.set(0, -0.275, 0.02);
+      this.rightElbow.add(pivot);
+      this.handItem = pivot;
+      this.calmRightArm = true;
+      if (hasCane) {
+        const caneMat = cachedMat('ped_cane', () => new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.6 }));
+        addMesh(pivot, cachedGeo('ped_cane_shaft', () => new THREE.CylinderGeometry(0.016, 0.013, 0.93, 6)), caneMat, 0, -0.46, 0);
+        addMesh(pivot, cachedGeo('ped_cane_grip', () => new RoundedBoxGeometry(0.035, 0.035, 0.15, 1, 0.014)), caneMat, 0, 0.01, 0.02);
+      } else {
+        this.isBalloon = true;
+        const bc = pick(rng, BALLOON_COLORS);
+        const balloonMat = cachedMat(`ped_balloon|${bc}`, () => new THREE.MeshStandardMaterial({ color: bc, roughness: 0.22, metalness: 0.1 }));
+        const stringMat = cachedMat('ped_balloon_string', () => new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.9 }));
+        addMesh(pivot, cachedGeo('ped_balloon_string_geo', () => new THREE.CylinderGeometry(0.004, 0.004, 1.6, 4)), stringMat, 0, 0.8, 0);
+        addMesh(pivot, cachedGeo('ped_balloon_geo', () => new THREE.SphereGeometry(0.28, 12, 10)), balloonMat, 0, 1.85, 0).scale.set(1, 1.18, 1);
+      }
+    }
+
     // ---- GAMBE ARTICOLATE ----
+    const hipX = 0.135 * pelvisSX;
+    const thighGeo = cachedGeo('ped_thigh', () => new THREE.CapsuleGeometry(0.102, 0.29, 4, 8));
+    const thighSkinGeo = cachedGeo('ped_thigh_skin', () => new THREE.CapsuleGeometry(0.092, 0.2, 4, 8));
+    const kneeGeo = cachedGeo('ped_knee', () => new THREE.SphereGeometry(0.088, 8, 6));
+    const calfGeo = cachedGeo('ped_calf', () => new THREE.CylinderGeometry(0.086, 0.068, 0.35, 8));
+    const shoeGeo = cachedGeo('ped_shoe', () => new RoundedBoxGeometry(0.132, 0.082, 0.25, 1, 0.03));
+    const soleGeo = cachedGeo('ped_sole', () => new RoundedBoxGeometry(0.14, 0.035, 0.27, 1, 0.014));
+
     const buildLeg = (hip: THREE.Group, knee: THREE.Group, side: 1 | -1) => {
-      hip.position.set(side * 0.135, -0.06, 0);
+      hip.position.set(side * hipX, -0.06, 0);
+      hip.scale.y = legScale;
       this.pelvisPivot.add(hip);
 
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.102, 0.29, 4, 10), pantsMat);
-      thigh.position.y = -0.2;
-      hip.add(thigh);
+      if (lower === 'shorts') {
+        addMesh(hip, thighSkinGeo, headMat, 0, -0.3, 0, true);
+        addMesh(hip, thighGeo, pantsMat, 0, -0.16, 0, true).scale.set(1.05, 0.62, 1.05);
+      } else {
+        addMesh(hip, thighGeo, legMat, 0, -0.2, 0, true);
+      }
 
       knee.position.set(0, -0.42, 0);
       hip.add(knee);
 
-      const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.088, 8, 8), pantsMat);
-      knee.add(kneeCap);
-
-      const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.068, 0.35, 8), pantsMat);
-      calf.position.y = -0.19;
-      knee.add(calf);
-
-      const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.132, 0.082, 0.25, 2, 0.03), shoeMat);
-      shoe.position.set(0, -0.4, 0.035);
-      knee.add(shoe);
-
-      const sole = new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.035, 0.27, 2, 0.014), soleMat);
-      sole.position.set(0, -0.445, 0.04);
-      knee.add(sole);
+      addMesh(knee, kneeGeo, legMat);
+      addMesh(knee, calfGeo, legMat, 0, -0.19, 0, true);
+      addMesh(knee, shoeGeo, shoeMat, 0, -0.4, 0.035);
+      addMesh(knee, soleGeo, soleMat, 0, -0.445, 0.04);
     };
 
     buildLeg(this.leftHip, this.leftKnee, 1);
     buildLeg(this.rightHip, this.rightKnee, -1);
 
-    rigRoot.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-
-    this.group.rotation.order = 'YXZ';
-    this.group.position.set(homeX, 0, homeZ);
+    // ---- PASSEGGINO ----
+    if (isStroller) this.buildStroller(rng, hairMat);
   }
+
+  /** Passeggino con neonato; origine = punto delle impugnature, il corpo si estende verso +Z. */
+  private buildStroller(rng: () => number, hairMat: THREE.MeshStandardMaterial) {
+    const root = new THREE.Group();
+    root.position.set(0, 0, 0.38);
+
+    const fabricCol = pick(rng, [0x2f4a6b, 0x4a4f57, 0xa23b3b, 0x2f7a74, 0xd8c8a8, 0x6b4c93, 0xe0a030]);
+    const trimCol = pick(rng, [0xf2efe6, 0x1f2328, 0xe0a030, 0x9fb7c9]);
+
+    const fabric = cachedMat(`ped_str_fabric|${fabricCol}`, () => new THREE.MeshStandardMaterial({
+      color: fabricCol, map: getShirtTex('plain'), bumpMap: getPedFabricBump(), bumpScale: 0.01, roughness: 0.85,
+    }));
+    const hoodMat = cachedMat(`ped_str_hood|${fabricCol}`, () => new THREE.MeshStandardMaterial({
+      color: fabricCol, map: getShirtTex('plain'), roughness: 0.85, side: THREE.DoubleSide,
+    }));
+    const trim = cachedMat(`ped_str_trim|${trimCol}`, () => new THREE.MeshStandardMaterial({ color: trimCol, roughness: 0.7 }));
+    const frame = cachedMat('ped_str_frame', () => new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.4, metalness: 0.65 }));
+    const rubber = cachedMat('ped_str_rubber', () => new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.9 }));
+    const hubMat = cachedMat('ped_str_hub', () => new THREE.MeshStandardMaterial({ color: 0xbfc4cc, roughness: 0.35, metalness: 0.7 }));
+
+    // Maniglione, supporti e rotaie
+    addMesh(root, cachedGeo('ped_str_barx', () => new THREE.CylinderGeometry(0.018, 0.018, 0.52, 8).rotateZ(Math.PI / 2)), frame, 0, 0.86, 0);
+    const gripGeo = cachedGeo('ped_str_grip', () => new THREE.CylinderGeometry(0.024, 0.024, 0.12, 8).rotateZ(Math.PI / 2));
+    for (const s of [-1, 1]) {
+      addMesh(root, gripGeo, rubber, s * 0.17, 0.86, 0);
+      const strut = addMesh(root, cachedGeo('ped_str_strut', () => new THREE.CylinderGeometry(0.014, 0.014, 0.57, 6)), frame, s * 0.2, 0.59, 0.09);
+      strut.rotation.x = -0.322;
+      addMesh(root, cachedGeo('ped_str_rail', () => new THREE.CylinderGeometry(0.014, 0.014, 0.84, 6).rotateX(Math.PI / 2)), frame, s * 0.2, 0.32, 0.45);
+    }
+    addMesh(root, cachedGeo('ped_str_cross', () => new THREE.CylinderGeometry(0.012, 0.012, 0.4, 6).rotateZ(Math.PI / 2)), frame, 0, 0.32, 0.18);
+
+    // Ruote (con razze, così la rotazione si vede)
+    const makeWheel = (r: number, x: number, y: number, z: number) => {
+      const wg = new THREE.Group();
+      wg.position.set(x, y, z);
+      const tire = addMesh(wg, cachedGeo(`ped_str_tire|${r}`, () => new THREE.CylinderGeometry(r, r, 0.045, 14).rotateZ(Math.PI / 2)), rubber);
+      tire.castShadow = true;
+      addMesh(wg, cachedGeo(`ped_str_hubgeo|${r}`, () => new THREE.CylinderGeometry(r * 0.42, r * 0.42, 0.058, 10).rotateZ(Math.PI / 2)), hubMat);
+      addMesh(wg, cachedGeo(`ped_str_spoke|${r}`, () => new THREE.BoxGeometry(0.05, r * 1.7, 0.012)), hubMat);
+      root.add(wg);
+      this.wheels.push(wg);
+      this.wheelR.push(r);
+    };
+    const supportGeo = cachedGeo('ped_str_support', () => new THREE.CylinderGeometry(0.012, 0.012, 0.2, 6));
+    for (const s of [-1, 1]) {
+      makeWheel(0.14, s * 0.27, 0.14, 0.14);
+      makeWheel(0.1, s * 0.23, 0.1, 0.77);
+      addMesh(root, supportGeo, frame, s * 0.22, 0.23, 0.16);
+      addMesh(root, supportGeo, frame, s * 0.21, 0.2, 0.77);
+    }
+
+    // Seduta, schienale, capottina
+    const tub = addMesh(root, cachedGeo('ped_str_tub', () => new RoundedBoxGeometry(0.46, 0.14, 0.64, 2, 0.05)), fabric, 0, 0.45, 0.46);
+    tub.castShadow = true; tub.receiveShadow = true;
+    addMesh(root, cachedGeo('ped_str_rim', () => new RoundedBoxGeometry(0.48, 0.03, 0.66, 1, 0.012)), trim, 0, 0.525, 0.46);
+    const back = addMesh(root, cachedGeo('ped_str_back', () => new RoundedBoxGeometry(0.46, 0.34, 0.07, 2, 0.03)), fabric, 0, 0.62, 0.17);
+    back.rotation.x = -0.25;
+    const hood = addMesh(
+      root,
+      cachedGeo('ped_str_hood', () => new THREE.SphereGeometry(0.27, 14, 10, Math.PI, Math.PI, 0, Math.PI * 0.5)),
+      hoodMat, 0, 0.66, 0.36, true
+    );
+    hood.scale.set(0.98, 1.0, 1.15);
+
+    // Neonato (stessa carnagione del genitore), con cappellino e coperta
+    const hatCol = pick(rng, [0xf2efe6, 0xffd93d, 0xff8fb1, 0x9fb7c9, 0x6bcb77]);
+    const babyHat = cachedMat(`ped_baby_hat|${hatCol}`, () => new THREE.MeshStandardMaterial({ color: hatCol, map: getShirtTex('knit'), roughness: 0.8 }));
+    const babyBody = cachedMat(`ped_baby_body|${hatCol}`, () => new THREE.MeshStandardMaterial({ color: hatCol, map: getShirtTex('plain'), roughness: 0.8 }));
+    addMesh(root, cachedGeo('ped_baby_body', () => new THREE.CapsuleGeometry(0.075, 0.1, 4, 8)), babyBody, 0, 0.58, 0.4);
+    addMesh(root, cachedGeo('ped_baby_head', () => new THREE.SphereGeometry(0.088, 10, 8)), this.headMat, 0, 0.72, 0.41).castShadow = true;
+    addMesh(root, cachedGeo('ped_baby_hat', () => new THREE.SphereGeometry(0.093, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52)), babyHat, 0, 0.725, 0.405);
+    const eyeGeo = cachedGeo('ped_baby_eye', () => new THREE.SphereGeometry(0.009, 6, 6));
+    for (const s of [-1, 1]) addMesh(root, eyeGeo, getPupilMat(), s * 0.032, 0.715, 0.41 + 0.081);
+    addMesh(root, cachedGeo('ped_str_blanket', () => new RoundedBoxGeometry(0.42, 0.04, 0.28, 1, 0.015)), trim, 0, 0.535, 0.58).rotation.x = 0.05;
+    void hairMat;
+
+    this.stroller = root;
+    this.group.add(root);
+  }
+
+  // --------------------------------------------------------------------------
+  // COMPORTAMENTO
+  // --------------------------------------------------------------------------
 
   get inFall() { return this.state === 'fall'; }
 
@@ -492,7 +1007,8 @@ export class Pedestrian {
     this.group.rotation.y = ang;
   }
 
-  update(dt: number) {
+  update(dt: number, groundY = this.baseGroundY, animate = true) {
+    this.baseGroundY = groundY;
     this.time += dt;
     this.fallCooldown = Math.max(0, this.fallCooldown - dt);
 
@@ -508,7 +1024,8 @@ export class Pedestrian {
         this.restTimer = 1.6 + this.rng() * 1.4;
         this.fallTilt = 1.42;
       }
-      this.applyPose(dt);
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
       return;
     }
 
@@ -516,32 +1033,56 @@ export class Pedestrian {
       this.restTimer -= dt;
       this.fallTilt = Math.max(0, this.fallTilt - dt * 2.2);
       if (this.restTimer <= 0) this.state = 'walk';
-      this.applyPose(dt);
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
       return;
     }
 
-    // walking
+    // camminata
     const wp = this.waypoints[this.targetIdx];
     const dx = wp.x - this.x, dz = wp.z - this.z;
     const d = Math.hypot(dx, dz);
     if (d < 1.4) {
       this.targetIdx = (this.targetIdx + 1) % this.waypoints.length;
-      this.applyPose(dt);
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
       return;
     }
     const targetHeading = Math.atan2(dx, dz);
     let dh = targetHeading - this.heading;
     while (dh > Math.PI) dh -= Math.PI * 2;
     while (dh < -Math.PI) dh += Math.PI * 2;
-    this.heading += dh * damp(6, dt);
+    // con il passeggino si sterza più lentamente
+    this.heading += dh * damp(this.pushPose ? 3.5 : 6, dt);
 
     const v = this.speed;
     this.x += Math.sin(this.heading) * v * dt;
     this.z += Math.cos(this.heading) * v * dt;
 
-    // bob / stride phase
-    this.bobT += dt * (4.5 + v * 1.35);
-    this.applyPose(dt);
+    // fase del passo
+    this.bobT += dt * (4.5 + v * 1.35) * this.stepRate;
+    if (animate) this.applyPose(dt);
+    else this.syncTransform();
+  }
+
+  private syncTransform() {
+    const tiltFrac = this.fallTilt / 1.42;
+    this.group.position.set(this.x, this.baseGroundY, this.z);
+    this.group.rotation.y = this.heading;
+    this.body.position.y = lerp(0, 0.26, tiltFrac);
+    this.body.rotation.x = this.fallTilt * this.fallSign;
+    this.body.rotation.z = this.fallRoll * tiltFrac;
+  }
+
+  setPos(x: number, z: number, groundY = this.baseGroundY) {
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = groundY;
+    this.syncTransform();
+  }
+
+  advanceWaypoint() {
+    this.targetIdx = (this.targetIdx + 1) % this.waypoints.length;
   }
 
   private applyPose(dt: number) {
@@ -552,39 +1093,60 @@ export class Pedestrian {
       const s = Math.sin(this.bobT);
       const c = Math.cos(this.bobT);
 
-      // Bacino: rimbalzo leggero del passo + rotazione fianchi
-      const bounce = Math.abs(s) * 0.036;
-      this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 0.98 + bounce, k);
+      // Bacino: rimbalzo del passo + rotazione fianchi
+      const bounce = Math.abs(s) * this.stepBounce;
+      this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, this.pelvisBaseY + bounce, k);
       this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * 0.12, k);
 
-      // Gambe: passo naturale con ginocchia piegate
-      const hipAmp = 0.46;
-      this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * hipAmp, k);
-      this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * hipAmp, k);
+      // Gambe
+      this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * this.hipAmp, k);
+      this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * this.hipAmp, k);
       this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, Math.max(0, c) * 0.62 + 0.05, k);
       this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, Math.max(0, -c) * 0.62 + 0.05, k);
 
-      // Busto: leggera contro-torsione
-      const torsoTwist = s * 0.13;
-      this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, 0.03, k);
+      // Busto: contro-torsione + curvatura (anziani) / inclinazione (passeggino)
+      const torsoTwist = s * (this.pushPose ? 0.05 : 0.13);
+      const lean = this.stoop + (this.pushPose ? 0.1 : 0.03);
+      this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, lean, k);
       this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, torsoTwist, k);
 
-      // Braccia: contro-oscillazione rilassata
-      const armAmp = 0.36;
-      this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, s * armAmp, k);
-      this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, -s * armAmp, k);
-      this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.06, k);
-      this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.06, k);
-      this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.15 - Math.max(0, -s) * 0.28, k);
-      this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, -0.15 - Math.max(0, s) * 0.28, k);
+      // Braccia
+      if (this.pushPose) {
+        // mani sul maniglione del passeggino
+        this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, -0.78, k);
+        this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, -0.78, k);
+        this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.04, k);
+        this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.04, k);
+        this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.38, k);
+        this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, -0.38, k);
+      } else {
+        const aL = s * this.armAmp;
+        const aR = this.calmRightArm ? -s * this.armAmp * 0.2 - 0.1 : -s * this.armAmp;
+        this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, aL, k);
+        this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, aR, k);
+        this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.06, k);
+        this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.06, k);
+        this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.15 - Math.max(0, -s) * 0.28, k);
+        this.rightElbow.rotation.x = lerp(
+          this.rightElbow.rotation.x,
+          this.calmRightArm ? -0.25 : -0.15 - Math.max(0, s) * 0.28,
+          k
+        );
+      }
 
-      // Testa: guarda leggermente intorno mentre passeggia
-      const lookY = Math.sin(this.time * 0.65) * 0.14;
+      // Testa: si guarda intorno (meno con il passeggino), compensa la curvatura del busto
+      const lookAmp = this.pushPose ? 0.06 : 0.14;
+      const lookY = Math.sin(this.time * 0.65) * lookAmp;
       this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, lookY - torsoTwist * 0.5, damp(6, dt));
-      this.headPivot.rotation.x = lerp(this.headPivot.rotation.x, Math.sin(this.time * 1.1) * 0.03, damp(6, dt));
+      this.headPivot.rotation.x = lerp(this.headPivot.rotation.x, Math.sin(this.time * 1.1) * 0.03 - lean * 0.85, damp(6, dt));
+
+      // Ruote del passeggino
+      for (let i = 0; i < this.wheels.length; i++) {
+        this.wheels[i].rotation.x += (this.speed * dt) / this.wheelR[i];
+      }
     } else {
-      // Fall / Rest: posa scomposta a terra che rientra gradualmente al rialzarsi
-      this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 0.98, k);
+      // Caduta / riposo: posa scomposta a terra che rientra gradualmente al rialzarsi
+      this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, this.pelvisBaseY, k);
       this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, 0, k);
 
       this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, 0.24 * tiltFrac, k);
@@ -606,6 +1168,13 @@ export class Pedestrian {
       this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, 0.25 * tiltFrac, k);
     }
 
+    // Bastone / palloncino: resta verticale qualunque sia la posa del braccio
+    if (this.handItem) {
+      const sway = this.isBalloon ? Math.sin(this.time * 1.3) * 0.08 : 0;
+      this.handItem.rotation.x = -(this.rightShoulder.rotation.x + this.rightElbow.rotation.x) + sway;
+      this.handItem.rotation.z = -this.rightShoulder.rotation.z + (this.isBalloon ? Math.cos(this.time * 1.1) * 0.06 : 0);
+    }
+
     // Battito di ciglia (occhi chiusi a terra)
     let lidScale = 0.14;
     if (tiltFrac > 0.6) {
@@ -624,12 +1193,11 @@ export class Pedestrian {
     for (const lid of this.eyelids) lid.scale.y = lidScale;
 
     // Trasformazione radice (solleva leggermente il corpo da terra quando è steso)
-    const groundY = lerp(0, 0.16, tiltFrac);
-    this.group.position.set(this.x, groundY, this.z);
-    this.group.rotation.y = this.heading;
-    this.group.rotation.x = this.fallTilt;
-    this.group.rotation.z = this.fallRoll * tiltFrac;
+    this.syncTransform();
   }
 
-  get pos3() { return new THREE.Vector3(this.x, 0, this.z); }
+  get pos3() {
+    this._pos3.set(this.x, this.baseGroundY, this.z);
+    return this._pos3;
+  }
 }

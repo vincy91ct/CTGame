@@ -2,7 +2,7 @@ import type { CityBlock } from '../City';
 import type { StreetEW, StreetNS } from './villaBellini';
 
 export const CASTELLO_URSINO_NS_STREETS: StreetNS[] = [
-  { x: -130, w: 4.5, name: 'Via Plebiscito Ovest', spans: [[-30, 120]] },
+  { x: -130, w: 4.5, name: 'Via Castello Ursino / Via San Calogero Ovest', spans: [[-30, 120]] },
   { x: -115, w: 4.5, name: 'Via San Calogero', spans: [[2.75, 42.75]] },
 ];
 

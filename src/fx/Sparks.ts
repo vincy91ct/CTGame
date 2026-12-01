@@ -9,23 +9,28 @@ interface Spark {
   startScale: number;
 }
 
-/** Small pooled spark bursts — emissive chunks that fly out and fade. */
+const SPARK_HDR_BOOST = 2.6;
+
+/** Small pooled spark bursts — HDR-boosted additive chunks that fly out and fade with bloom glow. */
 export class Sparks {
   group = new THREE.Group();
   private pool: Spark[] = [];
   private cursor = 0;
 
   constructor(count = 56) {
+    const sharedGeo = new THREE.OctahedronGeometry(0.16, 0);
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xffe28a,
+        color: new THREE.Color(0xffe28a).multiplyScalar(SPARK_HDR_BOOST),
         transparent: true,
         opacity: 1,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), mat);
+      const mesh = new THREE.Mesh(sharedGeo, mat);
       mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
       this.pool.push({ mesh, age: 0, life: 0.4, vx: 0, vy: 0, vz: 0, active: false, startScale: 1 });
       this.group.add(mesh);
     }
@@ -54,8 +59,9 @@ export class Sparks {
       p.mesh.visible = true;
       p.mesh.position.set(x, y, z);
       p.mesh.scale.setScalar(p.startScale);
-      (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(color);
-      (p.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(color).multiplyScalar(SPARK_HDR_BOOST);
+      mat.opacity = 1;
     }
   }
 

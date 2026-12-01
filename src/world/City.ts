@@ -1,20 +1,79 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { mulberry32, randRange, pick } from '../utils';
 import {
-  makeAsphaltTexture, makeCrosswalkTexture,
-  makeSidewalkTexture, makeGrassTexture, makePlazaTexture,
-  makeFacadeTexture, makeRoofTexture,
+  makeAsphaltTexture, makeAsphaltBumpMap, makeAsphaltRoughnessMap, makeAsphaltNormalMap,
+  makeCrosswalkTexture,
+  makeSidewalkTexture, makeSidewalkRoughnessMap, makeSidewalkNormalMap,
+  makeGrassTexture,
+  makePlazaTexture, makePlazaRoughnessMap, makePlazaNormalMap,
+  makeFacadeTexture, makeFacadeRoughnessMap, makeFacadeNormalMap, makeFacadeEmissiveMap,
+  makeRoofTexture, makeRoofRoughnessMap, makeRoofNormalMap, makeTerracottaRoofBumpMap,
+  makeLavaStoneBumpMap, makeLavaStoneRoughnessMap, makeLavaStoneNormalMap,
+  makeCathedralMarbleBumpMap,
+  makeFoliageAlphaTexture,
+  makeLampPoolTexture,
 } from './Textures';
+import { applyFoliageWindShader, updateFoliageWind } from '../graphics/FoliageWind';
 import type { CarType } from './CarFactory';
 import {
+  VILLA_BELLINI_LAYOUT,
   VILLA_BELLINI_NS_STREETS,
   VILLA_BELLINI_EW_STREETS,
   VILLA_BELLINI_BLOCKS,
   VILLA_BELLINI_LANDMARKS,
   buildVillaBelliniLandmark,
+  isInViaSantEuplioRoadway,
+  villaBelliniGroundHeight,
+  villaBelliniLocationName,
+  type StreetEW,
+  type StreetNS,
 } from './sectors/villaBellini';
+import {
+  CATANIA_NORTH_NS_STREETS,
+  CATANIA_NORTH_EW_STREETS,
+  CATANIA_NORTH_BLOCKS,
+  CATANIA_NORTH_LANDMARKS,
+  buildCataniaNorthLandmarks,
+} from './sectors/cataniaNorth';
+import {
+  SANGIULIANO_Z,
+  SANGIULIANO_START_X,
+  sangiulianoClimbOffset,
+  buildSalitaSangiuliano,
+} from './sangiulianoSlope';
+import {
+  CATANIA_Z,
+  CUSTOM_PAVED_DUOMO_BLOCKS,
+  DUOMO_ETNEA_BLOCKS,
+  DUOMO_ETNEA_EW_STREETS,
+  DUOMO_ETNEA_LANDMARKS,
+  DUOMO_ETNEA_NS_STREETS,
+  PAVE_Y,
+  PLAZA,
+  VIA_ETNEA_HALF_W,
+  duomoEtneaGroundHeight,
+  duomoEtneaLocationName,
+} from './duomoEtneaLayout';
+import {
+  STREET_POLYLINES,
+  isPointOnPolylineRoad,
+  polylineLocationName,
+  rectIntersectsAnyPolyline,
+  type RoadClass,
+  type StreetPolyline,
+} from './streetPolylines';
+import { buildDuomoAndEtneaEnsemble } from './duomoEtnea';
+import {
+  STESICORO_LANDMARKS,
+  STESICORO_LAYOUT,
+  STESICORO_Z,
+  stesicoroGroundHeight,
+  stesicoroLocationName,
+} from './stesicoroLayout';
+import { buildPiazzaStesicoroEnsemble } from './piazzaStesicoro';
 import {
   TEATRO_MASSIMO_NS_STREETS,
   TEATRO_MASSIMO_EW_STREETS,
@@ -40,6 +99,83 @@ import {
   PIAZZA_EUROPA_BLOCKS,
   PIAZZA_EUROPA_LANDMARKS,
 } from './sectors/piazzaEuropa';
+import {
+  CORSO_ANGLE_RAD,
+  CORSO_FULL_CORRIDOR_POINTS,
+  CORSO_ITALIA_LANDMARKS,
+  CORSO_METRICS,
+  CORSO_PLAZAS,
+  corsoItaliaGroundHeight,
+  corsoItaliaLocationName,
+  corsoPoint,
+  isPointOnCorsoItaliaRoad,
+  rectIntersectsCorsoItaliaCorridor,
+} from './corsoItaliaLayout';
+import { buildCorsoItaliaCorridor } from './corsoItalia';
+import { isGenericLotInLandmark, LANDMARK_ZONES } from './cataniaMasks';
+import { buildCataniaLandmarks } from './cataniaLandmarks';
+import { buildCataniaEtnaBackdrop } from './cataniaEtnaBackdrop';
+import { OsmCataniaStreamer } from './osmCataniaStreamer';
+import {
+  buildCataniaLungomareEnsemble,
+  lungomareGroundHeight,
+  lungomareLocationName,
+  LUNGOMARE_STATIONS,
+} from './lungomare/index';
+import {
+  buildStadioMassiminoModule,
+  stadioGroundHeight,
+  stadioLocationName,
+} from './stadio/index';
+import {
+  buildCibaliModule,
+  CIBALI_BOUNDS,
+  CIBALI_LANDMARKS,
+  CIBALI_PARKED_VEHICLES,
+  CIBALI_POLYLINES,
+  cibaliGroundHeight,
+  cibaliLocationName,
+} from './cibali/index';
+import {
+  buildPlebiscitoModule,
+  PLEBISCITO_BOUNDS,
+  PLEBISCITO_LANDMARKS,
+  PLEBISCITO_POLYLINES,
+  plebiscitoGroundHeight,
+  plebiscitoLocationName,
+} from './plebiscito/index';
+import {
+  buildPortoSudModule,
+  PORTO_SUD_BOUNDS,
+  PORTO_SUD_LANDMARKS,
+  PORTO_SUD_POLYLINES,
+  portoSudGroundHeight,
+  portoSudLocationName,
+} from './portoSud/index';
+import {
+  buildOvestNesimaModule,
+  OVEST_NESIMA_BOUNDS,
+  OVEST_NESIMA_LANDMARKS,
+  OVEST_NESIMA_POLYLINES,
+  ovestNesimaGroundHeight,
+  ovestNesimaLocationName,
+} from './ovestNesima/index';
+import {
+  buildBorgoNordModule,
+  BORGO_NORD_BOUNDS,
+  BORGO_NORD_LANDMARKS,
+  BORGO_NORD_POLYLINES,
+  borgoNordGroundHeight,
+  borgoNordLocationName,
+} from './borgoNord/index';
+import {
+  buildEstPicanelloModule,
+  EST_PICANELLO_BOUNDS,
+  EST_PICANELLO_LANDMARKS,
+  EST_PICANELLO_POLYLINES,
+  estPicanelloGroundHeight,
+  estPicanelloLocationName,
+} from './estPicanello/index';
 
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface CircleCollider { x: number; z: number; r: number }
@@ -50,6 +186,27 @@ export type CityBlockType = 'buildings' | 'park' | 'plaza' | 'monastery' | 'cast
 export type CityBlockStyle = 'lots' | 'courtyard' | 'church' | 'bare';
 export interface CityBlock { x: number; z: number; w: number; d: number; type: CityBlockType; name: string; style?: CityBlockStyle }
 
+export interface AxialTrafficRoute {
+  kind: 'axial';
+  axis: 'x' | 'z';
+  center: number;
+  min: number;
+  max: number;
+  width: number;
+  roadClass: RoadClass;
+  name: string;
+}
+
+export interface PolylineTrafficRoute {
+  kind: 'polyline';
+  points: [number, number][];
+  width: number;
+  roadClass: RoadClass;
+  name: string;
+}
+
+export type TrafficRoute = AxialTrafficRoute | PolylineTrafficRoute;
+
 export interface City {
   group: THREE.Group;
   colliders: AABB[];
@@ -58,64 +215,69 @@ export interface City {
   roadCenters: number[];
   roadCentersNS: number[];
   roadCentersEW: number[];
+  streetsNS: StreetNS[];
+  streetsEW: StreetEW[];
+  streetPolylines: StreetPolyline[];
+  trafficRoutes: TrafficRoute[];
   blocks: CityBlock[];
   onRoad: (x: number, z: number) => boolean;
-  getGroundHeight: (x: number, z: number) => number;
+  getGroundHeight: (x: number, z: number, currentY?: number) => number;
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
   landmarks: { name: string; x: number; z: number }[];
+  getLocationName: (x: number, z: number, currentY?: number) => string;
+  asphaltMat: THREE.MeshStandardMaterial;
+  lampMats: THREE.MeshStandardMaterial[];
+  facadeMats: THREE.MeshStandardMaterial[];
+  lampPoolMat?: THREE.MeshBasicMaterial;
+  streamer?: OsmCataniaStreamer;
+  baseColliderCount: number;
+  updateDynamic?: (dt: number, elapsed: number, dayFactor: number, focusX: number, focusZ: number, playerX: number, playerZ: number) => void;
 }
 
-/* Catania — stylized reconstruction, faithful to the real Piazza del Duomo.
- * Origin (0,0) = centre of Piazza del Duomo. North = -z. East = +x.
- */
+/** Active runtime OSM streamer reference (null in headless Node unit tests). */
+let _activeOsmStreamer: OsmCataniaStreamer | null = null;
 
-/* Streets exist only inside their span (default: whole map). The old fictional grid north of the square
- * (z -125..-30) was replaced by the real street plan of the Duomo → Piazza Università stretch of Via Etnea.
- * Scale of the satellite reference: 1 unit ≈ 2.5 m ≈ 4.9 px, world(x,z) → px(528 + 4.9x, 612 + 4.9z).
- * The real axis of Via Etnea is tilted ~10° from north; here everything stays axis-aligned (AABB colliders). */
+/* Catania — calibrated ~1:2 reconstruction faithful to real Via Etnea proportions
+ * from Piazza del Duomo (z = -31.125) to Il Borgo / Piazza Cavour (z = -1000) & Circonvallazione (-1245).
+ * North = -z. East = +x.
+ */
 type Span = [number, number];
-const ETNEA_ZONE: Span = [-125, -30]; // z range rebuilt from the real map
-const southOfEtnea: Span[] = [[-30, 1000]]; // the old fictional NS streets now exist only south of the Duomo's north edge
+const southOfEtnea: Span[] = [[-2.75, 1000]];
 
 const NS_STREETS: { x: number; w: number; name: string; spans?: Span[] }[] = [
-  { x: -37, w: 4.5, name: 'Via Plebiscito', spans: southOfEtnea },
-  { x: -19, w: 4.5, name: 'Via Crociferi', spans: southOfEtnea },
-  { x: 0, w: 9, name: 'Via Etnea' },
-  { x: 19, w: 4.5, name: 'Via Maria Callas', spans: southOfEtnea },
-  { x: 36, w: 4.5, name: 'Via Ventimiglia', spans: southOfEtnea },
-  // — real streets of the Duomo → Piazza Università stretch —
-  { x: -55, w: 4.5, name: 'Via San Giuseppe al Duomo', spans: [[-125, -30]] },
-  { x: 36, w: 4.5, name: 'Via della Loggetta', spans: [[-88, -56]] },
+  { x: -37, w: 4.5, name: 'Via San Calogero Est', spans: southOfEtnea },
+  { x: -19, w: 4.5, name: 'Via Gisira', spans: [[21.75, 1000]] },
+  { x: 0, w: VIA_ETNEA_HALF_W * 2, name: 'Via Etnea', spans: [[-1250, -59.5]] },
+  { x: 0, w: VIA_ETNEA_HALF_W * 2, name: 'Via Porticello (Porto)', spans: [[21.75, 130]] },
+  { x: 19, w: 4.5, name: 'Via Maria Callas', spans: [[68.5, 1000]] },
+  { x: 36, w: 4.5, name: 'Via Ventimiglia', spans: [[68.5, 1000]] },
+  ...DUOMO_ETNEA_NS_STREETS,
   ...VILLA_BELLINI_NS_STREETS,
   ...TEATRO_MASSIMO_NS_STREETS,
   ...CASTELLO_URSINO_NS_STREETS,
   ...BENEDETTINI_NS_STREETS,
   ...PIAZZA_EUROPA_NS_STREETS,
+  ...CATANIA_NORTH_NS_STREETS,
 ];
 const EW_STREETS: { z: number; w: number; name: string; xs?: Span[] }[] = [
-  { z: 0, w: 5.5, name: 'Via Beato Cardinale G.B. Dusmet' },
-  { z: 17, w: 5.5, name: 'Via Roma' },
-  { z: 45, w: 4.5, name: 'Via Garibaldi' },
-  { z: -129, w: 7, name: 'Via Sangiuliano (Quattro Canti)' },
-  // — real streets of the Duomo → Piazza Università stretch —
-  { z: -36, w: 5.5, name: 'Via Vittorio Emanuele II (nord del Duomo)', xs: [[0, 100]] },
-  { z: -54, w: 4.5, name: 'Via Roccaforte / Via Santa Maria del Rosario', xs: [[-55, 100]] },
-  { z: -90, w: 4.5, name: 'Via Collegiata', xs: [[-55, 0]] },
-  // — Quattro Canti → Piazza Stesicoro (cross street position/name still to verify on the real map) —
-  { z: -153, w: 4.5, name: 'Traversa (da verificare)' },
-  { z: -199, w: 11, name: 'Corso Sicilia', xs: [[38, 100]] },
+  { z: 0, w: 5.5, name: 'Via Giuseppe Garibaldi', xs: [[-210, -36]] },
+  { z: 0, w: 5.5, name: 'Via Cardinale Dusmet Est', xs: [[37.5, 465]] },
+  { z: 17, w: 5.5, name: 'Via Garibaldi Sud / San Cristoforo', xs: [[-210, -100]] },
+  { z: 18.0, w: 7.5, name: 'Via Cardinale Giuseppe Benedetto Dusmet', xs: [[-100, 115]] },
+  { z: 17, w: 5.5, name: 'Via Cardinale Dusmet (Porto Est)', xs: [[115, 465]] },
+  { z: 45, w: 4.5, name: 'Via Belfiore / Via San Calogero', xs: [[-210, 2.2], [36.2, 465]] },
+  { z: SANGIULIANO_Z, w: 7, name: 'Via Sangiuliano (Quattro Canti)', xs: [[-162, 165]] },
+  ...DUOMO_ETNEA_EW_STREETS,
+  { z: CATANIA_Z.viaPrefettura, w: 6.0, name: 'Via Prefettura / Via Penninello', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaMinoriti, w: 6.5, name: 'Via Minoriti / Via Coppola', xs: [[-100, 100]] },
+  { z: STESICORO_Z, w: 11, name: 'Corso Sicilia', xs: [[38, 170]] },
   ...VILLA_BELLINI_EW_STREETS,
   ...TEATRO_MASSIMO_EW_STREETS,
   ...CASTELLO_URSINO_EW_STREETS,
   ...BENEDETTINI_EW_STREETS,
   ...PIAZZA_EUROPA_EW_STREETS,
+  ...CATANIA_NORTH_EW_STREETS,
 ];
-
-const PLAZA = { x0: -16.75, x1: 16.75, z0: -30, z1: -2.75 };
-const PAVE_Y = 0.42; // top surface of the square's paving slab
-
-/* Via Vittorio Emanuele II — the pedestrian E-W street crossing the square. */
-const VE_STREET = { z: -25.6, w: 4.2 };
 
 const sidewalk = CONFIG.city.sidewalkThickness;
 
@@ -133,8 +295,38 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   return t;
+}
+
+/* ───────────────────────────── shared material cache ───────────────────────────── */
+
+const _stdMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function cachedMat(
+  key: string,
+  create: () => THREE.MeshStandardMaterial
+): THREE.MeshStandardMaterial {
+  let m = _stdMatCache.get(key);
+  if (!m) {
+    m = create();
+    _stdMatCache.set(key, m);
+  }
+  return m;
+}
+
+function solidMat(
+  color: number,
+  roughness = 0.85,
+  metalness = 0,
+  extra?: { flatShading?: boolean; side?: THREE.Side; emissive?: number; emissiveIntensity?: number }
+): THREE.MeshStandardMaterial {
+  const key = `solid|${color}|${roughness}|${metalness}|${extra?.flatShading ? 1 : 0}|${extra?.side ?? THREE.FrontSide}|${extra?.emissive ?? -1}|${extra?.emissiveIntensity ?? 0}`;
+  return cachedMat(key, () => new THREE.MeshStandardMaterial({
+    color,
+    roughness,
+    metalness,
+    ...(extra ?? {}),
+  }));
 }
 
 /* ───────────────────────────── stone textures ───────────────────────────── */
@@ -185,20 +377,60 @@ function stoneTexture(kind: StoneKind): THREE.CanvasTexture {
   return tex;
 }
 
-/** Stone material whose texture repeat matches a wall of a x b world units, so joints keep a constant size. */
-const _stoneMatCache = new Map<string, THREE.MeshStandardMaterial>();
-function stoneMat(kind: StoneKind, a: number, b: number): THREE.MeshStandardMaterial {
-  const q = (v: number) => Math.max(1, Math.round(v * 2));
-  const key = `${kind}|${q(a)}|${q(b)}`;
-  const hit = _stoneMatCache.get(key);
+const _sharedStoneMat = new Map<StoneKind, THREE.MeshStandardMaterial>();
+function stoneMat(kind: StoneKind): THREE.MeshStandardMaterial {
+  const hit = _sharedStoneMat.get(kind);
   if (hit) return hit;
   const s = STONE[kind];
-  const map = stoneTexture(kind).clone();
-  map.needsUpdate = true;
-  map.repeat.set(Math.max(0.25, q(a) / 2 / s.tw), Math.max(0.25, q(b) / 2 / s.th));
-  const m = new THREE.MeshStandardMaterial({ map, roughness: s.rough, metalness: 0 });
-  _stoneMatCache.set(key, m);
+  if (kind === 'lava') {
+    const m = new THREE.MeshStandardMaterial({
+      map: stoneTexture(kind),
+      roughnessMap: makeLavaStoneRoughnessMap(),
+      normalMap: makeLavaStoneNormalMap(),
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 1.0,
+      metalness: 0,
+    });
+    _sharedStoneMat.set(kind, m);
+    return m;
+  }
+  const bumpMap =
+    kind === 'marble' || kind === 'limestone'
+      ? makeCathedralMarbleBumpMap()
+      : makeAsphaltBumpMap();
+  const bumpScale = kind === 'marble' ? 0.035 : kind === 'limestone' ? 0.045 : 0.025;
+  const m = new THREE.MeshStandardMaterial({
+    map: stoneTexture(kind),
+    bumpMap,
+    bumpScale,
+    roughness: s.rough,
+    metalness: 0,
+  });
+  _sharedStoneMat.set(kind, m);
   return m;
+}
+
+function scaleStoneUv(geo: THREE.BufferGeometry, uScale: number, vScale: number) {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * uScale, uv.getY(i) * vScale);
+  }
+  uv.needsUpdate = true;
+}
+
+function scaleBoxStoneUv(geo: THREE.BoxGeometry, w: number, h: number, d: number, kind: StoneKind) {
+  const s = STONE[kind];
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  const rx = Math.max(0.25, d / s.tw), ry = Math.max(0.25, h / s.th);
+  const wx = Math.max(0.25, w / s.tw), dz = Math.max(0.25, d / s.th);
+  const wy = Math.max(0.25, h / s.th);
+  // BoxGeometry vertex order: 0..7 (+/-x: d x h), 8..15 (+/-y: w x d), 16..23 (+/-z: w x h)
+  for (let i = 0; i < 8; i++) uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
+  for (let i = 8; i < 16; i++) uv.setXY(i, uv.getX(i) * wx, uv.getY(i) * dz);
+  for (let i = 16; i < 24; i++) uv.setXY(i, uv.getX(i) * wx, uv.getY(i) * wy);
+  uv.needsUpdate = true;
 }
 
 /** Dark basalt slabs framed by white limestone bands — the real paving of Piazza Duomo. */
@@ -340,24 +572,30 @@ function pm(): DuomoMats {
   if (_pm) return _pm;
   const std = (color: number, rough = 0.8, metal = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
+  const marbleBump = makeCathedralMarbleBumpMap();
+  const lavaBump = makeLavaStoneBumpMap();
+  const terracottaBump = makeTerracottaRoofBumpMap();
   _pm = {
-    limeSolid: std(0xdfd3b6, 0.8),
-    lavaSolid: std(0x302f33, 0.95),
+    limeSolid: std(0xdfd3b6, 0.8, 0, { bumpMap: marbleBump, bumpScale: 0.04 }),
+    lavaSolid: std(0x302f33, 0.95, 0, { bumpMap: lavaBump, bumpScale: 0.06 }),
     granite: std(0x8e8f92, 0.55, 0.05),
-    marble: std(0xf0ebe0, 0.42),
-    marbleDS: std(0xf0ebe0, 0.42, 0, { side: THREE.DoubleSide }),
+    marble: std(0xf0ebe0, 0.42, 0, { bumpMap: marbleBump, bumpScale: 0.03 }),
+    marbleDS: std(0xf0ebe0, 0.42, 0, { side: THREE.DoubleSide, bumpMap: marbleBump, bumpScale: 0.03 }),
     gold: std(0xd9b24a, 0.35, 0.7, { emissive: 0x4a3a10, emissiveIntensity: 0.25 }),
     iron: std(0x1d1f22, 0.5, 0.45),
     glass: new THREE.MeshStandardMaterial({ map: windowTexture(), roughness: 0.25, metalness: 0.3 }),
     door: std(0x4f3926, 0.7),
     lead: std(0x7d8b84, 0.45, 0.35),
-    terracotta: std(0xa5593a, 0.85),
+    terracotta: std(0xa5593a, 0.85, 0, { bumpMap: terracottaBump, bumpScale: 0.05 }),
     copper: std(0x5fa08a, 0.5, 0.4),
     water: new THREE.MeshStandardMaterial({ color: 0x63c6d8, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88, emissive: 0x1c4a5a, emissiveIntensity: 0.55 }),
     sheet: new THREE.MeshStandardMaterial({ color: 0xbfeaf2, roughness: 0.1, transparent: true, opacity: 0.55, emissive: 0x2a6a7a, emissiveIntensity: 0.5, side: THREE.DoubleSide }),
     lampGlass: std(0xfff1cf, 0.35, 0, { emissive: 0xffd98a, emissiveIntensity: 1.5 }),
     red: std(0xb03a2e, 0.6),
   };
+  _pm.glass.userData.excludeFromGtao = true;
+  _pm.water.userData.excludeFromGtao = true;
+  _pm.sheet.userData.excludeFromGtao = true;
   return _pm;
 }
 
@@ -367,6 +605,10 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[],
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = true; m.receiveShadow = true;
+  const mats = Array.isArray(mat) ? mat : [mat];
+  if (mats.some((entry) => entry.userData?.excludeFromGtao === true)) {
+    m.userData.excludeFromGtao = true;
+  }
   return m;
 }
 
@@ -384,12 +626,9 @@ function pCyl(g: THREE.Object3D, mat: THREE.Material, rTop: number, rBot: number
 
 /** textured stone box (joint size stays constant on every face) — y is the BOTTOM */
 function sBox(g: THREE.Object3D, kind: StoneKind, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const mats = [
-    stoneMat(kind, d, h), stoneMat(kind, d, h), // +x, -x
-    stoneMat(kind, w, d), stoneMat(kind, w, d), // +y, -y
-    stoneMat(kind, w, h), stoneMat(kind, w, h), // +z, -z
-  ];
-  const m = mesh(new THREE.BoxGeometry(w, h, d), mats, x, y + h / 2, z);
+  const geo = new THREE.BoxGeometry(w, h, d);
+  scaleBoxStoneUv(geo, w, h, d, kind);
+  const m = mesh(geo, stoneMat(kind), x, y + h / 2, z);
   g.add(m); return m;
 }
 
@@ -443,7 +682,8 @@ function addBalusters(g: THREE.Object3D, pts: [number, number][], y0: number, h:
     m4.compose(p, q, s); im.setMatrixAt(i, m4);
   });
   im.instanceMatrix.needsUpdate = true;
-  im.castShadow = true; im.receiveShadow = true;
+  im.computeBoundingSphere();
+  im.castShadow = false; im.receiveShadow = true;
   g.add(im);
 }
 
@@ -548,7 +788,7 @@ function addFlag(g: THREE.Object3D, x: number, y: number, z: number, kind: 'it' 
   pCyl(g, P.iron, 0.04, 0.05, poleH, x, y, z, 6);
   const fw = 1.4, fh = 0.95, fx = x + fw / 2 + 0.04, fy = y + poleH - fh / 2 - 0.1;
   const mk = (color: number, w: number, dx: number) => {
-    const m = mesh(new THREE.PlaneGeometry(w, fh), new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide }), fx + dx, fy, z);
+    const m = mesh(new THREE.PlaneGeometry(w, fh), solidMat(color, 0.8, 0, { side: THREE.DoubleSide }), fx + dx, fy, z);
     m.castShadow = false; g.add(m);
   };
   if (kind === 'it') { mk(0x1f8a4c, fw / 3, -fw / 3); mk(0xf2f2ee, fw / 3, 0); mk(0xc8302b, fw / 3, fw / 3); }
@@ -573,83 +813,7 @@ function makeBasin(rx: number, rz: number, h: number, rim: number, half = false,
   return b;
 }
 
-/* ─────────────────────────────────────── elephant & fountain ─────────────────────────────────────── */
-
-/** "u Liotru": black lava elephant, facing +x. ~3.9 m long, ~3 m tall (without trunk curl). */
-function makeElephant(lava = true): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const stone = new THREE.MeshStandardMaterial({ color: lava ? 0x2b2a2e : 0x8a8478, roughness: 0.97, metalness: 0.04, flatShading: true });
-  const sph = (r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, mat: THREE.Material = stone, ry = 0) => {
-    const m = mesh(new THREE.SphereGeometry(r, 14, 10), mat, x, y, z);
-    m.scale.set(sx, sy, sz); m.rotation.y = ry; g.add(m); return m;
-  };
-  sph(1, 1.65, 1.12, 1.0, 0, 1.9, 0); // barrel
-  sph(1, 1.0, 1.0, 0.95, -1.15, 2.0, 0); // rump
-  for (const [lx, lz] of [[0.95, 0.62], [0.95, -0.62], [-1.05, 0.62], [-1.05, -0.62]]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.34, 0.4, 1.25, 10), stone, lx, 0.62, lz));
-  }
-  sph(0.9, 0.95, 1.05, 0.9, 1.7, 2.05, 0); // head
-  for (const sz of [-1, 1]) sph(0.8, 0.16, 1.0, 0.9, 1.3, 2.1, sz * 1.0, stone, sz * 0.4); // ears
-  for (const sz of [-1, 1]) sph(0.07, 1, 1, 1, 2.3, 2.3, sz * 0.6, P.marble); // limestone eyes
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(2.3, 1.75, 0), new THREE.Vector3(2.8, 1.25, 0),
-    new THREE.Vector3(3.05, 0.7, 0), new THREE.Vector3(2.9, 0.3, 0),
-  ]);
-  for (let i = 0; i <= 9; i++) {
-    const p = curve.getPoint(i / 9);
-    sph(0.34 - 0.17 * (i / 9), 1, 1, 1, p.x, p.y, p.z);
-  }
-  for (const sz of [-1, 1]) { // tusks (limestone, added by Vaccarini)
-    const t = mesh(new THREE.ConeGeometry(0.1, 0.8, 8), P.marble, 2.45, 1.55, sz * 0.45);
-    t.rotation.z = -1.3; g.add(t);
-  }
-  const tail = mesh(new THREE.CylinderGeometry(0.04, 0.07, 1.1, 6), stone, -2.05, 1.5, 0); tail.rotation.z = 0.25; g.add(tail);
-  return g;
-}
-
-/** Fontana dell'Elefante — basin, limestone pedestal, lava elephant, red-granite obelisk */
-function makeElephantFountain(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const basin = makeBasin(3.9, 2.9, 0.6, 0.35);
-  g.add(basin);
-  const island = mesh(new THREE.CylinderGeometry(1, 1, 0.8, 32), P.limeSolid, 0, 0.4, 0); island.scale.set(2.5, 1, 1.9); g.add(island);
-  sBox(g, 'limestone', 3.2, 0.3, 2.2, 0, 0.8, 0);
-  sBox(g, 'limestone', 2.8, 1.0, 1.8, 0, 1.1, 0);
-  pBox(g, P.limeSolid, 3.1, 0.2, 2.1, 0, 2.1, 0);
-  for (const sz of [-1, 1]) { // river reliefs (Simeto & Amenano)
-    pBox(g, P.lavaSolid, 1.9, 0.6, 0.06, 0, 1.3, sz * 0.92);
-    const fig = mesh(new THREE.SphereGeometry(0.28, 10, 8), P.marble, -0.55, 1.6, sz * 0.97); fig.scale.set(1.8, 0.6, 0.4); g.add(fig);
-    g.add(mesh(new THREE.SphereGeometry(0.11, 8, 6), P.marble, -0.1, 1.62, sz * 0.97));
-    const fig2 = mesh(new THREE.SphereGeometry(0.28, 10, 8), P.marble, 0.55, 1.6, sz * 0.97); fig2.scale.set(1.8, 0.6, 0.4); g.add(fig2);
-    g.add(mesh(new THREE.SphereGeometry(0.11, 8, 6), P.marble, 1.0, 1.62, sz * 0.97));
-  }
-  const ele = makeElephant(true);
-  ele.position.set(-0.45, 2.3, 0);
-  g.add(ele);
-  const yb = 2.3 + 2.95; // top of the elephant's back
-  pBox(g, P.marble, 1.9, 0.18, 1.5, -0.55, yb - 0.1, 0);
-  for (const sz of [-1, 1]) pBox(g, P.marble, 1.6, 0.9, 0.07, -0.55, yb - 1.0, sz * 0.82);
-  pBox(g, P.limeSolid, 0.8, 0.3, 0.8, -0.55, yb + 0.05, 0);
-  const obMat = new THREE.MeshStandardMaterial({ map: obeliskTexture(), roughness: 0.6 });
-  const ob = mesh(new THREE.CylinderGeometry(0.26, 0.36, 3.6, 4), obMat, -0.55, yb + 0.35 + 1.8, 0);
-  ob.rotation.y = Math.PI / 4; g.add(ob);
-  const tip = mesh(new THREE.ConeGeometry(0.26, 0.5, 4), new THREE.MeshStandardMaterial({ color: 0x9b4a3b, roughness: 0.6 }), -0.55, yb + 0.35 + 3.6 + 0.25, 0);
-  tip.rotation.y = Math.PI / 4; g.add(tip);
-  const topY = yb + 0.35 + 4.1;
-  g.add(mesh(new THREE.SphereGeometry(0.3, 14, 10), P.gold, -0.55, topY + 0.28, 0)); // globe
-  for (const sx of [-1, 1]) { // palm leaf & lilies
-    const leaf = mesh(new THREE.ConeGeometry(0.07, 0.6, 5), P.gold, -0.55 + sx * 0.28, topY + 0.3, 0);
-    leaf.rotation.z = -sx * 0.5; g.add(leaf);
-  }
-  pBox(g, P.gold, 0.5, 0.42, 0.05, -0.55, topY + 0.55, 0); // inscription plate (MSSHDEPQLA)
-  pBox(g, P.gold, 0.07, 0.75, 0.07, -0.55, topY + 0.95, 0); // cross
-  pBox(g, P.gold, 0.4, 0.07, 0.07, -0.55, topY + 1.35, 0);
-  return g;
-}
-
-/* ───────────────────────────────── Duomo lamp & Pescheria stall ───────────────────────────────── */
+/* ───────────────────────────────── Duomo lamp (reused at Stesicoro) ───────────────────────────────── */
 
 /** cast-iron lamp post with four globes, as in the historic centre */
 function makeDuomoLamp(): THREE.Group {
@@ -661,389 +825,13 @@ function makeDuomoLamp(): THREE.Group {
   pCyl(g, P.iron, 0.22, 0.12, 0.3, 0, 4.25, 0, 10);
   for (const [ax, az] of [[0.42, 0], [-0.42, 0], [0, 0.42], [0, -0.42]]) {
     const arm = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.46, 5), P.iron, ax / 2, 4.5, az / 2);
+    arm.castShadow = false;
     arm.rotation.z = az === 0 ? Math.PI / 2 : 0; arm.rotation.x = az === 0 ? 0 : Math.PI / 2; g.add(arm);
-    g.add(mesh(new THREE.SphereGeometry(0.2, 12, 10), P.lampGlass, ax, 4.62, az));
+    const globe = mesh(new THREE.SphereGeometry(0.2, 12, 10), P.lampGlass, ax, 4.62, az);
+    globe.castShadow = false; g.add(globe);
   }
-  g.add(mesh(new THREE.SphereGeometry(0.22, 12, 10), P.lampGlass, 0, 4.95, 0));
-  return g;
-}
-
-/** La Pescheria — marble-topped fish stall, striped awning, crates and a silver catch */
-function makeStall(variant = 0): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6547, roughness: 0.8 });
-  pBox(g, P.lavaSolid, 2.2, 0.85, 0.95, 0, 0, 0); // base
-  pBox(g, P.marble, 2.5, 0.1, 1.15, 0, 0.85, 0.05); // marble counter
-  pBox(g, new THREE.MeshStandardMaterial({ color: 0xcfd6da, roughness: 0.3, metalness: 0.6 }), 2.1, 0.06, 0.8, 0, 0.95, 0.05); // steel tray
-  pBox(g, new THREE.MeshStandardMaterial({ color: 0xf3f6f8, roughness: 0.9 }), 2.0, 0.08, 0.7, 0, 1.0, 0.05); // crushed ice
-  const fishCols = [0xb9c8d2, 0x8aa6b8, 0xc98a7a, 0xa7b7c2];
-  for (let i = 0; i < 7; i++) {
-    const f = mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshStandardMaterial({ color: fishCols[(i + variant) % 4], roughness: 0.35, metalness: 0.3 }),
-      -0.8 + i * 0.27, 1.12, 0.05 + ((i * 37 + variant * 11) % 5 - 2) * 0.08);
-    f.scale.set(1.5, 0.45, 0.5); f.rotation.y = ((i * 53 + variant * 7) % 7 - 3) * 0.15; g.add(f);
-  }
-  for (const [cx, col] of [[-1.55, 0x2f6fb0], [1.55, 0xc98a2f]] as [number, number][]) { // crates
-    pBox(g, new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }), 0.7, 0.4, 0.55, cx, 0, 0.1);
-    for (let i = 0; i < 3; i++) {
-      const f = mesh(new THREE.SphereGeometry(0.15, 8, 6), new THREE.MeshStandardMaterial({ color: fishCols[i], roughness: 0.35, metalness: 0.3 }), cx - 0.18 + i * 0.18, 0.46, 0.1);
-      f.scale.set(1.4, 0.5, 0.6); g.add(f);
-    }
-  }
-  const aw = awningMat(variant % 2 ? '#c8302b' : '#2a5fa8', '#f3efe4');
-  const awning = mesh(new THREE.PlaneGeometry(3.0, 1.9), aw, 0, 2.45, 0.05);
-  awning.rotation.x = -Math.PI / 2 + 0.28; g.add(awning);
-  pBox(g, aw, 3.0, 0.3, 0.04, 0, 1.95, 0.98); // valance
-  for (const [px, pz, ph] of [[-1.35, 0.75, 2.2], [1.35, 0.75, 2.2], [-1.35, -0.55, 2.5], [1.35, -0.55, 2.5]] as [number, number, number][]) {
-    pCyl(g, wood, 0.05, 0.05, ph, px, 0, pz, 6);
-  }
-  pBox(g, new THREE.MeshStandardMaterial({ color: 0x23282c, roughness: 0.8 }), 0.9, 0.5, 0.05, 0, 1.3, -0.6); // price board
-  return g;
-}
-
-/* ───────────────────────────── Cattedrale di Sant'Agata ─────────────────────────────
- * Local frame: origin = centre of the facade's front plane at paving level,
- * +z = toward the square, the church runs back along -z.
- * Placed at (17.2, y, -22.5) with rotation.y = -PI/2 (facade faces west). */
-function makeCathedral(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const W = 11.0, Y0 = 0.7;
-  const NAVE_W = 9.2, NAVE_TOP = 10.3;
-  const zEnd = -12.8, zc = -8.0; // nave end / crossing centre
-
-  /* — sagrato: raised forecourt with steps, marble balustrade and saints — */
-  sBox(g, 'lava', W + 0.5, Y0, 1.5, 0, 0, -0.35);
-  sBox(g, 'limestone', W + 1.8, Y0, 2.3, 0, 0, 1.15);
-  for (let k = 0; k < 2; k++) sBox(g, 'limestone', 4.8 - k * 0.5, 0.45 - k * 0.22, 0.5, 0, 0, 2.55 + k * 0.5);
-  const bz = 2.15;
-  for (const [a, b] of [[-6.2, -2.5], [2.5, 6.2]]) balustradeRun(g, P.marble, a, bz, b, bz, Y0, 0.95);
-  for (const sx of [-1, 1]) balustradeRun(g, P.marble, sx * 6.2, 0.35, sx * 6.2, bz, Y0, 0.95);
-  for (const x of [-6.2, -2.5, 2.5, 6.2]) {
-    pBox(g, P.limeSolid, 0.42, 1.25, 0.42, x, Y0, bz);
-    pBox(g, P.limeSolid, 0.56, 0.12, 0.56, x, Y0 + 1.25, bz);
-    const st = makeSaint(1.9, P.marble, x < 0 ? -1 : 1);
-    st.position.set(x, Y0 + 1.37, bz); g.add(st);
-  }
-
-  /* — first order: six granite columns (spoils of the Roman theatre), central portal — */
-  sBox(g, 'limestone', W, 5.6, 1.5, 0, Y0, -1.35); // wall: y 0.7..6.3, front face z = -0.6
-  const cols: [number, number][] = [[-4.8, -0.25], [-3.2, -0.25], [-1.45, -0.45], [1.45, -0.45], [3.2, -0.25], [4.8, -0.25]];
-  for (const [x, z] of cols) {
-    pBox(g, P.limeSolid, 0.9, 0.8, 0.9, x, Y0, z);
-    addColumn(g, x, Y0 + 0.8, z, 3.4, 0.34, P.granite, P.limeSolid); // top at y = 4.9
-  }
-  pBox(g, P.limeSolid, W + 0.3, 0.45, 1.5, 0, 4.95, -0.35); // architrave
-  sBox(g, 'limestone', W + 0.1, 0.5, 1.3, 0, 5.4, -0.5); // frieze
-  pBox(g, P.limeSolid, W + 0.8, 0.4, 2.1, 0, 5.9, -0.05); // cornice
-  pBox(g, P.limeSolid, 2.2, 4.3, 0.3, 0, Y0, -0.62); // portal frame
-  pBox(g, P.door, 1.6, 3.2, 0.2, 0, Y0, -0.5); // door leaf
-  g.add(mesh(new THREE.CircleGeometry(0.8, 20, 0, Math.PI), P.door, 0, Y0 + 3.2, -0.39));
-  for (const sx of [-1, 1]) { // St Peter & St Paul in their niches
-    pBox(g, P.lavaSolid, 0.95, 2.7, 0.1, sx * 2.3, Y0 + 0.9, -0.56);
-    pBox(g, P.limeSolid, 0.9, 1.0, 0.7, sx * 2.3, Y0, -0.3);
-    const st = makeSaint(2.2, P.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 2.3, Y0 + 1.0, -0.3); g.add(st);
-    addWindow(g, sx * 4.0, 2.3, -0.6, 0.95, 2.3, { ped: 'tri' }); // outer bays
-  }
-
-  /* — second order: four columns, central arched window, saints Euplius and Birillus — */
-  const W2 = 8.6;
-  sBox(g, 'limestone', W2, 4.0, 1.2, 0, 6.3, -1.5); // y 6.3..10.3, front face z = -0.9
-  for (const x of [-3.1, -1.1, 1.1, 3.1]) {
-    pBox(g, P.limeSolid, 0.7, 0.5, 0.7, x, 6.3, -0.55);
-    addColumn(g, x, 6.8, -0.55, 2.6, 0.27, P.granite, P.limeSolid); // top at y = 9.4
-  }
-  pBox(g, P.limeSolid, W2 + 0.4, 0.35, 1.2, 0, 9.4, -0.6);
-  sBox(g, 'limestone', W2 + 0.2, 0.4, 1.0, 0, 9.75, -0.7);
-  pBox(g, P.limeSolid, W2 + 0.7, 0.35, 1.6, 0, 10.15, -0.25);
-  addWindow(g, 0, 7.2, -0.9, 1.3, 2.0, { ped: 'seg', sill: false });
-  for (const sx of [-1, 1]) {
-    pBox(g, P.lavaSolid, 0.95, 2.3, 0.1, sx * 2.1, 7.0, -0.88);
-    const st = makeSaint(1.8, P.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 2.1, 7.1, -0.7); g.add(st);
-    addWindow(g, sx * 3.8, 7.5, -0.9, 0.6, 1.6, { ped: 'none' });
-  }
-
-  /* — attic, pediment, volutes and the St Agatha statue — */
-  sBox(g, 'limestone', 4.6, 2.2, 1.0, 0, 10.5, -1.7); // y 10.5..12.7, front face z = -1.2
-  for (const sx of [-1, 1]) pBox(g, P.limeSolid, 0.4, 2.2, 0.3, sx * 2.0, 10.5, -1.05);
-  const rose = mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.12, 20), P.glass, 0, 11.6, -1.15);
-  rose.rotation.x = Math.PI / 2;
-  g.add(rose);
-  g.add(mesh(new THREE.TorusGeometry(0.7, 0.09, 8, 24), P.limeSolid, 0, 11.6, -1.12));
-  pBox(g, P.limeSolid, 5.2, 0.3, 1.3, 0, 12.7, -1.0);
-  triPrism(g, P.limeSolid, 5.2, 1.3, 1.0, 0, 13.0, -1.0);
-  pBox(g, P.limeSolid, 0.5, 0.6, 0.5, 0, 14.3, -1.0);
-  const agata = makeSaint(2.0, P.marble, 1); agata.position.set(0, 14.9, -1.0); g.add(agata);
-  for (const sx of [-1, 1]) {
-    pBox(g, P.limeSolid, 0.45, 0.5, 0.45, sx * 2.3, 13.0, -1.0);
-    const an = makeSaint(1.3, P.marble, sx === -1 ? -1 : 1); an.position.set(sx * 2.3, 13.5, -1.0); g.add(an);
-    wedge(g, P.limeSolid, 2.0, 1.6, 1.0, sx * 2.3, 10.5, -1.7, sx === -1); // volutes linking attic and second order
-    wedge(g, P.limeSolid, 1.2, 1.0, 1.2, sx * 4.3, 6.3, -1.5, sx === -1); // ... and second order to first
-  }
-
-  /* — nave, transept, roofs — */
-  sBox(g, 'plaster', NAVE_W, NAVE_TOP - Y0, 10.7, 0, Y0, -7.45);
-  sBox(g, 'lava', NAVE_W + 0.12, 2.2, 10.8, 0, Y0, -7.45);
-  gableRoof(g, P.terracotta, NAVE_W + 0.7, 2.4, 10.9, 0, NAVE_TOP, -7.45);
-  sBox(g, 'plaster', 12.8, NAVE_TOP - Y0, 4.8, 0, Y0, zc);
-  sBox(g, 'lava', 12.92, 2.2, 4.92, 0, Y0, zc);
-  gableRoof(g, P.terracotta, 5.4, 2.2, 12.9, 0, NAVE_TOP, zc, 'x');
-  for (const sx of [-1, 1]) {
-    const ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-    for (const z of [-3.9, -11.6]) addWindow(onWall(g, sx * NAVE_W / 2, 0, z, ry), 0, 5.4, 0, 0.9, 2.6, { ped: 'seg' });
-    const te = onWall(g, sx * 6.4, 0, zc, ry);
-    for (const wx of [-1.2, 1.2]) addWindow(te, wx, 5.2, 0, 0.9, 2.8, { ped: 'tri' });
-  }
-
-  /* — lava-stone apses, the oldest (Norman) part of the cathedral — */
-  const apse = (x: number, r: number, h: number) => {
-    g.add(mesh(new THREE.CylinderGeometry(r, r + 0.1, h, 18, 1, false, Math.PI / 2, Math.PI), stoneMat('lava', r * 2, h), x, Y0 + h / 2, zEnd));
-    g.add(mesh(new THREE.ConeGeometry(r + 0.15, 2.0, 18, 1, false, Math.PI / 2, Math.PI), P.terracotta, x, Y0 + h + 1.0, zEnd));
-  };
-  apse(0, 2.7, 9.0); apse(-3.4, 1.6, 6.6); apse(3.4, 1.6, 6.6);
-
-  /* — octagonal drum, leaden dome with ribs, lantern and cross — */
-  g.add(mesh(new THREE.CylinderGeometry(3.4, 3.5, 3.0, 8), stoneMat('plaster', 7, 3), 0, NAVE_TOP + 1.5, zc));
-  for (let k = 0; k < 8; k++) {
-    const a = (k + 0.5) * Math.PI / 4;
-    addWindow(onWall(g, Math.sin(a) * 3.2, NAVE_TOP + 0.6, zc + Math.cos(a) * 3.2, a), 0, 0, 0, 0.8, 1.7, { ped: 'seg', sill: false });
-  }
-  pCyl(g, P.limeSolid, 3.85, 3.85, 0.3, 0, NAVE_TOP + 3.0, zc, 24);
-  const ring: [number, number][] = [];
-  for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; ring.push([Math.sin(a) * 3.6, zc + Math.cos(a) * 3.6]); }
-  addBalusters(g, ring, NAVE_TOP + 3.3, 0.8, P.marble);
-  const rail = mesh(new THREE.TorusGeometry(3.6, 0.07, 6, 48), P.marble, 0, NAVE_TOP + 4.15, zc);
-  rail.rotation.x = Math.PI / 2; g.add(rail);
-  for (let k = 0; k < 8; k++) {
-    const a = k * Math.PI / 4;
-    const st = makeSaint(1.2, P.marble, 0); st.position.set(Math.sin(a) * 3.6, NAVE_TOP + 3.3, zc + Math.cos(a) * 3.6); g.add(st);
-  }
-  const dBase = NAVE_TOP + 3.3;
-  const dome = mesh(new THREE.SphereGeometry(3.35, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), P.lead, 0, dBase, zc);
-  dome.scale.y = 0.95; g.add(dome);
-  for (let k = 0; k < 4; k++) {
-    const rib = mesh(new THREE.TorusGeometry(3.38, 0.07, 6, 28, Math.PI), P.limeSolid, 0, dBase, zc);
-    rib.rotation.y = k * Math.PI / 4; rib.scale.y = 0.95; g.add(rib);
-  }
-  const ly = dBase + 3.2;
-  pCyl(g, P.limeSolid, 1.1, 1.3, 0.5, 0, ly - 0.2, zc, 12);
-  pCyl(g, P.iron, 0.85, 0.85, 1.5, 0, ly + 0.3, zc, 12);
-  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; pCyl(g, P.limeSolid, 0.09, 0.09, 1.5, Math.sin(a) * 0.95, ly + 0.3, zc + Math.cos(a) * 0.95, 8); }
-  pCyl(g, P.limeSolid, 1.15, 1.15, 0.3, 0, ly + 1.8, zc, 12);
-  g.add(mesh(new THREE.SphereGeometry(0.95, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), P.lead, 0, ly + 2.1, zc));
-  g.add(mesh(new THREE.SphereGeometry(0.2, 10, 8), P.gold, 0, ly + 3.15, zc));
-  pBox(g, P.gold, 0.08, 0.9, 0.08, 0, ly + 3.3, zc);
-  pBox(g, P.gold, 0.5, 0.08, 0.08, 0, ly + 3.85, zc);
-
-  /* — Norman-style bell tower on the south side — */
-  const tx = 7.6, tz = -4.6;
-  sBox(g, 'lava', 2.8, 7.6, 2.8, tx, Y0, tz);
-  sBox(g, 'limestone', 2.6, 2.4, 2.6, tx, Y0 + 7.6, tz);
-  for (const [dx, dz, ry] of [[1.3, 0, Math.PI / 2], [-1.3, 0, -Math.PI / 2], [0, 1.3, 0], [0, -1.3, Math.PI]] as [number, number, number][]) {
-    addWindow(onWall(g, tx + dx, Y0 + 7.6, tz + dz, ry), 0, 0.5, 0, 0.9, 1.5, { ped: 'seg', sill: false });
-  }
-  pBox(g, P.limeSolid, 3.0, 0.3, 3.0, tx, Y0 + 10.0, tz);
-  const cap = mesh(new THREE.ConeGeometry(2.1, 3.0, 4), P.copper, tx, Y0 + 10.3 + 1.5, tz); cap.rotation.y = Math.PI / 4; g.add(cap);
-  g.add(mesh(new THREE.SphereGeometry(0.16, 8, 6), P.gold, tx, Y0 + 13.5, tz));
-  return g;
-}
-
-/* ───────────────────────────── Palazzo degli Elefanti ─────────────────────────────
- * The town hall (Palazzo Senatorio): black lava ground floor, limestone upper
- * floors, Vaccarini's portal with balcony and coat of arms.
- * Local frame: origin = centre of the facade's front plane, +z = toward the square. */
-function makePalazzo(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const W = 12.0, DEP = 7.4, H1 = 4.2, H2 = 4.0, H3 = 3.2;
-  const top = H1 + H2 + H3; // 11.4
-  sBox(g, 'lava', W, H1, DEP, 0, 0, -DEP / 2);
-  sBox(g, 'limestone', W, H2 + H3, DEP, 0, H1, -DEP / 2);
-  pBox(g, P.limeSolid, W + 0.3, 0.3, 0.5, 0, H1 - 0.15, 0.1); // string courses
-  pBox(g, P.limeSolid, W + 0.3, 0.25, 0.4, 0, H1 + H2 - 0.12, 0.08);
-  for (const sx of [-1, 1]) { // alternating quoins
-    for (let i = 0; i < 8; i++) {
-      const long = i % 2 === 0;
-      pBox(g, i < 4 ? P.limeSolid : P.lavaSolid, long ? 0.95 : 0.6, (H1 + H2) / 8 - 0.04, 0.22,
-        sx * (W / 2 - (long ? 0.475 : 0.3)), i * (H1 + H2) / 8 + 0.02, 0.06);
-    }
-  }
-  const bays = [-4.5, -2.4, 2.4, 4.5];
-  for (const x of bays) {
-    addWindow(g, x, 1.1, 0, 1.0, 2.2, { ped: 'none' });
-    addWindow(g, x, H1 + 0.7, 0, 1.0, 2.5, { ped: Math.abs(x) < 3 ? 'tri' : 'seg', sill: false });
-    addBalcony(g, x, H1 + 0.45, 0, 1.7, 0.6);
-    addWindow(g, x, H1 + H2 + 0.5, 0, 0.8, 1.7, { ped: 'none' });
-  }
-  // — central portal: paired columns, entablature, balcony, Faith and Justice —
-  for (const sx of [-1, 1]) addColumn(g, sx * 1.4, 0, 0.55, 3.5, 0.3, P.limeSolid, P.limeSolid);
-  pBox(g, P.door, 1.8, 2.5, 0.18, 0, 0, 0.02);
-  g.add(mesh(new THREE.CircleGeometry(0.9, 20, 0, Math.PI), P.door, 0, 2.5, 0.12));
-  pBox(g, P.limeSolid, 3.9, 0.55, 1.4, 0, 3.5, 0.3);
-  addBalcony(g, 0, 4.05, 0, 4.3, 1.4);
-  for (const sx of [-1, 1]) {
-    const st = makeSaint(1.7, P.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 1.9, 4.23, 1.05); g.add(st);
-  }
-  addWindow(g, 0, H1 + 0.95, 0, 1.5, 2.7, { ped: 'seg', sill: false });
-  addCoatOfArms(g, 0, H1 + H2 + 0.9, 0.12, 1.5);
-  // — cornice, balustraded roof, central attic with clock, flags and the lava elephants —
-  pBox(g, P.limeSolid, W + 1.0, 0.55, 1.1, 0, top - 0.55, 0.35);
-  balustradeRun(g, P.limeSolid, -W / 2 - 0.2, 0.55, W / 2 + 0.2, 0.55, top, 0.9);
-  for (const sx of [-1, 1]) balustradeRun(g, P.limeSolid, sx * (W / 2 + 0.2), 0.55, sx * (W / 2 + 0.2), -1.6, top, 0.9);
-  pBox(g, P.limeSolid, 4.6, 1.9, 0.9, 0, top, -0.1);
-  triPrism(g, P.limeSolid, 4.9, 0.9, 0.9, 0, top + 1.9, -0.1);
-  const clockFace = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 24), P.marble, 0, top + 1.0, 0.38);
-  clockFace.rotation.x = Math.PI / 2;
-  g.add(clockFace);
-  pBox(g, P.iron, 0.05, 0.42, 0.04, 0, top + 1.0, 0.45);
-  const hand = pBox(g, P.iron, 0.34, 0.05, 0.04, 0.12, top + 1.0, 0.45); hand.rotation.z = 0.5;
-  addFlag(g, -2.2, top + 1.9, -0.1, 'it', 3.4);
-  addFlag(g, 0.4, top + 2.8, -0.1, 'eu', 2.6);
-  for (const sx of [-1, 1]) {
-    const el = makeElephant(true);
-    el.scale.setScalar(0.42); el.rotation.y = -Math.PI / 2;
-    el.position.set(sx * 3.6, top, -0.4); g.add(el);
-  }
-  return g;
-}
-
-/* ───────────────────────────── Palazzo dei Chierici (Seminario) ─────────────────────────────
- * Local frame: origin = centre of the building (x, z) at paving level, +z = facade.
- * Placed at (5.6, y, -5.75) with rotation.y = PI so the facade turns north to the square. */
-function makeSeminario(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const W = 11.5, D = 5.5, zf = D / 2, top = 11.2;
-  sBox(g, 'lava', W, 4.0, D, 0, 0, 0);
-  sBox(g, 'limestone', W, top - 4.0, D, 0, 4.0, 0);
-  pBox(g, P.limeSolid, W + 0.3, 0.3, 0.5, 0, 3.85, zf + 0.1);
-  pBox(g, P.limeSolid, W + 0.3, 0.25, 0.4, 0, 7.9, zf + 0.08);
-  for (const sx of [-1, 1]) {
-    for (let i = 0; i < 8; i++) {
-      const long = i % 2 === 0;
-      pBox(g, i < 4 ? P.limeSolid : P.lavaSolid, long ? 0.95 : 0.6, top / 8 - 0.04, 0.22,
-        sx * (W / 2 - (long ? 0.475 : 0.3)), i * top / 8 + 0.02, zf + 0.05);
-    }
-  }
-  for (const x of [-4.5, -2.5, 2.5, 4.5]) {
-    addWindow(g, x, 1.1, zf, 1.0, 1.9, { ped: 'none' });
-    addWindow(g, x, 4.9, zf, 1.1, 2.2, { ped: x > 0 ? 'seg' : 'tri', sill: false });
-    addBalcony(g, x, 4.55, zf, 1.6, 0.6);
-    addWindow(g, x, 8.5, zf, 0.9, 1.6, { ped: 'none' });
-  }
-  // arched portal, balcony, central window
-  pBox(g, P.limeSolid, 3.2, 4.4, 0.3, 0, 0, zf + 0.05);
-  pBox(g, P.door, 1.9, 2.9, 0.2, 0, 0, zf + 0.17);
-  g.add(mesh(new THREE.CircleGeometry(0.95, 20, 0, Math.PI), P.door, 0, 2.9, zf + 0.28));
-  pBox(g, P.lavaSolid, 0.5, 0.7, 0.3, 0, 3.8, zf + 0.22); // keystone
-  addBalcony(g, 0, 4.4, zf, 3.4, 1.1);
-  addWindow(g, 0, 5.3, zf, 1.4, 2.4, { ped: 'seg', sill: false });
-  addWindow(g, 0, 8.5, zf, 0.9, 1.6, { ped: 'none' });
-  // cornice and roof balustrade
-  pBox(g, P.limeSolid, W + 0.9, 0.5, 1.0, 0, top - 0.5, zf + 0.25);
-  balustradeRun(g, P.limeSolid, -W / 2 - 0.1, zf + 0.4, W / 2 + 0.1, zf + 0.4, top, 0.9);
-  for (const sx of [-1, 1]) balustradeRun(g, P.limeSolid, sx * (W / 2 + 0.1), zf + 0.4, sx * (W / 2 + 0.1), -zf + 0.5, top, 0.9);
-  // small cupola over the roof
-  pCyl(g, P.limeSolid, 1.6, 1.7, 1.0, 0.8, top, -0.4, 14);
-  const cup = mesh(new THREE.SphereGeometry(1.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), P.copper, 0.8, top + 1.0, -0.4);
-  cup.scale.y = 0.85; g.add(cup);
-  g.add(mesh(new THREE.SphereGeometry(0.14, 8, 6), P.gold, 0.8, top + 2.35, -0.4));
-  // clock tower with conical copper roof (east end, next to Porta Uzeda)
-  const tx = -4.6, tzc = 1.5, tw = 2.4;
-  sBox(g, 'limestone', tw, 3.8, tw, tx, top, tzc);
-  pBox(g, P.limeSolid, tw + 0.4, 0.3, tw + 0.4, tx, top + 3.8, tzc);
-  const face = mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.08, 28), P.marble, tx, top + 2.3, tzc + tw / 2 + 0.03);
-  face.rotation.x = Math.PI / 2; g.add(face);
-  g.add(mesh(new THREE.TorusGeometry(0.8, 0.07, 8, 28), P.gold, tx, top + 2.3, tzc + tw / 2 + 0.05));
-  pBox(g, P.iron, 0.06, 0.55, 0.04, tx, top + 2.3, tzc + tw / 2 + 0.1);
-  const mh = pBox(g, P.iron, 0.45, 0.06, 0.04, tx + 0.18, top + 2.3, tzc + tw / 2 + 0.1); mh.rotation.z = -0.6;
-  for (const [dx, dz, ry] of [[tw / 2, 0, Math.PI / 2], [-tw / 2, 0, -Math.PI / 2]] as [number, number, number][]) {
-    addWindow(onWall(g, tx + dx, top, tzc + dz, ry), 0, 1.0, 0, 0.7, 1.3, { ped: 'seg', sill: false });
-  }
-  const cone = mesh(new THREE.ConeGeometry(1.9, 3.0, 8), P.copper, tx, top + 4.1 + 1.5, tzc); g.add(cone);
-  g.add(mesh(new THREE.SphereGeometry(0.15, 8, 6), P.gold, tx, top + 7.25, tzc));
-  return g;
-}
-
-/* ───────────────────────────── Porta Uzeda ─────────────────────────────
- * Great round arch (1695) closing the south-east corner of the square and
- * leading to Via Dusmet; a balustraded terrace links the Chierici palace and
- * the Diocesan Museum above it. Passage runs along z, opening 3 m wide. */
-function makePortaUzeda(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const R = 1.5, PW = 1.8, D = 2.6, spring = 3.7;
-  for (const sx of [-1, 1]) {
-    const px = sx * (R + PW / 2);
-    sBox(g, 'lava', PW + 0.2, 0.9, D + 0.2, px, 0, 0);
-    sBox(g, 'limestone', PW, 5.8 - 0.9, D, px, 0.9, 0);
-    pBox(g, P.limeSolid, PW + 0.3, 0.25, D + 0.2, px, spring - 0.25, 0); // impost
-    pBox(g, P.limeSolid, 0.3, 4.9, 0.18, sx * (R + PW - 0.35), 0.9, D / 2 + 0.08); // pilasters, both faces
-    pBox(g, P.limeSolid, 0.3, 4.9, 0.18, sx * (R + PW - 0.35), 0.9, -D / 2 - 0.08);
-  }
-  const nV = 11;
-  for (let i = 0; i < nV; i++) { // alternating lava / limestone voussoirs
-    const phi = Math.PI * (i + 0.5) / nV;
-    const key = i === 5;
-    const rr = R + 0.3;
-    const vs = mesh(new THREE.BoxGeometry(0.5 * (key ? 1.35 : 1), key ? 0.9 : 0.6, D + 0.1), i % 2 ? P.lavaSolid : P.limeSolid,
-      Math.cos(phi) * rr, spring + Math.sin(phi) * rr, 0);
-    vs.rotation.z = phi - Math.PI / 2; g.add(vs);
-  }
-  sBox(g, 'limestone', 3.0, 0.5, D, 0, 5.3, 0); // spandrel above the crown
-  pBox(g, P.limeSolid, 7.0, 0.3, D + 0.5, 0, 5.8, 0); // architrave
-  sBox(g, 'limestone', 6.8, 0.6, D + 0.1, 0, 6.1, 0); // frieze
-  pBox(g, P.limeSolid, 7.4, 0.3, D + 0.7, 0, 6.7, 0); // cornice
-  for (const sz of [-1, 1]) {
-    const f = onWall(g, 0, 0, sz * (D / 2 + 0.05), sz > 0 ? 0 : Math.PI);
-    addCoatOfArms(f, 0, 6.4, 0.06, 0.5);
-    balustradeRun(g, P.limeSolid, -3.6, sz * (D / 2 + 0.25), 3.6, sz * (D / 2 + 0.25), 7.0, 0.95);
-  }
-  for (const sx of [-1, 1]) {
-    balustradeRun(g, P.limeSolid, sx * 3.6, -D / 2 - 0.25, sx * 3.6, D / 2 + 0.25, 7.0, 0.95);
-    for (const sz of [-1, 1]) {
-      pBox(g, P.limeSolid, 0.34, 1.2, 0.34, sx * 3.6, 7.0, sz * (D / 2 + 0.25));
-      g.add(mesh(new THREE.SphereGeometry(0.22, 10, 8), P.limeSolid, sx * 3.6, 8.4, sz * (D / 2 + 0.25)));
-    }
-  }
-  return g;
-}
-
-/* ───────────────────────────── Fontana dell'Amenano ─────────────────────────────
- * Carrara-marble niche (Tito Angelini, 1867): the river as a youth with a
- * cornucopia, water falling in a thin veil ("acqua a linzolu") into a basin.
- * Local frame: back wall at z = 0, the fountain opens toward +z. */
-function makeAmenano(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const w = 4.4, hs = 3.0;
-  sBox(g, 'lava', w + 1.4, 0.5, 1.0, 0, 0, -0.1); // plinth
-  for (const sx of [-1, 1]) sBox(g, 'lava', 1.6, 2.2, 0.7, sx * (w / 2 + 1.0), 0.5, -0.25); // lava wing walls
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, hs); s.absarc(0, hs, w / 2, 0, Math.PI, false); s.lineTo(-w / 2, 0);
-  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.6, bevelEnabled: false });
-  geo.translate(0, 0, -0.6);
-  g.add(mesh(geo, P.marble, 0, 0.5, 0)); // arched niche
-  g.add(mesh(new THREE.TorusGeometry(w / 2 + 0.04, 0.1, 6, 28, Math.PI), P.marble, 0, 0.5 + hs, 0.03)); // arch moulding
-  for (const sx of [-1, 1]) pBox(g, P.marble, 0.2, hs, 0.14, sx * (w / 2 + 0.04), 0.5, 0.0);
-  // statue: the Amenano as a youth holding a cornucopia
-  const rock = mesh(new THREE.IcosahedronGeometry(0.8, 0), P.lavaSolid, 0, 0.5 + 2.3, -0.25);
-  rock.scale.set(1.2, 0.7, 0.7);
-  g.add(rock);
-  pBox(g, P.marble, 0.9, 0.8, 0.6, 0, 0.5 + 2.1, -0.3);
-  const youth = makeSaint(1.6, P.marble, 1); youth.position.set(0, 0.5 + 2.9, -0.3); g.add(youth);
-  const horn = mesh(new THREE.ConeGeometry(0.2, 0.75, 8), P.marble, 0.42, 0.5 + 3.95, -0.2); horn.rotation.z = -1.0; g.add(horn);
-  // upper half-basin, curved veil of water, lower half-pool
-  const ub = makeBasin(1.5, 1.5, 0.5, 0.18, true, 28); ub.position.set(0, 0.5 + 1.6, 0); g.add(ub);
-  const veil = mesh(new THREE.CylinderGeometry(1.44, 1.44, 1.1, 28, 1, true, -Math.PI / 2, Math.PI), P.sheet, 0, 0.5 + 1.0, 0);
-  veil.castShadow = false; g.add(veil);
-  const lb = makeBasin(2.4, 2.4, 0.6, 0.22, true, 36); lb.position.set(0, 0.5, 0); g.add(lb);
-  for (const sx of [-1, 1]) { // the two newts spouting into the pool
-    const nt = mesh(new THREE.SphereGeometry(0.16, 8, 6), P.lavaSolid, sx * 0.9, 0.5 + 0.85, 1.35); nt.scale.set(0.7, 0.6, 1.6); g.add(nt);
-  }
+  const topGlobe = mesh(new THREE.SphereGeometry(0.22, 12, 10), P.lampGlass, 0, 4.95, 0);
+  topGlobe.castShadow = false; g.add(topGlobe);
   return g;
 }
 
@@ -1051,99 +839,132 @@ function makeAmenano(): THREE.Group {
  * REST OF CATANIA — generic props, other landmarks & city blocks
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ═══════════════════════════ PIAZZA STESICORO ═══════════════════════════ */
+/* ═══════════════════════════ PIAZZA STESICORO ═══════════════════════════
+ * Built via modular buildPiazzaStesicoroEnsemble() in ./piazzaStesicoro.ts
+ * ════════════════════════════════════════════════════════════════════════ */
 
-/** Chiesa di San Biagio (Sant'Agata alla Fornace) — neoclassical front, built facing +z (rotate in buildCity) */
-function makeChurchSanBiagio(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  sBox(g, 'limestone', 11, 10.5, 1, 0, 0, 0);               // facade
-  sBox(g, 'limestone', 10, 8.6, 14.5, 0, 0, -7.75);          // nave
-  gableRoof(g, P.terracotta, 10.6, 2.2, 14.8, 0, 8.6, -7.75, 'z');
-  for (const x of [-3.9, -1.3, 1.3, 3.9]) addColumn(g, x, 0, 1.4, 6.2, 0.4, P.marble, P.limeSolid); // portico
-  pBox(g, P.limeSolid, 10.4, 0.7, 2.3, 0, 6.2, 1.15);        // entablature
-  triPrism(g, P.limeSolid, 10.4, 2.2, 0.8, 0, 6.9, 1.2);     // pediment
-  pBox(g, P.door, 2.2, 3.8, 0.2, 0, 0, 0.6);                 // main door
-  for (const x of [-3.6, 3.6]) pBox(g, P.glass, 1.2, 2.2, 0.15, x, 2.2, 0.55); // side windows
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
+const _treeTrunkGeo = new THREE.CylinderGeometry(0.26, 0.36, 1.8, 7);
+const _lampPoleGeo = new THREE.CylinderGeometry(0.11, 0.16, 4.6, 8);
+const _lampHeadGeo = new THREE.SphereGeometry(0.27, 10, 8);
+const _benchSeatGeo = new RoundedBoxGeometry(1.9, 0.16, 0.62, 2, 0.07);
+const _benchBackGeo = new RoundedBoxGeometry(1.9, 0.5, 0.14, 2, 0.06);
+const _benchLegGeo = new THREE.BoxGeometry(0.12, 0.55, 0.5);
+const _potGeo = new RoundedBoxGeometry(1.7, 0.85, 1.7, 2, 0.16);
+const _shrubGeo = new THREE.IcosahedronGeometry(0.78, 1);
+
+const _treeCoreGeo = new THREE.IcosahedronGeometry(0.78, 1);
+let _treeSprigClusterGeo: THREE.BufferGeometry | null = null;
+function getTreeSprigClusterGeo(): THREE.BufferGeometry {
+  if (_treeSprigClusterGeo) return _treeSprigClusterGeo;
+  const specs = [
+    { w: 1.7, h: 1.55, rx: 0.24, ry: 0 },
+    { w: 1.7, h: 1.55, rx: -0.22, ry: Math.PI / 3 },
+    { w: 1.7, h: 1.55, rx: 0.2, ry: -Math.PI / 3 },
+    { w: 1.65, h: 1.65, rx: -1.1, ry: 0.35 },
+  ];
+  const parts: THREE.BufferGeometry[] = [];
+  const rotM = new THREE.Matrix4();
+  const rotE = new THREE.Euler();
+  for (const s of specs) {
+    const p = new THREE.PlaneGeometry(s.w, s.h);
+    rotE.set(s.rx, s.ry, 0, 'YXZ');
+    rotM.makeRotationFromEuler(rotE);
+    p.applyMatrix4(rotM);
+    parts.push(p);
+  }
+  _treeSprigClusterGeo = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  _treeSprigClusterGeo.computeBoundingSphere();
+  return _treeSprigClusterGeo;
 }
 
-/** Roman amphitheatre — stepped elliptical cavea around a sandy arena (local origin = centre, y = slab top) */
-function makeAmphitheatre(): THREE.Group {
-  const g = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: 0xa9916b, roughness: 0.95 });
-  const sand = new THREE.MeshStandardMaterial({ color: 0x8a7658, roughness: 1 });
-  const ring = (ix: number, iz: number, ox: number, oz: number, h: number) => {
-    const sh = new THREE.Shape(); sh.absellipse(0, 0, ox, oz, 0, Math.PI * 2, false, 0);
-    const hole = new THREE.Path(); hole.absellipse(0, 0, ix, iz, 0, Math.PI * 2, true, 0); sh.holes.push(hole);
-    const m = mesh(new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 48 }), stone);
-    m.rotation.x = -Math.PI / 2; g.add(m);
-  };
-  ring(7, 11, 9.5, 13.5, 0.9); ring(9.5, 13.5, 12, 16, 1.8); ring(12, 16, 14.5, 18.5, 2.7);
-  const arena = mesh(new THREE.CircleGeometry(1, 48), sand); arena.scale.set(7, 11, 1);
-  arena.rotation.x = -Math.PI / 2; arena.position.y = 0.04; g.add(arena);
-  for (let i = 0; i < 20; i++) { // surviving arcade piers on the outer ellipse
-    if (i % 5 === 3) continue;
-    const a = (i / 20) * Math.PI * 2;
-    pBox(g, stone, 0.9, 3.4 + (i % 3) * 0.4, 0.9, Math.cos(a) * 15.2, 0, Math.sin(a) * 19.2);
-  }
-  return g;
+const _treeLeafTints = [0xeaf8de, 0xf4fce8, 0xd8efc4, 0xe2f5d2];
+const _treeLeafMats = new Map<number, THREE.MeshStandardMaterial>();
+let _treeCoreMat: THREE.MeshStandardMaterial | null = null;
+
+function getTreeCoreMat(): THREE.MeshStandardMaterial {
+  if (_treeCoreMat) return _treeCoreMat;
+  _treeCoreMat = new THREE.MeshStandardMaterial({
+    color: 0x2b5930,
+    roughness: 0.92,
+    metalness: 0,
+  });
+  applyFoliageWindShader(_treeCoreMat, 0.09, 1.5);
+  return _treeCoreMat;
 }
 
-/** Monumento a Vincenzo Bellini — stepped base, marble pedestal, bronze statue, four allegorical figures */
-function makeBelliniMonument(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  const bronze = new THREE.MeshStandardMaterial({ color: 0x4a4338, roughness: 0.5, metalness: 0.55 });
-  pBox(g, P.limeSolid, 8, 0.35, 8, 0, 0, 0);
-  pBox(g, P.limeSolid, 6.6, 0.35, 6.6, 0, 0.35, 0);
-  pBox(g, P.limeSolid, 5.2, 0.4, 5.2, 0, 0.7, 0);
-  sBox(g, 'marble', 3, 4.2, 3, 0, 1.1, 0);
-  pBox(g, P.limeSolid, 3.5, 0.35, 3.5, 0, 5.3, 0);
-  pCyl(g, bronze, 0.34, 0.5, 1.9, 0, 5.65, 0, 10);
-  g.add(mesh(new THREE.SphereGeometry(0.3, 12, 10), bronze, 0, 7.8, 0));
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]) {
-    const f = makeSaint(2.1, P.marble); f.position.set(sx * 2.95, 0.7, sz * 2.95); g.add(f);
+function getTreeLeafMat(tintHex: number): THREE.MeshStandardMaterial {
+  let m = _treeLeafMats.get(tintHex);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      map: makeFoliageAlphaTexture(),
+      color: tintHex,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+      metalness: 0,
+    });
+    applyFoliageWindShader(m, 0.12, 1.5);
+    _treeLeafMats.set(tintHex, m);
   }
-  return g;
+  return m;
 }
 
 function makeTree(rng: () => number) {
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.36, 1.8, 7), new THREE.MeshStandardMaterial({ color: 0x8a6547, roughness: 0.85 }));
-  trunk.position.y = 0.9; trunk.castShadow = true; g.add(trunk);
-  const greens = [0x4f9e5a, 0x67b96b, 0x3f8f4f, 0x7ec86e];
-  for (let i = 0; i < 3; i++) {
-    const r = 0.95 + rng() * 0.55;
-    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), new THREE.MeshStandardMaterial({ color: pick(rng, greens), roughness: 0.9 }));
-    blob.position.set((rng() - 0.5) * 1.1, 2.0 + i * 0.75 + rng() * 0.35, (rng() - 0.5) * 1.1);
-    blob.castShadow = true; g.add(blob);
+  const trunk = new THREE.Mesh(_treeTrunkGeo, solidMat(0x8a6547, 0.85));
+  trunk.position.y = 0.9; trunk.castShadow = true; trunk.receiveShadow = true; g.add(trunk);
+
+  const core = new THREE.Mesh(_treeCoreGeo, getTreeCoreMat());
+  core.position.set(0, 2.45, 0);
+  core.scale.set(1.12, 0.95, 1.12);
+  core.castShadow = true; core.receiveShadow = true;
+  g.add(core);
+
+  const sprigGeo = getTreeSprigClusterGeo();
+  const leafMat = getTreeLeafMat(pick(rng, _treeLeafTints));
+  const offsets: [number, number, number, number][] = [
+    [0, 2.85, 0, 1.15],
+    [0.52, 2.35, 0.35, 0.92],
+    [-0.5, 2.45, -0.32, 0.9],
+    [0.12, 3.38, -0.25, 0.85],
+  ];
+  for (const [ox, oy, oz, baseScale] of offsets) {
+    const cluster = new THREE.Mesh(sprigGeo, leafMat);
+    const sc = baseScale * (0.9 + rng() * 0.24);
+    cluster.position.set(
+      ox + (rng() - 0.5) * 0.25,
+      oy + (rng() - 0.5) * 0.22,
+      oz + (rng() - 0.5) * 0.25,
+    );
+    cluster.rotation.y = rng() * Math.PI * 2;
+    cluster.scale.setScalar(sc);
+    cluster.castShadow = true;
+    cluster.receiveShadow = true;
+    g.add(cluster);
   }
   return g;
 }
 
 function makeLamp() {
   const g = new THREE.Group();
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x34383f, roughness: 0.5, metalness: 0.25 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 4.6, 8), poleMat);
+  const pole = new THREE.Mesh(_lampPoleGeo, solidMat(0x34383f, 0.5, 0.25));
   pole.position.y = 2.3; pole.castShadow = true; g.add(pole);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xffe3b0, emissive: 0xffc978, emissiveIntensity: 1.6, roughness: 0.4 });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 10), headMat);
-  head.position.y = 4.82; g.add(head);
+  const head = new THREE.Mesh(_lampHeadGeo, solidMat(0xffe3b0, 0.4, 0, { emissive: 0xffc978, emissiveIntensity: 1.6 }));
+  head.position.y = 4.82; head.castShadow = false; g.add(head);
   return g;
 }
 
 function makeBench() {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0xa9704a, roughness: 0.8 });
-  const seat = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.16, 0.62, 2, 0.07), wood);
-  seat.position.y = 0.55; seat.castShadow = true; g.add(seat);
-  const back = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.5, 0.14, 2, 0.06), wood);
-  back.position.set(0, 1.0, -0.27); back.castShadow = true; g.add(back);
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x3f444b, roughness: 0.5, metalness: 0.2 });
+  const wood = solidMat(0xa9704a, 0.8);
+  const seat = new THREE.Mesh(_benchSeatGeo, wood);
+  seat.position.y = 0.55; seat.castShadow = true; seat.receiveShadow = true; g.add(seat);
+  const back = new THREE.Mesh(_benchBackGeo, wood);
+  back.position.set(0, 1.0, -0.27); back.castShadow = true; back.receiveShadow = true; g.add(back);
+  const legMat = solidMat(0x3f444b, 0.5, 0.2);
   for (const sx of [-0.75, 0.75]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 0.5), legMat);
+    const leg = new THREE.Mesh(_benchLegGeo, legMat);
     leg.position.set(sx, 0.28, 0); g.add(leg);
   }
   return g;
@@ -1151,9 +972,9 @@ function makeBench() {
 
 function makePlanter(rng: () => number) {
   const g = new THREE.Group();
-  const pot = new THREE.Mesh(new RoundedBoxGeometry(1.7, 0.85, 1.7, 2, 0.16), new THREE.MeshStandardMaterial({ color: 0xc4703f, roughness: 0.8 }));
+  const pot = new THREE.Mesh(_potGeo, solidMat(0xc4703f, 0.8));
   pot.position.y = 0.43; pot.castShadow = true; pot.receiveShadow = true; g.add(pot);
-  const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.78, 1), new THREE.MeshStandardMaterial({ color: pick(rng, [0x5aa25a, 0x4c9453, 0x6fb464]), roughness: 0.9 }));
+  const shrub = new THREE.Mesh(_shrubGeo, solidMat(pick(rng, [0x5aa25a, 0x4c9453, 0x6fb464]), 0.9));
   shrub.position.y = 1.15; shrub.castShadow = true; g.add(shrub);
   return g;
 }
@@ -1161,79 +982,95 @@ function makePlanter(rng: () => number) {
 /** square fortress — Castello Ursino */
 function makeCastle() {
   const g = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: 0x9d8d72, roughness: 0.82 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x7a6c56, roughness: 0.86 });
+  const stone = solidMat(0x9d8d72, 0.82);
+  const dark = solidMat(0x7a6c56, 0.86);
+  const capMat = solidMat(0x8a5a2b, 0.7);
+  const winMat = solidMat(0x24303a, 0.3, 0.3);
   const body = new THREE.Mesh(new RoundedBoxGeometry(11.4, 6.6, 10.2, 2, 0.5), stone);
   body.position.y = 3.3; body.castShadow = true; body.receiveShadow = true; g.add(body);
   for (const [tx, tz] of [[-5.3, -4.6], [5.3, -4.6], [-5.3, 4.6], [5.3, 4.6]]) {
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 7.6, 12), dark);
-    tower.position.set(tx, 3.8, tz); tower.castShadow = true; g.add(tower);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 }));
-    cap.position.set(tx, 9.0, tz); cap.castShadow = true; g.add(cap);
+    tower.position.set(tx, 3.8, tz); tower.castShadow = true; tower.receiveShadow = true; g.add(tower);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 12), capMat);
+    cap.position.set(tx, 8.55, tz); cap.castShadow = true; g.add(cap);
   }
   const roof = new THREE.Mesh(new RoundedBoxGeometry(12.2, 1.1, 11.0, 2, 0.4), dark);
-  roof.position.y = 7.0; roof.castShadow = true; g.add(roof);
+  roof.position.y = 7.0; roof.castShadow = true; roof.receiveShadow = true; g.add(roof);
   for (const sx of [-2.9, 0, 2.9]) {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.0, 0.28), new THREE.MeshStandardMaterial({ color: 0x24303a, roughness: 0.3, metalness: 0.3 }));
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.0, 0.28), winMat);
     win.position.set(sx, 4.2, -5.14); g.add(win);
   }
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
 
-/** monastery — hall + dome + campanile */
+/** monastery — Benedettini monumental courtyard facade + dome + campanile */
 function makeMonastery() {
   const g = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: 0xcfc0a0, roughness: 0.8 });
-  const hall = new THREE.Mesh(new RoundedBoxGeometry(16.5, 6.0, 7.8, 2, 0.4), stone);
-  hall.position.y = 3.0; hall.castShadow = true; hall.receiveShadow = true; g.add(hall);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6f9c8e, roughness: 0.4, metalness: 0.3 }));
-  dome.position.set(0, 6.0, 0); dome.castShadow = true; g.add(dome);
-  const crux = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.1, 6), new THREE.MeshStandardMaterial({ color: 0xe8d9a0, roughness: 0.4, metalness: 0.5 }));
-  crux.position.y = 8.8; g.add(crux);
-  const campanile = new THREE.Mesh(new RoundedBoxGeometry(2.1, 8.6, 2.1, 2, 0.2), new THREE.MeshStandardMaterial({ color: 0xb09d7d, roughness: 0.8 }));
-  campanile.position.set(6.6, 4.3, 2.3); campanile.castShadow = true; g.add(campanile);
-  const campanileCap = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.7, 4), new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 }));
-  campanileCap.position.set(6.6, 9.45, 2.3); campanileCap.castShadow = true; g.add(campanileCap);
-  for (let i = 0; i < 6; i++) {
-    const arch = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.6, 0.28), new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.5 }));
-    arch.position.set(-5.6 + i * 2.25, 2.4, 4.05); g.add(arch);
+  const stone = solidMat(0xd6c7a8, 0.8);
+  const trim = solidMat(0xe6dcc4, 0.78);
+  const lava = solidMat(0x36353a, 0.92);
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(24.4, 2.2, 12.2), lava);
+  plinth.position.y = 1.1; plinth.castShadow = true; plinth.receiveShadow = true; g.add(plinth);
+  const hall = new THREE.Mesh(new RoundedBoxGeometry(24.0, 9.6, 12.0, 2, 0.35), stone);
+  hall.position.y = 4.8; hall.castShadow = true; hall.receiveShadow = true; g.add(hall);
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.55, 12.8), trim);
+  cornice.position.y = 9.75; cornice.castShadow = true; g.add(cornice);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3.4, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), solidMat(0x6f9c8e, 0.4, 0.3));
+  dome.position.set(0, 10.0, 0); dome.castShadow = true; g.add(dome);
+  const crux = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.3, 6), solidMat(0xe8d9a0, 0.4, 0.5));
+  crux.position.y = 13.8; g.add(crux);
+  const campanile = new THREE.Mesh(new RoundedBoxGeometry(2.8, 13.5, 2.8, 2, 0.2), solidMat(0xb8a585, 0.8));
+  campanile.position.set(9.2, 6.75, 3.2); campanile.castShadow = true; campanile.receiveShadow = true; g.add(campanile);
+  const campanileCap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.4, 4), solidMat(0x8a5a2b, 0.7));
+  campanileCap.position.set(9.2, 14.7, 3.2); campanileCap.castShadow = true; g.add(campanileCap);
+  const winMat = solidMat(0x283542, 0.35, 0.25);
+  for (let i = 0; i < 7; i++) {
+    const wx = -9.0 + i * 3.0;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.7, 3.0, 0.22), trim);
+    frame.position.set(wx, 5.4, 6.02); g.add(frame);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.5, 0.28), winMat);
+    pane.position.set(wx, 5.4, 6.06); g.add(pane);
   }
-  const court = new THREE.Mesh(new RoundedBoxGeometry(6.4, 0.4, 3.4, 2, 0.18), new THREE.MeshStandardMaterial({ color: 0xd9cdb0, roughness: 0.95 }));
-  court.position.set(-2.2, 0.2, 6.3); court.receiveShadow = true; g.add(court);
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; } });
   return g;
 }
 
 /** Teatro Massimo */
 function makeTheatre() {
   const g = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: 0xd9caae, roughness: 0.76 });
+  const stone = solidMat(0xd9caae, 0.76);
   const body = new THREE.Mesh(new RoundedBoxGeometry(15.8, 7.4, 8.2, 2, 0.4), stone);
   body.position.y = 3.7; body.castShadow = true; body.receiveShadow = true; g.add(body);
-  const pediment = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 4.4, 2.4, 3), new THREE.MeshStandardMaterial({ color: 0xc2b191, roughness: 0.8 }));
-  pediment.position.set(0, 8.6, 0.4); pediment.castShadow = true; g.add(pediment);
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.45, 8.6), solidMat(0xc2b191, 0.8));
+  cornice.position.set(0, 7.55, 0); cornice.castShadow = true; g.add(cornice);
+  triPrism(g, solidMat(0xc2b191, 0.8), 10.6, 2.1, 1.2, 0, 7.75, 3.55);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.4, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), solidMat(0x5fa08a, 0.5, 0.35));
+  dome.position.set(0, 7.75, -0.4); dome.castShadow = true; g.add(dome);
+  const winMat = solidMat(0x2b2f3a, 0.3, 0.3);
   for (let i = 0; i < 7; i++) {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.0, 0.26), new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.3, metalness: 0.3 }));
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.0, 0.26), winMat);
     win.position.set(-6.3 + i * 2.1, 3.3, 4.12); g.add(win);
   }
-  const door = new THREE.Mesh(new RoundedBoxGeometry(2.1, 3.4, 0.5, 2, 0.12), new THREE.MeshStandardMaterial({ color: 0x6f4630, roughness: 0.62, metalness: 0.25 }));
+  const door = new THREE.Mesh(new RoundedBoxGeometry(2.1, 3.4, 0.5, 2, 0.12), solidMat(0x6f4630, 0.62, 0.25));
   door.position.set(0, 1.7, 4.2); door.castShadow = true; g.add(door);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.6, 6), new THREE.MeshStandardMaterial({ color: 0x34383f, roughness: 0.5 }));
-  pole.position.set(0, 10.6, 0.4); g.add(pole);
-  const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.06), new THREE.MeshStandardMaterial({ color: 0xb03a2e, roughness: 0.5, side: THREE.DoubleSide }));
-  cloth.position.set(0.78, 11.6, 0.4); g.add(cloth);
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; } });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.4, 6), solidMat(0x34383f, 0.5));
+  pole.position.set(0, 10.7, 3.55); g.add(pole);
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.06), solidMat(0xb03a2e, 0.5, 0, { side: THREE.DoubleSide }));
+  cloth.position.set(0.78, 11.5, 3.55); g.add(cloth);
   return g;
 }
+
+const _containerBoxGeo = new RoundedBoxGeometry(2.6, 1.6, 6.4, 2, 0.1);
+const _containerRibGeo = new THREE.BoxGeometry(2.66, 1.56, 0.18);
 
 /** port container stack */
 function makeContainer(color: number) {
   const g = new THREE.Group();
-  const box = new THREE.Mesh(new RoundedBoxGeometry(2.6, 1.6, 6.4, 2, 0.1), new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.15 }));
+  const box = new THREE.Mesh(_containerBoxGeo, solidMat(color, 0.6, 0.15));
   box.position.y = 0.8; box.castShadow = true; box.receiveShadow = true; g.add(box);
+  const ribColor = new THREE.Color(color).multiplyScalar(0.82).getHex();
+  const ribMat = solidMat(ribColor, 0.55, 0.2);
   for (let i = 0; i < 4; i++) {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(2.66, 1.56, 0.18), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.82), roughness: 0.55, metalness: 0.2 }));
+    const rib = new THREE.Mesh(_containerRibGeo, ribMat);
     rib.position.set(0, 0.8, -2.6 + i * 1.75); g.add(rib);
   }
   return g;
@@ -1242,22 +1079,28 @@ function makeContainer(color: number) {
 /** port gantry crane */
 function makeCrane() {
   const g = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0xcf7a2e, roughness: 0.5, metalness: 0.35 });
+  const steel = solidMat(0xcf7a2e, 0.5, 0.35);
   for (const dz of [-2.3, 2.3]) {
     for (const dx of [-2.4, 2.4]) {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.8, 9.4, 0.8), steel);
       pillar.position.set(dx, 4.7, dz); pillar.castShadow = true; g.add(pillar);
     }
   }
+  for (const dx of [-2.4, 2.4]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 5.4), steel);
+    rail.position.set(dx, 9.5, 0); rail.castShadow = true; g.add(rail);
+  }
   const beam = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.0, 0.9), steel);
-  beam.position.set(0, 9.7, 0); beam.castShadow = true; g.add(beam);
-  const cab = new THREE.Mesh(new RoundedBoxGeometry(1.9, 1.9, 1.6, 2, 0.16), new THREE.MeshStandardMaterial({ color: 0xd8d3c8, roughness: 0.5 }));
-  cab.position.set(2.4, 5.7, 0); cab.castShadow = true; g.add(cab);
-  const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.6, 6), new THREE.MeshStandardMaterial({ color: 0x34383f, roughness: 0.4 }));
-  hook.position.set(0, 7.9, 0); g.add(hook);
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; } });
+  beam.position.set(0, 10.0, 0); beam.castShadow = true; g.add(beam);
+  const cab = new THREE.Mesh(new RoundedBoxGeometry(1.9, 1.9, 1.6, 2, 0.16), solidMat(0xd8d3c8, 0.5));
+  cab.position.set(2.4, 8.2, 0); cab.castShadow = true; g.add(cab);
+  const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.6, 6), solidMat(0x34383f, 0.4));
+  hook.position.set(0, 8.2, 0); g.add(hook);
   return g;
 }
+
+const _facadeMatCache = new Map<THREE.Texture, THREE.MeshStandardMaterial>();
+const _roofMatCache = new Map<THREE.Texture, THREE.MeshStandardMaterial>();
 
 function makeBuilding(rng: () => number, w: number, d: number, hgt: number, paletteIdx: number, historic = false) {
   const g = new THREE.Group();
@@ -1266,41 +1109,68 @@ function makeBuilding(rng: () => number, w: number, d: number, hgt: number, pale
 
   const floors = Math.max(3, Math.round(hgt / 3.4));
   const cols = Math.max(2, Math.round(Math.max(w, d) / 3.4));
-  const facadeTex = makeFacadeTexture(baseCss, cols, floors, historic ? 0.24 : 0.32);
-  const facadeMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.86, metalness: 0 });
+  const litRatio = historic ? 0.24 : 0.32;
+  const facadeTex = makeFacadeTexture(baseCss, cols, floors, litRatio);
+  let facadeMat = _facadeMatCache.get(facadeTex);
+  if (!facadeMat) {
+    facadeMat = new THREE.MeshStandardMaterial({
+      map: facadeTex,
+      roughnessMap: makeFacadeRoughnessMap(baseCss, cols, floors, litRatio),
+      normalMap: makeFacadeNormalMap(baseCss, cols, floors, litRatio),
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      emissiveMap: makeFacadeEmissiveMap(baseCss, cols, floors, litRatio),
+      emissive: new THREE.Color(0xffd28a),
+      emissiveIntensity: 0,
+      roughness: 1.0,
+      metalness: 0,
+    });
+    _facadeMatCache.set(facadeTex, facadeMat);
+  }
 
-  const body = new THREE.Mesh(new RoundedBoxGeometry(w, hgt, d, 3, 0.7), facadeMat);
+  const body = new THREE.Mesh(new RoundedBoxGeometry(w, hgt, d, 2, 0.65), facadeMat);
   body.position.y = hgt / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
 
-  const stoneTrim = new THREE.MeshStandardMaterial({ color: historic ? 0xe0c79e : 0xd6d0c3, roughness: 0.82 });
+  const stoneTrim = solidMat(historic ? 0xe0c79e : 0xd6d0c3, 0.82);
   const floorCount = Math.max(2, Math.floor(hgt / 4));
   for (let floor = 1; floor < floorCount; floor++) {
     const y = (hgt / floorCount) * floor;
     const belt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, 0.12, d + 0.22), stoneTrim);
-    belt.position.y = y; belt.castShadow = true; g.add(belt);
+    belt.position.y = y; belt.receiveShadow = true; g.add(belt);
     if (floor % 2 === 1 && w > 7) {
-      const balcony = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.4, w * 0.32), 0.18, 0.62), stoneTrim);
-      balcony.position.set(0, y + 0.48, d / 2 + 0.18); balcony.castShadow = true; g.add(balcony);
+      const bw = Math.min(2.4, w * 0.32);
+      const balcony = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.18, 0.62), stoneTrim);
+      balcony.position.set(0, y + 0.48, d / 2 + 0.18); balcony.castShadow = true; balcony.receiveShadow = true; g.add(balcony);
       for (const bx of [-0.75, 0, 0.75]) {
         const baluster = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.48, 6), stoneTrim);
         baluster.position.set(bx, y + 0.78, d / 2 + 0.39); g.add(baluster);
       }
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.4, w * 0.32), 0.1, 0.1), stoneTrim);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.1, 0.1), stoneTrim);
       rail.position.set(0, y + 1.02, d / 2 + 0.39); g.add(rail);
     }
   }
 
-  const roofLip = new THREE.Mesh(
-    new RoundedBoxGeometry(w + 0.9, 0.55, d + 0.9, 2, 0.22),
-    new THREE.MeshStandardMaterial({ map: makeRoofTexture(historic ? '#8a6f4d' : '#8a7f74'), roughness: 0.9 })
-  );
+  const roofBase = historic ? '#8a6f4d' : '#8a7f74';
+  const roofTex = makeRoofTexture(roofBase);
+  let roofMat = _roofMatCache.get(roofTex);
+  if (!roofMat) {
+    roofMat = new THREE.MeshStandardMaterial({
+      map: roofTex,
+      roughnessMap: makeRoofRoughnessMap(roofBase),
+      normalMap: makeRoofNormalMap(roofBase),
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 1.0,
+    });
+    _roofMatCache.set(roofTex, roofMat);
+  }
+  const roofLip = new THREE.Mesh(new RoundedBoxGeometry(w + 0.9, 0.55, d + 0.9, 2, 0.22), roofMat);
   roofLip.position.y = hgt + 0.26; roofLip.castShadow = true; roofLip.receiveShadow = true; g.add(roofLip);
 
   if (historic && rng() < 0.8) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.5, d + 0.5), new THREE.MeshStandardMaterial({ color: 0xe6dcc0, roughness: 0.8 }));
-    band.position.y = hgt - 1.1; band.castShadow = true; g.add(band);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.5, d + 0.5), solidMat(0xe6dcc0, 0.8));
+    band.position.y = hgt - 1.1; band.receiveShadow = true; g.add(band);
+    const chimMat = solidMat(0x8a6f4d, 0.85);
     for (let i = 0; i < 2; i++) {
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.6, 0.55), new THREE.MeshStandardMaterial({ color: 0x8a6f4d, roughness: 0.85 }));
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.6, 0.55), chimMat);
       chimney.position.set((rng() - 0.5) * (w - 2.5), hgt + 0.8, (rng() - 0.5) * (d - 2.5));
       chimney.castShadow = true; g.add(chimney);
     }
@@ -1309,222 +1179,608 @@ function makeBuilding(rng: () => number, w: number, d: number, hgt: number, pale
   if (rng() < 0.45 && w > 8 && d > 8) {
     const sky = new THREE.Mesh(
       new RoundedBoxGeometry(2.2, 0.4, 1.3, 2, 0.1),
-      new THREE.MeshStandardMaterial({ color: 0x9fd3e8, roughness: 0.15, metalness: 0.32, emissive: 0x2c4a5a, emissiveIntensity: 0.3 })
+      solidMat(0x9fd3e8, 0.15, 0.32, { emissive: 0x2c4a5a, emissiveIntensity: 0.3 })
     );
     sky.position.set((rng() - 0.5) * (w - 4.5), hgt + 0.5, (rng() - 0.5) * (d - 4.5));
-    sky.castShadow = true; g.add(sky);
+    g.add(sky);
   }
 
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
 
-const BLOCKS: CityBlock[] = [
+export const BLOCKS: CityBlock[] = [
+  ...DUOMO_ETNEA_BLOCKS,
 
-  // ————— Via Etnea: Piazza del Duomo → Piazza Università (real street plan, see ETNEA_ZONE) —————
-  // West of Via Etnea (x < -4.5)
-  { x: -78.6, z: -77.5, w: 42.8, d: 95, type: 'buildings', name: 'Borgo Sanzio' },
-  { x: -34.75, z: -40.85, w: 36, d: 21.7, type: 'historic-buildings', style: 'lots', name: 'Via Stadio Grassi' },
-  { x: -10.6, z: -44.7, w: 12.25, d: 14, type: 'historic-buildings', style: 'lots', name: 'Palazzo degli Elefanti (retro)' },
-  { x: -47.8, z: -68, w: 9.9, d: 23.5, type: 'historic-buildings', style: 'lots', name: 'Via San Giuseppe al Duomo' },
-  { x: -30.1, z: -68.1, w: 25.6, d: 23.7, type: 'historic-buildings', style: 'courtyard', name: 'Palazzo dell\'Università' },
-  { x: -30.1, z: -83.9, w: 25.6, d: 7.7, type: 'plaza', name: 'Piazzetta Sebastiano Addamo' },
-  { x: -10.9, z: -72, w: 12.8, d: 31.5, type: 'plaza', name: 'Piazza Università' },
-  { x: -34.775, z: -108.6, w: 35.95, d: 32.8, type: 'historic-buildings', style: 'lots', name: 'Basilica della Collegiata' },
-  { x: -10.6, z: -108.6, w: 12.25, d: 32.8, type: 'historic-buildings', style: 'lots', name: 'Via Etnea Nord Ovest' },
-  // East of Via Etnea (x > 4.5)
-  { x: 52.25, z: -45.25, w: 95.5, d: 13, type: 'historic-buildings', style: 'lots', name: 'Badia di Sant\'Agata' },
-  { x: 6.85, z: -72, w: 4.7, d: 31.5, type: 'plaza', name: 'Piazza Università (lato est)' },
-  { x: 21.5, z: -72, w: 24.55, d: 31.5, type: 'historic-buildings', style: 'courtyard', name: 'Palazzo San Giuliano' },
-  { x: 69.1, z: -72, w: 61.75, d: 31.5, type: 'buildings', name: 'Piazza Scammacca' },
-  { x: 10.6, z: -106.4, w: 12.25, d: 37.2, type: 'historic-buildings', style: 'lots', name: 'Via Etnea Nord Est' },
-  { x: 37.4, z: -106.4, w: 41.3, d: 37.2, type: 'historic-buildings', style: 'lots', name: 'Via Vasta' },
-  { x: 69.5, z: -106.4, w: 21, d: 37.2, type: 'buildings', name: 'Piazza Ogninella' },
-  { x: 90, z: -96, w: 16.4, d: 9, type: 'theatre', name: 'Teatro Massimo Bellini' },
-  { x: 90, z: -113.25, w: 20, d: 23.5, type: 'buildings', name: 'Via Perrotta' },
-
-  { x: -69.6, z: -16.35, w: 60.75, d: 27.3, type: 'buildings', name: 'Civita' },
-  { x: -34, z: -10, w: 13.5, d: 24, type: 'monastery', name: 'Monastero dei Benedettini' },
-  { x: +69.1, z: -18, w: 61.75, d: 30.55, type: 'buildings', name: 'Centro storico' },
-
+  // ————— South of Piazza del Duomo (Via Garibaldi / La Pescheria → Porto) —————
   { x: -69.6, z: +8.5, w: 60.75, d: 11.5, type: 'buildings', name: 'Borgo San Mauro' },
-  { x: -28, z: +8.5, w: 13.5, d: 11.5, type: 'historic-buildings', name: 'Piazza Crociferi' },
-  { x: -10.6, z: +8.5, w: 12.25, d: 11.5, type: 'plaza', name: 'Piazza Vincenzo Bellini' },
-  { x: +10.6, z: +8.5, w: 12.25, d: 11.5, type: 'historic-buildings', name: 'Via Vittorio Emanuele Sud' },
-  { x: +27.6, z: +8.5, w: 12.5, d: 11.5, type: 'historic-buildings', name: 'Borgo dei Crociferi' },
+  { x: -28, z: +8.5, w: 13.5, d: 11.5, type: 'plaza', style: 'bare', name: 'Palazzo San Demetrio (Angolo Via Garibaldi)' },
+  { x: -10.6, z: +8.5, w: 12.25, d: 11.5, type: 'plaza', style: 'bare', name: 'La Pescheria (Piazza Alonzo di Benedetto)' },
+  { x: +10.6, z: +8.5, w: 12.25, d: 11.5, type: 'plaza', style: 'bare', name: 'Palazzo dei Chierici (Ala Sud)' },
+  { x: +27.6, z: +8.5, w: 12.5, d: 11.5, type: 'plaza', style: 'bare', name: 'Discesa di Porta Uzeda' },
   { x: +69.1, z: +8.5, w: 61.75, d: 11.5, type: 'buildings', name: 'Centro storico est' },
 
-  { x: -69.6, z: +31.25, w: 60.75, d: 23, type: 'buildings', name: 'Borgo Roma Sud' },
-  { x: -28, z: +31.25, w: 13.5, d: 23, type: 'historic-buildings', name: 'Via Crociferi Sud' },
-  { x: -12, z: +20, w: 12.25, d: 23, type: 'castle', name: 'Castello Ursino' },
-  { x: +10.6, z: +31.25, w: 12.25, d: 23, type: 'historic-buildings', name: 'Borgo dei Crociferi' },
-  { x: +27.6, z: +31.25, w: 12.5, d: 23, type: 'historic-buildings', name: 'Contrada' },
-  { x: +69.1, z: +31.25, w: 61.75, d: 23, type: 'buildings', name: 'Contrada' },
+  { x: -69.6, z: +32.25, w: 60.75, d: 21, type: 'buildings', name: 'Borgo Roma Sud' },
+  { x: -28, z: +32.25, w: 13.5, d: 21, type: 'historic-buildings', name: 'Via Crociferi Sud' },
+  { x: -10.6, z: +32.25, w: 12.25, d: 21, type: 'castle', name: 'Castello Ursino' },
+  { x: +10.6, z: +32.25, w: 12.25, d: 21, type: 'plaza', style: 'bare', name: 'Giardino Pacini' },
+  { x: +27.6, z: +32.25, w: 12.5, d: 21, type: 'plaza', style: 'bare', name: 'Giardino Pacini (Archi della Marina)' },
+  { x: +69.1, z: +32.25, w: 61.75, d: 21, type: 'buildings', name: 'Contrada' },
 
   { x: -69.6, z: +86.1, w: 60.75, d: 77.75, type: 'buildings', name: 'Civita sud' },
   { x: -28, z: +86.1, w: 13.5, d: 77.75, type: 'buildings', name: 'Villa Artigiana' },
   { x: -10.6, z: +86.1, w: 12.25, d: 77.75, type: 'docks', name: 'Porto di Catania Sud' },
-  { x: +10.6, z: +86.1, w: 12.25, d: 77.75, type: 'docks', name: 'Porto di Catania Est' },
-  { x: +27.6, z: +86.1, w: 12.5, d: 77.75, type: 'docks', name: 'Porto Sud' },
+  { x: +10.6, z: +57.875, w: 12.25, d: 21.25, type: 'plaza', style: 'bare', name: 'Piazza Alcalà (Piazza Paolo Borsellino)' },
+  { x: +27.6, z: +57.875, w: 12.5, d: 21.25, type: 'plaza', style: 'bare', name: 'Piazza Alcalà Est' },
+  { x: +10.6, z: +98.5, w: 12.25, d: 53.0, type: 'docks', name: 'Porto di Catania Est' },
+  { x: +27.6, z: +98.5, w: 12.5, d: 53.0, type: 'docks', name: 'Porto Sud' },
   { x: +69.1, z: +86.1, w: 61.75, d: 77.75, type: 'docks', name: 'Porto di Catania' },
 
-  // ————— Via Etnea: Quattro Canti (Via Sangiuliano) → Piazza Stesicoro —————
-  { x: -67, z: -141.6, w: 66, d: 18.25, type: 'buildings', name: 'Quattro Canti ovest' },
-  { x: -19.25, z: -141.6, w: 29.5, d: 18.25, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-ovest' },
-  { x: 19.25, z: -141.6, w: 29.5, d: 18.25, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-est' },
-  { x: 67, z: -141.6, w: 66, d: 18.25, type: 'buildings', name: 'Quattro Canti est' },
-  { x: -67, z: -165.6, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea ovest' },
-  { x: -19.25, z: -165.6, w: 29.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord ovest' },
-  { x: 19.25, z: -165.6, w: 29.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord est' },
-  { x: 67, z: -165.6, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea est' },
-  // Piazza Stesicoro — west half (Roman amphitheatre + San Biagio), east half (Bellini monument), Corso Sicilia opens to the east
-  { x: -23.25, z: -199, w: 37.5, d: 46, type: 'plaza', style: 'bare', name: 'Anfiteatro romano' },
-  { x: -52, z: -200, w: 20, d: 20, type: 'historic-buildings', style: 'church', name: 'Chiesa di San Biagio (Sant\'Agata alla Fornace)' },
-  { x: -52, z: -216, w: 20, d: 12, type: 'historic-buildings', style: 'lots', name: 'Palazzo della Borsa' },
-  { x: -52, z: -183, w: 20, d: 14, type: 'historic-buildings', style: 'lots', name: 'Palazzo Tezzano' },
-  { x: -81, z: -199, w: 38, d: 46, type: 'buildings', name: 'Montevergine' },
-  { x: 21.25, z: -199, w: 33.5, d: 46, type: 'plaza', style: 'bare', name: 'Piazza Stesicoro (Monumento a Bellini)' },
-  { x: 69, z: -213.25, w: 62, d: 17.5, type: 'historic-buildings', style: 'lots', name: 'Corso Sicilia nord' },
-  { x: 69, z: -184.75, w: 62, d: 17.5, type: 'historic-buildings', style: 'lots', name: 'Corso Sicilia sud' },
-  // north side of the square — Etnea continues towards Villa Bellini
-  { x: 21.25, z: -233.5, w: 33.5, d: 23, type: 'historic-buildings', style: 'lots', name: 'Palazzo Paternò del Toscano' },
-  { x: 69, z: -233.5, w: 62, d: 23, type: 'historic-buildings', style: 'lots', name: 'Via Etnea nord est' },
-  { x: -33.25, z: -233.5, w: 57.5, d: 23, type: 'historic-buildings', style: 'lots', name: 'Via Etnea nord ovest' },
-  { x: -81, z: -233.5, w: 38, d: 23, type: 'buildings', name: 'Montevergine nord' },
+  // ————— Via Etnea: Quattro Canti (Via Sangiuliano, z = -285) → Piazza Stesicoro (z = -425) —————
+  // Band QC-1: z ∈ [-324.5, -288.5], cz = -306.5, d = 36.0
+  { x: -67, z: -306.5, w: 66, d: 36.0, type: 'buildings', name: 'Quattro Canti ovest' },
+  { x: -19.75, z: -306.5, w: 28.5, d: 36.0, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-ovest' },
+  { x: 19.75, z: -306.5, w: 28.5, d: 36.0, type: 'historic-buildings', style: 'lots', name: 'Quattro Canti nord-est' },
+  { x: 67, z: -306.5, w: 66, d: 36.0, type: 'buildings', name: 'Quattro Canti est' },
+  // Band QC-2: z ∈ [-374.75, -330.5], cz = -352.625, d = 44.25
+  { x: -67, z: -352.625, w: 66, d: 44.25, type: 'buildings', name: 'Via Prefettura / Via Etnea Ovest' },
+  { x: -19.75, z: -352.625, w: 28.5, d: 44.25, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Ovest' },
+  { x: 19.75, z: -352.625, w: 28.5, d: 44.25, type: 'historic-buildings', style: 'lots', name: 'Via Etnea · Palazzo Minoriti Est' },
+  { x: 67, z: -352.625, w: 66, d: 44.25, type: 'buildings', name: 'Via Minoriti / Via Etnea Est' },
+  // Band QC-3: z ∈ [-402.0, -381.25], cz = -391.625, d = 20.75 (McDonald's / ex Cinema Olympia + approach to Stesicoro)
+  { x: -67, z: -391.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea ovest (approccio Stesicoro)' },
+  { x: -19.75, z: -391.625, w: 28.5, d: 20.75, type: 'historic-buildings', style: 'lots', name: 'Via Etnea tratto nord ovest' },
+  { x: 19.75, z: -391.625, w: 28.5, d: 20.75, type: 'plaza', style: 'bare', name: "McDonald's · Piazza Stesicoro (ex Cinema Olympia)" },
+  { x: 67, z: -391.625, w: 66, d: 20.75, type: 'buildings', name: 'Via Etnea est (approccio Stesicoro)' },
+  // Piazza Stesicoro (z = -425.0, d = 46.0 -> [-448.0, -402.0]) — Catania Vecchia amphitheatre, Bellini monument, Metro FCE, Fera 'o Luni & Corso Sicilia
+  { x: -23.75, z: STESICORO_Z, w: 36.5, d: 46, type: 'plaza', style: 'bare', name: 'Anfiteatro romano' },
+  { x: -52, z: STESICORO_Z - 1, w: 20, d: 20, type: 'historic-buildings', style: 'bare', name: "Chiesa di San Biagio (Sant'Agata alla Fornace)" },
+  { x: -52, z: STESICORO_Z - 17, w: 20, d: 12, type: 'historic-buildings', style: 'bare', name: 'Palazzo della Borsa' },
+  { x: -52, z: STESICORO_Z + 16, w: 20, d: 14, type: 'historic-buildings', style: 'bare', name: 'Palazzo Tezzano' },
+  { x: -81, z: STESICORO_Z, w: 38, d: 46, type: 'buildings', name: 'Montevergine' },
+  { x: 21.75, z: STESICORO_Z, w: 32.5, d: 46, type: 'plaza', style: 'bare', name: 'Piazza Stesicoro (Monumento a Bellini)' },
+  { x: 69, z: STESICORO_Z - 10.5, w: 62, d: 10.0, type: 'historic-buildings', style: 'bare', name: 'Corso Sicilia Nord (Portici)' },
+  { x: 53, z: STESICORO_Z - 19.25, w: 30, d: 7.5, type: 'plaza', style: 'bare', name: "Fera 'o Luni · Piazza Carlo Alberto" },
+  { x: 84, z: STESICORO_Z - 19.25, w: 32, d: 7.5, type: 'historic-buildings', style: 'lots', name: 'Piazza Carlo Alberto Est' },
+  { x: 69, z: STESICORO_Z + 14.25, w: 62, d: 17.5, type: 'historic-buildings', style: 'bare', name: 'Corso Sicilia Sud (Portici)' },
+  // North side of Piazza Stesicoro (z = -459.5, d = 23.0 -> [-471.0, -448.0]) — Palazzo del Toscano & Via Etnea towards Villa Bellini
+  { x: 21.75, z: STESICORO_Z - 34.5, w: 32.5, d: 23, type: 'historic-buildings', style: 'bare', name: 'Palazzo Paternò del Toscano' },
+  { x: 69, z: STESICORO_Z - 34.5, w: 62, d: 23, type: 'historic-buildings', style: 'lots', name: 'Via Etnea nord est' },
+  { x: -10.0, z: STESICORO_Z - 34.5, w: 9.0, d: 23, type: 'historic-buildings', style: 'lots', name: "Via Etnea / Via Sant'Euplio Sud" },
+  { x: -47.75, z: STESICORO_Z - 34.5, w: 50.5, d: 23, type: 'historic-buildings', style: 'lots', name: "Via Pacini / Via Sant'Euplio" },
+  { x: -89.5, z: STESICORO_Z - 34.5, w: 21.0, d: 23, type: 'buildings', name: 'Montevergine / Via Tomaselli Sud' },
   ...VILLA_BELLINI_BLOCKS,
   ...TEATRO_MASSIMO_BLOCKS,
   ...CASTELLO_URSINO_BLOCKS,
   ...BENEDETTINI_BLOCKS,
   ...PIAZZA_EUROPA_BLOCKS,
+  ...CATANIA_NORTH_BLOCKS,
 ];
 
-const PLAZA_BLOCK: CityBlock = { x: 0, z: (PLAZA.z0 + PLAZA.z1) / 2, w: PLAZA.x1 - PLAZA.x0, d: PLAZA.z1 - PLAZA.z0, type: 'plaza', name: 'Piazza del Duomo' };
+const PLAZA_BLOCK: CityBlock = {
+  x: (PLAZA.x0 + PLAZA.x1) / 2,
+  z: (PLAZA.z0 + PLAZA.z1) / 2,
+  w: PLAZA.x1 - PLAZA.x0,
+  d: PLAZA.z1 - PLAZA.z0,
+  type: 'plaza',
+  name: 'Piazza del Duomo',
+};
 
 const LANDMARKS: City['landmarks'] = [
-  { name: 'Piazza del Duomo', x: 0, z: -16.4 },
-  { name: 'Cattedrale di Sant\'Agata', x: 17.2, z: -22.5 },
-  { name: 'Palazzo degli Elefanti', x: -10.5, z: -30.1 },
-  { name: 'Palazzo del Seminario dei Chierici', x: 5.6, z: -5.75 },
-  { name: 'Fontana dell\'Elefante', x: -2.5, z: -18.9 },
-  { name: 'Fontana dell\'Amenano', x: -3.6, z: -3.1 },
-  { name: 'Porta Uzeda', x: 14.85, z: -2.75 },
-  { name: 'La Pescheria', x: -12.4, z: -3.8 },
-  { name: 'Via Vittorio Emanuele II', x: 0, z: -25.6 },
-  { name: 'Monastero dei Benedettini', x: -34, z: -10 },
-  { name: 'Castello Ursino', x: -12, z: 20 },
-  { name: 'Via Etnea', x: 0, z: -45 },
-  { name: 'Via Vittorio Emanuele II (nord del Duomo)', x: 30, z: -36 },
-  { name: 'Badia di Sant\'Agata', x: 30, z: -45.25 },
-  { name: 'Piazza Università', x: -10.9, z: -72 },
-  { name: 'Palazzo dell\'Università', x: -30.1, z: -68.1 },
-  { name: 'Palazzo San Giuliano', x: 21.5, z: -72 },
-  { name: 'Basilica della Collegiata', x: -34.8, z: -108.6 },
-  { name: 'Teatro Massimo Bellini', x: 90, z: -96 },
-  { name: 'Piazza Vincenzo Bellini', x: -10.6, z: 8.5 },
+  ...DUOMO_ETNEA_LANDMARKS,
+  { name: 'Monastero dei Benedettini', x: -130.0, z: -129.5 },
+  { name: 'Castello Ursino', x: -10.6, z: 35.75 },
+  { name: 'La Pescheria (Piazza Alonzo di Benedetto)', x: -10.6, z: 8.5 },
   { name: 'Porto di Catania', x: 85, z: 86 },
-  { name: 'Quattro Canti', x: 0, z: -129 },
-  { name: 'Piazza Stesicoro', x: 0, z: -199 },
-  { name: 'Anfiteatro romano', x: -23.25, z: -199 },
-  { name: 'Monumento a Vincenzo Bellini', x: 21, z: -196 },
-  { name: 'Chiesa di San Biagio (Sant\'Agata alla Fornace)', x: -52, z: -200 },
-  { name: 'Corso Sicilia', x: 70, z: -199 },
-  { name: 'Palazzo Paternò del Toscano', x: 21.25, z: -233.5 },
+  { name: 'Quattro Canti', x: 0, z: SANGIULIANO_Z },
+  ...STESICORO_LANDMARKS,
+  ...CATANIA_NORTH_LANDMARKS,
 ];
 
 function makeSkyline(group: THREE.Group) {
-  const silMat = new THREE.MeshStandardMaterial({ color: 0x8d9cae, roughness: 1 });
-  for (let s = 0; s < 36; s++) {
-    const a = (s / 36) * Math.PI * 2 + randRange(mulberry32(9000 + s), -0.08, 0.08);
-    const rad = 245 + randRange(mulberry32(4000 + s), -14, 26);
-    const w = randRange(mulberry32(7000 + s), 10, 24);
-    const d = randRange(mulberry32(6000 + s), 10, 24);
-    const h = randRange(mulberry32(5000 + s), 12, 42);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), silMat);
-    m.position.set(Math.cos(a) * rad, h / 2 - 2, Math.sin(a) * rad);
-    m.rotation.y = a + Math.PI / 2;
-    group.add(m);
+  // Mount Etna — iconic multi-layered snow-capped volcanic massif crowning the calibrated ~1.2 km Via Etnea vista
+  const etnaGroup = new THREE.Group();
+  const etnaZ = -1960;
+  const etnaX = -12;
+  const S = 1.38;
+
+  const noFogMat = (color: number, roughness = 0.94, opacity = 1) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      fog: false,
+      ...(opacity < 1 ? { transparent: true, opacity } : {}),
+    });
+
+  // Broad lower basaltic shield & flanks
+  const shield = new THREE.Mesh(new THREE.ConeGeometry(340 * S, 178 * S, 28), noFogMat(0x4c4a5d, 0.96));
+  shield.position.set(etnaX, 78 * S, etnaZ);
+  etnaGroup.add(shield);
+
+  // Eastern ridge (Valle del Bove shoulder) & western flank
+  const eastShoulder = new THREE.Mesh(new THREE.ConeGeometry(220 * S, 140 * S, 20), noFogMat(0x575468, 0.95));
+  eastShoulder.position.set(etnaX + 185 * S, 58 * S, etnaZ + 55 * S);
+  etnaGroup.add(eastShoulder);
+
+  const westShoulder = new THREE.Mesh(new THREE.ConeGeometry(195 * S, 128 * S, 20), noFogMat(0x494758, 0.96));
+  westShoulder.position.set(etnaX - 175 * S, 54 * S, etnaZ + 40 * S);
+  etnaGroup.add(westShoulder);
+
+  // Lateral volcanic cones (Monti Silvestri / Sapienza)
+  const silvestriA = new THREE.Mesh(new THREE.ConeGeometry(72 * S, 64 * S, 14), noFogMat(0x5d5360, 0.95));
+  silvestriA.position.set(etnaX + 86 * S, 62 * S, etnaZ + 175 * S);
+  etnaGroup.add(silvestriA);
+
+  const silvestriB = new THREE.Mesh(new THREE.ConeGeometry(54 * S, 48 * S, 14), noFogMat(0x665a67, 0.95));
+  silvestriB.position.set(etnaX - 96 * S, 55 * S, etnaZ + 185 * S);
+  etnaGroup.add(silvestriB);
+
+  // Upper volcanic cone & sunlit snow-capped summit ("Etna Nevoso")
+  const upperLava = new THREE.Mesh(new THREE.ConeGeometry(175 * S, 168 * S, 26), noFogMat(0x615d72, 0.92));
+  upperLava.position.set(etnaX, 152 * S, etnaZ);
+  etnaGroup.add(upperLava);
+
+  const snowCap = new THREE.Mesh(new THREE.ConeGeometry(102 * S, 118 * S, 24), noFogMat(0xf1f5fa, 0.85));
+  snowCap.position.set(etnaX, 204 * S, etnaZ);
+  etnaGroup.add(snowCap);
+
+  // Jagged snow tongues descending the upper gullies facing Catania
+  for (let i = 0; i < 6; i++) {
+    const ang = -0.75 + i * 0.3;
+    const tongue = new THREE.Mesh(new THREE.ConeGeometry(26 * S, 74 * S, 8), noFogMat(0xe8eef6, 0.88));
+    tongue.position.set(etnaX + Math.sin(ang) * 58 * S, 174 * S, etnaZ + Math.cos(ang) * 58 * S);
+    etnaGroup.add(tongue);
   }
-  // Mount Etna — the iconic Catania mountain on the horizon (north)
-  const etnaMat = new THREE.MeshStandardMaterial({ color: 0x7d6f8a, roughness: 0.95 });
-  const etna = new THREE.Mesh(new THREE.ConeGeometry(72, 140, 22), etnaMat);
-  etna.position.set(-20, 62, -560); group.add(etna);
-  const etnaCloud = new THREE.Mesh(new THREE.ConeGeometry(42, 82, 16), new THREE.MeshStandardMaterial({ color: 0x9a8ca6, roughness: 1 }));
-  etnaCloud.position.set(115, 34, -545); group.add(etnaCloud);
+
+  // Summit caldera rim & subtle volcanic steam plume
+  const craterRim = new THREE.Mesh(new THREE.CylinderGeometry(18 * S, 26 * S, 12 * S, 16), noFogMat(0x3f3c47, 0.95));
+  craterRim.position.set(etnaX, 258 * S, etnaZ);
+  etnaGroup.add(craterRim);
+
+  const plumeMat = noFogMat(0xf4f7fc, 0.95, 0.42);
+  for (let p = 0; p < 5; p++) {
+    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry((16 + p * 7) * S, 1), plumeMat);
+    puff.position.set(etnaX + p * 22 * S, (270 + p * 12) * S, etnaZ - p * 10 * S);
+    puff.scale.set(1.4, 0.72, 1.0);
+    etnaGroup.add(puff);
+  }
+
+  group.add(etnaGroup);
 }
 
-function addSidewalk(group: THREE.Group, tex: THREE.Texture, x: number, z: number, w: number, d: number) {
-  const walk = new THREE.Mesh(new RoundedBoxGeometry(w, sidewalk, d, 2, 0.35), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
-  walk.position.set(x, sidewalk / 2, z); walk.receiveShadow = true; walk.castShadow = true;
+function addSidewalk(group: THREE.Group, mat: THREE.Material, x: number, z: number, w: number, d: number) {
+  const walk = new THREE.Mesh(new RoundedBoxGeometry(w, sidewalk, d, 2, 0.14), mat);
+  walk.position.set(x, sidewalk / 2, z); walk.receiveShadow = true; walk.castShadow = false;
   group.add(walk);
 }
 
-export function buildCity(): City {
+function effectiveBlockDims(b: CityBlock): { w: number; d: number } {
+  if (
+    (b.type === 'buildings' || b.type === 'historic-buildings' || b.type === 'park') &&
+    b.style !== 'church' &&
+    b.w > 10 &&
+    b.d > 10
+  ) {
+    return { w: b.w - 1.8, d: b.d - 1.8 };
+  }
+  return { w: b.w, d: b.d };
+}
+
+function withRepeatTex(tex: THREE.CanvasTexture, rx: number, ry: number): THREE.CanvasTexture {
+  if (rx === 1 && ry === 1) return tex;
+  const cloned = tex.clone();
+  cloned.colorSpace = tex.colorSpace;
+  cloned.wrapS = THREE.RepeatWrapping;
+  cloned.wrapT = THREE.RepeatWrapping;
+  cloned.repeat.set(rx, ry);
+  cloned.needsUpdate = true;
+  return cloned;
+}
+
+/** Merge static single-material meshes in a root group by (material, castShadow, receiveShadow, hasUv, excludeGtao) to drastically reduce draw calls */
+function mergeStaticMeshes(root: THREE.Group) {
+  root.updateMatrixWorld(true);
+  type Bucket = {
+    mat: THREE.Material;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    excludeGtao: boolean;
+    meshes: THREE.Mesh[];
+  };
+  const buckets = new Map<string, Bucket>();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
+    if (Array.isArray(obj.material)) return;
+    const geo = obj.geometry;
+    if (!geo || !geo.attributes.position || !geo.attributes.normal) return;
+    const hasUv = !!geo.attributes.uv ? 1 : 0;
+    const excludeGtao =
+      obj.userData?.excludeFromGtao === true || obj.material.userData?.excludeFromGtao === true;
+    const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasUv}|${excludeGtao ? 1 : 0}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = {
+        mat: obj.material,
+        castShadow: obj.castShadow,
+        receiveShadow: obj.receiveShadow,
+        excludeGtao,
+        meshes: [],
+      };
+      buckets.set(key, b);
+    }
+    b.meshes.push(obj);
+  });
+
+  for (const b of buckets.values()) {
+    if (b.meshes.length < 2) continue;
+    const geos: THREE.BufferGeometry[] = [];
+    for (const m of b.meshes) {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+          g.deleteAttribute(attr);
+        }
+      }
+      g.applyMatrix4(m.matrixWorld);
+      geos.push(g);
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+
+    for (const m of b.meshes) {
+      m.parent?.remove(m);
+      m.geometry.dispose();
+    }
+    const combined = new THREE.Mesh(merged, b.mat);
+    combined.castShadow = b.castShadow;
+    combined.receiveShadow = b.receiveShadow;
+    if (b.excludeGtao) {
+      combined.userData.excludeFromGtao = true;
+    }
+    root.add(combined);
+  }
+}
+
+function isWarmLampMat(m: THREE.Material): m is THREE.MeshStandardMaterial {
+  if (!(m instanceof THREE.MeshStandardMaterial) || m.emissiveIntensity < 1.1) return false;
+  const c = m.emissive;
+  return c.r > 0.65 && c.g > 0.45 && c.b < 0.75;
+}
+
+function collectStreetlampPoolPositions(
+  roots: THREE.Object3D[],
+  seenCells: Set<string>,
+  out: { x: number; y: number; z: number }[],
+) {
+  const tmpPos = new THREE.Vector3();
+  const tmpInst = new THREE.Matrix4();
+  const tmpWorld = new THREE.Matrix4();
+
+  const tryAdd = (wx: number, wy: number, wz: number) => {
+    const gy = getGroundHeight(wx, wz, wy);
+    const hAbove = wy - gy;
+    if (hAbove < 2.2 || hAbove > 10.5) return;
+    const cellKey = `${Math.round(wx / 2.2)},${Math.round(wz / 2.2)}`;
+    if (seenCells.has(cellKey)) return;
+    seenCells.add(cellKey);
+    out.push({ x: wx, y: gy + 0.03, z: wz });
+  };
+
+  for (const root of roots) {
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      if (!mats.some(isWarmLampMat)) return;
+
+      if (obj instanceof THREE.InstancedMesh) {
+        for (let i = 0; i < obj.count; i++) {
+          obj.getMatrixAt(i, tmpInst);
+          tmpWorld.multiplyMatrices(obj.matrixWorld, tmpInst);
+          tryAdd(tmpWorld.elements[12], tmpWorld.elements[13], tmpWorld.elements[14]);
+        }
+      } else {
+        obj.getWorldPosition(tmpPos);
+        tryAdd(tmpPos.x, tmpPos.y, tmpPos.z);
+      }
+    });
+  }
+}
+
+const CITY_BOUNDS = { xMin: -235, xMax: 956, zMin: -1285, zMax: 130 };
+const GRID_CELL = 32;
+const GRID_COLS = Math.ceil((CITY_BOUNDS.xMax - CITY_BOUNDS.xMin) / GRID_CELL) + 1;
+const GRID_ROWS = Math.ceil((CITY_BOUNDS.zMax - CITY_BOUNDS.zMin) / GRID_CELL) + 1;
+
+function createBlockGrid(list: readonly CityBlock[]): CityBlock[][] {
+  const cells: CityBlock[][] = Array.from({ length: GRID_COLS * GRID_ROWS }, () => []);
+  for (const b of list) {
+    const x0 = Math.max(0, Math.floor((b.x - b.w / 2 - CITY_BOUNDS.xMin) / GRID_CELL));
+    const x1 = Math.min(GRID_COLS - 1, Math.floor((b.x + b.w / 2 - CITY_BOUNDS.xMin) / GRID_CELL));
+    const z0 = Math.max(0, Math.floor((b.z - b.d / 2 - CITY_BOUNDS.zMin) / GRID_CELL));
+    const z1 = Math.min(GRID_ROWS - 1, Math.floor((b.z + b.d / 2 - CITY_BOUNDS.zMin) / GRID_CELL));
+    for (let gz = z0; gz <= z1; gz++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        cells[gz * GRID_COLS + gx].push(b);
+      }
+    }
+  }
+  return cells;
+}
+
+export function buildCity(isSoftwareGl = false): City {
   const group = new THREE.Group();
+  const staticGroup = new THREE.Group();
+  group.add(staticGroup);
+
   const colliders: AABB[] = [];
   const circles: CircleCollider[] = [];
   const blocks: CityBlock[] = [];
   const landmarks: City['landmarks'] = [];
 
   const sidewalkTex = makeSidewalkTexture(); sidewalkTex.repeat.set(3, 3);
+  const sidewalkRough = withRepeatTex(makeSidewalkRoughnessMap(), 3, 3);
+  const sidewalkNorm = withRepeatTex(makeSidewalkNormalMap(), 3, 3);
   const grassTex = makeGrassTexture(); grassTex.repeat.set(2, 2);
   const plazaTex = makePlazaTexture(); plazaTex.repeat.set(4, 4);
+  const plazaRough = withRepeatTex(makePlazaRoughnessMap(), 4, 4);
+  const plazaNorm = withRepeatTex(makePlazaNormalMap(), 4, 4);
 
-  // —— ground & asphalt ——
-  const groundMat = new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 0.95 });
-  groundMat.map!.repeat.set(110, 110);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(620, 620), groundMat);
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.12; ground.receiveShadow = true;
+  const sidewalkMat = cachedMat('sidewalk_mat', () => new THREE.MeshStandardMaterial({
+    map: sidewalkTex,
+    roughnessMap: sidewalkRough,
+    normalMap: sidewalkNorm,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 1.0,
+  }));
+  const plazaSlabMat = cachedMat('plaza_slab_mat', () => new THREE.MeshStandardMaterial({
+    map: plazaTex,
+    roughnessMap: plazaRough,
+    normalMap: plazaNorm,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughness: 1.0,
+  }));
+  const lawnMat = cachedMat('lawn_mat', () => new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }));
+
+  // —— ground & asphalt with clean archaeological cutout for sunken Anfiteatro Romano ("Catania Vecchia") ——
+  const makeCutoutPlaneGeo = (
+    cx: number,
+    cz: number,
+    w: number,
+    d: number,
+    tileX: number,
+    tileZ: number
+  ) => {
+    const pit = STESICORO_LAYOUT.anfiteatro;
+    const x0 = cx - w / 2;
+    const x1 = cx + w / 2;
+    const z0 = cz - d / 2;
+    const z1 = cz + d / 2;
+    // Shape lies in XY; after rotation.x = -PI/2, worldZ = -shapeY (so shapeY = -worldZ)
+    const sh = new THREE.Shape();
+    sh.moveTo(x0, -z1);
+    sh.lineTo(x1, -z1);
+    sh.lineTo(x1, -z0);
+    sh.lineTo(x0, -z0);
+    sh.closePath();
+
+    const hole = new THREE.Path();
+    hole.moveTo(pit.minX, -pit.maxZ);
+    hole.lineTo(pit.minX, -pit.minZ);
+    hole.lineTo(pit.maxX, -pit.minZ);
+    hole.lineTo(pit.maxX, -pit.maxZ);
+    hole.closePath();
+    sh.holes.push(hole);
+
+    const geo = new THREE.ShapeGeometry(sh);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) / tileX, uv.getY(i) / tileZ);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+
+  const groundTex = makeGrassTexture().clone();
+  groundTex.needsUpdate = true;
+  groundTex.repeat.set(1, 1);
+  const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 });
+  // Extend land mass cleanly up to the Ionian coastline east (x = 952) and Porto breakwater south (z = 126)
+  const ground = new THREE.Mesh(makeCutoutPlaneGeo(266, -839.5, 1372, 1931, 1372 / 190, 1931 / 245), groundMat);
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.12, 0); ground.receiveShadow = true;
   group.add(ground);
 
-  const asphaltTex = makeAsphaltTexture(); asphaltTex.repeat.set(38, 38);
-  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(230, 400), new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.96 }));
-  asphalt.rotation.x = -Math.PI / 2; asphalt.position.set(0, 0.02, -75); asphalt.receiveShadow = true;
-  group.add(asphalt);
+  // Extended urban landmass apron under all OSM Catania neighborhoods (respecting Ionian Sea & Porto basin)
+  {
+    const landShape = new THREE.Shape();
+    const coastPoly: [number, number][] = [
+      [-2600, 2100],
+      [115, 2100],
+      [115, 125],
+      [950, 125],
+      [950, -1520],
+      [1220, -2100],
+      [1520, -2900],
+      [-2600, -2900],
+    ];
+    landShape.moveTo(coastPoly[0][0], -coastPoly[0][1]);
+    for (let i = 1; i < coastPoly.length; i++) {
+      landShape.lineTo(coastPoly[i][0], -coastPoly[i][1]);
+    }
+    landShape.closePath();
+    const pit = STESICORO_LAYOUT.anfiteatro;
+    const pitHole = new THREE.Path();
+    pitHole.moveTo(pit.minX, -pit.maxZ);
+    pitHole.lineTo(pit.minX, -pit.minZ);
+    pitHole.lineTo(pit.maxX, -pit.minZ);
+    pitHole.lineTo(pit.maxX, -pit.maxZ);
+    pitHole.closePath();
+    landShape.holes.push(pitHole);
 
-  // avenues — Via Etnea running north from the square to Ognina, Via Ognina
-  const avenueMat = new THREE.MeshStandardMaterial({ color: 0x2f333a, roughness: 0.95 });
-  const etneaStrip = new THREE.Mesh(new THREE.PlaneGeometry(9 + 2.5, 240), avenueMat);
-  etneaStrip.rotation.x = -Math.PI / 2; etneaStrip.position.set(0, 0.045, -150); etneaStrip.receiveShadow = true; group.add(etneaStrip);
-  for (const s of [{ z: -129, w: 7 }]) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(230, s.w + 2.5), avenueMat);
-    strip.rotation.x = -Math.PI / 2; strip.position.set(0, 0.045, s.z); strip.receiveShadow = true; group.add(strip);
+    const extGroundGeo = new THREE.ShapeGeometry(landShape);
+    const extGroundMat = new THREE.MeshStandardMaterial({
+      color: 0x4b4c47,
+      roughness: 0.96,
+      metalness: 0.02,
+    });
+    const extGround = new THREE.Mesh(extGroundGeo, extGroundMat);
+    extGround.rotation.x = -Math.PI / 2;
+    extGround.position.set(0, -0.18, 0);
+    extGround.receiveShadow = true;
+    group.add(extGround);
   }
 
-  // Corso Sicilia — modern boulevard opening off the east side of Piazza Stesicoro
-  const corso = new THREE.Mesh(new THREE.PlaneGeometry(62, 11 + 2.5), avenueMat);
-  corso.rotation.x = -Math.PI / 2; corso.position.set(69, 0.045, -199); corso.receiveShadow = true; group.add(corso);
+  const asphaltTex = makeAsphaltTexture();
+  asphaltTex.repeat.set(1, 1);
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    map: asphaltTex,
+    roughnessMap: makeAsphaltRoughnessMap(),
+    normalMap: makeAsphaltNormalMap(),
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.96,
+  });
+  const asphalt = new THREE.Mesh(
+    makeCutoutPlaneGeo(355, -597.0, 1190, 1446, 1190 / 185, 1446 / 190),
+    asphaltMat
+  );
+  asphalt.rotation.x = -Math.PI / 2; asphalt.position.set(0, 0.02, 0); asphalt.receiveShadow = true;
+  group.add(asphalt);
+
+  // avenues — Via Etnea running north from Piazza Duomo (-59.5) -> Borgo (-1000) -> Circonvallazione (-1245), Via Sangiuliano, Corso Sicilia
+  const avenueMat = solidMat(0x2f333a, 0.95);
+  const etneaStrip = new THREE.Mesh(new THREE.PlaneGeometry(VIA_ETNEA_HALF_W * 2 + 2.5, 1190.5), avenueMat);
+  etneaStrip.rotation.x = -Math.PI / 2; etneaStrip.position.set(0, 0.045, -654.75); etneaStrip.receiveShadow = true; staticGroup.add(etneaStrip);
+  for (const s of [{ z: SANGIULIANO_Z, w: 7 }]) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(170, s.w + 2.5), avenueMat);
+    strip.rotation.x = -Math.PI / 2; strip.position.set(80, 0.045, s.z); strip.receiveShadow = true; staticGroup.add(strip);
+  }
+  const circonvallazioneStrip = new THREE.Mesh(new THREE.PlaneGeometry(1152, 13.5), avenueMat);
+  circonvallazioneStrip.rotation.x = -Math.PI / 2; circonvallazioneStrip.position.set(369.5, 0.045, CATANIA_Z.circonvallazione); circonvallazioneStrip.receiveShadow = true; staticGroup.add(circonvallazioneStrip);
+
+  // Corso Sicilia — modern rationalist boulevard opening east from Piazza Stesicoro toward Via Ventimiglia
+  const corso = new THREE.Mesh(new THREE.PlaneGeometry(132, 11 + 2.5), avenueMat);
+  corso.rotation.x = -Math.PI / 2; corso.position.set(104, 0.045, STESICORO_Z); corso.receiveShadow = true; staticGroup.add(corso);
+
+  // Viale Regina Margherita west of Via Etnea (hands off smoothly into oblique Viale XX Settembre at x = 0)
+  const reginaStrip = new THREE.Mesh(new THREE.PlaneGeometry(106, 7.2), avenueMat);
+  reginaStrip.rotation.x = -Math.PI / 2; reginaStrip.position.set(-47, 0.045, CATANIA_Z.vialeReginaMargherita); reginaStrip.receiveShadow = true; staticGroup.add(reginaStrip);
+
+  // Real curved & oblique Catania streets (Via Caronda, Via Plebiscito, Via Passo Gravina, Via Giuffrida, Porto SS114)
+  const polyRoadMat = solidMat(0x2d323a, 0.94);
+  const polyCurbMat = solidMat(0x88847c, 0.88);
+  const polyDashMat = solidMat(0xdcd6c6, 0.85);
+  for (const poly of STREET_POLYLINES) {
+    if (poly.customRender) continue;
+    const pts = poly.points;
+    const roadW = poly.width;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 0.5) continue;
+      const mx = (x1 + x2) * 0.5;
+      const mz = (z1 + z2) * 0.5;
+      const yaw = Math.atan2(dx, dz);
+
+      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.06, segLen + 0.2), polyRoadMat);
+      segMesh.position.set(mx, 0.036, mz);
+      segMesh.rotation.y = yaw;
+      segMesh.receiveShadow = true;
+      staticGroup.add(segMesh);
+
+      // subtle lava-stone sidewalk curb edges along curved avenues
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, segLen + 0.1), polyCurbMat);
+        const nx = (dz / segLen) * (roadW * 0.5 + 0.22) * side;
+        const nz = (-dx / segLen) * (roadW * 0.5 + 0.22) * side;
+        curb.position.set(mx + nx, 0.07, mz + nz);
+        curb.rotation.y = yaw;
+        curb.receiveShadow = true;
+        staticGroup.add(curb);
+      }
+
+      // subtle center dashed lane marking
+      const dashStep = 10.0;
+      const nDash = Math.floor(segLen / dashStep);
+      for (let dIdx = 0; dIdx < nDash; dIdx++) {
+        const t = (dIdx + 0.5) / nDash;
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.014, 3.2), polyDashMat);
+        dash.position.set(x1 + dx * t, 0.072, z1 + dz * t);
+        dash.rotation.y = yaw;
+        staticGroup.add(dash);
+      }
+    }
+    // Smooth circular asphalt joint at every interior bend so curved corners have zero wedge gaps
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [vx, vz] = pts[i];
+      const joint = new THREE.Mesh(new THREE.CylinderGeometry(roadW * 0.5, roadW * 0.5, 0.06, 12), polyRoadMat);
+      joint.position.set(vx, 0.036, vz);
+      joint.receiveShadow = true;
+      staticGroup.add(joint);
+    }
+  }
 
   // crosswalks at major intersections
-  const crossMat = new THREE.MeshStandardMaterial({ map: makeCrosswalkTexture(), transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
+  const crossMat = cachedMat('crosswalk_mat', () => new THREE.MeshStandardMaterial({ map: makeCrosswalkTexture(), transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 }));
   const inPlaza = (x: number, z: number) => x > PLAZA.x0 - 1 && x < PLAZA.x1 + 1 && z > PLAZA.z0 - 1 && z < PLAZA.z1 + 1;
   for (const n of NS_STREETS) {
     for (const e of EW_STREETS) {
-      if (inPlaza(n.x, e.z)) continue;
+      if (inPlaza(n.x, e.z) || e.z === 18.0) continue;
       const inSpan = (v: number, sp?: Span[]) => !sp || sp.some(([a, b]) => v >= a && v <= b);
       if (!inSpan(e.z, n.spans) || !inSpan(n.x, e.xs)) continue;
       for (const dz of [-e.w / 2 - 2.1, e.w / 2 + 2.1]) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(n.w - 2.4, 3.4), crossMat);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(2.6, n.w - 1.4), 3.4), crossMat);
         m.rotation.x = -Math.PI / 2;
-        m.position.set(n.x, 0.095, e.z + dz);
-        m.receiveShadow = true; group.add(m);
+        m.position.set(n.x, 0.065, e.z + dz);
+        m.receiveShadow = true; m.castShadow = false; staticGroup.add(m);
       }
     }
   }
 
   // —— blocks ——
-  const coreY = sidewalk + 0.08;
+  const coreY = sidewalk;
+  const lawnTop = sidewalk + 0.018;
   for (const b of BLOCKS) {
     const rng = mulberry32(Math.floor(Math.abs(b.x * 1001 + b.z * 771)) % 99991);
-    if (b.type === 'plaza' || b.type === 'docks') {
-      const slab = new THREE.Mesh(new RoundedBoxGeometry(b.w, 0.42, b.d, 2, 0.2), new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.92 }));
-      slab.position.set(b.x, 0.21, b.z); slab.receiveShadow = true; group.add(slab);
-    } else {
-      addSidewalk(group, sidewalkTex, b.x, b.z, b.w, b.d);
+    const eff = effectiveBlockDims(b);
+    const isSunkenBasin =
+      CUSTOM_PAVED_DUOMO_BLOCKS.has(b.name) ||
+      b.name.startsWith('La Pescheria') ||
+      b.name.startsWith('Giardino Pacini') ||
+      b.name.startsWith('Palazzo dei Chierici (Ala Sud)') ||
+      b.name.startsWith('Discesa di Porta Uzeda') ||
+      b.name.startsWith('Piazza Alcalà') ||
+      b.name === 'Anfiteatro romano' ||
+      b.name === 'Giardino Bellini (Villa Bellini)' ||
+      b.name === 'Piazza Roma (Ingresso Nord Villa Bellini)';
+    const blockCrossedByPolyline =
+      b.style !== 'bare' &&
+      (rectIntersectsAnyPolyline(b.x, b.z, eff.w, eff.d, 0.4) ||
+        rectIntersectsCorsoItaliaCorridor(b.x, b.z, eff.w, eff.d, 0.4));
+    const climbLift = sangiulianoClimbOffset(b.x, b.z);
+    const blkSidewalkY = coreY + climbLift;
+    const isSlab = (b.type === 'plaza' || b.type === 'docks') && !isSunkenBasin;
+    const propY = (isSlab ? PAVE_Y : coreY) + climbLift;
+    if (isSlab && !blockCrossedByPolyline) {
+      const slab = new THREE.Mesh(new RoundedBoxGeometry(eff.w, 0.42, eff.d, 2, 0.12), plazaSlabMat);
+      slab.position.set(b.x, 0.21 + climbLift, b.z); slab.receiveShadow = true; staticGroup.add(slab);
+    } else if (!isSunkenBasin && !blockCrossedByPolyline) {
+      addSidewalk(staticGroup, sidewalkMat, b.x, b.z, eff.w, eff.d);
+      if (climbLift > 0.05) {
+        const raisedWalk = new THREE.Mesh(new THREE.BoxGeometry(eff.w, sidewalk + climbLift, eff.d), sidewalkMat);
+        raisedWalk.position.set(b.x, (sidewalk + climbLift) * 0.5, b.z);
+        raisedWalk.receiveShadow = true;
+        staticGroup.add(raisedWalk);
+      }
     }
     const core = b.w - 5.5;
 
     if (b.style === 'lots') {
-      // continuous street frontage: the block is split into lots lined up along its long side
+      // continuous street frontage: the block is split into Sicilian palazzo lots lined up along its long side
       const inset = 1.8;
       const alongX = b.w >= b.d;
       const len = (alongX ? b.w : b.d) - 2 * inset;
@@ -1539,8 +1795,15 @@ export function buildCity(): City {
         const w = alongX ? lotLen : dep;
         const d = alongX ? dep : lotLen;
         const px = b.x + (alongX ? c : 0), pz = b.z + (alongX ? 0 : c);
+        if (
+          rectIntersectsAnyPolyline(px, pz, w, d, 1.4) ||
+          rectIntersectsCorsoItaliaCorridor(px, pz, w, d, 1.2) ||
+          isGenericLotInLandmark(px, pz, w, d, 2.0)
+        ) continue;
+        const lotY = coreY + sangiulianoClimbOffset(px, pz);
+        if (blockCrossedByPolyline) addSidewalk(staticGroup, sidewalkMat, px, pz, w + 1.4, d + 1.4);
         const lot = makeBuilding(rng, w, d, randRange(rng, 10.5, 16.5), Math.floor(rng() * 8), true);
-        lot.position.set(px, coreY, pz); group.add(lot);
+        lot.position.set(px, lotY, pz); staticGroup.add(lot);
         colliders.push({ minX: px - w / 2, maxX: px + w / 2, minZ: pz - d / 2, maxZ: pz + d / 2 });
       }
     } else if (b.style === 'courtyard') {
@@ -1554,98 +1817,132 @@ export function buildCity(): City {
       ];
       for (const [cx, cz, w, d] of wings) {
         const wing = makeBuilding(rng, w, d, hgt, idx, true);
-        wing.position.set(b.x + cx, coreY, b.z + cz); group.add(wing);
+        wing.position.set(b.x + cx, blkSidewalkY, b.z + cz); staticGroup.add(wing);
         colliders.push({ minX: b.x + cx - w / 2, maxX: b.x + cx + w / 2, minZ: b.z + cz - d / 2, maxZ: b.z + cz + d / 2 });
       }
-      const yard = new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * t, D - 2 * t), new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.92 }));
-      yard.rotation.x = -Math.PI / 2; yard.position.set(b.x, coreY + 0.03, b.z); yard.receiveShadow = true; group.add(yard);
-    } else if (b.style === 'church') {
-      const church = makeChurchSanBiagio();
-      church.position.set(b.x - 2.2, coreY, b.z); church.rotation.y = Math.PI / 2; // facade faces east, onto the amphitheatre
-      group.add(church);
-      colliders.push({ minX: b.x - 9.5, maxX: b.x + 9.8, minZ: b.z - 5.8, maxZ: b.z + 5.8 });
+      const yard = new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * t, D - 2 * t), plazaSlabMat);
+      yard.rotation.x = -Math.PI / 2; yard.position.set(b.x, lawnTop + climbLift, b.z); yard.receiveShadow = true; staticGroup.add(yard);
+    } else if (b.style === 'bare' && b.type !== 'park') {
+      // Custom hero architecture placed by hand (Piazza Stesicoro palazzi, Corso Sicilia portici, Piazza del Duomo, etc.)
     } else if (b.type === 'buildings' || b.type === 'historic-buildings') {
-      const historic = b.type === 'historic-buildings';
-      const k = b.w > 25 || b.d > 50 ? (rng() < 0.55 ? 2 : 3) : 1;
-      for (let i = 0; i < k; i++) {
-        const alongZ = rng() < 0.5;
-        const w = Math.min(b.w - 6, alongZ ? randRange(rng, 10, 14) : core);
-        const d = Math.min(b.d - 6, alongZ ? core : randRange(rng, 10, 14));
-        const hgt = historic ? randRange(rng, 8, 17) : randRange(rng, 12, 25);
-        const paletteIdx = Math.floor(rng() * 8);
-        const bMesh = makeBuilding(rng, w, d, hgt, paletteIdx, historic);
-        const offX = (rng() - 0.5) * Math.max(0, b.w - w - 6) * 0.6;
-        const offZ = (rng() - 0.5) * Math.max(0, b.d - d - 6) * 0.6;
-        bMesh.position.set(b.x + offX, coreY, b.z + offZ);
-        group.add(bMesh);
-        colliders.push({ minX: b.x + offX - w / 2, maxX: b.x + offX + w / 2, minZ: b.z + offZ - d / 2, maxZ: b.z + offZ + d / 2 });
+      const historic = b.type === 'historic-buildings' || b.z > -670;
+      const inset = 2.4;
+      const availW = Math.max(8, b.w - inset * 2);
+      const availD = Math.max(8, b.d - inset * 2);
+      // Subdivide occupied urban blocks into tidy grids of generic Sicilian palazzi; skip any cell touching a curved street polyline or Corso Italia corridor
+      const colsN = availW >= 78 ? 4 : availW >= 46 ? 3 : availW >= 24 ? 2 : 1;
+      const rowsN = availD >= 90 ? 4 : availD >= 58 ? 3 : availD >= 26 ? 2 : 1;
+      const gap = 3.2;
+      const cellW = (availW - gap * (colsN - 1)) / colsN;
+      const cellD = (availD - gap * (rowsN - 1)) / rowsN;
+      if (colsN * rowsN > 1) {
+        for (let r = 0; r < rowsN; r++) {
+          for (let c = 0; c < colsN; c++) {
+            const bx = b.x - availW * 0.5 + c * (cellW + gap) + cellW * 0.5;
+            const bz = b.z - availD * 0.5 + r * (cellD + gap) + cellD * 0.5;
+            const pw = Math.max(7.5, Math.min(22, cellW - randRange(rng, 0.4, 1.8)));
+            const pd = Math.max(7.5, Math.min(24, cellD - randRange(rng, 0.4, 1.8)));
+            if (
+              rectIntersectsAnyPolyline(bx, bz, pw, pd, 1.6) ||
+              rectIntersectsCorsoItaliaCorridor(bx, bz, pw, pd, 1.4) ||
+              isGenericLotInLandmark(bx, bz, pw, pd, 2.0)
+            ) continue;
+            const hgt = historic ? randRange(rng, 9.5, 16.5) : randRange(rng, 11.5, 22.0);
+            const paletteIdx = Math.floor(rng() * 8);
+            const bMesh = makeBuilding(rng, pw, pd, hgt, paletteIdx, historic);
+            const by = coreY + sangiulianoClimbOffset(bx, bz);
+            if (blockCrossedByPolyline) addSidewalk(staticGroup, sidewalkMat, bx, bz, pw + 1.6, pd + 1.6);
+            bMesh.position.set(bx, by, bz);
+            staticGroup.add(bMesh);
+            colliders.push({ minX: bx - pw / 2, maxX: bx + pw / 2, minZ: bz - pd / 2, maxZ: bz + pd / 2 });
+          }
+        }
+      } else {
+        const w = Math.max(7.5, Math.min(b.w - 4.8, core));
+        const d = Math.max(7.5, Math.min(b.d - 4.8, availD));
+        if (
+          !rectIntersectsAnyPolyline(b.x, b.z, w, d, 1.6) &&
+          !rectIntersectsCorsoItaliaCorridor(b.x, b.z, w, d, 1.4) &&
+          !isGenericLotInLandmark(b.x, b.z, w, d, 2.0)
+        ) {
+          const hgt = historic ? randRange(rng, 9.5, 16.5) : randRange(rng, 12, 22);
+          const paletteIdx = Math.floor(rng() * 8);
+          const bMesh = makeBuilding(rng, w, d, hgt, paletteIdx, historic);
+          if (blockCrossedByPolyline) addSidewalk(staticGroup, sidewalkMat, b.x, b.z, w + 1.6, d + 1.6);
+          bMesh.position.set(b.x, coreY + sangiulianoClimbOffset(b.x, b.z), b.z);
+          staticGroup.add(bMesh);
+          colliders.push({ minX: b.x - w / 2, maxX: b.x + w / 2, minZ: b.z - d / 2, maxZ: b.z + d / 2 });
+        }
       }
     } else if (b.type === 'park') {
-      const lawn = new THREE.Mesh(new THREE.PlaneGeometry(b.w - 5.5, b.d - 5.5), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }));
-      lawn.rotation.x = -Math.PI / 2; lawn.position.set(b.x, coreY + 0.03, b.z); lawn.receiveShadow = true; group.add(lawn);
-      const treeCount = b.w > 30 ? 7 : 4;
-      for (let t = 0; t < treeCount; t++) {
-        const tx = b.x + (rng() - 0.5) * (b.w - 7);
-        const tz = b.z + (rng() - 0.5) * (b.d - 7);
-        const tree = makeTree(rng);
-        tree.position.set(tx, coreY, tz); tree.rotation.y = rng() * Math.PI * 2;
-        group.add(tree); circles.push({ x: tx, z: tz, r: 0.6 });
+      if (b.name !== 'Giardino Bellini (Villa Bellini)') {
+        const lawn = new THREE.Mesh(new THREE.PlaneGeometry(b.w - 5.5, b.d - 5.5), lawnMat);
+        lawn.rotation.x = -Math.PI / 2; lawn.position.set(b.x, lawnTop, b.z); lawn.receiveShadow = true; staticGroup.add(lawn);
       }
-      for (let t = 0; t < Math.floor(b.w / 16) + 1; t++) {
-        const bench = makeBench();
-        bench.position.set(b.x + (rng() - 0.5) * (b.w - 9), coreY, b.z + (rng() - 0.5) * (b.d - 9));
-        bench.rotation.y = rng() * Math.PI * 2;
-        group.add(bench);
+      if (b.style !== 'bare') {
+        const treeCount = b.w > 30 ? 7 : 4;
+        for (let t = 0; t < treeCount; t++) {
+          const tx = b.x + (rng() - 0.5) * (b.w - 7);
+          const tz = b.z + (rng() - 0.5) * (b.d - 7);
+          const tree = makeTree(rng);
+          tree.position.set(tx, lawnTop, tz); tree.rotation.y = rng() * Math.PI * 2;
+          staticGroup.add(tree); circles.push({ x: tx, z: tz, r: 0.6 });
+        }
+        for (let t = 0; t < Math.floor(b.w / 16) + 1; t++) {
+          const bench = makeBench();
+          bench.position.set(b.x + (rng() - 0.5) * (b.w - 9), lawnTop, b.z + (rng() - 0.5) * (b.d - 9));
+          bench.rotation.y = rng() * Math.PI * 2;
+          staticGroup.add(bench);
+        }
       }
-    } else if (b.type === 'plaza' && b.style === 'bare') {
-      // decor placed by hand below (Piazza Stesicoro)
     } else if (b.type === 'plaza') {
       const nLamps = Math.min(4, Math.floor(b.w / 9) + 1);
       for (let i = 0; i < nLamps; i++) {
         const lamp = makeLamp();
-        lamp.position.set(b.x + (rng() - 0.5) * (b.w - 7), coreY, b.z + (rng() - 0.5) * (b.d - 7));
-        group.add(lamp); circles.push({ x: lamp.position.x, z: lamp.position.z, r: 0.35 });
+        lamp.position.set(b.x + (rng() - 0.5) * (b.w - 7), propY, b.z + (rng() - 0.5) * (b.d - 7));
+        staticGroup.add(lamp); circles.push({ x: lamp.position.x, z: lamp.position.z, r: 0.35 });
       }
       if (b.w > 11) {
         const planter = makePlanter(rng);
-        planter.position.set(b.x + (rng() - 0.5) * (b.w - 5), coreY, b.z + (rng() - 0.5) * (b.d - 4));
-        group.add(planter); circles.push({ x: planter.position.x, z: planter.position.z, r: 1.1 });
+        planter.position.set(b.x + (rng() - 0.5) * (b.w - 5), propY, b.z + (rng() - 0.5) * (b.d - 4));
+        staticGroup.add(planter); circles.push({ x: planter.position.x, z: planter.position.z, r: 1.1 });
       }
       if (b.d > 8) {
         const bench = makeBench();
-        bench.position.set(b.x + (rng() - 0.5) * (b.w - 7), coreY, b.z + (rng() - 0.5) * (b.d - 6));
+        bench.position.set(b.x + (rng() - 0.5) * (b.w - 7), propY, b.z + (rng() - 0.5) * (b.d - 6));
         bench.rotation.y = rng() * Math.PI * 2;
-        group.add(bench);
+        staticGroup.add(bench);
       }
     } else if (b.type === 'monastery') {
       const mon = makeMonastery();
-      mon.position.set(b.x, coreY, b.z); mon.rotation.y = 0;
-      group.add(mon);
-      colliders.push({ minX: b.x - 9.5, maxX: b.x + 9.5, minZ: b.z - 5.6, maxZ: b.z + 6.4 });
+      mon.position.set(b.x, coreY, b.z); mon.rotation.y = Math.PI / 2;
+      staticGroup.add(mon);
+      colliders.push({ minX: b.x - 5.6, maxX: b.x + 6.4, minZ: b.z - 9.5, maxZ: b.z + 9.5 });
     } else if (b.type === 'castle') {
       const castle = makeCastle();
-      castle.position.set(b.x, coreY, b.z);
-      group.add(castle);
-      colliders.push({ minX: b.x - 6.3, maxX: b.x + 6.3, minZ: b.z - 5.6, maxZ: b.z + 5.6 });
+      const cz = b.z + 4.5;
+      castle.position.set(b.x, coreY, cz);
+      staticGroup.add(castle);
+      colliders.push({ minX: b.x - 6.3, maxX: b.x + 6.3, minZ: cz - 5.6, maxZ: cz + 5.6 });
     } else if (b.type === 'theatre') {
       const theatre = makeTheatre();
       theatre.position.set(b.x, coreY, b.z);
-      group.add(theatre);
+      staticGroup.add(theatre);
       colliders.push({ minX: b.x - b.w / 2 - 0.4, maxX: b.x + b.w / 2 + 0.4, minZ: b.z - b.d / 2 - 0.4, maxZ: b.z + b.d / 2 + 0.4 });
     } else if (b.type === 'docks') {
       const cols = [0xb6504a, 0x4a7bb6, 0x4a8a5a, 0xd9a05a, 0x777a80];
       const rows = Math.max(1, Math.floor(b.d / 14));
       for (let i = 0; i < rows; i++) {
         const container = makeContainer(cols[Math.floor(rng() * cols.length)]);
-        container.position.set(b.x + (rng() - 0.5) * (b.w - 7), coreY, b.z - (b.d / 2 - 10) + i * (b.d - 18) / Math.max(1, rows - 1));
+        container.position.set(b.x + (rng() - 0.5) * (b.w - 7), propY, b.z - (b.d / 2 - 10) + i * (b.d - 18) / Math.max(1, rows - 1));
         container.rotation.y = rng() < 0.5 ? 0 : Math.PI / 2;
-        group.add(container);
+        staticGroup.add(container);
         colliders.push({ minX: container.position.x - 1.5, maxX: container.position.x + 1.5, minZ: container.position.z - 3.4, maxZ: container.position.z + 3.4 });
       }
       const crane = makeCrane();
-      crane.position.set(b.x, coreY, b.z - (b.d / 2 - 8));
+      crane.position.set(b.x, propY, b.z - (b.d / 2 - 8));
       crane.rotation.y = Math.PI / 2;
-      group.add(crane);
+      staticGroup.add(crane);
       colliders.push({ minX: crane.position.x - 3.0, maxX: crane.position.x + 3.0, minZ: crane.position.z - 3.0, maxZ: crane.position.z + 3.0 });
     }
 
@@ -1653,118 +1950,14 @@ export function buildCity(): City {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // PIAZZA DEL DUOMO — Vaccarini Baroque Ensemble
+  // PIAZZA DEL DUOMO, CATTEDRALE & FLORETTA, VIA ETNEA -> PIAZZA UNIVERSITÀ
   // ═══════════════════════════════════════════════════════════════════════════
-  const duomoPavingMat = new THREE.MeshStandardMaterial({ map: makeDuomoPavingTexture(), roughness: 0.88 });
-  const paving = new THREE.Mesh(new RoundedBoxGeometry(PLAZA.x1 - PLAZA.x0, PAVE_Y, PLAZA.z1 - PLAZA.z0, 2, 0.2), duomoPavingMat);
-  paving.position.set(0, PAVE_Y / 2, (PLAZA.z0 + PLAZA.z1) / 2); paving.receiveShadow = true; group.add(paving);
+  buildDuomoAndEtneaEnsemble(staticGroup, colliders, circles);
 
-  // Limestone border courses framing the square
-  const borderMat = new THREE.MeshStandardMaterial({ color: 0xdfd3b6, roughness: 0.85 });
-  for (const [x, z, w, d] of [[0, -30, 33.5, 0.42], [0, -2.75, 33.5, 0.42], [-16.55, -16.4, 0.42, 27.2], [16.55, -16.4, 0.42, 27.2]] as [number, number, number, number][]) {
-    const course = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, d), borderMat);
-    course.position.set(x, PAVE_Y + 0.04, z); course.receiveShadow = true; group.add(course);
-  }
-
-  // Via Vittorio Emanuele II — pedestrian E-W axis stopping at the cathedral sagrato
-  const veX0 = PLAZA.x0, veX1 = 14.2, veW = veX1 - veX0, veCX = (veX0 + veX1) / 2;
-  const veStrip = new THREE.Mesh(new THREE.PlaneGeometry(veW, VE_STREET.w), new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 }));
-  veStrip.rotation.x = -Math.PI / 2; veStrip.position.set(veCX, PAVE_Y + 0.03, VE_STREET.z); veStrip.receiveShadow = true; group.add(veStrip);
-  const veBorderMat = new THREE.MeshStandardMaterial({ color: 0x8f8672, roughness: 0.9 });
-  for (const dz of [-VE_STREET.w / 2 - 0.12, VE_STREET.w / 2 + 0.12]) {
-    const veEdge = new THREE.Mesh(new THREE.BoxGeometry(veW, 0.06, 0.22), veBorderMat);
-    veEdge.position.set(veCX, PAVE_Y + 0.035, VE_STREET.z + dz); veEdge.receiveShadow = true; group.add(veEdge);
-  }
-
-  // Fontana dell'Elefante ("u Liotru") — centre of the square, facing the cathedral (+x)
-  const elephantFountain = makeElephantFountain();
-  elephantFountain.position.set(-2.5, PAVE_Y, -18.9);
-  group.add(elephantFountain);
-  circles.push({ x: -2.5, z: -18.9, r: 3.4 });
-
-  // Fontana dell'Amenano — south edge between La Pescheria and Palazzo dei Chierici, opening north
-  const amenano = makeAmenano();
-  amenano.position.set(-3.6, PAVE_Y, -3.1);
-  amenano.rotation.y = Math.PI;
-  group.add(amenano);
-  colliders.push({ minX: -7.4, maxX: 0.2, minZ: -5.5, maxZ: -2.7 });
-
-  // Cattedrale di Sant'Agata — east side, facade facing west (-PI/2)
-  const cathedral = makeCathedral();
-  cathedral.position.set(17.2, PAVE_Y, -22.5);
-  cathedral.rotation.y = -Math.PI / 2;
-  group.add(cathedral);
-  colliders.push({ minX: 14.6, maxX: 30.2, minZ: -29.0, maxZ: -16.0 });
-  colliders.push({ minX: 20.3, maxX: 23.3, minZ: -16.2, maxZ: -13.4 }); // southern bell tower
-
-  // Palazzo degli Elefanti — north side, facade flush with the north edge facing south
-  const palazzo = makePalazzo();
-  palazzo.position.set(-10.5, PAVE_Y, -30.1);
-  palazzo.rotation.y = 0;
-  group.add(palazzo);
-  colliders.push({ minX: -16.5, maxX: -4.5, minZ: -37.5, maxZ: -29.7 });
-
-  // Palazzo dei Chierici (Seminario) — south-east edge, flush with Porta Uzeda, facade facing north
-  const seminario = makeSeminario();
-  seminario.position.set(5.6, PAVE_Y, -5.75);
-  seminario.rotation.y = Math.PI;
-  group.add(seminario);
-  colliders.push({ minX: -0.15, maxX: 11.35, minZ: -8.6, maxZ: -3.0 });
-
-  // Porta Uzeda — south-east corner bridging to Via Dusmet (3 m arch opening passable along z)
-  const gate = makePortaUzeda();
-  gate.position.set(14.85, PAVE_Y, -2.75);
-  group.add(gate);
-  colliders.push({ minX: 11.4, maxX: 13.35, minZ: -4.1, maxZ: -1.4 }); // west pier
-  colliders.push({ minX: 16.35, maxX: 18.3, minZ: -4.1, maxZ: -1.4 });  // east pier
-
-  // La Pescheria — fish-market stalls in the south-west corner (no overlap with Amenano)
-  const stallSpecs: [number, number, number][] = [
-    [-14.2, -3.8, Math.PI],
-    [-10.6, -3.8, Math.PI],
-    [-15.2, -7.8, Math.PI / 2],
-  ];
-  stallSpecs.forEach(([sx, sz, rot], idx) => {
-    const stall = makeStall(idx);
-    stall.position.set(sx, PAVE_Y, sz);
-    stall.rotation.y = rot;
-    group.add(stall);
-    if (rot === Math.PI) {
-      colliders.push({ minX: sx - 1.5, maxX: sx + 1.5, minZ: sz - 1.0, maxZ: sz + 0.8 });
-    } else {
-      colliders.push({ minX: sx - 0.8, maxX: sx + 1.0, minZ: sz - 1.5, maxZ: sz + 1.5 });
-    }
-  });
-
-  // Benches & historic 5-globe cast-iron lamp posts around Piazza del Duomo
-  const plazaBenches = [[-9, -22.5, 0.3], [6, -22.5, -0.3], [-9.2, -8.8, 2.4], [12.5, -9.8, -1.5]] as [number, number, number][];
-  for (const [bx, bz, rot] of plazaBenches) {
-    const bench = makeBench(); bench.position.set(bx, PAVE_Y, bz); bench.rotation.y = rot; group.add(bench);
-  }
-  for (const [lx, lz] of [[-15.2, -29.2], [13.6, -29.2], [-15.2, -5.8], [13.2, -9.2]] as [number, number][]) {
-    const lamp = makeDuomoLamp(); lamp.position.set(lx, PAVE_Y, lz); group.add(lamp);
-    circles.push({ x: lx, z: lz, r: 0.4 });
-  }
-  // Piazza Stesicoro — Roman amphitheatre (west half), Bellini monument (east half), lamps & benches
-  const amphi = makeAmphitheatre();
-  amphi.position.set(-23.25, 0.42, -199); group.add(amphi);
-  colliders.push({ minX: -38, maxX: -8.5, minZ: -218, maxZ: -180 });
-  const bellini = makeBelliniMonument();
-  bellini.position.set(21, 0.42, -196); group.add(bellini);
-  circles.push({ x: 21, z: -196, r: 4.9 });
-  for (const [lx, lz] of [[8, -180], [34, -180], [8, -218], [34, -218], [8, -199], [34, -208]] as [number, number][]) {
-    const lamp = makeDuomoLamp(); lamp.position.set(lx, 0.42, lz); group.add(lamp);
-    circles.push({ x: lx, z: lz, r: 0.4 });
-  }
-  for (const [bx, bz, rot] of [[21, -205, 0], [21, -187, Math.PI], [12, -196, Math.PI / 2], [30, -196, -Math.PI / 2]] as [number, number, number][]) {
-    const bench = makeBench(); bench.position.set(bx, 0.42, bz); bench.rotation.y = rot; group.add(bench);
-  }
-
-  // Piazza Università — the two bronze lamp posts of the square
-  for (const [lx, lz] of [[-11, -63], [-11, -78]] as [number, number][]) {
-    const lamp = makeDuomoLamp(); lamp.position.set(lx, 0.42, lz); group.add(lamp);
-    circles.push({ x: lx, z: lz, r: 0.4 });
-  }
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PIAZZA STESICORO — CATANIA VECCHIA, BELLINI, MCDONALD'S, METRO, CORSO SICILIA
+  // ═══════════════════════════════════════════════════════════════════════════
+  buildPiazzaStesicoroEnsemble(staticGroup, colliders, circles);
   blocks.push(PLAZA_BLOCK);
   landmarks.push(
     ...LANDMARKS,
@@ -1773,36 +1966,414 @@ export function buildCity(): City {
     ...CASTELLO_URSINO_LANDMARKS,
     ...BENEDETTINI_LANDMARKS,
     ...PIAZZA_EUROPA_LANDMARKS,
+    ...CORSO_ITALIA_LANDMARKS,
   );
-  buildVillaBelliniLandmark(group, circles, getGroundHeight(-28.625, -325));
-  buildTeatroMassimoLandmarks(group, circles, getGroundHeight);
+  buildVillaBelliniLandmark(staticGroup, colliders, circles, getGroundHeight);
+  const corsoHandle = buildCorsoItaliaCorridor(staticGroup, colliders, circles, sidewalk);
+  buildSalitaSangiuliano(staticGroup, colliders, circles, sidewalk);
+  buildCataniaNorthLandmarks(staticGroup, circles, getGroundHeight);
+  buildTeatroMassimoLandmarks(staticGroup, circles, getGroundHeight);
 
-  // —— distant skyline + Etna ——
-  makeSkyline(group);
+  // Collect streetlamp positions before merging static meshes into batched draw calls
+  const seenLampCells = new Set<string>();
+  const lampPoolPositions: { x: number; y: number; z: number }[] = [];
+  collectStreetlampPoolPositions([staticGroup], seenLampCells, lampPoolPositions);
 
-  // —— parked cars ——
+  // Merge thousands of static architectural/street meshes into ~40-60 batched draw calls
+  mergeStaticMeshes(staticGroup);
+
+  // —— Modular Piazza Europa & Complete Lungomare di Catania ——
+  const lungomareHandle = buildCataniaLungomareEnsemble(colliders, circles, isSoftwareGl);
+  group.add(lungomareHandle.group);
+  landmarks.push(
+    { name: LUNGOMARE_STATIONS.sanGiovanniLiCuti.name, x: 944, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter },
+    { name: LUNGOMARE_STATIONS.monumentoCaduti.name, x: 924, z: LUNGOMARE_STATIONS.monumentoCaduti.zCenter },
+    { name: LUNGOMARE_STATIONS.piazzaNettuno.name, x: 922, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter },
+    { name: LUNGOMARE_STATIONS.porticcioloOgnina.name, x: 956, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter },
+  );
+
+  // —— Phase 3: Georeferenced Iconic Catania 3D Landmarks ——
+  const landmarksHandle = buildCataniaLandmarks(colliders, circles, isSoftwareGl);
+  group.add(landmarksHandle.group);
+
+  // —— Dedicated Modular Stadio Angelo Massimino (Cibali) ——
+  const stadioGroup = buildStadioMassiminoModule(colliders, circles, isSoftwareGl);
+  group.add(stadioGroup);
+
+  // —— Modular Quartiere Cibali (Complete Google Maps road network, Metro Cibali, Piazza Bonadies & blocks) ——
+  const cibaliGroup = buildCibaliModule(colliders, circles, isSoftwareGl);
+  group.add(cibaliGroup);
+  landmarks.push(
+    { name: CIBALI_LANDMARKS.metroCibali.name, x: CIBALI_LANDMARKS.metroCibali.x, z: CIBALI_LANDMARKS.metroCibali.z },
+    { name: CIBALI_LANDMARKS.piazzaBonadies.name, x: CIBALI_LANDMARKS.piazzaBonadies.x, z: CIBALI_LANDMARKS.piazzaBonadies.z },
+  );
+
+  // —— Modular Full-City Catania Stradario (Via Plebiscito, Porto Sud, Ovest/Nesima, Borgo Nord, Est/Picanello) ——
+  group.add(buildPlebiscitoModule(isSoftwareGl));
+  group.add(buildPortoSudModule(isSoftwareGl));
+  group.add(buildOvestNesimaModule(isSoftwareGl));
+  group.add(buildBorgoNordModule(isSoftwareGl));
+  group.add(buildEstPicanelloModule(isSoftwareGl));
+
+  landmarks.push(
+    ...Object.values(PLEBISCITO_LANDMARKS),
+    ...Object.values(PORTO_SUD_LANDMARKS),
+    ...OVEST_NESIMA_LANDMARKS,
+    ...BORGO_NORD_LANDMARKS,
+    ...EST_PICANELLO_LANDMARKS,
+  );
+
+  for (const lz of LANDMARK_ZONES) {
+    if (lz.id === 'ognina') continue;
+    landmarks.push({ name: lz.name, x: lz.x, z: lz.z });
+  }
+
+  // Collect streetlamp positions from modular landmark/district ensembles & build single InstancedMesh decals
+  collectStreetlampPoolPositions(
+    [lungomareHandle.group, landmarksHandle.group, stadioGroup, cibaliGroup],
+    seenLampCells,
+    lampPoolPositions,
+  );
+
+  let lampPoolMat: THREE.MeshBasicMaterial | undefined;
+  if (lampPoolPositions.length > 0) {
+    lampPoolMat = new THREE.MeshBasicMaterial({
+      map: makeLampPoolTexture(),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const poolGeo = new THREE.PlaneGeometry(9.2, 9.2);
+    poolGeo.rotateX(-Math.PI / 2);
+    const poolInst = new THREE.InstancedMesh(poolGeo, lampPoolMat, lampPoolPositions.length);
+    poolInst.name = 'streetlamp-ground-pools';
+    poolInst.castShadow = false;
+    poolInst.receiveShadow = false;
+    const m4 = new THREE.Matrix4();
+    for (let i = 0; i < lampPoolPositions.length; i++) {
+      const p = lampPoolPositions[i];
+      m4.makeTranslation(p.x, p.y, p.z);
+      poolInst.setMatrixAt(i, m4);
+    }
+    poolInst.instanceMatrix.needsUpdate = true;
+    poolInst.computeBoundingSphere();
+    group.add(poolInst);
+  }
+
+  // —— Phase 4: Realistic 3D Mount Etna topographic stratovolcano backdrop ——
+  const etnaHandle = buildCataniaEtnaBackdrop(isSoftwareGl);
+  group.add(etnaHandle.group);
+
+  // —— Phase 5: 60 FPS Spatial LOD Chunk Streamer for Full-City OSM Catania ——
+  const runtimeBounds = {
+    xMin: Math.min(
+      CITY_BOUNDS.xMin,
+      CIBALI_BOUNDS.minX - 20,
+      PLEBISCITO_BOUNDS.minX - 40,
+      PORTO_SUD_BOUNDS.minX - 40,
+      OVEST_NESIMA_BOUNDS.minX - 40,
+      BORGO_NORD_BOUNDS.minX - 40,
+      EST_PICANELLO_BOUNDS.minX - 40,
+    ),
+    xMax: Math.max(
+      CITY_BOUNDS.xMax,
+      PLEBISCITO_BOUNDS.maxX + 40,
+      PORTO_SUD_BOUNDS.maxX + 40,
+      OVEST_NESIMA_BOUNDS.maxX + 40,
+      BORGO_NORD_BOUNDS.maxX + 40,
+      EST_PICANELLO_BOUNDS.maxX + 40,
+    ),
+    zMin: Math.min(
+      CITY_BOUNDS.zMin,
+      PLEBISCITO_BOUNDS.minZ - 40,
+      PORTO_SUD_BOUNDS.minZ - 40,
+      OVEST_NESIMA_BOUNDS.minZ - 40,
+      BORGO_NORD_BOUNDS.minZ - 40,
+      EST_PICANELLO_BOUNDS.minZ - 40,
+    ),
+    zMax: Math.max(
+      CITY_BOUNDS.zMax,
+      PLEBISCITO_BOUNDS.maxZ + 40,
+      PORTO_SUD_BOUNDS.maxZ + 40,
+      OVEST_NESIMA_BOUNDS.maxZ + 40,
+      BORGO_NORD_BOUNDS.maxZ + 40,
+      EST_PICANELLO_BOUNDS.maxZ + 40,
+    ),
+  };
+  const baseColliderCount = colliders.length;
+  const streamer = new OsmCataniaStreamer(isSoftwareGl, (manifest) => {
+    runtimeBounds.xMin = Math.min(runtimeBounds.xMin, manifest.worldBounds.minX - 60);
+    runtimeBounds.xMax = Math.max(runtimeBounds.xMax, manifest.worldBounds.maxX + 60);
+    runtimeBounds.zMin = Math.min(runtimeBounds.zMin, manifest.worldBounds.minZ - 60);
+    runtimeBounds.zMax = Math.max(runtimeBounds.zMax, manifest.worldBounds.maxZ + 60);
+  });
+  _activeOsmStreamer = streamer;
+  group.add(streamer.group);
+
+  const updateDynamic = (
+    dt: number,
+    elapsed: number,
+    dayFactor: number,
+    focusX: number,
+    focusZ: number,
+    playerX: number,
+    playerZ: number,
+  ) => {
+    updateFoliageWind(elapsed);
+    lungomareHandle.update(dt, elapsed);
+    landmarksHandle.update(dt, elapsed);
+    etnaHandle.update(dt, dayFactor);
+    streamer.update(focusX, focusZ);
+    streamer.syncActiveColliders(colliders, baseColliderCount, playerX, playerZ);
+  };
+
+  // —— parked vehicles (ZERO trucks in historic center; heavy freight trucks strictly at Zona Porto & Circonvallazione) ——
   const parkedCars: CarSpawn[] = [
-    { x: -19.6, z: 5.5, heading: 0, type: 'taxi' },
+    { x: -46.0, z: 0.0, heading: Math.PI / 2, type: 'taxi' },
     { x: 85, z: 86.1, heading: 0, type: 'police' },
-    { x: -45, z: 17, heading: -Math.PI / 2, type: 'sedan' },
-    { x: 48, z: -54, heading: Math.PI / 2, type: 'sports' },
-    { x: 48, z: 98, heading: Math.PI / 2, type: 'bus' },
+    { x: -45.0, z: 16.2, heading: -Math.PI / 2, type: 'sedan' },
+    { x: -24.5, z: 15.8, heading: Math.PI / 2, type: 'sedan' },
+    { x: 10.5, z: 15.8, heading: Math.PI / 2, type: 'taxi' },
+    { x: 16.2, z: 15.8, heading: Math.PI / 2, type: 'motorcycle' },
+    { x: 31.8, z: 15.8, heading: -Math.PI / 2, type: 'sports' },
+    { x: 52.0, z: CATANIA_Z.viaVittorioEmanuele, heading: Math.PI / 2, type: 'sports' },
+    { x: 24.0, z: CATANIA_Z.viaVittorioEmanuele, heading: Math.PI / 2, type: 'sedan' },
+    // Zona Porto & SS114 Porto freight trucks & port shuttle buses
+    { x: 48.0, z: 98.0, heading: Math.PI / 2, type: 'bus' },
+    { x: 68.0, z: 98.0, heading: -Math.PI / 2, type: 'truck' },
+    { x: 130.0, z: 62.0, heading: Math.PI / 2, type: 'truck' },
+    { x: 360.0, z: -90.0, heading: 0, type: 'truck' },
+    { x: -75.0, z: 98.0, heading: Math.PI / 2, type: 'truck' },
+    // Circonvallazione peripheral freight truck
+    { x: 120.0, z: CATANIA_Z.circonvallazione + 3.0, heading: -Math.PI / 2, type: 'truck' },
+    { x: 56.0, z: 18.0, heading: -Math.PI / 2, type: 'bus' },
     { x: -30, z: 45, heading: Math.PI / 2, type: 'van' },
-    { x: 19.6, z: -10, heading: 0, type: 'motorcycle' },
+    // Corso Sicilia AMTS bus at the bus stop & taxi along the south curb (no heavy trucks in center)
+    { x: 54.0, z: STESICORO_Z - 3.6, heading: Math.PI / 2, type: 'bus' },
+    { x: 84.0, z: STESICORO_Z + 3.4, heading: -Math.PI / 2, type: 'van' },
+    { x: 65.5, z: STESICORO_Z + 3.6, heading: -Math.PI / 2, type: 'taxi' },
+    // Villa Bellini / Via Sant'Euplio underpass & Piazza Roma AMTS bus stop
+    { x: -16.6, z: CATANIA_Z.villaBelliniCenter + 40.0, heading: Math.PI, type: 'taxi' },
+    { x: -21.5, z: CATANIA_Z.vialeReginaMargherita - 1.6, heading: -Math.PI / 2, type: 'bus' },
+    { x: -45.5, z: CATANIA_Z.vialeReginaMargherita + 1.4, heading: Math.PI / 2, type: 'sedan' },
+    // Piazza Cavour (Il Borgo) AMTS bus
+    { x: -14.0, z: CATANIA_Z.piazzaCavourBorgo + 2.5, heading: Math.PI / 2, type: 'bus' },
+    // Viale XX Settembre -> Corso Italia -> Piazza Europa (AMTS buses, taxis & sedans; zero trucks)
+    { ...corsoPoint(62, 2.8), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'taxi' },
+    { ...corsoPoint(145, -2.8), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'sedan' },
+    { ...corsoPoint(315, 3.6), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'bus' },
+    { ...corsoPoint(468, -3.6), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'sports' },
+    { ...corsoPoint(625, 3.6), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'sedan' },
+    { ...corsoPoint(CORSO_PLAZAS.europa.sCenter - 8, 7.5), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'bus' },
+    { ...corsoPoint(CORSO_PLAZAS.europa.sCenter + 8, -7.5), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'taxi' },
+    // Urban scooters & motorcycles across Centro, Corso Italia & Lungomare
+    { x: -16.5, z: 15.8, heading: Math.PI / 2, type: 'scooter' },
+    { x: 42.0, z: STESICORO_Z + 3.5, heading: -Math.PI / 2, type: 'scooter' },
+    { x: -28.0, z: CATANIA_Z.vialeReginaMargherita + 1.4, heading: Math.PI / 2, type: 'scooter' },
+    { ...corsoPoint(210, 3.2), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'scooter' },
+    { ...corsoPoint(540, -3.2), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'motorcycle' },
+    { x: 941.0, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 8, heading: 0, type: 'scooter' },
+    { x: 941.0, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 14, heading: 0, type: 'motorcycle' },
+    { x: 941.0, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 10, heading: Math.PI, type: 'bus' },
+    { x: 941.0, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 16, heading: 0, type: 'scooter' },
+    { x: 941.5, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 22, heading: 0, type: 'sedan' },
+    // Quartiere Cibali & Stadio Angelo Massimino parked fleet (auto, moto, scooter, AMTS bus)
+    ...CIBALI_PARKED_VEHICLES,
   ];
 
+  const blockGrid = createBlockGrid(blocks);
   const onRoad = (x: number, z: number) => {
-    for (const b of blocks) {
-      if (x > b.x - b.w / 2 && x < b.x + b.w / 2 && z > b.z - b.d / 2 && z < b.z + b.d / 2) {
-        return b.type === 'plaza' || b.type === 'docks';
+    if (isInViaSantEuplioRoadway(x, z)) return true;
+    if (isPointOnCorsoItaliaRoad(x, z, 0.5)) return true;
+    if (isPointOnPolylineRoad(x, z, 0.5)) return true;
+    const gx = Math.floor((x - CITY_BOUNDS.xMin) / GRID_CELL);
+    const gz = Math.floor((z - CITY_BOUNDS.zMin) / GRID_CELL);
+    if (gx >= 0 && gx < GRID_COLS && gz >= 0 && gz < GRID_ROWS) {
+      const cell = blockGrid[gz * GRID_COLS + gx];
+      for (let i = 0; i < cell.length; i++) {
+        const b = cell[i];
+        const eff = effectiveBlockDims(b);
+        if (x > b.x - eff.w / 2 && x < b.x + eff.w / 2 && z > b.z - eff.d / 2 && z < b.z + eff.d / 2) {
+          return b.type === 'plaza' || b.type === 'docks';
+        }
       }
+      return true;
     }
     return true;
   };
 
-  const nsCenters = NS_STREETS.map(s => s.x);
-  const ewCenters = EW_STREETS.map(s => s.z);
+  const nsCenters = [...new Set(NS_STREETS.map(s => s.x))].sort((a, b) => a - b);
+  const ewCenters = [...new Set(EW_STREETS.map(s => s.z))].sort((a, b) => a - b);
   const roadCenters = [...nsCenters, ...ewCenters];
+
+  const classifyAxialNS = (x: number, minZ: number, maxZ: number, name: string): RoadClass => {
+    if (x === 0 && minZ >= 18) return 'port';
+    if (x === 360 && maxZ > -285) return 'port';
+    if (x === -195 || x === CORSO_METRICS.lungomareX || (x === 360 && maxZ <= -560)) return 'peripheral';
+    if (
+      x === 290 ||
+      x === 360 ||
+      x === 404.0 ||
+      x === 524.8 ||
+      x === 648.6 ||
+      x === 767.5 ||
+      name.includes('Vittorio Veneto') ||
+      name.includes('Viale Africa') ||
+      name.includes('Viale della Libertà') ||
+      name.includes('De Gasperi') ||
+      name.includes('Lungomare')
+    ) {
+      return 'bus-corridor';
+    }
+    return 'center';
+  };
+
+  const classifyAxialEW = (z: number, minX: number, maxX: number, name: string): RoadClass => {
+    if (z === CATANIA_Z.circonvallazione || z === CATANIA_Z.viaSantaSofia) return 'peripheral';
+    if (z >= 15 && maxX >= 100) return 'port';
+    if (z === CATANIA_Z.viaVittorioEmanuele && minX >= 150) return 'port';
+    if (
+      z === STESICORO_Z ||
+      z === CATANIA_Z.viaPaciniUmberto ||
+      z === CATANIA_Z.villaBelliniCenter ||
+      z === CATANIA_Z.vialeReginaMargherita ||
+      z === CATANIA_Z.piazzaCavourBorgo ||
+      name.includes('Corso') ||
+      name.includes('Viale') ||
+      name.includes('Via Umberto')
+    ) {
+      return 'bus-corridor';
+    }
+    return 'center';
+  };
+
+  const trafficRoutes: TrafficRoute[] = [];
+  for (const s of NS_STREETS) {
+    const spans = s.spans ?? [[CITY_BOUNDS.zMin, CITY_BOUNDS.zMax] as Span];
+    for (const [a, b] of spans) {
+      const min = Math.max(CITY_BOUNDS.zMin, a);
+      const max = Math.min(CITY_BOUNDS.zMax, b);
+      // Keep Via Etnea pedestrian through Duomo/Università (z > -160) & Piazza Stesicoro (z ∈ [STESICORO_Z - 28, STESICORO_Z + 28])
+      if (s.x === 0 && min < 0) {
+        const northMax = STESICORO_Z - 28;
+        if (northMax - min >= 90) {
+          trafficRoutes.push({ kind: 'axial', axis: 'z', center: s.x, min, max: northMax, width: s.w, roadClass: 'center', name: s.name });
+        }
+        const midMin = STESICORO_Z + 28;
+        const midMax = -165;
+        if (midMax - midMin >= 90) {
+          trafficRoutes.push({ kind: 'axial', axis: 'z', center: s.x, min: midMin, max: midMax, width: s.w, roadClass: 'center', name: s.name });
+        }
+        continue;
+      }
+      if (max - min >= 90) {
+        trafficRoutes.push({
+          kind: 'axial',
+          axis: 'z',
+          center: s.x,
+          min,
+          max,
+          width: s.w,
+          roadClass: classifyAxialNS(s.x, min, max, s.name),
+          name: s.name,
+        });
+      }
+    }
+  }
+  for (const s of EW_STREETS) {
+    // Keep Via Cardinale Giuseppe Benedetto Dusmet (behind Duomo / Giardino Pacini) pedestrian
+    if (s.z === 18.0) continue;
+    const spans = s.xs ?? [[CITY_BOUNDS.xMin, CITY_BOUNDS.xMax] as Span];
+    for (const [a, b] of spans) {
+      const min = Math.max(CITY_BOUNDS.xMin, a);
+      const max = Math.min(CITY_BOUNDS.xMax, b);
+      if (max - min >= 90) {
+        trafficRoutes.push({
+          kind: 'axial',
+          axis: 'x',
+          center: s.z,
+          min,
+          max,
+          width: s.w,
+          roadClass: classifyAxialEW(s.z, min, max, s.name),
+          name: s.name,
+        });
+      }
+    }
+  }
+  // Unified ~900 m express AMTS bus & car corridor from Piazza Roma -> Viale XX Settembre -> Corso Italia -> Piazza Europa
+  trafficRoutes.push({
+    kind: 'polyline',
+    points: CORSO_FULL_CORRIDOR_POINTS,
+    width: 10.6,
+    roadClass: 'bus-corridor',
+    name: 'Viale XX Settembre · Corso Italia',
+  });
+  // Complete Lungomare di Catania coastal bus & car boulevard (San Giovanni Li Cuti -> Piazza Europa -> Piazza Nettuno -> Ognina)
+  trafficRoutes.push({
+    kind: 'polyline',
+    points: [
+      [944, -365],
+      [944, -640],
+      [944, -920],
+      [944, -1235],
+    ],
+    width: 10.2,
+    roadClass: 'bus-corridor',
+    name: 'Lungomare di Catania (Viale Ruggero di Lauria · Artale Alagona)',
+  });
+  // Complete Quartiere Cibali & Full-City Catania Stradario live AI traffic routes
+  for (const poly of [
+    ...CIBALI_POLYLINES,
+    ...PLEBISCITO_POLYLINES,
+    ...PORTO_SUD_POLYLINES,
+    ...OVEST_NESIMA_POLYLINES,
+    ...BORGO_NORD_POLYLINES,
+    ...EST_PICANELLO_POLYLINES,
+  ]) {
+    if (poly.roadClass === 'pedestrian') continue;
+    trafficRoutes.push({
+      kind: 'polyline',
+      points: poly.points,
+      width: poly.width,
+      roadClass: poly.roadClass,
+      name: poly.name,
+    });
+  }
+  // Add remaining curved/angled Catania street polylines directly to live AI traffic network
+  for (const poly of STREET_POLYLINES) {
+    if (poly.roadClass === 'pedestrian' || poly.customRender) continue;
+    trafficRoutes.push({
+      kind: 'polyline',
+      points: poly.points,
+      width: poly.width,
+      roadClass: poly.roadClass,
+      name: poly.name,
+    });
+  }
+
+  const lampMatSet = new Set<THREE.MeshStandardMaterial>(corsoHandle.lampMats);
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (isWarmLampMat(m)) {
+        lampMatSet.add(m);
+      }
+    }
+  });
+  const lampMats = Array.from(lampMatSet);
+  const facadeMats = Array.from(
+    new Set<THREE.MeshStandardMaterial>([
+      ..._facadeMatCache.values(),
+      ...corsoHandle.facadeMats,
+      ...streamer.getWallMaterials(),
+    ]),
+  );
 
   return {
     group,
@@ -1812,32 +2383,219 @@ export function buildCity(): City {
     roadCenters,
     roadCentersNS: nsCenters,
     roadCentersEW: ewCenters,
+    streetsNS: NS_STREETS,
+    streetsEW: EW_STREETS,
+    streetPolylines: STREET_POLYLINES,
+    trafficRoutes,
     blocks,
     onRoad,
     getGroundHeight,
-    bounds: { xMin: -165, xMax: 465, zMin: -380, zMax: 124 },
+    bounds: runtimeBounds,
     landmarks,
+    getLocationName,
+    asphaltMat,
+    lampMats,
+    facadeMats,
+    lampPoolMat,
+    streamer,
+    baseColliderCount,
+    updateDynamic,
   };
 }
 
-/**
- * Returns the ground elevation (Y) at world coordinates (x, z).
- * - Piazza del Duomo paving slab: PAVE_Y (0.42)
- * - Sidewalk / raised block: sidewalk thickness
- * - Roads / docks / open ground: 0
- */
-export function getGroundHeight(x: number, z: number): number {
-  if (x >= PLAZA.x0 && x <= PLAZA.x1 && z >= PLAZA.z0 && z <= PLAZA.z1) {
-    return PAVE_Y;
+let _heightGrid: CityBlock[][] | null = null;
+let _locGrid: CityBlock[][] | null = null;
+
+function inStreetSpan(v: number, spans?: Span[]): boolean {
+  if (!spans) return true;
+  for (let i = 0; i < spans.length; i++) {
+    if (v >= spans[i][0] && v <= spans[i][1]) return true;
   }
-  for (const b of BLOCKS) {
-    if (
-      b.type !== 'docks' &&
-      x >= b.x - b.w / 2 && x <= b.x + b.w / 2 &&
-      z >= b.z - b.d / 2 && z <= b.z + b.d / 2
-    ) {
-      return sidewalk;
+  return false;
+}
+
+/**
+ * Pure resolver returning the current Catania square, monument, street, or neighborhood
+ * for the player's (or vehicle's) world position (x, z).
+ */
+export function getLocationName(x: number, z: number, currentY?: number): string {
+  // 1. High-precision Duomo -> Pescheria -> Via Etnea -> Piazza Università, Stesicoro & Villa Bellini corridors
+  const deName = duomoEtneaLocationName(x, z);
+  if (deName) return deName;
+  const stName = stesicoroLocationName(x, z);
+  if (stName) return stName;
+  const vbName = villaBelliniLocationName(x, z, currentY);
+  if (vbName) return vbName;
+  const lmName = lungomareLocationName(x, z);
+  if (lmName) return lmName;
+  const stadioName = stadioLocationName(x, z);
+  if (stadioName) return stadioName;
+  const cibaliName = cibaliLocationName(x, z);
+  if (cibaliName) return cibaliName;
+  const ciName = corsoItaliaLocationName(x, z);
+  if (ciName) return ciName;
+  const plebName = plebiscitoLocationName(x, z);
+  if (plebName) return plebName;
+  const portoName = portoSudLocationName(x, z);
+  if (portoName) return portoName;
+  const ovestName = ovestNesimaLocationName(x, z);
+  if (ovestName) return ovestName;
+  const borgoName = borgoNordLocationName(x, z);
+  if (borgoName) return borgoName;
+  const estName = estPicanelloLocationName(x, z);
+  if (estName) return estName;
+
+  // Salita di Via Antonino di Sangiuliano (climb west of Via Etnea) vs Quattro Canti east
+  if (Math.abs(z - SANGIULIANO_Z) <= 5.5) {
+    if (x < SANGIULIANO_START_X && x >= -162) return 'Salita di Via Antonino di Sangiuliano';
+    if (x >= SANGIULIANO_START_X && x <= 115) return 'Via Sangiuliano (Quattro Canti)';
+  }
+
+  // 1b. Curved & oblique primary streets (Via Caronda, Via Plebiscito, Via Passo Gravina, Via Giuffrida, Porto SS114)
+  const polyName = polylineLocationName(x, z, 2.2);
+  if (polyName) return polyName;
+
+  // 2. Named North-South & East-West streets (roadway + immediate sidewalk margin)
+  const margin = 2.0;
+  for (let i = 0; i < NS_STREETS.length; i++) {
+    const s = NS_STREETS[i];
+    if (Math.abs(x - s.x) <= s.w / 2 + margin && inStreetSpan(z, s.spans)) {
+      return s.name;
     }
   }
-  return 0;
+  for (let i = 0; i < EW_STREETS.length; i++) {
+    const s = EW_STREETS[i];
+    if (Math.abs(z - s.z) <= s.w / 2 + margin && inStreetSpan(x, s.xs)) {
+      return s.name;
+    }
+  }
+
+  // 3. Sector blocks (Villa Bellini, Piazza Stesicoro, Piazza Cavour, Tondo Gioeni, Piazza Europa, etc.)
+  if (!_locGrid) _locGrid = createBlockGrid(BLOCKS);
+  const gx = Math.floor((x - CITY_BOUNDS.xMin) / GRID_CELL);
+  const gz = Math.floor((z - CITY_BOUNDS.zMin) / GRID_CELL);
+  if (gx >= 0 && gx < GRID_COLS && gz >= 0 && gz < GRID_ROWS) {
+    const cell = _locGrid[gz * GRID_COLS + gx];
+    for (let i = 0; i < cell.length; i++) {
+      const b = cell[i];
+      if (
+        x >= b.x - b.w / 2 - 1.0 && x <= b.x + b.w / 2 + 1.0 &&
+        z >= b.z - b.d / 2 - 1.0 && z <= b.z + b.d / 2 + 1.0
+      ) {
+        return b.name;
+      }
+    }
+  }
+
+  // 3b. Full-city OSM Catania toponymy & Phase 3 Landmarks (strictly after Hero Zones)
+  if (_activeOsmStreamer) {
+    const osmName = _activeOsmStreamer.getCataniaDistrictName(x, z);
+    if (osmName) return osmName;
+  }
+
+  // 4. Nearest landmark fallback
+  let best = 'Catania';
+  let bestD2 = Infinity;
+  for (let i = 0; i < LANDMARKS.length; i++) {
+    const l = LANDMARKS[i];
+    const d2 = (x - l.x) * (x - l.x) + (z - l.z) * (z - l.z);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = l.name;
+    }
+  }
+  return best;
+}
+
+/**
+ * Returns the exact visual ground elevation (Y) at world coordinates (x, z).
+ * Incorporates Piazza del Duomo, Piazza Stesicoro, terraced Giardino Bellini,
+ * curved/oblique streets, and the 3D western climb of Salita di Via Antonino di Sangiuliano.
+ */
+export function getGroundHeight(x: number, z: number, currentY?: number): number {
+  const deY = duomoEtneaGroundHeight(x, z, sidewalk);
+  if (deY !== null) return deY;
+  const stY = stesicoroGroundHeight(x, z, sidewalk);
+  if (stY !== null) return stY;
+  const vbY = villaBelliniGroundHeight(x, z, sidewalk, currentY);
+  if (vbY !== null) return vbY;
+  const lmY = lungomareGroundHeight(x, z, sidewalk);
+  if (lmY !== null) return lmY;
+  const stadioY = stadioGroundHeight(x, z, sidewalk);
+  if (stadioY !== null) return stadioY;
+  const cibaliY = cibaliGroundHeight(x, z, sidewalk);
+  if (cibaliY !== null) return cibaliY;
+  const ciY = corsoItaliaGroundHeight(x, z, sidewalk);
+  if (ciY !== null) return ciY;
+  const plebY = plebiscitoGroundHeight(x, z, sidewalk);
+  if (plebY !== null) return plebY;
+  const portoY = portoSudGroundHeight(x, z, sidewalk);
+  if (portoY !== null) return portoY;
+  const ovestY = ovestNesimaGroundHeight(x, z, sidewalk);
+  if (ovestY !== null) return ovestY;
+  const borgoY = borgoNordGroundHeight(x, z, sidewalk);
+  if (borgoY !== null) return borgoY;
+  const estY = estPicanelloGroundHeight(x, z, sidewalk);
+  if (estY !== null) return estY;
+
+  const climb = sangiulianoClimbOffset(x, z);
+
+  // Salita di Via Sangiuliano carriageway strip takes precedence over surrounding block gaps
+  if (x < SANGIULIANO_START_X && x >= -162 && Math.abs(z - SANGIULIANO_Z) <= 3.7) {
+    return 0.052 + climb;
+  }
+
+  // Curved/angled polyline street roadways sit cleanly at asphalt elevation (0.066)
+  if (isPointOnPolylineRoad(x, z, 0.25)) {
+    return 0.066 + climb;
+  }
+
+  if (!_heightGrid) _heightGrid = createBlockGrid(BLOCKS);
+  const gx = Math.floor((x - CITY_BOUNDS.xMin) / GRID_CELL);
+  const gz = Math.floor((z - CITY_BOUNDS.zMin) / GRID_CELL);
+  if (gx >= 0 && gx < GRID_COLS && gz >= 0 && gz < GRID_ROWS) {
+    const cell = _heightGrid[gz * GRID_COLS + gx];
+    for (let i = 0; i < cell.length; i++) {
+      const b = cell[i];
+      const eff = effectiveBlockDims(b);
+      if (
+        x >= b.x - eff.w / 2 && x <= b.x + eff.w / 2 &&
+        z >= b.z - eff.d / 2 && z <= b.z + eff.d / 2
+      ) {
+        if (b.type === 'plaza' || b.type === 'docks') return PAVE_Y + climb;
+        if (b.type === 'park') {
+          if (Math.abs(x - b.x) <= (b.w - 5.5) / 2 && Math.abs(z - b.z) <= (b.d - 5.5) / 2) {
+            return sidewalk + 0.018 + climb;
+          }
+        } else if (b.style === 'courtyard') {
+          if (Math.abs(x - b.x) <= (b.w - 16) / 2 && Math.abs(z - b.z) <= (b.d - 16) / 2) {
+            return sidewalk + 0.018 + climb;
+          }
+        }
+        return sidewalk + climb;
+      }
+    }
+  }
+  // Avenue asphalt strips slightly above base asphalt
+  if (Math.abs(x) <= 6.25 && z <= -59.5 && z >= -1250) return 0.045;
+  if (
+    Math.abs(x - VILLA_BELLINI_LAYOUT.santEuplio.x) <= VILLA_BELLINI_LAYOUT.santEuplio.w * 0.5 &&
+    z >= VILLA_BELLINI_LAYOUT.santEuplio.spanMinZ &&
+    z <= VILLA_BELLINI_LAYOUT.santEuplio.spanMaxZ
+  ) {
+    return 0.045;
+  }
+  if (Math.abs(z - CATANIA_Z.vialeReginaMargherita) <= 3.6 && x >= -100 && x <= 6) return 0.045;
+  if (Math.abs(z - SANGIULIANO_Z) <= 4.75 && Math.abs(x) <= 162) return 0.045 + climb;
+  if (Math.abs(z - STESICORO_Z) <= 6.75 && x >= 38 && x <= 170) return 0.045;
+  if (Math.abs(z - CATANIA_Z.circonvallazione) <= 6.75 && x >= -205 && x <= CORSO_METRICS.lungomareX + 4) return 0.045;
+
+  // Outside Hero City core: defer to OSM Catania road/ground height if active
+  if (
+    _activeOsmStreamer &&
+    (x < CITY_BOUNDS.xMin || x > CITY_BOUNDS.xMax || z < CITY_BOUNDS.zMin || z > CITY_BOUNDS.zMax)
+  ) {
+    return _activeOsmStreamer.getOsmGroundHeight(x, z);
+  }
+  return 0.02 + climb;
 }

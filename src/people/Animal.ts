@@ -104,6 +104,24 @@ function getFurTex(baseHex: string, pattern: FurPattern, accentHex: string): THR
 }
 
 // ============================================================================
+// ANIMAL GEOMETRY & MATERIAL CACHES
+// ============================================================================
+
+const animalGeoCache = new Map<string, THREE.BufferGeometry>();
+function cachedGeo<T extends THREE.BufferGeometry>(key: string, create: () => T): T {
+  let g = animalGeoCache.get(key) as T | undefined;
+  if (!g) { g = create(); animalGeoCache.set(key, g); }
+  return g;
+}
+
+const animalMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function cachedMat(key: string, create: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  let m = animalMatCache.get(key);
+  if (!m) { m = create(); animalMatCache.set(key, m); }
+  return m;
+}
+
+// ============================================================================
 // ANIMAL CLASS
 // ============================================================================
 
@@ -112,6 +130,8 @@ export class Animal {
   group = new THREE.Group();
   species: AnimalSpecies;
   x = 0; z = 0; heading = 0;
+  private baseGroundY = 0;
+  private _pos3 = new THREE.Vector3();
   private rng: () => number;
   private homeX: number; private homeZ: number;
   private radius = 9;
@@ -140,8 +160,9 @@ export class Animal {
   private baseBodyY = 0.44;
   private baseHeadY = 0.2;
 
-  constructor(species: AnimalSpecies, homeX: number, homeZ: number, rng: () => number) {
+  constructor(species: AnimalSpecies, homeX: number, homeZ: number, rng: () => number, initialGroundY = 0) {
     this.species = species; this.rng = rng;
+    this.baseGroundY = initialGroundY;
     this.homeX = homeX; this.homeZ = homeZ;
     this.x = homeX; this.z = homeZ;
     this.radius = 8.5;
@@ -149,7 +170,7 @@ export class Animal {
     this.speed = species === 'dog' ? 3.1 : 2.3;
     this.blinkTimer = 1.8 + rng() * 3.5;
     this.build();
-    this.group.position.set(homeX, 0, homeZ);
+    this.group.position.set(homeX, initialGroundY, homeZ);
   }
 
   private build() {
@@ -161,13 +182,6 @@ export class Animal {
     } else {
       this.buildCat(rng);
     }
-
-    this.bodyPivot.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
 
     // group faces +z (heading 0)
     this.group.rotation.order = 'YXZ';
@@ -185,55 +199,57 @@ export class Animal {
     ];
     const coat = pick(rng, coats);
     this.floppyEars = coat.floppy;
-    this.baseBodyY = 0.44;
+    this.group.scale.setScalar(0.66);
+    this.baseBodyY = 0.468;
     this.baseHeadY = 0.19;
     this.bodyPivot.position.y = this.baseBodyY;
 
     const furBump = getFurBumpTex();
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const bodyMat = cachedMat(`dog_body|${coat.base}|${coat.pattern}|${coat.accent}`, () => new THREE.MeshStandardMaterial({
       map: getFurTex(coat.base, coat.pattern, coat.accent),
       bumpMap: furBump,
       bumpScale: 0.018,
       roughness: 0.82,
-    });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: coat.snout, bumpMap: furBump, bumpScale: 0.01, roughness: 0.78 });
-    const earMat = new THREE.MeshStandardMaterial({ color: coat.ear, bumpMap: furBump, bumpScale: 0.014, roughness: 0.85 });
-    const pawMat = new THREE.MeshStandardMaterial({ color: coat.paw, roughness: 0.82 });
-    const noseMat = new THREE.MeshStandardMaterial({ color: 0x161414, roughness: 0.18, metalness: 0.15 });
-    const collarMat = new THREE.MeshStandardMaterial({
-      color: pick(rng, [0xd13838, 0x2f6ec4, 0x2c9460, 0xd48a28]),
-      roughness: 0.5,
-    });
-    const tagMat = new THREE.MeshStandardMaterial({ color: 0xe8c45a, roughness: 0.25, metalness: 0.85 });
+    }));
+    const snoutMat = cachedMat(`dog_snout|${coat.snout}`, () => new THREE.MeshStandardMaterial({ color: coat.snout, bumpMap: furBump, bumpScale: 0.01, roughness: 0.78 }));
+    const earMat = cachedMat(`dog_ear|${coat.ear}`, () => new THREE.MeshStandardMaterial({ color: coat.ear, bumpMap: furBump, bumpScale: 0.014, roughness: 0.85 }));
+    const pawMat = cachedMat(`dog_paw|${coat.paw}`, () => new THREE.MeshStandardMaterial({ color: coat.paw, roughness: 0.82 }));
+    const noseMat = cachedMat('dog_nose', () => new THREE.MeshStandardMaterial({ color: 0x161414, roughness: 0.18, metalness: 0.15 }));
+    const collarCol = pick(rng, [0xd13838, 0x2f6ec4, 0x2c9460, 0xd48a28]);
+    const collarMat = cachedMat(`dog_collar|${collarCol}`, () => new THREE.MeshStandardMaterial({ color: collarCol, roughness: 0.5 }));
+    const tagMat = cachedMat('dog_tag', () => new THREE.MeshStandardMaterial({ color: 0xe8c45a, roughness: 0.25, metalness: 0.85 }));
 
     // Torso (torace più profondo + addome affusolato)
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 14), bodyMat);
+    const chest = new THREE.Mesh(cachedGeo('dog_chest', () => new THREE.SphereGeometry(0.24, 14, 12)), bodyMat);
     chest.scale.set(0.92, 1.05, 1.18);
     chest.position.set(0, 0.01, 0.16);
+    chest.castShadow = true; chest.receiveShadow = true;
     this.bodyPivot.add(chest);
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.44, 6, 14), bodyMat);
+    const torso = new THREE.Mesh(cachedGeo('dog_torso', () => new THREE.CapsuleGeometry(0.21, 0.44, 4, 12)), bodyMat);
     torso.rotation.x = Math.PI / 2;
     torso.position.set(0, 0.02, -0.04);
+    torso.castShadow = true; torso.receiveShadow = true;
     this.bodyPivot.add(torso);
 
-    const chestFluff = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), snoutMat);
+    const chestFluff = new THREE.Mesh(cachedGeo('dog_fluff', () => new THREE.SphereGeometry(0.16, 10, 8)), snoutMat);
     chestFluff.scale.set(0.85, 0.95, 0.75);
     chestFluff.position.set(0, -0.05, 0.34);
     this.bodyPivot.add(chestFluff);
 
     // Collo + collare con medaglietta
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.22, 12), bodyMat);
+    const neck = new THREE.Mesh(cachedGeo('dog_neck', () => new THREE.CylinderGeometry(0.13, 0.16, 0.22, 10)), bodyMat);
     neck.position.set(0, 0.14, 0.34);
     neck.rotation.x = 0.38;
+    neck.castShadow = true;
     this.bodyPivot.add(neck);
 
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.026, 8, 18), collarMat);
+    const collar = new THREE.Mesh(cachedGeo('dog_collar', () => new THREE.TorusGeometry(0.155, 0.026, 6, 14)), collarMat);
     collar.position.set(0, 0.13, 0.345);
     collar.rotation.x = Math.PI / 2 + 0.38;
     this.bodyPivot.add(collar);
 
-    const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 10), tagMat);
+    const tag = new THREE.Mesh(cachedGeo('dog_tag', () => new THREE.CylinderGeometry(0.032, 0.032, 0.012, 8)), tagMat);
     tag.rotation.x = Math.PI / 2;
     tag.position.set(0, 0.04, 0.48);
     this.bodyPivot.add(tag);
@@ -242,9 +258,10 @@ export class Animal {
     this.headPivot.position.set(0, this.baseHeadY, 0.42);
     this.bodyPivot.add(this.headPivot);
 
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), bodyMat);
+    const skull = new THREE.Mesh(cachedGeo('dog_skull', () => new THREE.SphereGeometry(0.2, 14, 12)), bodyMat);
     skull.scale.set(0.94, 0.96, 1.06);
     skull.position.set(0, 0.06, 0.04);
+    skull.castShadow = true;
     this.headPivot.add(skull);
 
     // Muso superiore + mascella inferiore
@@ -352,50 +369,54 @@ export class Animal {
       { base: '#d9843b', accent: '#994e16', pattern: 'tabby', paw: 0xf4e4cf, eye: 0x76b843, nose: 0xe08d86 },
     ];
     const coat = pick(rng, coats);
-    this.baseBodyY = 0.33;
+    this.group.scale.setScalar(0.62);
+    this.baseBodyY = 0.358;
     this.baseHeadY = 0.14;
     this.bodyPivot.position.y = this.baseBodyY;
 
     const furBump = getFurBumpTex();
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const bodyMat = cachedMat(`cat_body|${coat.base}|${coat.pattern}|${coat.accent}`, () => new THREE.MeshStandardMaterial({
       map: getFurTex(coat.base, coat.pattern, coat.accent),
       bumpMap: furBump,
       bumpScale: 0.014,
       roughness: 0.78,
-    });
-    const pawMat = new THREE.MeshStandardMaterial({ color: coat.paw, roughness: 0.8 });
-    const innerEarMat = new THREE.MeshStandardMaterial({ color: 0xe6a1a8, roughness: 0.7 });
-    const noseMat = new THREE.MeshStandardMaterial({ color: coat.nose, roughness: 0.35 });
-    const whiskerMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 });
+    }));
+    const pawMat = cachedMat(`cat_paw|${coat.paw}`, () => new THREE.MeshStandardMaterial({ color: coat.paw, roughness: 0.8 }));
+    const innerEarMat = cachedMat('cat_inner_ear', () => new THREE.MeshStandardMaterial({ color: 0xe6a1a8, roughness: 0.7 }));
+    const noseMat = cachedMat(`cat_nose|${coat.nose}`, () => new THREE.MeshStandardMaterial({ color: coat.nose, roughness: 0.35 }));
+    const whiskerMat = cachedMat('cat_whisker', () => new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 }));
 
     // Corpo felino più snello e sinuoso
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.165, 0.4, 6, 14), bodyMat);
+    const torso = new THREE.Mesh(cachedGeo('cat_torso', () => new THREE.CapsuleGeometry(0.165, 0.4, 4, 12)), bodyMat);
     torso.rotation.x = Math.PI / 2;
     torso.scale.set(0.92, 1.0, 1.0);
     torso.position.set(0, 0.01, -0.02);
+    torso.castShadow = true; torso.receiveShadow = true;
     this.bodyPivot.add(torso);
 
-    const rump = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), bodyMat);
+    const rump = new THREE.Mesh(cachedGeo('cat_rump', () => new THREE.SphereGeometry(0.165, 12, 10)), bodyMat);
     rump.scale.set(0.95, 1.02, 1.1);
     rump.position.set(0, 0.02, -0.2);
+    rump.castShadow = true;
     this.bodyPivot.add(rump);
 
     // Collo snello + collarino sottile con campanellino
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.125, 0.17, 12), bodyMat);
+    const neck = new THREE.Mesh(cachedGeo('cat_neck', () => new THREE.CylinderGeometry(0.095, 0.125, 0.17, 10)), bodyMat);
     neck.position.set(0, 0.1, 0.25);
     neck.rotation.x = 0.32;
     this.bodyPivot.add(neck);
 
     if (rng() < 0.55) {
-      const collarMat = new THREE.MeshStandardMaterial({ color: pick(rng, [0xc93848, 0x3b78b8, 0x9c4cb8]), roughness: 0.45 });
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.018, 8, 16), collarMat);
+      const collarCol = pick(rng, [0xc93848, 0x3b78b8, 0x9c4cb8]);
+      const collarMat = cachedMat(`cat_collar|${collarCol}`, () => new THREE.MeshStandardMaterial({ color: collarCol, roughness: 0.45 }));
+      const collar = new THREE.Mesh(cachedGeo('cat_collar_geo', () => new THREE.TorusGeometry(0.115, 0.018, 6, 14)), collarMat);
       collar.position.set(0, 0.095, 0.255);
       collar.rotation.x = Math.PI / 2 + 0.32;
       this.bodyPivot.add(collar);
 
       const bell = new THREE.Mesh(
-        new THREE.SphereGeometry(0.024, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf0c954, roughness: 0.2, metalness: 0.9 })
+        cachedGeo('cat_bell_geo', () => new THREE.SphereGeometry(0.024, 6, 6)),
+        cachedMat('cat_bell_mat', () => new THREE.MeshStandardMaterial({ color: 0xf0c954, roughness: 0.2, metalness: 0.9 }))
       );
       bell.position.set(0, 0.025, 0.36);
       this.bodyPivot.add(bell);
@@ -405,9 +426,10 @@ export class Animal {
     this.headPivot.position.set(0, this.baseHeadY, 0.32);
     this.bodyPivot.add(this.headPivot);
 
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.175, 16, 14), bodyMat);
+    const skull = new THREE.Mesh(cachedGeo('cat_skull', () => new THREE.SphereGeometry(0.175, 14, 12)), bodyMat);
     skull.scale.set(1.04, 0.92, 0.98);
     skull.position.set(0, 0.04, 0.02);
+    skull.castShadow = true;
     this.headPivot.add(skull);
 
     // Guance / musetto soffice
@@ -513,34 +535,43 @@ export class Animal {
     irisColor: number,
     lidMat: THREE.Material
   ) {
-    const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf7f8fa, roughness: 0.2 });
-    const irisMat = new THREE.MeshStandardMaterial({ color: irisColor, roughness: 0.2 });
-    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.12 });
-    const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const scleraMat = cachedMat('an_sclera', () => new THREE.MeshStandardMaterial({ color: 0xf7f8fa, roughness: 0.2 }));
+    const irisMat = cachedMat(`an_iris|${irisColor}`, () => new THREE.MeshStandardMaterial({ color: irisColor, roughness: 0.2 }));
+    const pupilMat = cachedMat('an_pupil', () => new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.12 }));
+    let glintMat = animalMatCache.get('__glint_basic') as unknown as THREE.MeshBasicMaterial | undefined;
+    if (!glintMat) {
+      glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      animalMatCache.set('__glint_basic', glintMat as unknown as THREE.MeshStandardMaterial);
+    }
+    const scleraGeo = cachedGeo(`an_ew|${radius}`, () => new THREE.SphereGeometry(radius, 8, 6));
+    const irisGeo = cachedGeo(`an_iris|${radius}`, () => new THREE.SphereGeometry(radius * 0.72, 8, 6));
+    const pupilGeo = cachedGeo(`an_pup|${radius}`, () => new THREE.SphereGeometry(radius * 0.42, 6, 6));
+    const glintGeo = cachedGeo(`an_gl|${radius}`, () => new THREE.SphereGeometry(radius * 0.18, 6, 6));
+    const lidGeo = cachedGeo(`an_lid|${radius}`, () => new RoundedBoxGeometry(radius * 2.3, radius * 2.0, radius * 0.8, 1, 0.008));
 
     for (const side of [-1, 1]) {
       const ex = side * offsetX;
 
-      const sclera = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), scleraMat);
+      const sclera = new THREE.Mesh(scleraGeo, scleraMat);
       sclera.scale.set(1.08, 0.96, 0.55);
       sclera.position.set(ex, y, z);
       parent.add(sclera);
 
-      const iris = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.72, 10, 8), irisMat);
+      const iris = new THREE.Mesh(irisGeo, irisMat);
       iris.scale.set(1, 1, 0.45);
       iris.position.set(ex, y, z + radius * 0.42);
       parent.add(iris);
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.42, 8, 8), pupilMat);
+      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
       pupil.scale.set(this.species === 'cat' ? 0.55 : 1, 1.05, 0.4);
       pupil.position.set(ex, y, z + radius * 0.56);
       parent.add(pupil);
 
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.18, 6, 6), glintMat);
+      const glint = new THREE.Mesh(glintGeo, glintMat);
       glint.position.set(ex + radius * 0.24, y + radius * 0.24, z + radius * 0.64);
       parent.add(glint);
 
-      const lid = new THREE.Mesh(new RoundedBoxGeometry(radius * 2.3, radius * 2.0, radius * 0.8, 1, 0.008), lidMat);
+      const lid = new THREE.Mesh(lidGeo, lidMat);
       lid.position.set(ex, y + radius * 0.52, z + radius * 0.42);
       lid.scale.y = 0.12;
       parent.add(lid);
@@ -554,7 +585,27 @@ export class Animal {
     this.target = { x: this.homeX + Math.cos(ang) * d, z: this.homeZ + Math.sin(ang) * d };
   }
 
-  update(dt: number, playerX: number, playerZ: number) {
+  startle(awayX: number, awayZ: number) {
+    this.state = 'flee';
+    this.restTimer = 0;
+    const len = Math.hypot(awayX, awayZ) || 1;
+    const nx = awayX / len, nz = awayZ / len;
+    this.target = {
+      x: clamp(this.x + nx * 7, this.homeX - this.radius - 1.5, this.homeX + this.radius + 1.5),
+      z: clamp(this.z + nz * 7, this.homeZ - this.radius - 1.5, this.homeZ + this.radius + 1.5),
+    };
+    this.heading = Math.atan2(nx, nz);
+  }
+
+  setPos(x: number, z: number, groundY = this.baseGroundY) {
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = groundY;
+    this.group.position.set(this.x, this.baseGroundY, this.z);
+  }
+
+  update(dt: number, playerX: number, playerZ: number, groundY = this.baseGroundY, animate = true) {
+    this.baseGroundY = groundY;
     this.time += dt;
     this.checkTimer -= dt;
     const dx = playerX - this.x, dz = playerZ - this.z;
@@ -604,7 +655,12 @@ export class Animal {
     if (bz !== this.z) this.z = bz;
 
     // ---- PROCEDURAL QUADRUPED ANIMATION ----
-    this.updateAnimation(dt, speed);
+    if (animate) {
+      this.updateAnimation(dt, speed);
+    } else {
+      this.group.position.set(this.x, this.baseGroundY, this.z);
+      this.group.rotation.y = this.heading;
+    }
   }
 
   private updateAnimation(dt: number, speed: number) {
@@ -632,9 +688,10 @@ export class Animal {
     });
 
     // 2. Corpo: rimbalzo/beccheggio nella corsa, respiro e abbassamento nel sonno
-    const breathe = Math.sin(this.time * (isSleep ? 1.8 : 2.6)) * 0.012;
+    const rawBreathe = Math.sin(this.time * (isSleep ? 1.8 : 2.6)) * 0.012;
+    const breathe = isSleep ? Math.max(-0.004, rawBreathe) : rawBreathe;
     const bounce = moving ? Math.abs(Math.sin(this.gaitPhase)) * (isFlee ? 0.075 : 0.032) : 0;
-    const sleepDrop = this.species === 'dog' ? 0.24 : 0.17;
+    const sleepDrop = this.species === 'dog' ? 0.165 : 0.125;
     const targetY = lerp(this.baseBodyY + bounce, this.baseBodyY - sleepDrop, this.sleepBlend) + breathe;
     this.bodyPivot.position.y = lerp(this.bodyPivot.position.y, targetY, animK);
 
@@ -648,12 +705,12 @@ export class Animal {
 
     // 3. Testa: guarda leggermente intorno, si abbassa e si appoggia di lato nel sonno
     const lookY = isSleep ? 0.38 : Math.sin(this.time * 0.9) * (moving ? 0.08 : 0.22);
-    const lookX = isSleep ? 0.32 : (isFlee ? -0.14 : Math.sin(this.time * 1.3) * 0.05);
+    const lookX = isSleep ? 0.14 : (isFlee ? -0.14 : Math.sin(this.time * 1.3) * 0.05);
     this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, lookY, damp(6, dt));
     this.headPivot.rotation.x = lerp(this.headPivot.rotation.x, lookX, damp(6, dt));
     this.headPivot.position.y = lerp(
       this.headPivot.position.y,
-      lerp(this.baseHeadY, this.baseHeadY - 0.08, this.sleepBlend),
+      lerp(this.baseHeadY, this.baseHeadY - 0.05, this.sleepBlend),
       animK
     );
 
@@ -708,9 +765,12 @@ export class Animal {
     }
 
     // 8. Trasformazione radice
-    this.group.position.set(this.x, 0, this.z);
+    this.group.position.set(this.x, this.baseGroundY, this.z);
     this.group.rotation.y = this.heading;
   }
 
-  get pos3() { return new THREE.Vector3(this.x, 0, this.z); }
+  get pos3() {
+    this._pos3.set(this.x, this.baseGroundY, this.z);
+    return this._pos3;
+  }
 }

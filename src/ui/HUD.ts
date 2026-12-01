@@ -1,7 +1,62 @@
+import { CATANIA_Z } from '../world/duomoEtneaLayout';
+import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
+import { CORSO_ANGLE_RAD, CORSO_METRICS, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
+import type { GraphicsQualityPreset, TimeOfDayPreset } from '../game/Settings';
+
+export interface MinimapStreetNS {
+  x: number;
+  w: number;
+  name: string;
+  spans?: [number, number][];
+}
+
+export interface MinimapStreetEW {
+  z: number;
+  w: number;
+  name: string;
+  xs?: [number, number][];
+}
+
+export interface MinimapStreetPolyline {
+  name: string;
+  width: number;
+  points: [number, number][];
+  major?: boolean;
+}
+
+export interface MinimapBlock {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  type: string;
+  name: string;
+}
+
+export interface MinimapCityData {
+  bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
+  blocks: MinimapBlock[];
+  streetsNS: MinimapStreetNS[];
+  streetsEW: MinimapStreetEW[];
+  streetPolylines?: MinimapStreetPolyline[];
+  landmarks: { name: string; x: number; z: number }[];
+}
+
+export interface MinimapState {
+  x: number;
+  z: number;
+  heading: number;
+  camYaw: number;
+  streetName: string;
+  wantedLevel: number;
+  police: { x: number; z: number }[];
+  objective: { x: number; z: number } | null;
+}
+
 /** Flat / vector HUD (GTA2-inspired, modernized) */
 export class HUD {
   private root: HTMLDivElement;
-  private gangBars: { fill: HTMLDivElement }[] = [];
+  private wantedPanelEl: HTMLDivElement;
   private wantedIcons: HTMLDivElement[] = [];
   private cashEl: HTMLDivElement;
   private cashMultEl: HTMLDivElement;
@@ -14,6 +69,14 @@ export class HUD {
   private crosshairEl: HTMLDivElement;
   private carHealthEl: HTMLDivElement;
   private carHealthFill: HTMLDivElement;
+  private minimapCanvas: HTMLCanvasElement;
+  private minimapCtx: CanvasRenderingContext2D;
+  private minimapNorthEl: HTMLDivElement;
+  private minimapStreetEl: HTMLDivElement;
+  private minimapRingEl: HTMLDivElement;
+  private minimapData: MinimapCityData | null = null;
+  private lastMinimapStreet = '';
+  private minimapFrame = 0;
   private ammoReserveEl: HTMLSpanElement | null = null;
   private reloadPill: HTMLDivElement;
   private reloadFill: HTMLDivElement;
@@ -22,38 +85,89 @@ export class HUD {
   private gameOverEl: HTMLDivElement;
   private gameOverCashEl: HTMLSpanElement;
   private lockHintEl: HTMLDivElement;
+  private speedEl: HTMLSpanElement;
+  private armorPctEl: HTMLSpanElement;
+  private vignetteEl: HTMLDivElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private cashPopTimer: ReturnType<typeof setTimeout> | null = null;
+  private multPopTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastHp = -1;
+  private lastCash: number | null = null;
+  private lastCashMult: number | null = null;
+  private lastWantedLevel = -1;
+  private lastSpeedVignette = -1;
+  private lastWantedGlow = -1;
+  private lastAmmo = -1;
+  private lastReserve: number | undefined = -999;
+  private lastReloadPct: number | null = -1;
+  private lastLockHint: boolean | null = null;
+  private lastRecoil = -1;
+  private lastArmor = -1;
+  private lastPrompt: string | null | undefined = undefined;
+  private lastHint: string | null = null;
+  private lastSpeed = -1;
+  private lastSpeedShow: boolean | null = null;
+  private lastCarHealth = -1;
+  private lastCarHealthVis: boolean | null = null;
+  private lastCrossX = -1;
+  private lastCrossY = -1;
+  private lastCrossVis: boolean | null = null;
+  private lastCrossAim: boolean | null = null;
+  private lastCrossTarget: boolean | null = null;
+  private restartHandler: (() => void) | null = null;
+  private envBarEl: HTMLDivElement;
+  private timeBtns: HTMLButtonElement[] = [];
+  private qualityBtns: HTMLButtonElement[] = [];
+  private currentTimeOfDay: TimeOfDayPreset = 'mattina';
+  private currentQuality: GraphicsQualityPreset = 'alto';
+  private graphicsControlsHandlers: {
+    onTimeOfDay: (p: TimeOfDayPreset) => void;
+    onQuality: (q: GraphicsQualityPreset) => void;
+  } | null = null;
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
     this.root.id = 'hud';
 
     this.root.innerHTML = `
-      <div class="hud-top">
-        <div class="gang-panel" id="gangPanel">
-          <div class="gang-row"><span class="gang-dot" style="background:#f0564a"></span><div class="gang-bar"><div class="gang-fill" id="gang0" style="background:linear-gradient(90deg,#ff7a5c,#f0564a)"></div></div><span class="gang-name">Crimson</span></div>
-          <div class="gang-row"><span class="gang-dot" style="background:#52c48c"></span><div class="gang-bar"><div class="gang-fill" id="gang1" style="background:linear-gradient(90deg,#6fe0a8,#2ea86c)"></div></div><span class="gang-name">Jade</span></div>
-          <div class="gang-row"><span class="gang-dot" style="background:#4aa8ff"></span><div class="gang-bar"><div class="gang-fill" id="gang2" style="background:linear-gradient(90deg,#6fc2ff,#2f86e0)"></div></div><span class="gang-name">Azure</span></div>
+      <div class="hud-env-bar" id="hudEnvBar" role="region" aria-label="Controlli rapidi orario e qualità">
+        <div class="hud-env-group" role="group" aria-label="Orario">
+          <span class="hud-env-label">Orario</span>
+          <button type="button" class="hud-env-btn active" data-time="mattina" aria-pressed="true">Mattina</button>
+          <button type="button" class="hud-env-btn" data-time="pomeriggio" aria-pressed="false">Pomeriggio</button>
+          <button type="button" class="hud-env-btn" data-time="tramonto" aria-pressed="false">Tramonto</button>
+          <button type="button" class="hud-env-btn" data-time="notte" aria-pressed="false">Notte</button>
         </div>
+        <span class="hud-env-sep" aria-hidden="true"></span>
+        <div class="hud-env-group" role="group" aria-label="Qualità">
+          <span class="hud-env-label">Qualità</span>
+          <button type="button" class="hud-env-btn" data-quality="performance" title="Performance" aria-label="Performance" aria-pressed="false">Perf</button>
+          <button type="button" class="hud-env-btn active" data-quality="alto" aria-pressed="true">Alto</button>
+          <button type="button" class="hud-env-btn" data-quality="ultra" aria-pressed="false">Ultra</button>
+        </div>
+      </div>
+      <div class="hud-top">
         <div class="wanted-panel" id="wantedPanel">
           <div class="wanted-stars" id="wantedStars"></div>
         </div>
-        <div class="stats-panel">
-          <div class="stat-cash">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 17l-2 4M10 7l4-4 2 4M12 20A7 7 0 1 1 12 6a7 7 0 0 1 0 14z"/></svg>
-            <span id="cash">$0</span>
-            <span class="cash-mult" id="cashMult">x1</span>
-          </div>
-          <div class="stat-line">
-            <span class="hearts" id="hearts"></span>
-            <span class="weapon">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20.7 3.1a2 2 0 0 0-2.5 0L11 8.9l-2.6-.5a1 1 0 0 0-.9.4l-2.6 5.5 2 .02c.5 0 .9-.2 1.1-.64l1.6-4h6.4l3.4-2.4a2 2 0 0 0 0-.8zm-9.9 9.6c-.3.9-.4 1.7-.3 2.5a3 3 0 0 0 5.8-1c-.05-.7-.1-1.4-.2-2.1h-5.3z"/></svg>
-              <span id="ammo">12</span><span class="ammo-reserve" id="ammoReserve">/ 36</span>
-            </span>
-            <span class="armor" id="armor">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg>
-              <span id="armorPct">0%</span>
-            </span>
+        <div class="hud-top-right">
+          <div class="stats-panel">
+            <div class="stat-cash">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 17l-2 4M10 7l4-4 2 4M12 20A7 7 0 1 1 12 6a7 7 0 0 1 0 14z"/></svg>
+              <span id="cash">€0</span>
+              <span class="cash-mult" id="cashMult">x1</span>
+            </div>
+            <div class="stat-line">
+              <span class="hearts" id="hearts"></span>
+              <span class="weapon">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20.7 3.1a2 2 0 0 0-2.5 0L11 8.9l-2.6-.5a1 1 0 0 0-.9.4l-2.6 5.5 2 .02c.5 0 .9-.2 1.1-.64l1.6-4h6.4l3.4-2.4a2 2 0 0 0 0-.8zm-9.9 9.6c-.3.9-.4 1.7-.3 2.5a3 3 0 0 0 5.8-1c-.05-.7-.1-1.4-.2-2.1h-5.3z"/></svg>
+                <span id="ammo">12</span><span class="ammo-reserve" id="ammoReserve">/ 36</span>
+              </span>
+              <span class="armor" id="armor">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg>
+                <span id="armorPct">0%</span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -62,29 +176,37 @@ export class HUD {
       <div id="hint" class="hint"></div>
       <div id="speedo" class="speedo"><span id="speed">0</span><span class="speedo-unit">km/h</span></div>
       <div id="carHealth" class="car-health"><div class="car-health-track"><div id="carHealthFill" class="car-health-fill"></div></div></div>
+      <div id="minimapWrap" class="minimap-wrap">
+        <div class="minimap-legend">
+          <div id="minimapStreet" class="minimap-street">Piazza del Duomo</div>
+          <div class="minimap-keys">
+            <span class="minimap-key"><i class="minimap-swatch main"></i>Corso</span>
+            <span class="minimap-key"><i class="minimap-swatch road"></i>Via</span>
+            <span class="minimap-key"><i class="minimap-swatch park"></i>Parco</span>
+          </div>
+        </div>
+        <div id="minimapRing" class="minimap-ring">
+          <canvas id="minimapCanvas" width="352" height="352"></canvas>
+          <div id="minimapNorth" class="minimap-north">N</div>
+        </div>
+      </div>
       <div id="crosshair" class="crosshair"></div>
-      <div id="reload" class="reload-pill"><span class="reload-dot"></span><span>RELOADING</span><div class="reload-bar"><div id="reloadFill"></div></div></div>
+      <div id="reload" class="reload-pill"><span>RICARICA</span><div class="reload-bar"><div id="reloadFill"></div></div></div>
       <div id="toast" class="toast"></div>
       <div id="damageFlash" class="damage-flash"></div>
-      <div id="lockHint" class="lock-hint">CLICK — CAPTURE THE MOUSE · ESC — PAUSE</div>
+      <div id="lockHint" class="lock-hint">CLICCA PER AGGANCIARE IL MOUSE · ESC — PAUSA</div>
       <div id="gameOver" class="game-over">
         <div class="game-over-card">
-          <div class="game-over-title">FLAT LINED</div>
-          <div class="game-over-sub">The police got you.</div>
-          <div class="game-over-cash">FINAL CASH&nbsp;&nbsp;<span id="gameOverCash">$0</span></div>
-          <div class="game-over-hint"><span class="key">R</span>&nbsp;&nbsp;RESTART</div>
+          <div class="game-over-title">SEI STATO ELIMINATO</div>
+          <div class="game-over-sub">La polizia ti ha fermato.</div>
+          <div class="game-over-cash">DENARO FINALE&nbsp;&nbsp;<span id="gameOverCash">€0</span></div>
+          <div class="game-over-hint"><span class="key">R</span> / <span class="key">A</span>&nbsp;&nbsp;RICOMINCIA</div>
+          <button type="button" id="gameOverRestartBtn" class="game-over-btn">Ricomincia partita</button>
         </div>
       </div>
     `;
 
     container.appendChild(this.root);
-
-    // gang fills (static levels)
-    for (let i = 0; i < 3; i++) {
-      const el = this.root.querySelector<HTMLDivElement>(`#gang${i}`)!;
-      this.gangBars.push({ fill: el });
-      el.style.width = `${[58, 72, 46][i]}%`;
-    }
 
     // wanted stars
     const starsWrap = this.root.querySelector<HTMLDivElement>('#wantedStars')!;
@@ -96,6 +218,7 @@ export class HUD {
       this.wantedIcons.push(s);
     }
 
+    this.wantedPanelEl = this.root.querySelector('#wantedPanel')!;
     this.cashEl = this.root.querySelector('#cash')!;
     this.cashMultEl = this.root.querySelector('#cashMult')!;
     this.heartsEl = this.root.querySelector('#hearts')!;
@@ -106,6 +229,11 @@ export class HUD {
     this.speedoEl = this.root.querySelector('#speedo')!;
     this.carHealthEl = this.root.querySelector('#carHealth')!;
     this.carHealthFill = this.root.querySelector('#carHealthFill')!;
+    this.minimapCanvas = this.root.querySelector('#minimapCanvas')!;
+    this.minimapCtx = this.minimapCanvas.getContext('2d')!;
+    this.minimapNorthEl = this.root.querySelector('#minimapNorth')!;
+    this.minimapStreetEl = this.root.querySelector('#minimapStreet')!;
+    this.minimapRingEl = this.root.querySelector('#minimapRing')!;
     this.crosshairEl = this.root.querySelector('#crosshair')!;
     this.ammoReserveEl = this.root.querySelector('#ammoReserve');
     this.reloadPill = this.root.querySelector('#reload')!;
@@ -115,11 +243,96 @@ export class HUD {
     this.gameOverEl = this.root.querySelector('#gameOver')!;
     this.gameOverCashEl = this.root.querySelector('#gameOverCash')!;
     this.lockHintEl = this.root.querySelector('#lockHint')!;
+    this.speedEl = this.speedoEl.querySelector('#speed')!;
+    this.armorPctEl = this.armorEl.querySelector('#armorPct')!;
+    this.vignetteEl =
+      container.querySelector<HTMLDivElement>('.hud-vignette') ??
+      document.querySelector<HTMLDivElement>('.hud-vignette');
+    if (this.vignetteEl) {
+      this.vignetteEl.style.setProperty('--speed-vignette', '0');
+      this.vignetteEl.style.setProperty('--wanted-glow', '0');
+      this.lastSpeedVignette = 0;
+      this.lastWantedGlow = 0;
+    }
+    const restartBtn = this.root.querySelector<HTMLButtonElement>('#gameOverRestartBtn');
+    restartBtn?.addEventListener('click', () => this.restartHandler?.());
+
+    this.envBarEl = this.root.querySelector<HTMLDivElement>('#hudEnvBar')!;
+    this.timeBtns = Array.from(this.envBarEl.querySelectorAll<HTMLButtonElement>('button[data-time]'));
+    this.qualityBtns = Array.from(this.envBarEl.querySelectorAll<HTMLButtonElement>('button[data-quality]'));
+    this.wireEnvBar();
 
     this.updateHearts(3);
   }
 
+  private wireEnvBar() {
+    const stopOnly = (e: Event) => {
+      e.stopPropagation();
+    };
+    this.envBarEl.addEventListener('pointerdown', stopOnly);
+    this.envBarEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      // Keep canvas/keyboard focus on gameplay so Spacebar never re-triggers a clicked HUD pill
+      e.preventDefault();
+    });
+    this.envBarEl.addEventListener('touchstart', stopOnly, { passive: true });
+    this.envBarEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = (e.target as HTMLElement | null)?.closest('button') as HTMLButtonElement | null;
+      if (!target) return;
+      const timeVal = target.dataset.time as TimeOfDayPreset | undefined;
+      if (timeVal) {
+        this.setGraphicsControlsState(timeVal, this.currentQuality);
+        this.graphicsControlsHandlers?.onTimeOfDay(timeVal);
+        return;
+      }
+      const qualVal = target.dataset.quality as GraphicsQualityPreset | undefined;
+      if (qualVal) {
+        this.setGraphicsControlsState(this.currentTimeOfDay, qualVal);
+        this.graphicsControlsHandlers?.onQuality(qualVal);
+      }
+    });
+  }
+
+  setGraphicsControlsHandlers(handlers: {
+    onTimeOfDay: (p: TimeOfDayPreset) => void;
+    onQuality: (q: GraphicsQualityPreset) => void;
+  }): void {
+    this.graphicsControlsHandlers = handlers;
+  }
+
+  setGraphicsControlsState(timeOfDay: TimeOfDayPreset, quality: GraphicsQualityPreset): void {
+    this.currentTimeOfDay = timeOfDay;
+    this.currentQuality = quality;
+    for (const btn of this.timeBtns) {
+      const active = btn.dataset.time === timeOfDay;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of this.qualityBtns) {
+      const active = btn.dataset.quality === quality;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  private triggerPop(el: HTMLElement, timerKey: 'cashPopTimer' | 'multPopTimer') {
+    const prevTimer = this[timerKey];
+    if (prevTimer) clearTimeout(prevTimer);
+    el.classList.add('pop');
+    this[timerKey] = setTimeout(() => {
+      el.classList.remove('pop');
+      this[timerKey] = null;
+    }, 180);
+  }
+
+  setGameOverRestartHandler(fn: () => void) {
+    this.restartHandler = fn;
+  }
+
   updateHearts(hp: number) {
+    if (hp === this.lastHp) return;
+    this.lastHp = hp;
     this.heartsEl.innerHTML = '';
     for (let i = 0; i < 3; i++) {
       const full = i < hp;
@@ -131,19 +344,54 @@ export class HUD {
   }
 
   setCash(n: number, mult = 1) {
-    this.cashEl.textContent = '$' + (n ?? 0).toLocaleString('en-US');
-    this.cashMultEl.textContent = 'x' + mult;
+    const safeCash = n ?? 0;
+    const cashChanged = safeCash !== this.lastCash;
+    const multChanged = mult !== this.lastCashMult;
+    if (!cashChanged && !multChanged) return;
+
+    if (cashChanged) {
+      const prevCash = this.lastCash;
+      this.lastCash = safeCash;
+      this.cashEl.textContent = '€' + safeCash.toLocaleString('it-IT');
+      if (prevCash !== null) {
+        this.triggerPop(this.cashEl, 'cashPopTimer');
+      }
+    }
+
+    if (multChanged) {
+      const prevMult = this.lastCashMult;
+      this.lastCashMult = mult;
+      this.cashMultEl.textContent = 'x' + mult;
+      this.cashMultEl.classList.toggle('boosted', mult > 1);
+      if (prevMult !== null && mult > prevMult) {
+        this.triggerPop(this.cashMultEl, 'multPopTimer');
+      }
+    }
   }
 
   setWanted(level: number) {
+    const clamped = Math.max(0, Math.min(this.wantedIcons.length, Math.round(level)));
+    if (clamped === this.lastWantedLevel) return;
+    this.lastWantedLevel = clamped;
+    this.wantedPanelEl.classList.toggle('active', clamped > 0);
     this.wantedIcons.forEach((s, i) => {
-      const on = i < level;
+      const on = i < clamped;
       s.classList.toggle('on', on);
-      s.style.animationDelay = on ? `${i * 0.12}s` : '0s';
+      s.style.animationDelay = on ? `${i * 0.14}s` : '0s';
     });
+    if (this.vignetteEl) {
+      const glow = clamped === 0 ? 0 : Math.min(1, Math.round((0.25 + (clamped - 1) * 0.15) * 100) / 100);
+      if (glow !== this.lastWantedGlow) {
+        this.lastWantedGlow = glow;
+        this.vignetteEl.style.setProperty('--wanted-glow', String(glow));
+      }
+    }
   }
 
   setAmmo(n: number, reserve?: number) {
+    if (n === this.lastAmmo && reserve === this.lastReserve) return;
+    this.lastAmmo = n;
+    this.lastReserve = reserve;
     this.weaponAmmoEl.textContent = String(n);
     if (this.ammoReserveEl) {
       this.ammoReserveEl.textContent = reserve === undefined ? '' : '/ ' + reserve;
@@ -151,9 +399,12 @@ export class HUD {
   }
 
   setReload(pct: number | null) {
-    if (pct === null) { this.reloadPill.classList.remove('show'); return; }
+    const rounded = pct === null ? null : Math.round(pct * 100);
+    if (rounded === this.lastReloadPct) return;
+    this.lastReloadPct = rounded;
+    if (rounded === null) { this.reloadPill.classList.remove('show'); return; }
     this.reloadPill.classList.add('show');
-    this.reloadFill.style.width = Math.round(pct * 100) + '%';
+    this.reloadFill.style.width = rounded + '%';
   }
 
   showToast(text: string) {
@@ -183,26 +434,49 @@ export class HUD {
 
   /** "click to capture the mouse" hint — shown in shooter modes when the capture is down */
   setLockHint(v: boolean) {
-    this.lockHintEl.classList.toggle('show', !!v);
+    const b = !!v;
+    if (b === this.lastLockHint) return;
+    this.lastLockHint = b;
+    this.lockHintEl.classList.toggle('show', b);
   }
 
   setCrosshairRecoil(pct: number) {
-    // 0..1 recoil — the crosshair expands after firing
-    this.crosshairEl.style.setProperty('--recoil', String(Math.max(0, Math.min(1, pct))));
+    const clamped = Math.round(Math.max(0, Math.min(1, pct)) * 100) / 100;
+    if (clamped === this.lastRecoil) return;
+    this.lastRecoil = clamped;
+    this.crosshairEl.style.setProperty('--recoil', String(clamped));
+  }
+
+  setCrosshairState(aiming: boolean, onTarget: boolean) {
+    if (aiming !== this.lastCrossAim) {
+      this.lastCrossAim = aiming;
+      this.crosshairEl.classList.toggle('aim', aiming);
+    }
+    if (onTarget !== this.lastCrossTarget) {
+      this.lastCrossTarget = onTarget;
+      this.crosshairEl.classList.toggle('target', onTarget);
+    }
   }
 
   setArmor(pct: number) {
-    const el = this.armorEl.querySelector('#armorPct');
-    if (el) el.textContent = pct + '%';
-    this.armorEl.style.opacity = pct > 0 ? '1' : '0.55';
+    if (pct === this.lastArmor) return;
+    this.lastArmor = pct;
+    this.armorPctEl.textContent = pct + '%';
+    this.armorEl.style.opacity = pct > 0 ? '1' : '0.72';
   }
 
   setPrompt(html: string | null) {
+    if (html === this.lastPrompt) return;
+    this.lastPrompt = html;
     if (html) { this.promptEl.innerHTML = html; this.promptEl.classList.add('show'); }
     else this.promptEl.classList.remove('show');
   }
 
-  setHint(text: string) { this.hintEl.textContent = text; }
+  setHint(text: string) {
+    if (text === this.lastHint) return;
+    this.lastHint = text;
+    this.hintEl.textContent = text;
+  }
 
   /** master switch for the bottom-left hint bar (settings) */
   setHintsVisible(v: boolean) {
@@ -210,24 +484,326 @@ export class HUD {
   }
 
   setSpeed(kmh: number, show: boolean) {
-    this.speedoEl.style.opacity = show ? '1' : '0';
-    this.speedoEl.querySelector('#speed')!.textContent = String(Math.round(kmh));
+    const rounded = Math.round(kmh);
+    if (show !== this.lastSpeedShow) {
+      this.lastSpeedShow = show;
+      this.speedoEl.classList.toggle('show', show);
+    }
+    if (rounded !== this.lastSpeed) {
+      this.lastSpeed = rounded;
+      this.speedEl.textContent = String(rounded);
+    }
+    if (this.vignetteEl) {
+      const vig = show ? Math.round(Math.max(0, Math.min(1, (kmh - 25) / 95)) * 50) / 50 : 0;
+      if (vig !== this.lastSpeedVignette) {
+        this.lastSpeedVignette = vig;
+        this.vignetteEl.style.setProperty('--speed-vignette', String(vig));
+      }
+    }
   }
 
   setCarHealth(ratio: number, visible: boolean) {
-    this.carHealthEl.style.opacity = visible ? '1' : '0';
-    this.carHealthEl.style.transform = visible ? 'none' : 'translateY(8px)';
-    const pct = Math.max(0, Math.min(1, ratio));
-    this.carHealthFill.style.width = `${pct * 100}%`;
-    this.carHealthFill.classList.toggle('critical', pct <= 0.33);
+    const pct = Math.round(Math.max(0, Math.min(1, ratio)) * 1000);
+    if (visible !== this.lastCarHealthVis) {
+      this.lastCarHealthVis = visible;
+      this.carHealthEl.style.opacity = visible ? '1' : '0';
+      this.carHealthEl.style.transform = visible ? 'none' : 'translateY(8px)';
+    }
+    if (pct !== this.lastCarHealth) {
+      this.lastCarHealth = pct;
+      this.carHealthFill.style.width = `${pct * 0.1}%`;
+      this.carHealthFill.classList.toggle('critical', pct <= 330);
+    }
   }
 
   setCrosshair(x: number, y: number, visible: boolean) {
-    this.crosshairEl.style.opacity = visible ? '1' : '0';
-    this.crosshairEl.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    const rx = Math.round(x * 2) * 0.5;
+    const ry = Math.round(y * 2) * 0.5;
+    if (visible !== this.lastCrossVis) {
+      this.lastCrossVis = visible;
+      this.crosshairEl.style.opacity = visible ? '1' : '0';
+    }
+    if (visible && (rx !== this.lastCrossX || ry !== this.lastCrossY)) {
+      this.lastCrossX = rx;
+      this.lastCrossY = ry;
+      this.crosshairEl.style.transform = `translate(${rx}px, ${ry}px) translate(-50%, -50%)`;
+    }
   }
 
-  setGang(i: number, pct: number) {
-    this.gangBars[i].fill.style.width = `${pct}%`;
+  initMinimap(data: MinimapCityData) {
+    this.minimapData = data;
+  }
+
+  updateMinimap(state: MinimapState) {
+    if (!this.minimapData) return;
+
+    if (state.streetName !== this.lastMinimapStreet) {
+      this.lastMinimapStreet = state.streetName;
+      this.minimapStreetEl.textContent = state.streetName;
+    }
+
+    // Orbit North 'N' badge smoothly around the circular radar border
+    const ringRadius = (this.minimapRingEl.clientWidth || 176) * 0.5;
+    const nx = Math.sin(state.camYaw) * ringRadius;
+    const ny = ringRadius - Math.cos(state.camYaw) * ringRadius;
+    this.minimapNorthEl.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+
+    // Render radar at ~30Hz on 60fps screens while keeping zero lag
+    this.minimapFrame++;
+    if (this.minimapFrame % 2 === 1 && this.minimapFrame > 2) return;
+
+    const ctx = this.minimapCtx;
+    const W = this.minimapCanvas.width;
+    const H = this.minimapCanvas.height;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const pxPerMeter = 1.85; // ~190m diameter across the circular radar
+    const visRadiusM = (cx / pxPerMeter) + 75;
+    const data = this.minimapData;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#151a22';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.translate(cx, cy);
+    ctx.rotate(state.camYaw);
+    ctx.scale(pxPerMeter, pxPerMeter);
+    ctx.translate(-state.x, -state.z);
+
+    // Ionian Sea & Porto di Catania water surfaces (east of relocated Lungomare coastline)
+    ctx.fillStyle = '#1b3e57';
+    ctx.fillRect(CORSO_METRICS.coastlineX, data.bounds.zMin - 200, 480, data.bounds.zMax - data.bounds.zMin + 420);
+    ctx.fillRect(-18, 48, CORSO_METRICS.coastlineX + 120, 260);
+
+    // Urban blocks, plazas & parks within radar cull radius
+    for (let i = 0; i < data.blocks.length; i++) {
+      const b = data.blocks[i];
+      if (Math.abs(b.x - state.x) > visRadiusM + b.w * 0.5 || Math.abs(b.z - state.z) > visRadiusM + b.d * 0.5) continue;
+      if (b.type === 'park') {
+        ctx.fillStyle = '#2b6140';
+      } else if (b.type === 'plaza' || b.type === 'docks') {
+        ctx.fillStyle = '#534f47';
+      } else {
+        ctx.fillStyle = '#282f3a';
+      }
+      ctx.fillRect(b.x - b.w * 0.5 + 0.6, b.z - b.d * 0.5 + 0.6, Math.max(1, b.w - 1.2), Math.max(1, b.d - 1.2));
+    }
+
+    const isMajorRoad = (name: string) =>
+      name.includes('Via Etnea') ||
+      name.includes("Sant'Euplio") ||
+      name.includes('Circonvallazione') ||
+      name.includes('Corso Sicilia') ||
+      name.includes('Corso Italia') ||
+      name.includes('Dusmet') ||
+      name.includes('Umberto') ||
+      name.includes('Regina Margherita') ||
+      name.includes('XX Settembre') ||
+      name.includes('Lungomare') ||
+      name.includes('Ruggero di Lauria') ||
+      name.includes('Vittorio Veneto') ||
+      name.includes('Caronda') ||
+      name.includes('Passo Gravina') ||
+      name.includes('Giuffrida') ||
+      name.includes('Vittorio Emanuele') ||
+      name.includes('Sangiuliano');
+
+    // East-West streets
+    for (let i = 0; i < data.streetsEW.length; i++) {
+      const s = data.streetsEW[i];
+      if (Math.abs(s.z - state.z) > visRadiusM + s.w) continue;
+      const major = isMajorRoad(s.name);
+      ctx.fillStyle = major ? '#bfa05a' : '#656e7d';
+      const spans = s.xs ?? [[data.bounds.xMin, data.bounds.xMax]];
+      for (let j = 0; j < spans.length; j++) {
+        const x0 = Math.max(data.bounds.xMin, spans[j][0]);
+        const x1 = Math.min(data.bounds.xMax, spans[j][1]);
+        if (x1 <= x0) continue;
+        ctx.fillRect(x0, s.z - s.w * 0.5, x1 - x0, s.w);
+      }
+    }
+
+    // North-South streets
+    for (let i = 0; i < data.streetsNS.length; i++) {
+      const s = data.streetsNS[i];
+      if (Math.abs(s.x - state.x) > visRadiusM + s.w) continue;
+      const major = isMajorRoad(s.name);
+      ctx.fillStyle = major ? '#c9a85c' : '#656e7d';
+      const spans = s.spans ?? [[data.bounds.zMin, data.bounds.zMax]];
+      for (let j = 0; j < spans.length; j++) {
+        const z0 = Math.max(data.bounds.zMin, spans[j][0]);
+        const z1 = Math.min(data.bounds.zMax, spans[j][1]);
+        if (z1 <= z0) continue;
+        ctx.fillRect(s.x - s.w * 0.5, z0, s.w, z1 - z0);
+      }
+    }
+
+    // Curved & oblique Catania street polylines (Via Caronda, Via Plebiscito, Via Passo Gravina, Via Giuffrida, Porto SS114)
+    if (data.streetPolylines && data.streetPolylines.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 0; i < data.streetPolylines.length; i++) {
+        const poly = data.streetPolylines[i];
+        const pts = poly.points;
+        if (pts.length < 2) continue;
+        ctx.strokeStyle = poly.major ? '#c9a85c' : '#656e7d';
+        ctx.lineWidth = poly.width;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let p = 1; p < pts.length; p++) {
+          ctx.lineTo(pts[p][0], pts[p][1]);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Oriented plaza footprints for Piazza Trento, Piazza Giovanni Verga & Piazza Europa on the minimap
+    for (const pz of [CORSO_PLAZAS.trento, CORSO_PLAZAS.verga, CORSO_PLAZAS.europa]) {
+      const center = corsoPoint(pz.sCenter, (pz.uMin + pz.uMax) * 0.5);
+      if (Math.hypot(center.x - state.x, center.z - state.z) > visRadiusM + 60) continue;
+      ctx.save();
+      ctx.translate(center.x, center.z);
+      ctx.rotate(CORSO_ANGLE_RAD);
+      ctx.fillStyle = '#5a564c';
+      ctx.fillRect(-pz.halfS, -(pz.uMax - pz.uMin) * 0.5, pz.halfS * 2, pz.uMax - pz.uMin);
+      ctx.restore();
+    }
+
+    // Villa Bellini Cavalcavia Monumentale passing OVER Via Sant'Euplio tunnel
+    const se = VILLA_BELLINI_LAYOUT.santEuplio;
+    const vbCz = VILLA_BELLINI_LAYOUT.cz;
+    if (Math.hypot(se.x - state.x, vbCz - state.z) < visRadiusM + 60) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(43, 97, 64, 0.72)';
+      ctx.fillRect(se.minX, se.tunnelMinZ, se.w, se.tunnelMaxZ - se.tunnelMinZ);
+      ctx.strokeStyle = 'rgba(225, 200, 128, 0.9)';
+      ctx.lineWidth = 0.85;
+      ctx.setLineDash([2.4, 2.0]);
+      ctx.beginPath();
+      ctx.moveTo(se.minX + 0.5, se.tunnelMinZ);
+      ctx.lineTo(se.minX + 0.5, se.tunnelMaxZ);
+      ctx.moveTo(se.maxX - 0.5, se.tunnelMinZ);
+      ctx.lineTo(se.maxX - 0.5, se.tunnelMaxZ);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Upright micro street/landmark labels inside radar (calibrated ~1:2 Catania coordinates)
+    const drawUprightLabel = (lx: number, lz: number, text: string, color = 'rgba(244,246,248,0.78)') => {
+      if (Math.hypot(lx - state.x, lz - state.z) > visRadiusM * 0.72) return;
+      ctx.save();
+      ctx.translate(lx, lz);
+      ctx.rotate(-state.camYaw);
+      ctx.scale(1 / pxPerMeter, 1 / pxPerMeter);
+      ctx.font = '700 17px "Avenir Next", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(12, 16, 22, 0.88)';
+      ctx.strokeText(text, 0, 0);
+      ctx.fillStyle = color;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+
+    drawUprightLabel(-7, CATANIA_Z.duomoCenter, 'P. Duomo');
+    drawUprightLabel(0, CATANIA_Z.piazzaUniversita, 'P. Università');
+    drawUprightLabel(0, CATANIA_Z.quattroCanti, 'Q. Canti');
+    drawUprightLabel(-54, CATANIA_Z.quattroCanti, 'Salita S. Giuliano');
+    drawUprightLabel(0, CATANIA_Z.piazzaStesicoro, 'P. Stesicoro');
+    drawUprightLabel(80, CATANIA_Z.piazzaStesicoro, 'Corso Sicilia');
+    drawUprightLabel(-48, CATANIA_Z.villaBelliniCenter, 'Villa Bellini', '#9be3b4');
+    drawUprightLabel(se.x, CATANIA_Z.viaPaciniUmberto + 8, 'Via S. Euplio', '#f2d98b');
+    drawUprightLabel(-31.5, CATANIA_Z.piazzaRomaCenter, 'Piazza Roma', '#ffe3a8');
+    drawUprightLabel(-78, CATANIA_Z.villaBelliniCenter, 'Via Tomaselli');
+    drawUprightLabel(-68, -860, 'Via Caronda', '#f2d98b');
+    drawUprightLabel(-92, -960, 'Via Caronda', '#f2d98b');
+    drawUprightLabel(0, CATANIA_Z.piazzaCavourBorgo, 'P. Cavour · Borgo', '#ffe3a8');
+    drawUprightLabel(-125, -1105, 'Passo Gravina', '#f2d98b');
+    drawUprightLabel(-148, -195, 'Via Plebiscito');
+    drawUprightLabel(126, -830, 'Via Giuffrida');
+    drawUprightLabel(0, CATANIA_Z.circonvallazione, 'Tondo Gioeni · Circonv.');
+    drawUprightLabel(22, 18, 'Via Dusmet');
+    drawUprightLabel(130, 62, 'Porto SS114', '#9cd4f5');
+    // Viale XX Settembre -> Piazza Trento -> Corso Italia -> Piazza Giovanni Verga -> Piazza Europa
+    const pXX = corsoPoint(122, 0);
+    const pTrento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
+    const pVerga = corsoPoint(CORSO_PLAZAS.verga.sCenter, -20);
+    const pCorsoMid = corsoPoint(590, 0);
+    const pMetroIt = corsoPoint(655, -16);
+    const pEuropa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+    drawUprightLabel(pXX.x, pXX.z, 'V.le XX Settembre', '#f2d98b');
+    drawUprightLabel(pTrento.x, pTrento.z, 'P. Trento', '#ffe3a8');
+    drawUprightLabel(pVerga.x, pVerga.z, 'P. Giovanni Verga', '#ffe3a8');
+    drawUprightLabel(pCorsoMid.x, pCorsoMid.z, 'Corso Italia', '#f2d98b');
+    drawUprightLabel(pMetroIt.x, pMetroIt.z, 'Metro Italia', '#9cd4f5');
+    drawUprightLabel(pEuropa.x, pEuropa.z, 'Piazza Europa', '#ffe3a8');
+    drawUprightLabel(CORSO_METRICS.lungomareX, pEuropa.z + 36, 'Lungomare', '#9cd4f5');
+
+    // Police cruiser blips (red/blue pulsing dots <= 2 Hz when wanted)
+    if (state.wantedLevel > 0) {
+      const pulse = Math.floor(performance.now() / 360) % 2 === 0;
+      for (let i = 0; i < state.police.length; i++) {
+        const p = state.police[i];
+        ctx.fillStyle = pulse ? '#ff4f5a' : '#4da6ff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.z, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+    }
+
+    // Player chevron arrow at current position
+    ctx.save();
+    ctx.translate(state.x, state.z);
+    ctx.rotate(Math.PI - state.heading);
+    ctx.fillStyle = '#ffd166';
+    ctx.strokeStyle = '#12161d';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -6.2);
+    ctx.lineTo(4.4, 4.6);
+    ctx.lineTo(0, 2.3);
+    ctx.lineTo(-4.4, 4.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Objective target indicator (clamped neatly inside circular rim if far away)
+    if (state.objective) {
+      const dx = state.objective.x - state.x;
+      const dz = state.objective.z - state.z;
+      const rx = (dx * Math.cos(state.camYaw) - dz * Math.sin(state.camYaw)) * pxPerMeter;
+      const ry = (dx * Math.sin(state.camYaw) + dz * Math.cos(state.camYaw)) * pxPerMeter;
+      const distPx = Math.hypot(rx, ry);
+      const maxRim = cx - 14;
+      const k = distPx > maxRim ? maxRim / distPx : 1;
+      const bx = cx + rx * k;
+      const by = cy + ry * k;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.translate(bx, by);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = state.wantedLevel > 0 ? '#ff5b64' : '#ffe07a';
+      ctx.strokeStyle = '#12161d';
+      ctx.lineWidth = 2.4;
+      ctx.rect(-6, -6, 12, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }

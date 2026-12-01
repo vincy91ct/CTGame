@@ -6,134 +6,430 @@ import { CONFIG } from '../config';
 
 export interface PoliceTarget { x: number; z: number }
 
+type Role = 'chaser' | 'flankL' | 'interceptor' | 'flankR';
+type Mode = 'chase' | 'reverse';
+
+const ROLES: Role[] = ['chaser', 'flankL', 'interceptor', 'flankR'];
+
+/** Parametri di comportamento: modificali qui senza toccare la logica. */
+const TUNING = {
+  leadMax: 1.4,            // secondi massimi di anticipo sulla posizione del giocatore
+  flankDist: 14,           // distanza laterale dei fiancheggiatori (si riduce avvicinandosi)
+  blockDist: 28,           // distanza massima davanti al giocatore per l'interceptor
+  separationRadius: 7,     // raggio entro cui le volanti si respingono
+  separationWeight: 1.1,
+  feelerLen: 11,           // lunghezza dei "baffi" per evitare di uscire di strada
+  feelerAngle: 0.55,
+  feelerBias: 0.7,         // correzione (rad) applicata quando il baffo frontale esce di strada
+  steerGain: 2.6,
+  cornerSpeed: 14,         // sopra questa velocità frena se la curva è stretta
+  driftSpeed: 16,          // sopra questa velocità usa il freno a mano in curve molto strette
+  stuckTrigger: 0.7,       // secondi fermo prima di provare la retromarcia
+  reverseTime: 0.9,
+  maxUnstickTries: 2,      // dopo N retromarce fallite -> teleport di soccorso
+  retreatTime: 0.7,        // dopo uno speronamento si defila per non incollarsi al giocatore
+  farDistance: 150,        // oltre questa distanza per farTime secondi -> riposizionamento
+  farTime: 5,
+  spawnMin: 70,            // distanza di spawn preferita dal giocatore
+  spawnMax: 170,
+  spawnMinFromOthers: 25,
+  spawnTries: 8,
+  targetVelMax: 90,        // oltre questa velocità stimata si considera un teletrasporto
+};
+
+interface PoliceSlot {
+  car: ArcadeCar;
+  light: THREE.PointLight;
+  stuckT: number;
+  ramCd: number;
+  role: Role;
+  mode: Mode;
+  modeT: number;
+  unstickTries: number;
+  freeT: number;
+  farT: number;
+  retreatT: number;
+}
+
 /**
- * Police squad — a small pool of cruiser cars that activate when the
- * wanted level is up. They spot the player, speed up, and ram.
+ * Police squad — a pre-warmed pool of cruiser cars (and siren PointLights)
+ * activated when the wanted level rises, avoiding runtime shader recompiles.
+ *
+ * Comportamento:
+ *  - ogni volante ha un ruolo (inseguitore, fiancheggiatori, interceptor)
+ *  - mira alla posizione predetta del giocatore, non a quella attuale
+ *  - si respinge dalle altre volanti per non ammassarsi
+ *  - "baffi" (feeler) per non uscire di strada inseguendo
+ *  - frena/derapa in curva, esce dalle situazioni di stallo con la retromarcia
+ *  - dopo lo speronamento si defila un attimo invece di restare incollata
+ *  - le volanti troppo lontane vengono riportate nella zona d'azione
  */
 export class PoliceAI {
   active: ArcadeCar[] = [];
-  private pool: ArcadeCar[] = [];
+  private slots: PoliceSlot[] = [];
+  private slotByCar = new Map<ArcadeCar, PoliceSlot>();
   private scene: THREE.Scene | null = null;
   private city: City;
   private rng = mulberry32(47);
   private onRam: (speed: number, car: ArcadeCar) => void;
-  private stuckTimers = new Map<ArcadeCar, number>();
-  private ramCooldowns = new Map<ArcadeCar, number>();
-  private sirenLights = new Map<ArcadeCar, THREE.PointLight>();
+  private targetCount = 0;
+  private respawnTimer = 0;
+  private roleCounter = 0;
+  private _spawnPos = { x: 0, z: 0 };
+  private _goal = { x: 0, z: 0 };
+
+  // stima della velocità del giocatore
+  private lastTarget: PoliceTarget | null = null;
+  private prevTx = 0;
+  private prevTz = 0;
+  private hasPrev = false;
+  private tvx = 0;
+  private tvz = 0;
 
   constructor(city: City, onRam: (speed: number, car: ArcadeCar) => void) {
     this.city = city;
     this.onRam = onRam;
   }
 
-  attach(scene: THREE.Scene) { this.scene = scene; }
+  attach(scene: THREE.Scene) {
+    if (this.scene === scene) return;
+    this.scene = scene;
+    for (let i = 0; i < CONFIG.police.maxCars; i++) {
+      const car = new ArcadeCar('police', 0, -420 - i * 12, 0);
+      car.group.visible = false;
+      car.forceSiren = false;
+      const light = new THREE.PointLight(0x3a7bd5, 0, 18, 1.8);
+      light.position.set(0, 2.4, -0.2);
+      car.group.add(light);
+      scene.add(car.group);
+      const slot: PoliceSlot = {
+        car, light, stuckT: 0, ramCd: 0,
+        role: 'chaser', mode: 'chase', modeT: 0,
+        unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
+      };
+      this.slots.push(slot);
+      this.slotByCar.set(car, slot);
+    }
+  }
 
   setActiveCount(n: number) {
     if (!this.scene) return;
-    // remove dead / hidden
-    this.active = this.active.filter((c) => !c.exploded);
-    const cur = this.active.length;
-    if (n > cur) {
-      const want = Math.min(CONFIG.police.maxCars, n);
-      for (let i = cur; i < want; i++) {
-        const car = this.spawn(this.city, this.scene);
-        if (car) this.active.push(car);
+    this.targetCount = Math.min(CONFIG.police.maxCars, Math.max(0, n));
+
+    // prune any exploded cars from active list
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      if (this.active[i].exploded) this.active.splice(i, 1);
+    }
+
+    if (this.targetCount > this.active.length) {
+      while (this.active.length < this.targetCount) {
+        const slot = this.activateSlot();
+        if (!slot) break;
+        this.active.push(slot.car);
       }
-    } else if (n < cur) {
-      // deactivate
-      for (const car of this.active.splice(n)) {
-        car.forceSiren = false;
-        car.group.visible = false;
-        const light = this.sirenLights.get(car);
-        if (light) light.intensity = 0;
+      this.respawnTimer = CONFIG.police.respawnDelay;
+    } else if (this.targetCount < this.active.length) {
+      while (this.active.length > this.targetCount) {
+        const car = this.active.pop()!;
+        const slot = this.slotByCar.get(car);
+        if (slot) {
+          car.forceSiren = false;
+          car.group.visible = false;
+          slot.light.intensity = 0;
+        }
       }
     }
   }
 
   /** called when a police car explodes */
   removeExploded(car: ArcadeCar) {
-    this.active = this.active.filter((c) => c !== car);
-    this.stuckTimers.delete(car);
-    this.ramCooldowns.delete(car);
-    const light = this.sirenLights.get(car);
-    if (light) { light.intensity = 0; this.sirenLights.delete(car); }
+    const idx = this.active.indexOf(car);
+    if (idx >= 0) this.active.splice(idx, 1);
+    const slot = this.slotByCar.get(car);
+    if (slot) {
+      slot.light.intensity = 0;
+      slot.stuckT = 0;
+      slot.ramCd = 0;
+    }
+    if (this.active.length < this.targetCount) {
+      this.respawnTimer = CONFIG.police.respawnDelay;
+    }
   }
 
-  private spawn(city: City, scene: THREE.Scene): ArcadeCar | null {
-    if (this.active.length >= CONFIG.police.maxCars) return null;
+  /** punto di spawn casuale sulla rete stradale */
+  private pickSpawnSpot(): { x: number; z: number; heading: number } {
+    const routes = this.city.trafficRoutes;
+    if (routes && routes.length > 0) {
+      const r = routes[Math.floor(this.rng() * routes.length)];
+      if (r.kind === 'polyline') {
+        const pt = r.points[this.rng() < 0.5 ? 0 : r.points.length - 1];
+        return { x: pt[0], z: pt[1], heading: Math.atan2(-pt[0], -pt[1]) };
+      }
+      const effW = r.width < 7 ? r.width + 1.8 : r.width + 1.5;
+      const off = clamp(effW * 0.25, 1.55, 2.35);
+      const lane = r.center + off * (this.rng() < 0.5 ? 1 : -1);
+      const atMin = this.rng() < 0.5;
+      const along = atMin ? r.min + 14 : r.max - 14;
+      const x = r.axis === 'x' ? along : lane;
+      const z = r.axis === 'x' ? lane : along;
+      return { x, z, heading: Math.atan2(-x, -z) };
+    }
     const axis = this.rng() < 0.5 ? 'x' : 'z';
-    const centers = axis === 'x' ? city.roadCentersEW : city.roadCentersNS;
+    const centers = axis === 'x' ? this.city.roadCentersEW : this.city.roadCentersNS;
     const road = centers[Math.floor(this.rng() * centers.length)];
     const edge = axis === 'x'
-      ? (this.rng() < 0.5 ? -1 : 1) * (city.bounds.xMax - 14)
-      : (this.rng() < 0.5 ? -(Math.abs(city.bounds.zMin) - 14) : city.bounds.zMax - 14);
-    const lane = axis === 'x' ? road + 3 * (this.rng() < 0.5 ? 1 : -1) : road + 3 * (this.rng() < 0.5 ? 1 : -1);
-    const car = new ArcadeCar('police', axis === 'x' ? edge : lane, axis === 'x' ? lane : edge, 0);
-    // face toward the city center
-    car.heading = Math.atan2(-car.x, -car.z);
-    car.group.rotation.y = car.heading;
-    car.group.position.set(car.x, 0, car.z);
-    car.group.visible = true;
-    car.forceSiren = true;
-    car.justExitedAt = -10;
-
-    // alternating red/blue siren light
-    const light = new THREE.PointLight(0x3a7bd5, 0, 18, 1.8);
-    light.position.set(0, 2.4, -0.2);
-    car.group.add(light);
-    this.sirenLights.set(car, light);
-
-    scene.add(car.group);
-    this.pool.push(car);
-    return car;
+      ? (this.rng() < 0.5 ? this.city.bounds.xMin + 14 : this.city.bounds.xMax - 14)
+      : (this.rng() < 0.5 ? this.city.bounds.zMin + 14 : this.city.bounds.zMax - 14);
+    const lane = road + 1.65 * (this.rng() < 0.5 ? 1 : -1);
+    const x = axis === 'x' ? edge : lane;
+    const z = axis === 'x' ? lane : edge;
+    return { x, z, heading: Math.atan2(-x, -z) };
   }
 
-  update(dt: number, target: PoliceTarget, info: { onRoad: (x: number, z: number) => boolean; colliders: any[]; bounds: any }) {
+  /**
+   * Sceglie uno spawn a distanza "giusta" dal giocatore (né addosso, né
+   * dall'altra parte della mappa) e lontano dalle altre volanti.
+   */
+  private pickSpawnSpotSmart(exclude?: ArcadeCar): { x: number; z: number; heading: number } {
+    const t = this.lastTarget;
+    let best = this.pickSpawnSpot();
+    if (!t) return best;
+
+    const ideal = (T_MIN + T_MAX) * 0.5;
+    let bestScore = Infinity;
+    for (let i = 0; i < TUNING.spawnTries; i++) {
+      const s = i === 0 ? best : this.pickSpawnSpot();
+      const d = Math.hypot(s.x - t.x, s.z - t.z);
+      let score = Math.abs(d - ideal);
+      if (d < TUNING.spawnMin || d > TUNING.spawnMax) score += 200;
+      for (const o of this.active) {
+        if (o === exclude) continue;
+        if (Math.hypot(s.x - o.x, s.z - o.z) < TUNING.spawnMinFromOthers) score += 150;
+      }
+      if (score < bestScore) { bestScore = score; best = s; }
+      if (score < 30) break; // abbastanza buono
+    }
+    return best;
+  }
+
+  private activateSlot(): PoliceSlot | null {
+    const slot = this.slots.find((s) => !this.active.includes(s.car));
+    if (!slot) return null;
+    const spot = this.pickSpawnSpotSmart();
+    const gy = this.city.getGroundHeight(spot.x, spot.z);
+    slot.car.reset(spot.x, spot.z, spot.heading, gy);
+    slot.car.group.visible = true;
+    slot.car.forceSiren = true;
+    slot.car.justExitedAt = -10;
+    slot.light.intensity = 0;
+    slot.stuckT = 0;
+    slot.ramCd = 0;
+    slot.mode = 'chase';
+    slot.modeT = 0;
+    slot.unstickTries = 0;
+    slot.freeT = 0;
+    slot.farT = 0;
+    slot.retreatT = 0;
+    slot.role = ROLES[this.roleCounter++ % ROLES.length];
+    return slot;
+  }
+
+  /** stima la velocità del giocatore dalle posizioni successive */
+  private trackTarget(dt: number, target: PoliceTarget) {
+    this.lastTarget = target;
+    if (this.hasPrev && dt > 1e-4) {
+      const vx = (target.x - this.prevTx) / dt;
+      const vz = (target.z - this.prevTz) / dt;
+      if (Math.hypot(vx, vz) > TUNING.targetVelMax) {
+        // teletrasporto / respawn del giocatore: azzera la stima
+        this.tvx = 0; this.tvz = 0;
+      } else {
+        const k = Math.min(1, dt * 6);
+        this.tvx += (vx - this.tvx) * k;
+        this.tvz += (vz - this.tvz) * k;
+      }
+    }
+    this.prevTx = target.x;
+    this.prevTz = target.z;
+    this.hasPrev = true;
+  }
+
+  /** calcola il punto da raggiungere in base al ruolo; scrive in this._goal */
+  private computeGoal(slot: PoliceSlot, car: ArcadeCar, target: PoliceTarget, dist: number, speed: number) {
+    const tSpeed = Math.hypot(this.tvx, this.tvz);
+    const lead = clamp(dist / Math.max(speed, 10), 0, TUNING.leadMax);
+    const px = target.x + this.tvx * lead;
+    const pz = target.z + this.tvz * lead;
+
+    // direzione "di marcia" del giocatore (o direzione auto->giocatore se fermo)
+    let fx: number, fz: number;
+    if (tSpeed > 2.5) { fx = this.tvx / tSpeed; fz = this.tvz / tSpeed; }
+    else { const d = dist || 1; fx = (target.x - car.x) / d; fz = (target.z - car.z) / d; }
+    const perpX = fz, perpZ = -fx;
+
+    let gx = px, gz = pz;
+
+    if (slot.retreatT > 0) {
+      // dopo lo speronamento: si sposta di lato per riprendere velocità
+      const side = slot.role === 'flankR' ? -1 : 1;
+      gx = px + perpX * side * 12;
+      gz = pz + perpZ * side * 12;
+    } else if (slot.role === 'flankL' || slot.role === 'flankR') {
+      const side = slot.role === 'flankL' ? 1 : -1;
+      const k = clamp((dist - 8) / 22, 0, 1); // vicino al giocatore converge
+      gx = px + perpX * side * TUNING.flankDist * k;
+      gz = pz + perpZ * side * TUNING.flankDist * k;
+    } else if (slot.role === 'interceptor' && tSpeed > 6 && dist > 25) {
+      // punta davanti al giocatore per tagliargli la strada
+      const ahead = clamp(tSpeed * 1.6, 12, TUNING.blockDist);
+      gx = target.x + fx * ahead;
+      gz = target.z + fz * ahead;
+    }
+
+    this._goal.x = gx;
+    this._goal.z = gz;
+  }
+
+  update(
+    dt: number,
+    target: PoliceTarget,
+    info: { onRoad: (x: number, z: number) => boolean; colliders: any[]; bounds: any },
+    getGroundY?: (x: number, z: number) => number
+  ) {
     if (!this.scene) return;
-    for (const car of this.active) {
+
+    this.trackTarget(dt, target);
+
+    // respawn replacement cruisers after a short delay while wanted
+    if (this.active.length < this.targetCount) {
+      this.respawnTimer -= dt;
+      if (this.respawnTimer <= 0) {
+        const slot = this.activateSlot();
+        if (slot) this.active.push(slot.car);
+        this.respawnTimer = CONFIG.police.respawnDelay;
+      }
+    }
+
+    for (let i = 0; i < this.active.length; i++) {
+      const car = this.active[i];
       if (car.exploded) continue;
+      const slot = this.slotByCar.get(car);
+      if (!slot) continue;
 
       const dx = target.x - car.x, dz = target.z - car.z;
       const dist = Math.hypot(dx, dz);
-      const angTo = Math.atan2(dx, dz);
-      const err = angleDiff(angTo, car.heading);
+      const speed = car.speedAbs;
 
       // siren flash phase + light
       const phase = Math.sin(car.time * 14);
-      const light = this.sirenLights.get(car);
-      if (light) {
-        light.intensity = 6 + Math.abs(phase) * 5;
-        light.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+      slot.light.intensity = 6 + Math.abs(phase) * 5;
+      slot.light.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+
+      // timers
+      slot.ramCd = Math.max(0, slot.ramCd - dt);
+      slot.retreatT = Math.max(0, slot.retreatT - dt);
+      slot.freeT = speed > 5 ? slot.freeT + dt : 0;
+      if (slot.freeT > 3) slot.unstickTries = 0;
+
+      // --- volante troppo lontana: riportala nella zona d'azione ---
+      slot.farT = dist > TUNING.farDistance ? slot.farT + dt : 0;
+      if (slot.farT > TUNING.farTime) {
+        const spot = this.pickSpawnSpotSmart(car);
+        this.teleport(car, spot.x, spot.z, target, getGroundY);
+        slot.farT = 0;
+        slot.stuckT = 0;
+        slot.mode = 'chase';
       }
 
-      // ram cooldown
-      const ramCd = this.ramCooldowns.get(car) ?? 0;
-      this.ramCooldowns.set(car, Math.max(0, ramCd - dt));
-
-      // stuck rescue
-      const stuckT = (this.stuckTimers.get(car) ?? 0) + (car.speedAbs < 1.1 ? dt : 0);
-      this.stuckTimers.set(car, stuckT);
-      if (stuckT > CONFIG.police.stuckRescueDelay) {
-        // rescue: pull the stuck cop to 30 units behind the player
-        const spot = this.spawnPointNear(target, car);
-        car.x = spot.x; car.z = spot.z;
-        car.heading = Math.atan2(target.x - spot.x, target.z - spot.z);
-        car.vx = 0; car.vz = 0; car.speed = 0; car.lat = 0;
-        car.group.position.set(car.x, 0, car.z);
-        car.group.rotation.y = car.heading;
-        this.stuckTimers.set(car, 0);
+      // --- stallo: prima retromarcia, poi teleport di soccorso ---
+      slot.stuckT = speed < 1.1 && slot.mode === 'chase' ? slot.stuckT + dt : (speed < 1.1 ? slot.stuckT : 0);
+      if (slot.mode === 'chase' && slot.stuckT > TUNING.stuckTrigger) {
+        if (slot.unstickTries >= TUNING.maxUnstickTries || slot.stuckT > CONFIG.police.stuckRescueDelay) {
+          const spot = this.spawnPointNear(target, car, 30);
+          this.teleport(car, spot.x, spot.z, target, getGroundY);
+          slot.unstickTries = 0;
+        } else {
+          slot.mode = 'reverse';
+          slot.modeT = TUNING.reverseTime;
+          slot.unstickTries++;
+        }
+        slot.stuckT = 0;
       }
 
-      // steering: full throttle toward the player, tighter once close
-      const steer = clamp(err * 2.6, -1, 1);
-      car.update(dt, { throttle: 1, steer, handbrake: false }, info);
+      // --- obiettivo in base al ruolo ---
+      this.computeGoal(slot, car, target, dist, speed);
+      const gx = this._goal.x - car.x;
+      const gz = this._goal.z - car.z;
+      const gd = Math.hypot(gx, gz) || 1;
+      let vx = gx / gd;
+      let vz = gz / gd;
 
-      // ramming the player
-      const relSp = Math.hypot(car.vx - 0, car.vz - 0);
-      if (dist < 3.4 && ramCd <= 0 && relSp > 4.5) {
+      // --- separazione dalle altre volanti ---
+      const closeFactor = dist < 8 ? 0.5 : 1; // vicino al giocatore conta meno
+      for (let j = 0; j < this.active.length; j++) {
+        if (j === i) continue;
+        const o = this.active[j];
+        if (o.exploded) continue;
+        const ox = car.x - o.x, oz = car.z - o.z;
+        const od = Math.hypot(ox, oz);
+        if (od > 0.01 && od < TUNING.separationRadius) {
+          const w = (1 - od / TUNING.separationRadius) * TUNING.separationWeight * closeFactor;
+          vx += (ox / od) * w;
+          vz += (oz / od) * w;
+        }
+      }
+
+      const angTo = Math.atan2(vx, vz);
+      let err = angleDiff(angTo, car.heading);
+
+      // --- baffi: evita di uscire di strada se ci sei sopra ---
+      if (info.onRoad(car.x, car.z)) {
+        const L = TUNING.feelerLen;
+        const h = car.heading;
+        const fOk = info.onRoad(car.x + Math.sin(h) * L, car.z + Math.cos(h) * L);
+        if (!fOk) {
+          const hl = h + TUNING.feelerAngle, hr = h - TUNING.feelerAngle;
+          const lOk = info.onRoad(car.x + Math.sin(hl) * L, car.z + Math.cos(hl) * L);
+          const rOk = info.onRoad(car.x + Math.sin(hr) * L, car.z + Math.cos(hr) * L);
+          // non correggere se il giocatore stesso è fuori strada davanti a noi (piazze, marciapiedi)
+          const targetOnRoad = info.onRoad(target.x, target.z);
+          if (targetOnRoad || dist > 25) {
+            if (lOk && !rOk) err += TUNING.feelerBias;
+            else if (rOk && !lOk) err -= TUNING.feelerBias;
+          }
+        }
+      }
+
+      const absErr = Math.abs(err);
+      let steer = clamp(err * TUNING.steerGain, -1, 1);
+      let throttle = 1;
+      let handbrake = false;
+
+      if (slot.mode === 'reverse') {
+        // retromarcia con sterzo invertito: il muso gira verso l'obiettivo
+        slot.modeT -= dt;
+        throttle = -1;
+        steer = -steer;
+        if (slot.modeT <= 0) slot.mode = 'chase';
+      } else {
+        // curva stretta ad alta velocità: alza il piede / derapa
+        if (speed > TUNING.cornerSpeed && absErr > 0.9) throttle = 0.35;
+        if (speed > TUNING.driftSpeed && absErr > 1.1 && dist > 10) handbrake = true;
+        // obiettivo dietro e vicino: non sfrecciare via, rallenta per girarsi
+        if (absErr > 2.2 && dist < 25 && speed > 8) throttle = 0.2;
+        // dopo lo speronamento, accelera meno finché non si è defilata
+        if (slot.retreatT > 0) throttle = Math.min(throttle, 0.7);
+      }
+
+      const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
+      car.update(dt, { throttle, steer, handbrake }, info, groundY);
+
+      // --- speronamento ---
+      const relSp = Math.hypot(car.vx, car.vz);
+      if (dist < 3.4 && slot.ramCd <= 0 && relSp > 4.5) {
         this.onRam(relSp, car);
-        this.ramCooldowns.set(car, CONFIG.police.ramCooldown);
-        // bounce back
+        slot.ramCd = CONFIG.police.ramCooldown;
+        slot.retreatT = TUNING.retreatTime;
         const push = 6 + relSp * 0.4;
         car.vx = -car.forwardX * push * 0.35;
         car.vz = -car.forwardZ * push * 0.35;
@@ -144,15 +440,33 @@ export class PoliceAI {
   /** world position of the hood for smoke fx */
   hoodOf(car: ArcadeCar) { return car.getHoodWorld(); }
 
-  private spawnPointNear(target: PoliceTarget, car: ArcadeCar): { x: number; z: number } {
+  private teleport(
+    car: ArcadeCar,
+    x: number,
+    z: number,
+    target: PoliceTarget,
+    getGroundY?: (x: number, z: number) => number
+  ) {
+    const gy = getGroundY ? getGroundY(x, z) : this.city.getGroundHeight(x, z);
+    car.x = x; car.z = z;
+    car.heading = Math.atan2(target.x - x, target.z - z);
+    car.vx = 0; car.vz = 0; car.speed = 0; car.lat = 0;
+    car.setGroundY(gy);
+    car.group.position.set(car.x, gy, car.z);
+    car.group.rotation.y = car.heading;
+  }
+
+  private spawnPointNear(target: PoliceTarget, car: ArcadeCar, dist = 30): { x: number; z: number } {
     const dirX = car.x - target.x, dirZ = car.z - target.z;
     const d = Math.hypot(dirX, dirZ) || 1;
-    const dist = 30;
-    const x = clamp(target.x + (dirX / d) * dist, this.city.bounds.xMin + 8, this.city.bounds.xMax - 8);
-    const z = clamp(target.z + (dirZ / d) * dist, this.city.bounds.zMin + 8, this.city.bounds.zMax - 8);
-    return { x, z };
+    this._spawnPos.x = clamp(target.x + (dirX / d) * dist, this.city.bounds.xMin + 8, this.city.bounds.xMax - 8);
+    this._spawnPos.z = clamp(target.z + (dirZ / d) * dist, this.city.bounds.zMin + 8, this.city.bounds.zMax - 8);
+    return this._spawnPos;
   }
 
   /** live police cars (used by HUD / smoke) */
   get live(): ArcadeCar[] { return this.active; }
 }
+
+const T_MIN = TUNING.spawnMin;
+const T_MAX = TUNING.spawnMax;

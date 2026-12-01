@@ -159,6 +159,17 @@ function getNeutralSkinTex(): THREE.CanvasTexture {
 }
 
 // ============================================================================
+// GANG MEMBER GEOMETRY CACHE
+// ============================================================================
+
+const gangGeoCache = new Map<string, THREE.BufferGeometry>();
+function cachedGeo<T extends THREE.BufferGeometry>(key: string, create: () => T): T {
+  let g = gangGeoCache.get(key) as T | undefined;
+  if (!g) { g = create(); gangGeoCache.set(key, g); }
+  return g;
+}
+
+// ============================================================================
 // GANG MEMBER CLASS
 // ============================================================================
 
@@ -186,6 +197,8 @@ export class GangMember {
   private deathTiltZ = 0;
   private blinkTimer = 3.0;
   private isMoving = false;
+  private baseGroundY = 0;
+  private _pos3 = new THREE.Vector3();
 
   // Materials (unici per istanza così la dissolvenza alla morte non impatta gli altri membri)
   private bodyMat: THREE.MeshStandardMaterial;
@@ -210,7 +223,8 @@ export class GangMember {
   private rightKnee = new THREE.Group();
   private eyelids: THREE.Mesh[] = [];
 
-  constructor(gang: GangId, homeX: number, homeZ: number, rng: () => number) {
+  constructor(gang: GangId, homeX: number, homeZ: number, rng: () => number, initialGroundY = 0) {
+    this.baseGroundY = initialGroundY;
     this.gang = gang;
     this.homeX = homeX; this.homeZ = homeZ;
     this.rng = rng;
@@ -282,22 +296,23 @@ export class GangMember {
 
     // ---- ROOT RIG (slightly bulkier & taller than ordinary peds) ----
     const rigRoot = new THREE.Group();
-    rigRoot.scale.set(1.26, 1.24, 1.26);
+    rigRoot.scale.set(0.76, 0.75, 0.76);
     this.group.add(rigRoot);
 
-    this.pelvisPivot.position.set(0, 1.0, 0);
+    this.pelvisPivot.position.set(0, 1.02, 0);
     rigRoot.add(this.pelvisPivot);
 
     // Bacino + cintura
-    const pelvis = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.22, 0.35, 3, 0.09), pantsMat);
+    const pelvis = new THREE.Mesh(cachedGeo('gm_pelvis', () => new RoundedBoxGeometry(0.56, 0.22, 0.35, 2, 0.09)), pantsMat);
     pelvis.position.y = -0.02;
+    pelvis.castShadow = true; pelvis.receiveShadow = true;
     this.pelvisPivot.add(pelvis);
 
-    const belt = new THREE.Mesh(new RoundedBoxGeometry(0.59, 0.075, 0.38, 2, 0.03), leatherMat);
+    const belt = new THREE.Mesh(cachedGeo('gm_belt', () => new RoundedBoxGeometry(0.59, 0.075, 0.38, 1, 0.03)), leatherMat);
     belt.position.y = 0.08;
     this.pelvisPivot.add(belt);
 
-    const buckle = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.08, 0.04, 1, 0.015), chainMat);
+    const buckle = new THREE.Mesh(cachedGeo('gm_buckle', () => new RoundedBoxGeometry(0.11, 0.08, 0.04, 1, 0.015)), chainMat);
     buckle.position.set(0, 0.08, 0.19);
     this.pelvisPivot.add(buckle);
 
@@ -305,59 +320,62 @@ export class GangMember {
     this.torsoPivot.position.set(0, 0.1, 0);
     this.pelvisPivot.add(this.torsoPivot);
 
-    const torso = new THREE.Mesh(new RoundedBoxGeometry(0.64, 0.6, 0.38, 3, 0.12), this.bodyMat);
+    const torso = new THREE.Mesh(cachedGeo('gm_torso', () => new RoundedBoxGeometry(0.64, 0.6, 0.38, 2, 0.12)), this.bodyMat);
     torso.position.set(0, 0.3, 0);
+    torso.castShadow = true; torso.receiveShadow = true;
     this.torsoPivot.add(torso);
 
     // Fascia scura sul petto + zip centrale
-    const chestStripe = new THREE.Mesh(new RoundedBoxGeometry(0.66, 0.15, 0.4, 2, 0.04), stripeMat);
+    const chestStripe = new THREE.Mesh(cachedGeo('gm_stripe', () => new RoundedBoxGeometry(0.66, 0.15, 0.4, 1, 0.04)), stripeMat);
     chestStripe.position.set(0, 0.31, 0);
     this.torsoPivot.add(chestStripe);
 
-    const zip = new THREE.Mesh(new RoundedBoxGeometry(0.035, 0.56, 0.03, 1, 0.01), stripeMat);
+    const zip = new THREE.Mesh(cachedGeo('gm_zip', () => new RoundedBoxGeometry(0.035, 0.56, 0.03, 1, 0.01)), stripeMat);
     zip.position.set(0, 0.3, 0.195);
     this.torsoPivot.add(zip);
 
     // Cappuccio abbassato dietro le spalle
-    const hoodBack = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.2, 0.18, 3, 0.08), this.bodyMat);
+    const hoodBack = new THREE.Mesh(cachedGeo('gm_hood_back', () => new RoundedBoxGeometry(0.4, 0.2, 0.18, 2, 0.08)), this.bodyMat);
     hoodBack.position.set(0, 0.56, -0.15);
     hoodBack.rotation.x = 0.25;
     this.torsoPivot.add(hoodBack);
 
     // Catena al collo
     if (hasChain) {
-      const chain = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.018, 8, 18), chainMat);
+      const chain = new THREE.Mesh(cachedGeo('gm_chain', () => new THREE.TorusGeometry(0.165, 0.018, 6, 16)), chainMat);
       chain.position.set(0, 0.55, 0.08);
       chain.rotation.x = Math.PI / 2 + 0.65;
       this.torsoPivot.add(chain);
     }
 
     // ---- COLLO E TESTA ----
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.16, 12), this.headMat);
+    const neck = new THREE.Mesh(cachedGeo('gm_neck', () => new THREE.CylinderGeometry(0.115, 0.135, 0.16, 10)), this.headMat);
     neck.position.set(0, 0.65, 0.01);
     this.torsoPivot.add(neck);
 
     this.headPivot.position.set(0, 0.73, 0.02);
     this.torsoPivot.add(this.headPivot);
 
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.245, 20, 16), this.headMat);
+    const skull = new THREE.Mesh(cachedGeo('gm_skull', () => new THREE.SphereGeometry(0.245, 16, 14)), this.headMat);
     skull.scale.set(0.95, 1.07, 1.0);
     skull.position.set(0, 0.19, 0);
+    skull.castShadow = true; skull.receiveShadow = true;
     this.headPivot.add(skull);
 
-    const jaw = new THREE.Mesh(new RoundedBoxGeometry(0.27, 0.15, 0.24, 3, 0.07), this.headMat);
+    const jaw = new THREE.Mesh(cachedGeo('gm_jaw', () => new RoundedBoxGeometry(0.27, 0.15, 0.24, 2, 0.07)), this.headMat);
     jaw.position.set(0, 0.065, 0.05);
     this.headPivot.add(jaw);
 
     // Orecchie e naso
+    const earGeo = cachedGeo('gm_ear', () => new THREE.SphereGeometry(0.052, 8, 8));
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), this.headMat);
+      const ear = new THREE.Mesh(earGeo, this.headMat);
       ear.scale.set(0.45, 1.05, 0.72);
       ear.position.set(side * 0.232, 0.185, -0.01);
       this.headPivot.add(ear);
     }
 
-    const nose = new THREE.Mesh(new RoundedBoxGeometry(0.055, 0.092, 0.075, 2, 0.024), this.headMat);
+    const nose = new THREE.Mesh(cachedGeo('gm_nose', () => new RoundedBoxGeometry(0.055, 0.092, 0.075, 1, 0.024)), this.headMat);
     nose.position.set(0, 0.17, 0.24);
     nose.rotation.x = -0.18;
     this.headPivot.add(nose);
@@ -365,32 +383,35 @@ export class GangMember {
     // Occhi o occhiali da sole
     if (hasShades) {
       const shadesMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.12, metalness: 0.75 }));
-      const frame = new THREE.Mesh(new RoundedBoxGeometry(0.35, 0.088, 0.045, 2, 0.02), shadesMat);
+      const frame = new THREE.Mesh(cachedGeo('gm_shades_frame', () => new RoundedBoxGeometry(0.35, 0.088, 0.045, 1, 0.02)), shadesMat);
       frame.position.set(0, 0.215, 0.23);
       this.headPivot.add(frame);
 
-      const bridge = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.024, 0.22, 1, 0.008), shadesMat);
+      const bridge = new THREE.Mesh(cachedGeo('gm_shades_bridge', () => new RoundedBoxGeometry(0.46, 0.024, 0.22, 1, 0.008)), shadesMat);
       bridge.position.set(0, 0.22, 0.12);
       this.headPivot.add(bridge);
     } else {
       const scleraMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f5f7, roughness: 0.25 }));
       const pupilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.15 }));
+      const ewGeo = cachedGeo('gm_ew', () => new THREE.SphereGeometry(0.033, 8, 6));
+      const pupGeo = cachedGeo('gm_pup', () => new THREE.SphereGeometry(0.017, 6, 6));
+      const lidGeo = cachedGeo('gm_lid', () => new RoundedBoxGeometry(0.082, 0.06, 0.03, 1, 0.01));
       for (const side of [-1, 1]) {
         const ex = side * 0.088;
         const ey = 0.215;
         const ez = 0.212;
 
-        const eyeWhite = new THREE.Mesh(new THREE.SphereGeometry(0.033, 10, 8), scleraMat);
+        const eyeWhite = new THREE.Mesh(ewGeo, scleraMat);
         eyeWhite.scale.set(1.12, 0.78, 0.5);
         eyeWhite.position.set(ex, ey, ez);
         this.headPivot.add(eyeWhite);
 
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), pupilMat);
+        const pupil = new THREE.Mesh(pupGeo, pupilMat);
         pupil.scale.set(1, 1, 0.4);
         pupil.position.set(ex, ey, ez + 0.017);
         this.headPivot.add(pupil);
 
-        const lid = new THREE.Mesh(new RoundedBoxGeometry(0.082, 0.06, 0.03, 1, 0.01), this.headMat);
+        const lid = new THREE.Mesh(lidGeo, this.headMat);
         lid.position.set(ex, ey + 0.016, ez + 0.013);
         lid.scale.y = 0.16;
         this.headPivot.add(lid);
@@ -399,8 +420,9 @@ export class GangMember {
     }
 
     // Sopracciglia leggermente aggrottate
+    const browGeo = cachedGeo('gm_brow', () => new RoundedBoxGeometry(0.095, 0.026, 0.032, 1, 0.01));
     for (const side of [-1, 1]) {
-      const brow = new THREE.Mesh(new RoundedBoxGeometry(0.095, 0.026, 0.032, 1, 0.01), hairMat);
+      const brow = new THREE.Mesh(browGeo, hairMat);
       brow.position.set(side * 0.088, 0.272, 0.225);
       brow.rotation.z = side * 0.14; // sguardo duro
       this.headPivot.add(brow);
@@ -409,36 +431,37 @@ export class GangMember {
     // Bocca / pizzetto
     if (headgear !== 'mask') {
       const mouthMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8f5348, roughness: 0.65 }));
-      const mouth = new THREE.Mesh(new RoundedBoxGeometry(0.105, 0.022, 0.025, 1, 0.01), mouthMat);
+      const mouth = new THREE.Mesh(cachedGeo('gm_mouth', () => new RoundedBoxGeometry(0.105, 0.022, 0.025, 1, 0.01)), mouthMat);
       mouth.position.set(0, 0.085, 0.224);
       this.headPivot.add(mouth);
 
       if (hasBeard) {
-        const goatee = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.11, 0.08, 2, 0.03), hairMat);
+        const goatee = new THREE.Mesh(cachedGeo('gm_goatee', () => new RoundedBoxGeometry(0.16, 0.11, 0.08, 1, 0.03)), hairMat);
         goatee.position.set(0, 0.048, 0.185);
         this.headPivot.add(goatee);
       }
     }
 
     // Capelli corti + copricapo gang (bandana, beanie o bandana sul volto)
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.252, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+    const hairCap = new THREE.Mesh(cachedGeo('gm_hair_cap', () => new THREE.SphereGeometry(0.252, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62)), hairMat);
     hairCap.scale.set(0.96, 1.02, 1.02);
     hairCap.position.set(0, 0.215, -0.015);
     this.headPivot.add(hairCap);
 
     if (headgear === 'bandana') {
       // Bandana avvolta sulla fronte + nodo posteriore
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.254, 0.254, 0.11, 18), this.bandanaMat);
+      const band = new THREE.Mesh(cachedGeo('gm_bandana', () => new THREE.CylinderGeometry(0.254, 0.254, 0.11, 14)), this.bandanaMat);
       band.position.set(0, 0.305, 0.0);
       band.rotation.x = -0.1;
       this.headPivot.add(band);
 
-      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), this.bandanaMat);
+      const knot = new THREE.Mesh(cachedGeo('gm_knot', () => new THREE.SphereGeometry(0.055, 8, 6)), this.bandanaMat);
       knot.position.set(0, 0.29, -0.26);
       this.headPivot.add(knot);
 
+      const tailGeo = cachedGeo('gm_tail', () => new RoundedBoxGeometry(0.05, 0.17, 0.025, 1, 0.01));
       for (const side of [-1, 1]) {
-        const tail = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.17, 0.025, 1, 0.01), this.bandanaMat);
+        const tail = new THREE.Mesh(tailGeo, this.bandanaMat);
         tail.position.set(side * 0.04, 0.21, -0.28);
         tail.rotation.z = side * 0.25;
         tail.rotation.x = 0.22;
@@ -446,55 +469,65 @@ export class GangMember {
       }
     } else if (headgear === 'beanie') {
       // Berretto beanie nel colore della gang
-      const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.265, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), this.bandanaMat);
+      const beanie = new THREE.Mesh(cachedGeo('gm_beanie', () => new THREE.SphereGeometry(0.265, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58)), this.bandanaMat);
       beanie.scale.set(0.98, 1.15, 1.04);
       beanie.position.set(0, 0.25, -0.015);
       beanie.rotation.x = -0.16;
+      beanie.castShadow = true;
       this.headPivot.add(beanie);
 
-      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.248, 0.036, 8, 20), this.bandanaMat);
+      const cuff = new THREE.Mesh(cachedGeo('gm_beanie_cuff', () => new THREE.TorusGeometry(0.248, 0.036, 6, 16)), this.bandanaMat);
       cuff.position.set(0, 0.285, -0.01);
       cuff.rotation.x = Math.PI / 2 - 0.16;
       this.headPivot.add(cuff);
     } else {
       // Bandana sul viso (bocca/naso) + fascia fronte
-      const faceMask = new THREE.Mesh(new RoundedBoxGeometry(0.29, 0.16, 0.16, 3, 0.06), this.bandanaMat);
+      const faceMask = new THREE.Mesh(cachedGeo('gm_facemask', () => new RoundedBoxGeometry(0.29, 0.16, 0.16, 2, 0.06)), this.bandanaMat);
       faceMask.position.set(0, 0.085, 0.155);
       this.headPivot.add(faceMask);
 
-      const frontBand = new THREE.Mesh(new THREE.CylinderGeometry(0.253, 0.253, 0.08, 16), this.bandanaMat);
+      const frontBand = new THREE.Mesh(cachedGeo('gm_frontband', () => new THREE.CylinderGeometry(0.253, 0.253, 0.08, 14)), this.bandanaMat);
       frontBand.position.set(0, 0.31, 0);
       frontBand.rotation.x = -0.08;
       this.headPivot.add(frontBand);
     }
 
     // ---- BRACCIA ARTICOLATE (sinistra = +X, destra = -X) ----
+    const deltoidGeo = cachedGeo('gm_deltoid', () => new THREE.SphereGeometry(0.125, 10, 8));
+    const upperArmGeo = cachedGeo('gm_up_arm', () => new THREE.CapsuleGeometry(0.098, 0.22, 4, 10));
+    const elbowGeo = cachedGeo('gm_elbow', () => new THREE.SphereGeometry(0.088, 8, 6));
+    const sleeveGeo = cachedGeo('gm_sleeve', () => new THREE.CylinderGeometry(0.086, 0.076, 0.22, 10));
+    const cuffGeo = cachedGeo('gm_cuff', () => new THREE.CylinderGeometry(0.076, 0.072, 0.055, 10));
+    const fistGeo = cachedGeo('gm_fist', () => new RoundedBoxGeometry(0.09, 0.105, 0.095, 1, 0.03));
+
     const buildArm = (shoulder: THREE.Group, elbow: THREE.Group, side: 1 | -1) => {
       shoulder.position.set(side * 0.39, 0.51, 0);
       this.torsoPivot.add(shoulder);
 
-      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), this.bodyMat);
+      const deltoid = new THREE.Mesh(deltoidGeo, this.bodyMat);
       shoulder.add(deltoid);
 
-      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.098, 0.22, 6, 12), this.bodyMat);
+      const upper = new THREE.Mesh(upperArmGeo, this.bodyMat);
       upper.position.y = -0.17;
+      upper.castShadow = true;
       shoulder.add(upper);
 
       elbow.position.set(0, -0.32, 0);
       shoulder.add(elbow);
 
-      const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), this.bodyMat);
+      const elbowCap = new THREE.Mesh(elbowGeo, this.bodyMat);
       elbow.add(elbowCap);
 
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.076, 0.22, 10), this.bodyMat);
+      const sleeve = new THREE.Mesh(sleeveGeo, this.bodyMat);
       sleeve.position.y = -0.11;
+      sleeve.castShadow = true;
       elbow.add(sleeve);
 
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.072, 0.055, 10), stripeMat);
+      const cuff = new THREE.Mesh(cuffGeo, stripeMat);
       cuff.position.y = -0.23;
       elbow.add(cuff);
 
-      const fist = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.105, 0.095, 2, 0.03), this.headMat);
+      const fist = new THREE.Mesh(fistGeo, this.headMat);
       fist.position.y = -0.305;
       elbow.add(fist);
     };
@@ -503,35 +536,45 @@ export class GangMember {
     buildArm(this.rightShoulder, this.rightElbow, -1);
 
     // ---- GAMBE ARTICOLATE ----
+    const thighGeo = cachedGeo('gm_thigh', () => new THREE.CapsuleGeometry(0.124, 0.3, 4, 10));
+    const cargoGeo = cachedGeo('gm_cargo', () => new RoundedBoxGeometry(0.045, 0.15, 0.13, 1, 0.015));
+    const kneeGeo = cachedGeo('gm_knee', () => new THREE.SphereGeometry(0.106, 8, 6));
+    const calfGeo = cachedGeo('gm_calf', () => new THREE.CylinderGeometry(0.104, 0.084, 0.36, 10));
+    const bootGeo = cachedGeo('gm_boot', () => new RoundedBoxGeometry(0.155, 0.105, 0.29, 1, 0.035));
+    const soleGeo = cachedGeo('gm_sole', () => new RoundedBoxGeometry(0.165, 0.042, 0.31, 1, 0.016));
+
     const buildLeg = (hip: THREE.Group, knee: THREE.Group, side: 1 | -1) => {
       hip.position.set(side * 0.165, -0.06, 0);
       this.pelvisPivot.add(hip);
 
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.124, 0.3, 6, 12), pantsMat);
+      const thigh = new THREE.Mesh(thighGeo, pantsMat);
       thigh.position.y = -0.21;
+      thigh.castShadow = true; thigh.receiveShadow = true;
       hip.add(thigh);
 
       // Tasca cargo laterale
-      const cargoPocket = new THREE.Mesh(new RoundedBoxGeometry(0.045, 0.15, 0.13, 1, 0.015), pantsMat);
+      const cargoPocket = new THREE.Mesh(cargoGeo, pantsMat);
       cargoPocket.position.set(side * 0.115, -0.24, 0.01);
       hip.add(cargoPocket);
 
       knee.position.set(0, -0.44, 0);
       hip.add(knee);
 
-      const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.106, 10, 8), pantsMat);
+      const kneeCap = new THREE.Mesh(kneeGeo, pantsMat);
       knee.add(kneeCap);
 
-      const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.084, 0.36, 10), pantsMat);
+      const calf = new THREE.Mesh(calfGeo, pantsMat);
       calf.position.y = -0.2;
+      calf.castShadow = true; calf.receiveShadow = true;
       knee.add(calf);
 
       // Stivaletto / sneaker alta
-      const boot = new THREE.Mesh(new RoundedBoxGeometry(0.155, 0.105, 0.29, 2, 0.035), bootMat);
+      const boot = new THREE.Mesh(bootGeo, bootMat);
       boot.position.set(0, -0.415, 0.035);
+      boot.castShadow = true;
       knee.add(boot);
 
-      const sole = new THREE.Mesh(new RoundedBoxGeometry(0.165, 0.042, 0.31, 2, 0.016), soleMat);
+      const sole = new THREE.Mesh(soleGeo, soleMat);
       sole.position.set(0, -0.468, 0.04);
       knee.add(sole);
     };
@@ -539,21 +582,26 @@ export class GangMember {
     buildLeg(this.leftHip, this.leftKnee, 1);
     buildLeg(this.rightHip, this.rightKnee, -1);
 
-    rigRoot.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-
     this.group.rotation.order = 'YXZ';
-    this.group.position.set(this.x, 0, this.z);
+    this.group.position.set(this.x, initialGroundY, this.z);
   }
 
-  get pos3() { return new THREE.Vector3(this.x, 0, this.z); }
+  get pos3() {
+    this._pos3.set(this.x, this.baseGroundY, this.z);
+    return this._pos3;
+  }
+
+  setPos(x: number, z: number, groundY = this.baseGroundY) {
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = groundY;
+    this.group.position.x = x;
+    this.group.position.z = z;
+    if (this.alive) this.group.position.y = groundY;
+  }
 
   /** hit test position (slightly above ground) */
-  get hitY() { return 1.1; }
+  get hitY() { return this.baseGroundY + 0.9; }
 
   hit(vx: number, vz: number): 'flinch' | 'dead' {
     if (!this.alive) return 'dead';
@@ -579,7 +627,8 @@ export class GangMember {
     return 'flinch';
   }
 
-  update(dt: number) {
+  update(dt: number, groundY = this.baseGroundY) {
+    this.baseGroundY = groundY;
     this.time += dt;
 
     if (!this.alive) {
@@ -588,7 +637,7 @@ export class GangMember {
       const ease = 1 - Math.pow(1 - this.deathT, 3);
       this.group.rotation.x = lerp(0, 1.44, ease);
       this.group.rotation.z = lerp(0, this.deathTiltZ, ease);
-      this.group.position.set(this.x, lerp(0, 0.18, ease), this.z);
+      this.group.position.set(this.x, this.baseGroundY + lerp(0, 0.28, ease), this.z);
 
       // Rilassamento arti durante la caduta
       const limpK = damp(10, dt);
@@ -683,7 +732,7 @@ export class GangMember {
     // 1. Bacino (rimbalzo passo + respirazione)
     const breathe = Math.sin(this.time * 2.0) * 0.012;
     const bounce = Math.abs(s) * 0.04 * active;
-    this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.0 + bounce + breathe * (1 - active), k);
+    this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.02 + bounce + Math.max(-0.004, breathe) * (1 - active), k);
     this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * 0.14 * active, k);
 
     // 2. Gambe (passo naturale con ginocchia piegate)
@@ -732,7 +781,7 @@ export class GangMember {
     }
 
     // 7. Trasformazione radice
-    this.group.position.set(this.x, 0, this.z);
+    this.group.position.set(this.x, this.baseGroundY, this.z);
     this.group.rotation.y = this.heading;
   }
 

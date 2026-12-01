@@ -13,27 +13,43 @@ interface BirdMesh {
   wobble: number;
 }
 
+let sharedBodyGeo: THREE.CapsuleGeometry | null = null;
+let sharedWingGeoR: THREE.PlaneGeometry | null = null;
+let sharedWingGeoL: THREE.PlaneGeometry | null = null;
+let sharedHeadGeo: THREE.SphereGeometry | null = null;
+let sharedBodyMat: THREE.MeshStandardMaterial | null = null;
+let sharedHeadMat: THREE.MeshStandardMaterial | null = null;
+const sharedWingMats = new Map<number, THREE.MeshStandardMaterial>();
+
 function buildBird(rng: () => number): BirdMesh {
+  if (!sharedBodyGeo) {
+    sharedBodyGeo = new THREE.CapsuleGeometry(0.16, 0.42, 3, 8);
+    sharedWingGeoR = new THREE.PlaneGeometry(1.35, 0.42);
+    sharedWingGeoR.translate(0.68, 0, 0);
+    sharedWingGeoR.rotateX(-Math.PI / 2);
+    sharedWingGeoL = new THREE.PlaneGeometry(1.35, 0.42);
+    sharedWingGeoL.translate(-0.68, 0, 0);
+    sharedWingGeoL.rotateX(-Math.PI / 2);
+    sharedHeadGeo = new THREE.SphereGeometry(0.13, 8, 6);
+    sharedBodyMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 });
+    sharedHeadMat = new THREE.MeshStandardMaterial({ color: 0x2f333a, roughness: 0.8 });
+  }
   const group = new THREE.Group();
-  const colors = [0xf2f4f6, 0xd8dde2, 0xc8ccd2];
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 3, 8), new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8 }));
+  const body = new THREE.Mesh(sharedBodyGeo, sharedBodyMat!);
   body.rotation.x = Math.PI / 2;
-  body.castShadow = true;
   group.add(body);
 
-  const wingMat = new THREE.MeshStandardMaterial({ color: pickWing(rng, [0xf2f4f6, 0xe8ecf0, 0xccd4da]), roughness: 0.7, side: THREE.DoubleSide });
-  const wingGeoR = new THREE.PlaneGeometry(1.35, 0.42);
-  wingGeoR.translate(0.68, 0, 0);
-  wingGeoR.rotateX(-Math.PI / 2);
-  const wingGeoL = new THREE.PlaneGeometry(1.35, 0.42);
-  wingGeoL.translate(-0.68, 0, 0);
-  wingGeoL.rotateX(-Math.PI / 2);
-  const wingL = new THREE.Mesh(wingGeoL, wingMat);
-  const wingR = new THREE.Mesh(wingGeoR, wingMat);
-  wingL.castShadow = true; wingR.castShadow = true;
+  const wingCol = pickWing(rng, [0xf2f4f6, 0xe8ecf0, 0xccd4da]);
+  let wingMat = sharedWingMats.get(wingCol);
+  if (!wingMat) {
+    wingMat = new THREE.MeshStandardMaterial({ color: wingCol, roughness: 0.7, side: THREE.DoubleSide });
+    sharedWingMats.set(wingCol, wingMat);
+  }
+  const wingL = new THREE.Mesh(sharedWingGeoL!, wingMat);
+  const wingR = new THREE.Mesh(sharedWingGeoR!, wingMat);
   group.add(wingL, wingR);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshStandardMaterial({ color: 0x2f333a, roughness: 0.8 }));
+  const head = new THREE.Mesh(sharedHeadGeo!, sharedHeadMat!);
   head.position.set(0, 0.05, 0.35);
   group.add(head);
 

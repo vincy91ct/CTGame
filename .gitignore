@@ -29,3 +29,8 @@ result*.txt
 # One-off geometry/calculation experiments, not part of the game source
 /gunmath*.cjs
 /proj*.cjs
+
+# OSM tile download cache and automated QA captures
+scripts/.osm-cache/
+qa-screenshots/
+

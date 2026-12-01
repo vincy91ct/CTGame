@@ -1,5 +1,55 @@
 import * as THREE from 'three';
-import { makeSmokeTexture } from '../world/Textures';
+
+let cachedFireTex: THREE.CanvasTexture | null = null;
+function getFireTexture(): THREE.CanvasTexture {
+  if (cachedFireTex) return cachedFireTex;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.clearRect(0, 0, size, size);
+
+  const lobes = [
+    { x: cx, y: cy, r: 92, a: 0.92 },
+    { x: cx - 22, y: cy - 16, r: 62, a: 0.55 },
+    { x: cx + 24, y: cy - 14, r: 58, a: 0.52 },
+    { x: cx - 14, y: cy + 22, r: 60, a: 0.48 },
+    { x: cx + 18, y: cy + 20, r: 56, a: 0.45 },
+    { x: cx, y: cy - 28, r: 54, a: 0.46 },
+  ];
+  for (const p of lobes) {
+    const g = ctx.createRadialGradient(p.x, p.y, p.r * 0.06, p.x, p.y, p.r);
+    g.addColorStop(0, `rgba(255,255,255,${p.a})`);
+    g.addColorStop(0.45, `rgba(255,248,236,${p.a * 0.52})`);
+    g.addColorStop(1, 'rgba(255,240,220,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Smooth radial falloff mask so alpha reaches 0 well inside quad edges
+  ctx.globalCompositeOperation = 'destination-in';
+  const mask = ctx.createRadialGradient(cx, cy, size * 0.08, cx, cy, size * 0.47);
+  mask.addColorStop(0, 'rgba(255,255,255,1)');
+  mask.addColorStop(0.55, 'rgba(255,255,255,0.72)');
+  mask.addColorStop(0.84, 'rgba(255,255,255,0.18)');
+  mask.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, size, size);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  cachedFireTex = tex;
+  return tex;
+}
 
 interface FireP {
   sprite: THREE.Sprite;
@@ -9,19 +59,27 @@ interface FireP {
   active: boolean;
 }
 
-/** Rising fire puffs — additive blending, warm colors */
+/** Rising fire puffs — additive blending, HDR-boosted warm colors for crisp bloom */
 export class Fire {
   group = new THREE.Group();
   private particles: FireP[] = [];
   private cursor = 0;
 
   constructor(count = 72) {
-    const tex = makeSmokeTexture();
-    const colors = [0xffd98a, 0xffb03a, 0xff7a2a, 0xff5a1a, 0xfff2cf];
+    const tex = getFireTexture();
+    const colors = [0xffdf9a, 0xffb342, 0xff7e2b, 0xff5e1f, 0xfff4d6];
+    const hdrBoost = [2.25, 2.15, 2.0, 1.9, 2.4];
     for (let i = 0; i < count; i++) {
+      const idx = i % colors.length;
+      const col = new THREE.Color(colors[idx]).multiplyScalar(hdrBoost[idx]);
       const mat = new THREE.SpriteMaterial({
-        map: tex, transparent: true, opacity: 0, depthWrite: false,
-        blending: THREE.AdditiveBlending, color: colors[i % colors.length],
+        map: tex,
+        transparent: true,
+        opacity: 0,
+        alphaTest: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        color: col,
       });
       const sprite = new THREE.Sprite(mat);
       sprite.visible = false;
@@ -44,7 +102,7 @@ export class Fire {
     p.sprite.visible = true;
     p.sprite.position.set(x + (Math.random() - 0.5) * 0.9, y, z + (Math.random() - 0.5) * 0.9);
     p.sprite.scale.set(p.startScale, p.startScale, 1);
-    p.sprite.material.opacity = 0.85;
+    p.sprite.material.opacity = 0.92;
   }
 
   update(dt: number) {
@@ -59,7 +117,7 @@ export class Fire {
       p.velY *= Math.exp(-2.2 * dt);
       const s = p.startScale + (p.endScale - p.startScale) * t;
       p.sprite.scale.set(s, s, 1);
-      p.sprite.material.opacity = 0.85 * (1 - t);
+      p.sprite.material.opacity = 0.92 * Math.pow(1 - t, 1.35);
     }
   }
 }

@@ -1,0 +1,956 @@
+import * as THREE from 'three';
+import type { AABB } from './City';
+import {
+  makeAsphaltBumpMap,
+  makeAsphaltRoughnessMap,
+  makeAsphaltTexture,
+  makeFacadeBumpMap,
+  makeFacadeEmissiveMap,
+  makeFacadeRoughnessMap,
+  makeFacadeTexture,
+  makeRoofBumpMap,
+  makeRoofRoughnessMap,
+  makeRoofTexture,
+} from './Textures';
+import { LANDMARK_ZONES } from './cataniaMasks';
+
+export interface OsmBuildingRecord {
+  id: number;
+  fp: [number, number][];
+  h: number;
+  s: number; // 0=storico, 1=moderno, 2=civico, 3=industriale
+  p: number; // 0..7 palette index
+  est?: number;
+}
+
+export interface OsmRoadRecord {
+  c: string;
+  w: number;
+  pts: [number, number][];
+  n?: string;
+}
+
+export interface OsmParkRecord {
+  k: string;
+  fp: [number, number][];
+}
+
+export interface OsmChunkData {
+  cx: number;
+  cz: number;
+  b: OsmBuildingRecord[];
+  r: OsmRoadRecord[];
+  p: OsmParkRecord[];
+}
+
+export interface OsmManifestChunkEntry {
+  cx: number;
+  cz: number;
+  file: string;
+  buildings: number;
+  roads: number;
+  parks: number;
+}
+
+export interface OsmManifest {
+  version: number;
+  attribution: string;
+  chunkSize: number;
+  worldBounds: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  };
+  stats: {
+    chunks: number;
+    buildings: number;
+    roads: number;
+    parks: number;
+    districts: number;
+  };
+  chunks: OsmManifestChunkEntry[];
+}
+
+export interface CataniaDistrictEntry {
+  name: string;
+  place: string;
+  lat: number;
+  lon: number;
+  x: number;
+  z: number;
+  r: number;
+}
+
+export interface StreamerTelemetry {
+  ready: boolean;
+  lod0Chunks: number;
+  lod1Chunks: number;
+  pendingFetches: number;
+  pendingBuilds: number;
+  activeOsmColliders: number;
+  totalManifestBuildings: number;
+  totalManifestChunks: number;
+}
+
+type ChunkLodState = 'none' | 'lod0' | 'lod1';
+
+interface ManagedChunk {
+  entry: OsmManifestChunkEntry;
+  key: string;
+  data: OsmChunkData | null;
+  fetching: boolean;
+  failed: boolean;
+  lod: ChunkLodState;
+  desiredLod: ChunkLodState;
+  lod0Group: THREE.Group | null;
+  lod1Mesh: THREE.Mesh | null;
+  aabbs: AABB[];
+}
+
+// Staggered Y layers to guarantee ZERO Z-fighting across all OSM & Hero surfaces
+const OSM_ROAD_Y = 0.04;
+const OSM_PARK_Y = 0.10;
+const OSM_BUILDING_BASE_Y = 0.0;
+
+const LOD0_RADIUS = 2; // Chebyshev <= 2 (~500-600 u)
+const LOD1_RADIUS = 6; // Chebyshev 3..6 (~700-1600 u)
+const UNLOAD_RADIUS = 7; // Chebyshev > 7 -> unload & dispose geometries
+const MAX_CONCURRENT_FETCHES = 4;
+const MAX_BUILDS_PER_FRAME = 2;
+
+// Catania authentic architectural color palettes per style bucket
+const STYLE_HEX: readonly [string, string][] = [
+  ['#d8c2a0', '#c7ae8b'], // 0: Storico / Centro (warm Sicilian limestone & ochre plaster)
+  ['#d4cfc6', '#beb8ad'], // 1: Moderno / Residenziale (Mediterranean stucco & warm concrete)
+  ['#e3d7c0', '#cfc0a5'], // 2: Civico / Monumentale (pale Syracuse stone)
+  ['#9499a0', '#7c818a'], // 3: Industriale / Porto (cool concrete & basalt gray)
+];
+
+const LOD1_STYLE_COLORS: readonly THREE.Color[] = [
+  new THREE.Color(0xcab494),
+  new THREE.Color(0xbcb7ae),
+  new THREE.Color(0xd7cab2),
+  new THREE.Color(0x838891),
+];
+
+interface GeoBuilderBuf {
+  pos: number[];
+  norm: number[];
+  uv: number[];
+  col?: number[];
+}
+
+function makeBuf(withColors = false): GeoBuilderBuf {
+  return withColors ? { pos: [], norm: [], uv: [], col: [] } : { pos: [], norm: [], uv: [] };
+}
+
+function finalizeBuf(buf: GeoBuilderBuf): THREE.BufferGeometry | null {
+  if (buf.pos.length === 0) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.norm, 3));
+  if (buf.uv.length > 0) {
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uv, 2));
+  }
+  if (buf.col && buf.col.length > 0) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(buf.col, 3));
+  }
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function pushTri(
+  buf: GeoBuilderBuf,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  au: number,
+  av: number,
+  bu: number,
+  bv: number,
+  cu: number,
+  cv: number,
+  col?: THREE.Color,
+) {
+  buf.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+  buf.norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+  buf.uv.push(au, av, bu, bv, cu, cv);
+  if (buf.col && col) {
+    buf.col.push(col.r, col.g, col.b, col.r, col.g, col.b, col.r, col.g, col.b);
+  }
+}
+
+/** Ensure consistent positive signed area in XZ so outward wall normals always point out. */
+function normalizeFootprintWinding(fp: [number, number][]): [number, number][] {
+  let area2 = 0;
+  for (let i = 0; i < fp.length; i++) {
+    const a = fp[i];
+    const b = fp[(i + 1) % fp.length];
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  return area2 < 0 ? fp.slice().reverse() : fp;
+}
+
+/** Fast direct BufferGeometry extrusion for a single building into wall & roof buffers. */
+function appendBuildingGeometry(
+  b: OsmBuildingRecord,
+  wallBuf: GeoBuilderBuf,
+  roofBuf: GeoBuilderBuf,
+  col?: THREE.Color,
+  roofCol?: THREE.Color,
+) {
+  const fp = normalizeFootprintWinding(b.fp);
+  const n = fp.length;
+  if (n < 3) return;
+
+  const y0 = OSM_BUILDING_BASE_Y;
+  const y1 = OSM_BUILDING_BASE_Y + b.h;
+
+  // Walls: with positive shoelace area in (x, z) (clockwise looking down +Y),
+  // edge (x0,z0)->(x1,z1) has outward horizontal normal (dz, 0, -dx) normalized!
+  // Let's double-check on square (0,0)->(0,1)->(1,1)->(1,0):
+  // area2 = (0*1-0) + (0*1-1*1) + (1*0-1*1) + (1*0-0) = -2 -> reversed to (1,0)->(1,1)->(0,1)->(0,0) (area2=+2).
+  // Edge (1,0)->(1,1): dx=0, dz=+1 -> outward is (+1, 0, 0) = (dz, 0, -dx). Correct!
+  // Front-face CCW from outside looking at +X: (x0,y0,z0) -> (x0,y1,z0) -> (x1,y1,z1) and (x0,y0,z0)->(x1,y1,z1)->(x1,y0,z1).
+  let uCursor = 0;
+  for (let i = 0; i < n; i++) {
+    const p0 = fp[i];
+    const p1 = fp[(i + 1) % n];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const edgeLen = Math.hypot(dx, dz);
+    if (edgeLen < 0.05) continue;
+
+    const nx = dz / edgeLen;
+    const nz = -dx / edgeLen;
+    const u0 = uCursor / 11.0;
+    const u1 = (uCursor + edgeLen) / 11.0;
+    const v1 = b.h / 11.0;
+    uCursor += edgeLen;
+
+    // Triangle 1 & 2 (CCW when viewed from outside)
+    pushTri(
+      wallBuf,
+      p0[0], y0, p0[1],
+      p0[0], y1, p0[1],
+      p1[0], y1, p1[1],
+      nx, 0, nz,
+      u0, 0, u0, v1, u1, v1,
+      col,
+    );
+    pushTri(
+      wallBuf,
+      p0[0], y0, p0[1],
+      p1[0], y1, p1[1],
+      p1[0], y0, p1[1],
+      nx, 0, nz,
+      u0, 0, u1, v1, u1, 0,
+      col,
+    );
+  }
+
+  // Roof: triangulate footprint with ShapeUtils (handles L-shapes & courtyard footprints)
+  const contour = fp.map(([x, z]) => new THREE.Vector2(x, z));
+  const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+  const rCol = roofCol ?? col;
+  for (let f = 0; f < faces.length; f++) {
+    const [ia, ib, ic] = faces[f];
+    const a = fp[ia];
+    const bPt = fp[ib];
+    const c = fp[ic];
+    // Ensure upward-facing CCW winding in XZ (cross product Y > 0)
+    const crossY = (bPt[0] - a[0]) * (c[1] - a[1]) - (bPt[1] - a[1]) * (c[0] - a[0]);
+    if (crossY < 0) {
+      pushTri(
+        roofBuf,
+        a[0], y1, a[1],
+        bPt[0], y1, bPt[1],
+        c[0], y1, c[1],
+        0, 1, 0,
+        a[0] / 14, a[1] / 14, bPt[0] / 14, bPt[1] / 14, c[0] / 14, c[1] / 14,
+        rCol,
+      );
+    } else {
+      pushTri(
+        roofBuf,
+        a[0], y1, a[1],
+        c[0], y1, c[1],
+        bPt[0], y1, bPt[1],
+        0, 1, 0,
+        a[0] / 14, a[1] / 14, c[0] / 14, c[1] / 14, bPt[0] / 14, bPt[1] / 14,
+        rCol,
+      );
+    }
+  }
+}
+
+/** Append an asphalt ribbon polyline into a road buffer at height y. */
+function appendRoadRibbon(road: OsmRoadRecord, buf: GeoBuilderBuf, y: number) {
+  const pts = road.pts;
+  if (pts.length < 2) return;
+  const hw = Math.max(1.0, road.w * 0.5);
+  let dist = 0;
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.1) continue;
+
+    const px = (-dz / len) * hw;
+    const pz = (dx / len) * hw;
+    const v0 = dist / 10;
+    const v1 = (dist + len) / 10;
+    dist += len;
+
+    const axL = a[0] - px;
+    const azL = a[1] - pz;
+    const axR = a[0] + px;
+    const azR = a[1] + pz;
+    const bxL = b[0] - px;
+    const bzL = b[1] - pz;
+    const bxR = b[0] + px;
+    const bzR = b[1] + pz;
+
+    pushTri(buf, axL, y, azL, bxL, y, bzL, bxR, y, bzR, 0, 1, 0, 0, v0, 0, v1, 1, v1);
+    pushTri(buf, axL, y, azL, bxR, y, bzR, axR, y, azR, 0, 1, 0, 0, v0, 1, v1, 1, v0);
+  }
+}
+
+function appendParkPolygon(park: OsmParkRecord, buf: GeoBuilderBuf, y: number) {
+  const fp = normalizeFootprintWinding(park.fp);
+  if (fp.length < 3) return;
+  const contour = fp.map(([x, z]) => new THREE.Vector2(x, z));
+  const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+  for (let f = 0; f < faces.length; f++) {
+    const [ia, ib, ic] = faces[f];
+    const a = fp[ia];
+    const b = fp[ib];
+    const c = fp[ic];
+    const crossY = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if (crossY < 0) {
+      pushTri(buf, a[0], y, a[1], b[0], y, b[1], c[0], y, c[1], 0, 1, 0, a[0] / 18, a[1] / 18, b[0] / 18, b[1] / 18, c[0] / 18, c[1] / 18);
+    } else {
+      pushTri(buf, a[0], y, a[1], c[0], y, c[1], b[0], y, b[1], 0, 1, 0, a[0] / 18, a[1] / 18, c[0] / 18, c[1] / 18, b[0] / 18, b[1] / 18);
+    }
+  }
+}
+
+function disposeGroupGeometries(group: THREE.Object3D) {
+  group.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+    }
+  });
+}
+
+/**
+ * Spatial LOD chunk streaming engine for full-city OpenStreetMap Catania geometry.
+ * Maintains 60 FPS via material-bucketed BufferGeometry merging, LOD0/LOD1 switching,
+ * time-sliced builds (<=2 chunks/frame), geometry disposal on unload, and active-radius
+ * AABB collider synchronization.
+ */
+export class OsmCataniaStreamer {
+  readonly group = new THREE.Group();
+  private manifest: OsmManifest | null = null;
+  private districts: CataniaDistrictEntry[] = [];
+  private chunks = new Map<string, ManagedChunk>();
+  private buildQueue: ManagedChunk[] = [];
+  private activeFetches = 0;
+  private isSoftwareGl: boolean;
+
+  // Global shared materials (NEVER disposed when individual chunks unload)
+  private wallMaterials: THREE.MeshStandardMaterial[] = [];
+  private roofMaterial: THREE.MeshStandardMaterial;
+  private lod1Material: THREE.MeshStandardMaterial;
+  private roadMaterial: THREE.MeshStandardMaterial;
+  private cycleMaterial: THREE.MeshStandardMaterial;
+  private parkMaterial: THREE.MeshStandardMaterial;
+
+  // Tracking active collider sync so we only rebuild when player chunk or nearby chunks change
+  private lastColliderChunkKey = '';
+  private colliderDirty = false;
+  private activeOsmColliderCount = 0;
+  private lod0Count = 0;
+  private lod1Count = 0;
+
+  private onManifestReady?: (manifest: OsmManifest) => void;
+
+  constructor(isSoftwareGl = false, onManifestReady?: (manifest: OsmManifest) => void) {
+    this.isSoftwareGl = isSoftwareGl;
+    this.onManifestReady = onManifestReady;
+    this.group.name = 'osm-catania-streamer';
+
+    // Initialize shared global material pool (~10 materials total)
+    for (let s = 0; s < STYLE_HEX.length; s++) {
+      for (let v = 0; v < 2; v++) {
+        const hex = STYLE_HEX[s][v];
+        const cols = s === 3 ? 2 : s === 0 ? 4 : 5;
+        const rows = s === 3 ? 2 : 5;
+        const lit = s === 3 ? 0.14 : 0.3;
+        const tex = makeFacadeTexture(hex, cols, rows, lit);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        const emissiveTex = makeFacadeEmissiveMap(hex, cols, rows, lit);
+        emissiveTex.wrapS = THREE.RepeatWrapping;
+        emissiveTex.wrapT = THREE.RepeatWrapping;
+        const roughnessMap = makeFacadeRoughnessMap(hex, cols, rows, lit);
+        roughnessMap.wrapS = THREE.RepeatWrapping;
+        roughnessMap.wrapT = THREE.RepeatWrapping;
+        const bumpMap = makeFacadeBumpMap(hex, cols, rows, lit);
+        bumpMap.wrapS = THREE.RepeatWrapping;
+        bumpMap.wrapT = THREE.RepeatWrapping;
+        this.wallMaterials.push(
+          new THREE.MeshStandardMaterial({
+            map: tex,
+            roughnessMap,
+            bumpMap,
+            bumpScale: 0.04,
+            emissiveMap: emissiveTex,
+            emissive: new THREE.Color(0xffd28a),
+            emissiveIntensity: 0,
+            roughness: 1.0,
+            metalness: s === 3 ? 0.1 : 0.04,
+          }),
+        );
+      }
+    }
+
+    const roofTex = makeRoofTexture('#8c7f72');
+    roofTex.wrapS = THREE.RepeatWrapping;
+    roofTex.wrapT = THREE.RepeatWrapping;
+    const roofRough = makeRoofRoughnessMap('#8c7f72');
+    roofRough.wrapS = THREE.RepeatWrapping;
+    roofRough.wrapT = THREE.RepeatWrapping;
+    const roofBump = makeRoofBumpMap('#8c7f72');
+    roofBump.wrapS = THREE.RepeatWrapping;
+    roofBump.wrapT = THREE.RepeatWrapping;
+    this.roofMaterial = new THREE.MeshStandardMaterial({
+      map: roofTex,
+      roughnessMap: roofRough,
+      bumpMap: roofBump,
+      bumpScale: 0.04,
+      color: 0xa49688,
+      roughness: 1.0,
+      metalness: 0.03,
+    });
+
+    this.lod1Material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+
+    const asphaltTex = makeAsphaltTexture();
+    asphaltTex.wrapS = THREE.RepeatWrapping;
+    asphaltTex.wrapT = THREE.RepeatWrapping;
+    const asphaltRough = makeAsphaltRoughnessMap();
+    asphaltRough.wrapS = THREE.RepeatWrapping;
+    asphaltRough.wrapT = THREE.RepeatWrapping;
+    const asphaltBump = makeAsphaltBumpMap();
+    asphaltBump.wrapS = THREE.RepeatWrapping;
+    asphaltBump.wrapT = THREE.RepeatWrapping;
+    this.roadMaterial = new THREE.MeshStandardMaterial({
+      map: asphaltTex,
+      roughnessMap: asphaltRough,
+      bumpMap: asphaltBump,
+      bumpScale: 0.035,
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 0.04,
+    });
+
+    this.cycleMaterial = new THREE.MeshStandardMaterial({
+      color: 0x9c493b,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+
+    this.parkMaterial = new THREE.MeshStandardMaterial({
+      color: 0x3b6e3f,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+
+    void this.initAsync();
+  }
+
+  private async initAsync(): Promise<void> {
+    try {
+      const [manRes, distRes] = await Promise.all([
+        fetch('./data/catania/manifest.json'),
+        fetch('./data/catania/districts.json').catch(() => null),
+      ]);
+      const ct = manRes.headers.get('content-type') ?? '';
+      if (!manRes.ok || !ct.includes('application/json')) {
+        return;
+      }
+      const manifest = (await manRes.json()) as OsmManifest;
+      this.manifest = manifest;
+
+      for (const entry of manifest.chunks) {
+        const key = `${entry.cx}_${entry.cz}`;
+        this.chunks.set(key, {
+          entry,
+          key,
+          data: null,
+          fetching: false,
+          failed: false,
+          lod: 'none',
+          desiredLod: 'none',
+          lod0Group: null,
+          lod1Mesh: null,
+          aabbs: [],
+        });
+      }
+
+      if (distRes && distRes.ok) {
+        const dJson = (await distRes.json()) as { districts?: CataniaDistrictEntry[] };
+        if (Array.isArray(dJson.districts)) {
+          this.districts = dJson.districts;
+        }
+      }
+
+      this.colliderDirty = true;
+      this.onManifestReady?.(manifest);
+    } catch (err) {
+      console.warn('[OsmCataniaStreamer] Failed to load OSM Catania dataset:', err);
+    }
+  }
+
+  getManifest(): OsmManifest | null {
+    return this.manifest;
+  }
+
+  getDistricts(): readonly CataniaDistrictEntry[] {
+    return this.districts;
+  }
+
+  getWallMaterials(): THREE.MeshStandardMaterial[] {
+    return this.wallMaterials;
+  }
+
+  getAllMaterials(): THREE.MeshStandardMaterial[] {
+    return [
+      ...this.wallMaterials,
+      this.roofMaterial,
+      this.lod1Material,
+      this.roadMaterial,
+      this.cycleMaterial,
+      this.parkMaterial,
+    ];
+  }
+
+  getTelemetry(): StreamerTelemetry {
+    return {
+      ready: this.manifest !== null,
+      lod0Chunks: this.lod0Count,
+      lod1Chunks: this.lod1Count,
+      pendingFetches: this.activeFetches,
+      pendingBuilds: this.buildQueue.length,
+      activeOsmColliders: this.activeOsmColliderCount,
+      totalManifestBuildings: this.manifest?.stats.buildings ?? 0,
+      totalManifestChunks: this.manifest?.stats.chunks ?? 0,
+    };
+  }
+
+  /**
+   * Call once per frame with active focal position (camera or player XZ).
+   * Schedules async chunk downloads, time-slices LOD0/LOD1 mesh builds (<=2/frame),
+   * and unloads far chunks (>7 Chebyshev distance).
+   */
+  update(focusX: number, focusZ: number): void {
+    if (!this.manifest) return;
+    const cs = this.manifest.chunkSize;
+    const fcx = Math.floor(focusX / cs);
+    const fcz = Math.floor(focusZ / cs);
+
+    const fetchCandidates: { chunk: ManagedChunk; dist: number }[] = [];
+
+    for (const ch of this.chunks.values()) {
+      const dist = Math.max(Math.abs(ch.entry.cx - fcx), Math.abs(ch.entry.cz - fcz));
+      let desired: ChunkLodState = 'none';
+      if (dist <= LOD0_RADIUS) desired = 'lod0';
+      else if (dist <= LOD1_RADIUS) desired = 'lod1';
+
+      ch.desiredLod = desired;
+
+      // Unload chunks strictly beyond UNLOAD_RADIUS
+      if (dist > UNLOAD_RADIUS && ch.lod !== 'none') {
+        this.unloadChunkMeshes(ch);
+        continue;
+      }
+
+      if (desired === 'none') {
+        // Hysteresis zone (dist === UNLOAD_RADIUS): keep existing LOD until > UNLOAD_RADIUS
+        continue;
+      }
+
+      if (!ch.data) {
+        if (!ch.fetching && !ch.failed) {
+          fetchCandidates.push({ chunk: ch, dist });
+        }
+        continue;
+      }
+
+      // Data ready: transition LOD if needed
+      if (ch.lod !== desired) {
+        if (!this.buildQueue.includes(ch)) {
+          this.buildQueue.push(ch);
+        }
+      }
+    }
+
+    // Prioritize closest chunks for HTTP fetching
+    if (fetchCandidates.length > 0 && this.activeFetches < MAX_CONCURRENT_FETCHES) {
+      fetchCandidates.sort((a, b) => a.dist - b.dist);
+      for (let i = 0; i < fetchCandidates.length && this.activeFetches < MAX_CONCURRENT_FETCHES; i++) {
+        this.startFetchChunk(fetchCandidates[i].chunk);
+      }
+    }
+
+    // Time-sliced mesh construction (max 2 chunks per frame)
+    if (this.buildQueue.length > 0) {
+      // Prioritize LOD0 builds closest to focus
+      this.buildQueue.sort((a, b) => {
+        const da = Math.max(Math.abs(a.entry.cx - fcx), Math.abs(a.entry.cz - fcz));
+        const db = Math.max(Math.abs(b.entry.cx - fcx), Math.abs(b.entry.cz - fcz));
+        return da - db;
+      });
+
+      let built = 0;
+      while (this.buildQueue.length > 0 && built < MAX_BUILDS_PER_FRAME) {
+        const ch = this.buildQueue.shift()!;
+        if (!ch.data || ch.desiredLod === 'none' || ch.lod === ch.desiredLod) continue;
+        this.applyChunkLod(ch, ch.desiredLod);
+        built++;
+      }
+    }
+  }
+
+  private startFetchChunk(ch: ManagedChunk): void {
+    ch.fetching = true;
+    this.activeFetches++;
+    fetch(`./data/catania/chunks/${ch.entry.file}`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data: OsmChunkData) => {
+        ch.data = data;
+        ch.aabbs = this.computeChunkAABBs(data);
+        ch.fetching = false;
+        this.activeFetches = Math.max(0, this.activeFetches - 1);
+        this.colliderDirty = true;
+        if (ch.desiredLod !== 'none' && !this.buildQueue.includes(ch)) {
+          this.buildQueue.push(ch);
+        }
+      })
+      .catch(() => {
+        ch.fetching = false;
+        ch.failed = true;
+        this.activeFetches = Math.max(0, this.activeFetches - 1);
+      });
+  }
+
+  private computeChunkAABBs(data: OsmChunkData): AABB[] {
+    const out: AABB[] = [];
+    for (let i = 0; i < data.b.length; i++) {
+      const fp = data.b[i].fp;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (let j = 0; j < fp.length; j++) {
+        const x = fp[j][0];
+        const z = fp[j][1];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      if (maxX - minX >= 1.2 && maxZ - minZ >= 1.2) {
+        out.push({ minX, maxX, minZ, maxZ });
+      }
+    }
+    return out;
+  }
+
+  private unloadChunkMeshes(ch: ManagedChunk): void {
+    if (ch.lod === 'lod0') this.lod0Count = Math.max(0, this.lod0Count - 1);
+    else if (ch.lod === 'lod1') this.lod1Count = Math.max(0, this.lod1Count - 1);
+
+    if (ch.lod0Group) {
+      this.group.remove(ch.lod0Group);
+      disposeGroupGeometries(ch.lod0Group);
+      ch.lod0Group = null;
+    }
+    if (ch.lod1Mesh) {
+      this.group.remove(ch.lod1Mesh);
+      ch.lod1Mesh.geometry.dispose();
+      ch.lod1Mesh = null;
+    }
+    ch.lod = 'none';
+  }
+
+  private applyChunkLod(ch: ManagedChunk, target: 'lod0' | 'lod1'): void {
+    const prev = ch.lod;
+    if (prev === target) return;
+    if (prev === 'lod0') this.lod0Count = Math.max(0, this.lod0Count - 1);
+    else if (prev === 'lod1') this.lod1Count = Math.max(0, this.lod1Count - 1);
+
+    if (target === 'lod0') {
+      if (ch.lod1Mesh) {
+        this.group.remove(ch.lod1Mesh);
+        ch.lod1Mesh.geometry.dispose();
+        ch.lod1Mesh = null;
+      }
+      if (!ch.lod0Group && ch.data) {
+        ch.lod0Group = this.buildLod0Group(ch.data);
+        this.group.add(ch.lod0Group);
+      }
+      ch.lod = 'lod0';
+      this.lod0Count++;
+    } else {
+      if (ch.lod0Group) {
+        this.group.remove(ch.lod0Group);
+        disposeGroupGeometries(ch.lod0Group);
+        ch.lod0Group = null;
+      }
+      if (!ch.lod1Mesh && ch.data) {
+        ch.lod1Mesh = this.buildLod1Mesh(ch.data);
+        if (ch.lod1Mesh) this.group.add(ch.lod1Mesh);
+      }
+      ch.lod = 'lod1';
+      this.lod1Count++;
+    }
+  }
+
+  private buildLod0Group(data: OsmChunkData): THREE.Group {
+    const g = new THREE.Group();
+    g.name = `osm-lod0-${data.cx}_${data.cz}`;
+
+    const wallBufs: GeoBuilderBuf[] = this.wallMaterials.map(() => makeBuf(false));
+    const roofBuf = makeBuf(false);
+    const roadBuf = makeBuf(false);
+    const cycleBuf = makeBuf(false);
+    const parkBuf = makeBuf(false);
+
+    for (let i = 0; i < data.b.length; i++) {
+      const b = data.b[i];
+      const bucket = Math.min(3, Math.max(0, b.s)) * 2 + (b.p & 1);
+      appendBuildingGeometry(b, wallBufs[bucket], roofBuf);
+    }
+
+    for (let i = 0; i < wallBufs.length; i++) {
+      const geo = finalizeBuf(wallBufs[i]);
+      if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, this.wallMaterials[i]);
+      mesh.castShadow = !this.isSoftwareGl;
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    }
+
+    const roofGeo = finalizeBuf(roofBuf);
+    if (roofGeo) {
+      const roofMesh = new THREE.Mesh(roofGeo, this.roofMaterial);
+      roofMesh.receiveShadow = true;
+      g.add(roofMesh);
+    }
+
+    for (let i = 0; i < data.r.length; i++) {
+      const rd = data.r[i];
+      if (rd.c === 'cycleway') {
+        appendRoadRibbon(rd, cycleBuf, OSM_ROAD_Y + 0.02);
+      } else {
+        appendRoadRibbon(rd, roadBuf, OSM_ROAD_Y);
+      }
+    }
+    const roadGeo = finalizeBuf(roadBuf);
+    if (roadGeo) {
+      const roadMesh = new THREE.Mesh(roadGeo, this.roadMaterial);
+      roadMesh.receiveShadow = true;
+      g.add(roadMesh);
+    }
+    const cycleGeo = finalizeBuf(cycleBuf);
+    if (cycleGeo) {
+      const cycleMesh = new THREE.Mesh(cycleGeo, this.cycleMaterial);
+      cycleMesh.receiveShadow = true;
+      g.add(cycleMesh);
+    }
+
+    for (let i = 0; i < data.p.length; i++) {
+      appendParkPolygon(data.p[i], parkBuf, OSM_PARK_Y);
+    }
+    const parkGeo = finalizeBuf(parkBuf);
+    if (parkGeo) {
+      const parkMesh = new THREE.Mesh(parkGeo, this.parkMaterial);
+      parkMesh.receiveShadow = true;
+      g.add(parkMesh);
+    }
+
+    return g;
+  }
+
+  private buildLod1Mesh(data: OsmChunkData): THREE.Mesh | null {
+    const buf = makeBuf(true);
+    const roofCol = new THREE.Color(0x988b7e);
+    const tint = new THREE.Color();
+
+    for (let i = 0; i < data.b.length; i++) {
+      const b = data.b[i];
+      const base = LOD1_STYLE_COLORS[Math.min(3, Math.max(0, b.s))];
+      const shade = 0.88 + ((b.p & 7) / 7) * 0.22;
+      tint.copy(base).multiplyScalar(shade);
+      appendBuildingGeometry(b, buf, buf, tint, roofCol);
+    }
+
+    const geo = finalizeBuf(buf);
+    if (!geo) return null;
+    const mesh = new THREE.Mesh(geo, this.lod1Material);
+    mesh.name = `osm-lod1-${data.cx}_${data.cz}`;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    return mesh;
+  }
+
+  /**
+   * Synchronize ONLY OSM building AABBs within Chebyshev chunk distance <= 1 of (playerX, playerZ)
+   * into city.colliders after baseColliderCount, keeping per-frame collision O(local) instead of O(30,000).
+   */
+  syncActiveColliders(
+    targetColliders: AABB[],
+    baseColliderCount: number,
+    playerX: number,
+    playerZ: number,
+  ): void {
+    if (!this.manifest) return;
+    const cs = this.manifest.chunkSize;
+    const pcx = Math.floor(playerX / cs);
+    const pcz = Math.floor(playerZ / cs);
+    const key = `${pcx}_${pcz}`;
+
+    if (key === this.lastColliderChunkKey && !this.colliderDirty) return;
+    this.lastColliderChunkKey = key;
+    this.colliderDirty = false;
+
+    targetColliders.length = baseColliderCount;
+    let added = 0;
+
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const ch = this.chunks.get(`${pcx + dx}_${pcz + dz}`);
+        if (!ch || ch.aabbs.length === 0) continue;
+        for (let i = 0; i < ch.aabbs.length; i++) {
+          targetColliders.push(ch.aabbs[i]);
+          added++;
+        }
+      }
+    }
+    this.activeOsmColliderCount = added;
+  }
+
+  /** Ground elevation fallback for OSM Catania outside Hero Zones. */
+  getOsmGroundHeight(x: number, z: number): number {
+    if (!this.manifest) return 0;
+    const cs = this.manifest.chunkSize;
+    const ch = this.chunks.get(`${Math.floor(x / cs)}_${Math.floor(z / cs)}`);
+    if (!ch || !ch.data) return 0;
+
+    // Quick proximity check to loaded OSM roads in this chunk
+    for (let i = 0; i < ch.data.r.length; i++) {
+      const rd = ch.data.r[i];
+      const hw = rd.w * 0.55;
+      for (let j = 0; j < rd.pts.length - 1; j++) {
+        const a = rd.pts[j];
+        const b = rd.pts[j + 1];
+        const dx = b[0] - a[0];
+        const dz = b[1] - a[1];
+        const l2 = dx * dx + dz * dz;
+        if (l2 < 1e-4) continue;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+        const px = a[0] + t * dx;
+        const pz = a[1] + t * dz;
+        if ((x - px) * (x - px) + (z - pz) * (z - pz) <= hw * hw) {
+          return OSM_ROAD_Y;
+        }
+      }
+    }
+    return 0;
+  }
+
+  /** Dynamic toponymy fallback across all of Catania (landmarks, OSM streets, and districts.json). */
+  getCataniaDistrictName(x: number, z: number): string | null {
+    // 1. Phase 3 Iconic Landmarks
+    for (let i = 0; i < LANDMARK_ZONES.length; i++) {
+      const lm = LANDMARK_ZONES[i];
+      if (x >= lm.box.minX && x <= lm.box.maxX && z >= lm.box.minZ && z <= lm.box.maxZ) {
+        return lm.name;
+      }
+    }
+
+    // 2. Named OSM street in the current loaded chunk
+    if (this.manifest) {
+      const cs = this.manifest.chunkSize;
+      const ch = this.chunks.get(`${Math.floor(x / cs)}_${Math.floor(z / cs)}`);
+      if (ch?.data) {
+        let bestRoadName: string | null = null;
+        let bestDistSq = 18 * 18;
+        for (let i = 0; i < ch.data.r.length; i++) {
+          const rd = ch.data.r[i];
+          if (!rd.n) continue;
+          for (let j = 0; j < rd.pts.length - 1; j++) {
+            const a = rd.pts[j];
+            const b = rd.pts[j + 1];
+            const dx = b[0] - a[0];
+            const dz = b[1] - a[1];
+            const l2 = dx * dx + dz * dz;
+            if (l2 < 1e-4) continue;
+            const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+            const d2 = (x - (a[0] + t * dx)) ** 2 + (z - (a[1] + t * dz)) ** 2;
+            if (d2 < bestDistSq) {
+              bestDistSq = d2;
+              bestRoadName = rd.n;
+            }
+          }
+        }
+        if (bestRoadName) {
+          const distLabel = this.nearestDistrictLabel(x, z);
+          return distLabel ? `${bestRoadName} · ${distLabel}` : bestRoadName;
+        }
+      }
+    }
+
+    // 3. Nearest Catania neighborhood/quarter from districts.json
+    return this.nearestDistrictLabel(x, z);
+  }
+
+  private nearestDistrictLabel(x: number, z: number): string | null {
+    if (this.districts.length === 0) return null;
+    let best: CataniaDistrictEntry | null = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < this.districts.length; i++) {
+      const d = this.districts[i];
+      const dist = Math.hypot(x - d.x, z - d.z);
+      const score = dist / Math.max(120, d.r);
+      if (score < bestScore) {
+        bestScore = score;
+        best = d;
+      }
+    }
+    return best ? best.name : null;
+  }
+}
