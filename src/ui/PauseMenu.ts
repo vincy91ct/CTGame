@@ -496,7 +496,6 @@ export class PauseMenu {
         </div>
 
         <div class="pause-group-label">Feedback &amp; Interfaccia</div>
-        ${this.toggleHtml('hudHints', 'Suggerimenti a schermo', 'Mostra la barra comandi in basso a sinistra')}
         ${this.toggleHtml('screenShake', 'Vibrazione telecamera', 'Scosse durante urti, spari ed esplosioni')}
         ${this.toggleHtml('damageFlash', 'Lampo danni', 'Alone rosso ai bordi quando subisci danni')}
         ${this.toggleHtml('gamepadVibration', 'Vibrazione controller', 'Feedback aptico per gamepad collegati')}

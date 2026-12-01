@@ -40,8 +40,9 @@ describe('Catania Gameplay Systems: Pedestrian Zoning, Emergency 118, Combat & R
     assert.ok(CONFIG.combat.carBurnDuration >= 4 && CONFIG.combat.carBurnDuration <= 8);
     assert.ok(CONFIG.combat.blastRadius >= 10);
 
-    assert.ok(CONFIG.police.maxOfficers >= 4);
-    assert.ok(CONFIG.police.dismountDist >= 15 && CONFIG.police.reboardDist > CONFIG.police.dismountDist);
+    assert.ok(CONFIG.police.maxOfficers >= 6, 'At least 2 dismounted officers per cruiser across 3 cruisers');
+    assert.ok(CONFIG.police.dismountDist >= 20 && CONFIG.police.reboardDist > CONFIG.police.dismountDist);
+    assert.ok(CONFIG.police.officerRange >= 28, 'Dismounted officers engage across tactical street range');
     assert.ok(CONFIG.police.officerFireCd >= 1.0, 'Balanced police firing cadence');
 
     assert.ok(CONFIG.emergency.maxAmbulances >= 2);

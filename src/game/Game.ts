@@ -273,6 +273,8 @@ export class Game {
     // HUD
     this.hud = new HUD(container);
     this.hud.setGameOverRestartHandler(() => this.locationRestart());
+    this.hud.setFullscreenHandler(() => this.toggleFullscreen());
+    this.hud.setFullscreen(!!document.fullscreenElement);
     this.hud.setCash(CONFIG.cash);
     this.hud.setWanted(0);
     this.hud.setAmmo(12);
@@ -759,7 +761,7 @@ export class Game {
       beep: () => this.sfx.beep(),
     });
     window.addEventListener('resize', this.onResize);
-    window.addEventListener('fullscreenchange', this.onFullscreenChange);
+    document.addEventListener('fullscreenchange', this.onFullscreenChange);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('keydown', this.onCaptureKeydown);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
@@ -1021,15 +1023,22 @@ export class Game {
     this.renderer.setPixelRatio(pr);
     this.postFX.setSize(w, h, pr);
 
-    // fullscreen — only achievable inside a user gesture
+    if (s.cameraMode !== 'top') {
+      this.arrow.group.visible = false;
+      this.arrow.visible = false;
+    }
+
+    // fullscreen — request on documentElement so HUD, PauseMenu & TouchControls remain visible
     const isFs = !!document.fullscreenElement;
     if (s.fullscreen && !isFs) {
-      const p = this.renderer.domElement.requestFullscreen?.();
+      const targetEl = document.documentElement;
+      const p = targetEl.requestFullscreen?.();
       if (p && typeof (p as Promise<void>).catch === 'function') (p as Promise<void>).catch(() => {});
     } else if (!s.fullscreen && isFs) {
       const p = document.exitFullscreen?.();
       if (p && typeof (p as Promise<void>).catch === 'function') (p as Promise<void>).catch(() => {});
     }
+    this.hud.setFullscreen(isFs);
 
     this.touch?.setMode(s.touchControls);
     if (this.touch?.enabled) {
@@ -1222,10 +1231,35 @@ export class Game {
     this.pauseMenu.setSettings(this.settings);
   }
 
+  private toggleFullscreen() {
+    this.sfx.beep();
+    const isFs = !!document.fullscreenElement;
+    if (!isFs) {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      const req = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
+      if (req && typeof (req as Promise<void>).catch === 'function') {
+        (req as Promise<void>).catch(() => {
+          this.hud.showToast('SCHERMO INTERO NON DISPONIBILE');
+        });
+      } else if (!el.requestFullscreen && !el.webkitRequestFullscreen) {
+        this.hud.showToast('SCHERMO INTERO NON SUPPORTATO');
+      }
+    } else {
+      const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+      const ex = doc.exitFullscreen?.() ?? doc.webkitExitFullscreen?.();
+      if (ex && typeof (ex as Promise<void>).catch === 'function') {
+        (ex as Promise<void>).catch(() => {});
+      }
+    }
+  }
+
   private onFullscreenChange = () => {
     const isFs = !!document.fullscreenElement;
     this.settings.fullscreen = isFs;
     saveSettings(this.settings);
+    this.hud.setFullscreen(isFs);
     this.pauseMenu.syncFullscreenSwitch(isFs);
   };
 
@@ -2297,17 +2331,22 @@ export class Game {
       this.sfx.pickup();
     }
 
-    // objective arrow
-    if (this.gameOver) { this.arrow.group.visible = false; this.arrow.visible = false; return; }
-    const target = this.pickObjective();
-    const arrowGroundY = this.held ? this.held.y : this.player.groundY;
-    this.arrow.update(dt, px, pz, target, this.city.getGroundHeight(px, pz, arrowGroundY));
-    if (target) {
-      if (this.wanted.level > 0) {
-        this.arrow.setColor(0xff5b64);
-      } else {
-        const g = this.pickObjectiveGang();
-        this.arrow.setColor(g !== null ? CONFIG.gangs.colors[g] : 0xffd166);
+    // objective arrow — visible ONLY in top-down camera mode (hidden in 3rd & 1st person)
+    if (this.gameOver || this.settings.cameraMode !== 'top') {
+      this.arrow.group.visible = false;
+      this.arrow.visible = false;
+      if (this.gameOver) return;
+    } else {
+      const target = this.pickObjective();
+      const arrowGroundY = this.held ? this.held.y : this.player.groundY;
+      this.arrow.update(dt, px, pz, target, this.city.getGroundHeight(px, pz, arrowGroundY));
+      if (target) {
+        if (this.wanted.level > 0) {
+          this.arrow.setColor(0xff5b64);
+        } else {
+          const g = this.pickObjectiveGang();
+          this.arrow.setColor(g !== null ? CONFIG.gangs.colors[g] : 0xffd166);
+        }
       }
     }
 

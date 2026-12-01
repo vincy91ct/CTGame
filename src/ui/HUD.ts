@@ -60,13 +60,13 @@ export class HUD {
   private root: HTMLDivElement;
   private wantedPanelEl: HTMLDivElement;
   private wantedIcons: HTMLDivElement[] = [];
+  private fullscreenBtnEl: HTMLButtonElement;
   private cashEl: HTMLDivElement;
   private cashMultEl: HTMLDivElement;
   private heartsEl: HTMLDivElement;
   private weaponAmmoEl: HTMLDivElement;
   private armorEl: HTMLDivElement;
   private promptEl: HTMLDivElement;
-  private hintEl: HTMLDivElement;
   private speedoEl: HTMLDivElement;
   private crosshairEl: HTMLDivElement;
   private carHealthEl: HTMLDivElement;
@@ -82,7 +82,7 @@ export class HUD {
   private ammoReserveEl: HTMLSpanElement | null = null;
   private reloadPill: HTMLDivElement;
   private reloadFill: HTMLDivElement;
-  private toastEl: HTMLDivElement;
+  private toastStackEl: HTMLDivElement;
   private damageFlashEl: HTMLDivElement;
   private gameOverEl: HTMLDivElement;
   private gameOverCashEl: HTMLSpanElement;
@@ -90,7 +90,6 @@ export class HUD {
   private speedEl: HTMLSpanElement;
   private armorPctEl: HTMLSpanElement;
   private vignetteEl: HTMLDivElement | null = null;
-  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private cashPopTimer: ReturnType<typeof setTimeout> | null = null;
   private multPopTimer: ReturnType<typeof setTimeout> | null = null;
   private lastHp = -1;
@@ -106,7 +105,6 @@ export class HUD {
   private lastRecoil = -1;
   private lastArmor = -1;
   private lastPrompt: string | null | undefined = undefined;
-  private lastHint: string | null = null;
   private lastSpeed = -1;
   private lastSpeedShow: boolean | null = null;
   private lastCarHealth = -1;
@@ -116,7 +114,9 @@ export class HUD {
   private lastCrossVis: boolean | null = null;
   private lastCrossAim: boolean | null = null;
   private lastCrossTarget: boolean | null = null;
+  private lastFullscreen: boolean | null = null;
   private restartHandler: (() => void) | null = null;
+  private fullscreenHandler: (() => void) | null = null;
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -124,8 +124,26 @@ export class HUD {
 
     this.root.innerHTML = `
       <div class="hud-top">
-        <div class="wanted-panel" id="wantedPanel">
-          <div class="wanted-stars" id="wantedStars"></div>
+        <div class="hud-top-left">
+          <button
+            type="button"
+            id="fullscreenBtn"
+            class="hud-fs-btn"
+            data-hud-interactive="true"
+            title="Schermo intero"
+            aria-label="Attiva schermo intero"
+            aria-pressed="false"
+          >
+            <svg class="fs-icon-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+            </svg>
+            <svg class="fs-icon-exit" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 14h4v4M20 10h-4V6M14 20v-4h4M10 4v4H6"/>
+            </svg>
+          </button>
+          <div class="wanted-panel" id="wantedPanel" aria-label="Livello ricercato">
+            <div class="wanted-stars" id="wantedStars"></div>
+          </div>
         </div>
         <div class="hud-top-right">
           <div class="stats-panel">
@@ -149,8 +167,12 @@ export class HUD {
         </div>
       </div>
 
-      <div id="prompt" class="prompt"></div>
-      <div id="hint" class="hint"></div>
+      <div class="hud-bottom-left" id="hudBottomLeft">
+        <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+        <div id="prompt" class="prompt"></div>
+        <div id="lockHint" class="lock-hint">CLICCA PER AGGANCIARE IL MOUSE · ESC — PAUSA</div>
+      </div>
+
       <div id="speedo" class="speedo"><span id="speed">0</span><span class="speedo-unit">km/h</span></div>
       <div id="carHealth" class="car-health"><div class="car-health-track"><div id="carHealthFill" class="car-health-fill"></div></div></div>
       <div id="minimapWrap" class="minimap-wrap">
@@ -169,9 +191,7 @@ export class HUD {
       </div>
       <div id="crosshair" class="crosshair"></div>
       <div id="reload" class="reload-pill"><span>RICARICA</span><div class="reload-bar"><div id="reloadFill"></div></div></div>
-      <div id="toast" class="toast"></div>
       <div id="damageFlash" class="damage-flash"></div>
-      <div id="lockHint" class="lock-hint">CLICCA PER AGGANCIARE IL MOUSE · ESC — PAUSA</div>
       <div id="gameOver" class="game-over">
         <div class="game-over-card">
           <div class="game-over-title">SEI STATO ELIMINATO</div>
@@ -185,24 +205,24 @@ export class HUD {
 
     container.appendChild(this.root);
 
-    // wanted stars
+    // wanted stars (frameless, top-left, visible only when wanted >= 1)
     const starsWrap = this.root.querySelector<HTMLDivElement>('#wantedStars')!;
     for (let i = 0; i < 6; i++) {
       const s = document.createElement('div');
       s.className = 'star';
-      s.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l2.6 5.7 6.2.7-4.6 4.2 1.2 6.1L12 16.3 6.6 18.7l1.2-6.1-4.6-4.2 6.2-.7L12 2z"/></svg>`;
+      s.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2l2.6 5.7 6.2.7-4.6 4.2 1.2 6.1L12 16.3 6.6 18.7l1.2-6.1-4.6-4.2 6.2-.7L12 2z"/></svg>`;
       starsWrap.appendChild(s);
       this.wantedIcons.push(s);
     }
 
     this.wantedPanelEl = this.root.querySelector('#wantedPanel')!;
+    this.fullscreenBtnEl = this.root.querySelector('#fullscreenBtn')!;
     this.cashEl = this.root.querySelector('#cash')!;
     this.cashMultEl = this.root.querySelector('#cashMult')!;
     this.heartsEl = this.root.querySelector('#hearts')!;
     this.weaponAmmoEl = this.root.querySelector('#ammo')!;
     this.armorEl = this.root.querySelector('#armor')!;
     this.promptEl = this.root.querySelector('#prompt')!;
-    this.hintEl = this.root.querySelector('#hint')!;
     this.speedoEl = this.root.querySelector('#speedo')!;
     this.carHealthEl = this.root.querySelector('#carHealth')!;
     this.carHealthFill = this.root.querySelector('#carHealthFill')!;
@@ -215,7 +235,7 @@ export class HUD {
     this.ammoReserveEl = this.root.querySelector('#ammoReserve');
     this.reloadPill = this.root.querySelector('#reload')!;
     this.reloadFill = this.root.querySelector('#reloadFill')!;
-    this.toastEl = this.root.querySelector('#toast')!;
+    this.toastStackEl = this.root.querySelector('#toastStack')!;
     this.damageFlashEl = this.root.querySelector('#damageFlash')!;
     this.gameOverEl = this.root.querySelector('#gameOver')!;
     this.gameOverCashEl = this.root.querySelector('#gameOverCash')!;
@@ -231,9 +251,25 @@ export class HUD {
       this.lastSpeedVignette = 0;
       this.lastWantedGlow = 0;
     }
+
+    // Isolate fullscreen button clicks from canvas pointer-lock and weapon firing
+    this.fullscreenBtnEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.fullscreenBtnEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+    this.fullscreenBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this.fullscreenBtnEl.blur();
+      this.fullscreenHandler?.();
+    });
+
     const restartBtn = this.root.querySelector<HTMLButtonElement>('#gameOverRestartBtn');
     restartBtn?.addEventListener('click', () => this.restartHandler?.());
 
+    this.setFullscreen(false);
     this.updateHearts(3);
   }
 
@@ -249,6 +285,20 @@ export class HUD {
 
   setGameOverRestartHandler(fn: () => void) {
     this.restartHandler = fn;
+  }
+
+  setFullscreenHandler(fn: () => void) {
+    this.fullscreenHandler = fn;
+  }
+
+  setFullscreen(active: boolean) {
+    if (active === this.lastFullscreen) return;
+    this.lastFullscreen = active;
+    this.fullscreenBtnEl.classList.toggle('is-fs', active);
+    this.fullscreenBtnEl.setAttribute('aria-pressed', String(active));
+    const label = active ? 'Esci da schermo intero' : 'Schermo intero';
+    this.fullscreenBtnEl.title = label;
+    this.fullscreenBtnEl.setAttribute('aria-label', label);
   }
 
   updateHearts(hp: number) {
@@ -329,13 +379,26 @@ export class HUD {
   }
 
   showToast(text: string) {
-    this.toastEl.textContent = text;
-    this.toastEl.classList.remove('show');
-    // force reflow so the animation restarts
-    void this.toastEl.offsetWidth;
-    this.toastEl.classList.add('show');
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.toastEl.classList.remove('show'), 1900);
+    const upper = text.toUpperCase();
+    const item = document.createElement('div');
+    let variant = '';
+    if (upper.includes('118')) variant = ' toast-ems';
+    else if (upper.includes('POLIZIA') || upper.includes('AGENTE') || upper.includes('STELLE')) variant = ' toast-police';
+    else if (upper.includes('FIAMME')) variant = ' toast-alert';
+    item.className = 'toast-item' + variant;
+    item.textContent = text;
+    this.toastStackEl.appendChild(item);
+
+    // Keep at most 3 simultaneous notifications in the bottom-left stack
+    while (this.toastStackEl.children.length > 3) {
+      this.toastStackEl.firstElementChild?.remove();
+    }
+
+    requestAnimationFrame(() => item.classList.add('show'));
+    setTimeout(() => {
+      item.classList.remove('show');
+      setTimeout(() => item.remove(), 220);
+    }, 2600);
   }
 
   flashDamage() {
@@ -393,15 +456,13 @@ export class HUD {
     else this.promptEl.classList.remove('show');
   }
 
-  setHint(text: string) {
-    if (text === this.lastHint) return;
-    this.lastHint = text;
-    this.hintEl.textContent = text;
+  setHint(_text: string) {
+    // Persistent bottom-left controls bar intentionally removed
   }
 
-  /** master switch for the bottom-left hint bar (settings) */
-  setHintsVisible(v: boolean) {
-    this.hintEl.style.display = v ? '' : 'none';
+  /** master switch kept as no-op for settings compatibility */
+  setHintsVisible(_v: boolean) {
+    // Persistent bottom-left controls bar intentionally removed
   }
 
   setSpeed(kmh: number, show: boolean) {

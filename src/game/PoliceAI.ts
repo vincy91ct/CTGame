@@ -89,7 +89,8 @@ export class PoliceOfficer {
     this.heading = heading;
     this.rng = rng;
     this.strafeDir = rng() < 0.5 ? 1 : -1;
-    this.fireCd = 0.55 + rng() * 0.45;
+    this.fireCd = 0.30 + rng() * 0.30;
+    this.aimBlend = 0.85;
 
     // Polizia di Stato navy uniform (instance mat for hit-flash)
     this.uniformMat = new THREE.MeshStandardMaterial({ color: 0x1a3052, roughness: 0.72, metalness: 0.08 });
@@ -337,7 +338,14 @@ export class PoliceOfficer {
       return false;
     }
 
-    if (this.cruiser && !this.cruiser.exploded && !this.cruiser.onFire && pDist > CONFIG.police.reboardDist && !target.onFoot) {
+    if (
+      this.cruiser &&
+      !this.cruiser.exploded &&
+      !this.cruiser.onFire &&
+      pDist > CONFIG.police.reboardDist &&
+      !target.onFoot &&
+      (target.speed ?? 0) > 8
+    ) {
       this.state = 'reboard';
       return false;
     }
@@ -386,17 +394,17 @@ export class PoliceOfficer {
       }
     }
 
-    if (hooks && target.alive !== false && hasLos && pDist <= CONFIG.police.officerRange && this.fireCd <= 0 && Math.abs(angleDiff(aimHeading, this.heading)) < 0.35) {
-      this.fireCd = CONFIG.police.officerFireCd * (0.85 + this.rng() * 0.42);
+    if (hooks && target.alive !== false && hasLos && pDist <= CONFIG.police.officerRange && this.fireCd <= 0 && Math.abs(angleDiff(aimHeading, this.heading)) < 0.42) {
+      this.fireCd = CONFIG.police.officerFireCd * (0.82 + this.rng() * 0.36);
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
       const fromX = this.x + fx * 0.55;
       const fromY = this.baseGroundY + 1.32;
       const fromZ = this.z + fz * 0.55;
-      const spread = 0.058 + (pDist / CONFIG.police.officerRange) * 0.055;
+      const spread = 0.042 + (pDist / CONFIG.police.officerRange) * 0.044;
       const dy = (ty + 1.05) - fromY;
       const bl = Math.hypot(pdx, dy, pdz) || 1;
       const dx = pdx / bl + (this.rng() - 0.5) * spread;
-      const dyy = dy / bl + (this.rng() - 0.5) * spread * 0.4;
+      const dyy = dy / bl + (this.rng() - 0.5) * spread * 0.35;
       const dz = pdz / bl + (this.rng() - 0.5) * spread;
       const dl = Math.hypot(dx, dyy, dz) || 1;
       hooks.onShot({
@@ -492,6 +500,8 @@ interface PoliceSlot {
   retreatT: number;
   officers: PoliceOfficer[];
   dismountCd: number;
+  crewDeployed: boolean;
+  abandonedT: number;
 }
 
 /**
@@ -543,7 +553,7 @@ export class PoliceAI {
         car, light, stuckT: 0, ramCd: 0,
         role: 'chaser', mode: 'chase', modeT: 0,
         unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
-        officers: [], dismountCd: 0,
+        officers: [], dismountCd: 0, crewDeployed: false, abandonedT: 0,
       };
       this.slots.push(slot);
       this.slotByCar.set(car, slot);
@@ -668,6 +678,10 @@ export class PoliceAI {
     slot.freeT = 0;
     slot.farT = 0;
     slot.retreatT = 0;
+    slot.crewDeployed = false;
+    slot.abandonedT = 0;
+    slot.dismountCd = 0;
+    slot.officers.length = 0;
     slot.role = ROLES[this.roleCounter++ % ROLES.length];
     return slot;
   }
@@ -770,6 +784,54 @@ export class PoliceAI {
       slot.freeT = speed > 5 ? slot.freeT + dt : 0;
       if (slot.freeT > 3) slot.unstickTries = 0;
 
+      // Prune dead officers from slot (fallen bodies stay permanently in fallenOfficers!)
+      for (let oi = slot.officers.length - 1; oi >= 0; oi--) {
+        if (!slot.officers[oi].alive) {
+          slot.officers.splice(oi, 1);
+        }
+      }
+
+      slot.dismountCd = Math.max(0, slot.dismountCd - dt);
+
+      // If this cruiser already deployed its crew and both officers were eliminated, leave it parked until far/recycled
+      if (slot.crewDeployed && slot.officers.length === 0) {
+        slot.abandonedT += dt;
+        const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
+        car.update(dt, { throttle: speed > 0.8 ? -1 : 0, steer: 0, handbrake: true }, info, groundY, getGroundY);
+        if ((dist > 85 && slot.abandonedT > 4) || (slot.abandonedT > 14 && this.officers.length === 0)) {
+          const spot = this.pickSpawnSpotSmart(car);
+          this.teleport(car, spot.x, spot.z, target, getGroundY);
+          slot.crewDeployed = false;
+          slot.abandonedT = 0;
+          slot.stuckT = 0;
+          slot.farT = 0;
+          slot.mode = 'chase';
+        }
+        continue;
+      }
+
+      // If this cruiser has dismounted officers actively fighting on foot (or is burning), hold tactical cover position
+      if (slot.officers.length > 0 || car.onFire) {
+        const canBail = car.onFire && !slot.crewDeployed && this.officers.length < CONFIG.police.maxOfficers;
+        if (canBail) {
+          const spawned = this.dismountFromCruiser(slot, target, info.colliders, getGroundY);
+          if (spawned > 0) hooks?.onDismount?.(spawned);
+        }
+        const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
+        car.update(dt, { throttle: speed > 1.0 ? -1 : 0, steer: 0, handbrake: true }, info, groundY, getGroundY);
+        continue;
+      }
+
+      // Determine whether this cruiser has arrived within tactical dismount zone
+      const targetSlowOrFoot = !!target.onFoot || (target.speed ?? 0) < 9.5;
+      const canSpawnMore = this.officers.length < CONFIG.police.maxOfficers;
+      const inApproachBrakeZone =
+        canSpawnMore &&
+        slot.dismountCd <= 0 &&
+        target.alive !== false &&
+        targetSlowOrFoot &&
+        dist < CONFIG.police.dismountDist + 8;
+
       // --- volante troppo lontana: riportala nella zona d'azione ---
       slot.farT = dist > TUNING.farDistance ? slot.farT + dt : 0;
       if (slot.farT > TUNING.farTime) {
@@ -780,9 +842,11 @@ export class PoliceAI {
         slot.mode = 'chase';
       }
 
-      // --- stallo: prima retromarcia, poi teleport di soccorso ---
-      slot.stuckT = speed < 1.1 && slot.mode === 'chase' ? slot.stuckT + dt : (speed < 1.1 ? slot.stuckT : 0);
-      if (slot.mode === 'chase' && slot.stuckT > TUNING.stuckTrigger) {
+      // --- stallo: prima retromarcia, poi teleport di soccorso (skip while intentionally braking to dismount) ---
+      slot.stuckT = !inApproachBrakeZone && speed < 1.1 && slot.mode === 'chase'
+        ? slot.stuckT + dt
+        : (speed < 1.1 && !inApproachBrakeZone ? slot.stuckT : 0);
+      if (!inApproachBrakeZone && slot.mode === 'chase' && slot.stuckT > TUNING.stuckTrigger) {
         if (slot.unstickTries >= TUNING.maxUnstickTries || slot.stuckT > CONFIG.police.stuckRescueDelay) {
           const spot = this.spawnPointNear(target, car, 30);
           this.teleport(car, spot.x, spot.z, target, getGroundY);
@@ -793,6 +857,43 @@ export class PoliceAI {
           slot.unstickTries++;
         }
         slot.stuckT = 0;
+      }
+
+      // Fast tactical arrival braking & immediate 2-officer dismount
+      if (inApproachBrakeZone) {
+        const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
+        const readyToStepOut =
+          (dist <= CONFIG.police.dismountDist + 1.5 && speed < 7.0) ||
+          (dist <= 13.5 && speed < 11.5);
+        if (readyToStepOut) {
+          const spawned = this.dismountFromCruiser(slot, target, info.colliders, getGroundY);
+          if (spawned > 0) hooks?.onDismount?.(spawned);
+          slot.dismountCd = 5.0;
+          car.update(dt, { throttle: speed > 0.9 ? -1 : 0, steer: 0, handbrake: true }, info, groundY, getGroundY);
+          continue;
+        }
+        // Brake hard and angle slightly sideways for tactical cover while approaching stop distance
+        const angToTarget = Math.atan2(dx, dz);
+        const approachErr = angleDiff(angToTarget, car.heading);
+        const brakeSteer = dist < 17 ? clamp(approachErr * 1.1 + (slot.role === 'flankR' ? -0.35 : 0.35), -1, 1) : clamp(approachErr * 1.8, -1, 1);
+        car.update(
+          dt,
+          { throttle: speed > 3.2 ? -1 : (dist > CONFIG.police.dismountDist ? 0.35 : 0), steer: brakeSteer, handbrake: speed > 4.2 },
+          info,
+          groundY,
+          getGroundY,
+        );
+        continue;
+      }
+
+      // If boxed-in near the target while chasing, dismount immediately instead of struggling
+      if (canSpawnMore && slot.dismountCd <= 0 && slot.stuckT > 1.0 && dist < 34) {
+        const spawned = this.dismountFromCruiser(slot, target, info.colliders, getGroundY);
+        if (spawned > 0) hooks?.onDismount?.(spawned);
+        slot.dismountCd = 5.0;
+        const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
+        car.update(dt, { throttle: 0, steer: 0, handbrake: true }, info, groundY, getGroundY);
+        continue;
       }
 
       // --- obiettivo in base al ruolo ---
@@ -860,33 +961,6 @@ export class PoliceAI {
         if (slot.retreatT > 0) throttle = Math.min(throttle, 0.7);
       }
 
-      slot.dismountCd = Math.max(0, slot.dismountCd - dt);
-
-      // Prune dead officers from slot (fallen bodies stay permanently in fallenOfficers!)
-      for (let oi = slot.officers.length - 1; oi >= 0; oi--) {
-        if (!slot.officers[oi].alive) {
-          slot.officers.splice(oi, 1);
-        }
-      }
-
-      // Balanced dismount logic: bail out immediately on fire, or dismount 1-2 officers when close/boxed-in
-      const canSpawnMore = this.officers.length < CONFIG.police.maxOfficers;
-      const shouldBailFire = car.onFire && slot.officers.length === 0 && canSpawnMore;
-      const nearFootTarget = (target.onFoot || (target.speed ?? 0) < 6.5) && dist < CONFIG.police.dismountDist && speed < 14;
-      const blockedNear = slot.stuckT > 1.25 && dist < 34;
-      if ((shouldBailFire || (slot.officers.length === 0 && slot.dismountCd <= 0 && canSpawnMore && (nearFootTarget || blockedNear)))) {
-        const spawned = this.dismountFromCruiser(slot, target, getGroundY);
-        if (spawned > 0) hooks?.onDismount?.(spawned);
-        slot.dismountCd = 6.0;
-      }
-
-      // If this cruiser has dismounted officers actively fighting on foot, hold tactical cover position
-      if (slot.officers.length > 0 || car.onFire) {
-        const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
-        car.update(dt, { throttle: speed > 1.2 ? -1 : 0, steer: 0, handbrake: true }, info, groundY, getGroundY);
-        continue;
-      }
-
       const groundY = getGroundY ? getGroundY(car.x, car.z) : 0;
       car.update(dt, { throttle, steer, handbrake }, info, groundY, getGroundY);
 
@@ -906,23 +980,60 @@ export class PoliceAI {
     this.updateOfficers(dt, target, info.colliders, getGroundY ?? ((x, z) => this.city.getGroundHeight(x, z)), hooks);
   }
 
-  /** Dismount 1–2 armed officers from left/right doors of a cruiser */
+  private isDoorSpotClear(
+    x: number,
+    z: number,
+    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+  ): boolean {
+    const r = 0.65;
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return false;
+    }
+    return true;
+  }
+
+  /** Always dismount 2 armed officers (driver + passenger) from clear doors around the cruiser */
   private dismountFromCruiser(
     slot: PoliceSlot,
     target: PoliceTarget,
+    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
     getGroundY?: (x: number, z: number) => number,
   ): number {
     if (!this.scene) return 0;
     const car = slot.car;
     const slotsLeft = CONFIG.police.maxOfficers - this.officers.length;
-    const count = Math.min(slotsLeft, this.targetCount >= 2 ? 2 : 1);
+    const count = Math.min(slotsLeft, 2);
     if (count <= 0) return 0;
 
     const sx = car.sideX, sz = car.sideZ;
+    const fx = car.forwardX, fz = car.forwardZ;
+    const candidates: Array<[number, number]> = [
+      [car.x + sx * 2.25 + fx * 0.35, car.z + sz * 2.25 + fz * 0.35],
+      [car.x - sx * 2.25 + fx * 0.35, car.z - sz * 2.25 + fz * 0.35],
+      [car.x - fx * 3.1 + sx * 1.1, car.z - fz * 3.1 + sz * 1.1],
+      [car.x - fx * 3.1 - sx * 1.1, car.z - fz * 3.1 - sz * 1.1],
+      [car.x + fx * 3.1, car.z + fz * 3.1],
+    ];
+
+    let spawned = 0;
+    const used = new Set<number>();
     for (let k = 0; k < count; k++) {
-      const side = k === 0 ? 1 : -1;
-      const ox = clamp(car.x + sx * side * 2.25, this.city.bounds.xMin + 6, this.city.bounds.xMax - 6);
-      const oz = clamp(car.z + sz * side * 2.25, this.city.bounds.zMin + 6, this.city.bounds.zMax - 6);
+      let chosenIdx = -1;
+      // Prefer left/right doors first, falling back to rear/front if parked flush against a building
+      for (let c = 0; c < candidates.length; c++) {
+        if (used.has(c)) continue;
+        const cx = clamp(candidates[c][0], this.city.bounds.xMin + 6, this.city.bounds.xMax - 6);
+        const cz = clamp(candidates[c][1], this.city.bounds.zMin + 6, this.city.bounds.zMax - 6);
+        if (this.isDoorSpotClear(cx, cz, colliders)) {
+          chosenIdx = c;
+          break;
+        }
+      }
+      if (chosenIdx < 0) chosenIdx = k;
+      used.add(chosenIdx);
+      const ox = clamp(candidates[chosenIdx][0], this.city.bounds.xMin + 6, this.city.bounds.xMax - 6);
+      const oz = clamp(candidates[chosenIdx][1], this.city.bounds.zMin + 6, this.city.bounds.zMax - 6);
       const gy = getGroundY ? getGroundY(ox, oz) : this.city.getGroundHeight(ox, oz);
       const heading = Math.atan2(target.x - ox, target.z - oz);
       const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng);
@@ -930,8 +1041,13 @@ export class PoliceAI {
       this.scene.add(officer.group);
       this.officers.push(officer);
       slot.officers.push(officer);
+      spawned++;
     }
-    return count;
+    if (spawned > 0) {
+      slot.crewDeployed = true;
+      slot.abandonedT = 0;
+    }
+    return spawned;
   }
 
   private updateOfficers(
@@ -966,6 +1082,8 @@ export class PoliceAI {
           if (sl) {
             const idx = sl.officers.indexOf(off);
             if (idx >= 0) sl.officers.splice(idx, 1);
+            sl.crewDeployed = false;
+            sl.abandonedT = 0;
           }
         }
         this.officers.splice(i, 1);

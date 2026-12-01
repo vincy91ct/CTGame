@@ -163,6 +163,12 @@ export class Input {
       return;
     }
     if (!this._enabled) return;
+    if (!document.pointerLockElement) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('button, [data-hud-interactive]')) {
+        return;
+      }
+    }
     this._hadKeyboardMouseActivity = true;
     this._mouseMovedThisFrame = true;
     this._lastMouseMoveTime = performance.now();
