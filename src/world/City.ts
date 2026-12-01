@@ -128,6 +128,11 @@ import {
   stadioLocationName,
 } from './stadio/index';
 import {
+  buildBenedettiniModule,
+  benedettiniGroundHeight,
+  benedettiniLocationName,
+} from './benedettini/index';
+import {
   buildCibaliModule,
   CIBALI_BOUNDS,
   CIBALI_LANDMARKS,
@@ -2000,6 +2005,10 @@ export function buildCity(isSoftwareGl = false): City {
   const stadioGroup = buildStadioMassiminoModule(colliders, circles, isSoftwareGl);
   group.add(stadioGroup);
 
+  // —— Dedicated Modular Piazza Dante & Monastero dei Benedettini (San Nicolò l'Arena + Cloisters + Gardens) ——
+  const benedettiniGroup = buildBenedettiniModule(colliders, circles, isSoftwareGl);
+  group.add(benedettiniGroup);
+
   // —— Modular Quartiere Cibali (Complete Google Maps road network, Metro Cibali, Piazza Bonadies & blocks) ——
   const cibaliGroup = buildCibaliModule(colliders, circles, isSoftwareGl);
   group.add(cibaliGroup);
@@ -2030,7 +2039,7 @@ export function buildCity(isSoftwareGl = false): City {
 
   // Collect streetlamp positions from modular landmark/district ensembles & build single InstancedMesh decals
   collectStreetlampPoolPositions(
-    [lungomareHandle.group, landmarksHandle.group, stadioGroup, cibaliGroup],
+    [lungomareHandle.group, landmarksHandle.group, stadioGroup, benedettiniGroup, cibaliGroup],
     seenLampCells,
     lampPoolPositions,
   );
@@ -2428,6 +2437,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (lmName) return lmName;
   const stadioName = stadioLocationName(x, z);
   if (stadioName) return stadioName;
+  const benedettiniName = benedettiniLocationName(x, z);
+  if (benedettiniName) return benedettiniName;
   const cibaliName = cibaliLocationName(x, z);
   if (cibaliName) return cibaliName;
   const ciName = corsoItaliaLocationName(x, z);
@@ -2521,6 +2532,8 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (lmY !== null) return lmY;
   const stadioY = stadioGroundHeight(x, z, sidewalk);
   if (stadioY !== null) return stadioY;
+  const benedettiniY = benedettiniGroundHeight(x, z, sidewalk);
+  if (benedettiniY !== null) return benedettiniY;
   const cibaliY = cibaliGroundHeight(x, z, sidewalk);
   if (cibaliY !== null) return cibaliY;
   const ciY = corsoItaliaGroundHeight(x, z, sidewalk);

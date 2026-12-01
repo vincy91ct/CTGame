@@ -4,6 +4,7 @@ import { DUOMO_PLACEMENTS } from '../world/duomoEtneaLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
 import { LUNGOMARE_CAMERA_PRESETS, LUNGOMARE_STATIONS } from '../world/lungomare/lungomareLayout';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
+import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
 import { CIBALI_CAMERA_PRESETS, CIBALI_POLYLINES } from '../world/cibali/cibaliLayout';
 import { latLonToWorld, worldToLatLon } from '../world/geoProjection';
 import type { CataniaDistrictEntry, StreamerTelemetry } from '../world/osmCataniaStreamer';
@@ -52,7 +53,6 @@ function buildBuiltInPresets(): CameraPreset[] {
   const ursino = LANDMARK_BY_ID.castello_ursino;
   const porto = LANDMARK_BY_ID.porto_catania;
   const teatro = LANDMARK_BY_ID.teatro_massimo;
-  const benedettini = LANDMARK_BY_ID.benedettini;
 
   const lungomareTeleports: Record<string, [number, number]> = {
     piazza_europa: [europa.x - 12, europa.z + 10],
@@ -150,15 +150,15 @@ function buildBuiltInPresets(): CameraPreset[] {
       target: [teatro.x, 10, teatro.z],
       teleportPos: [teatro.x, teatro.z + 34],
     },
-    {
-      id: 'benedettini',
-      name: 'Monastero dei Benedettini',
-      shortName: 'Benedettini',
-      category: 'Centro',
-      pos: [benedettini.x + 68, 36, benedettini.z + 72],
-      target: [benedettini.x, 10, benedettini.z - 4],
-      teleportPos: [benedettini.x, benedettini.z + 56],
-    },
+    ...BENEDETTINI_CAMERA_PRESETS.map((p) => ({
+      id: p.id,
+      name: p.name,
+      shortName: p.shortName,
+      category: p.category,
+      pos: [...p.pos] as [number, number, number],
+      target: [...p.target] as [number, number, number],
+      teleportPos: [...p.teleportPos] as [number, number],
+    })),
     {
       id: 'castello_ursino',
       name: 'Castello Ursino',

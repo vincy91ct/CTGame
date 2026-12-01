@@ -71,7 +71,7 @@ export const LANDMARK_ZONES: readonly LandmarkZoneSpec[] = [
   makeLandmarkZone('castello_ursino', 'Castello Ursino', 37.4989, 15.0846, 30, 30),
   makeLandmarkZone('porto_catania', 'Porto di Catania', 37.4965, 15.0955, 165, 118),
   makeLandmarkZone('teatro_massimo', 'Teatro Massimo Bellini', 37.5042, 15.0933, 34, 30),
-  makeLandmarkZone('benedettini', "Monastero dei Benedettini · San Nicolò l'Arena", 37.5037, 15.0801, 66, 52),
+  makeLandmarkZone('benedettini', "Monastero dei Benedettini · San Nicolò l'Arena", 37.5037, 15.0801, 68, 66),
   makeLandmarkZone('stazione_centrale', 'Stazione Centrale di Catania', 37.507, 15.1003, 54, 34),
   makeLandmarkZone('le_ciminiere', 'Le Ciminiere · Viale Africa', 37.5103, 15.1021, 46, 34),
   makeLandmarkZone('ognina', 'Porticciolo di Ognina · Lungomare Nord', 37.5268, 15.1154, 92, 86),

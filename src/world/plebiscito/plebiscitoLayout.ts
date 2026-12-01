@@ -393,6 +393,32 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
       PT_ZURRIA_E,
     ],
   },
+  {
+    id: 'plebiscito_via_gesuiti_dante',
+    name: 'Via Gesuiti · Piazza Dante Nord',
+    width: 5.8,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      [-166.5, -184.0],
+      [-165.5, -242.0],
+      [-178.0, -296.5],
+      [-212.7, -299.1],
+    ],
+  },
+  {
+    id: 'plebiscito_via_osservatorio_benedettini',
+    name: 'Via Osservatorio · Monastero dei Benedettini',
+    width: 5.8,
+    roadClass: 'center',
+    customRender: true,
+    points: [
+      [-308.0, -205.0],
+      [-308.5, -264.0],
+      [-304.0, -296.5],
+      [-212.7, -299.1],
+    ],
+  },
 ];
 
 function distSqToSegment(

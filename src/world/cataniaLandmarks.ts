@@ -489,82 +489,9 @@ export function buildCataniaLandmarks(
 
   // =========================================================================
   // 4. MONASTERO DEI BENEDETTINI & SAN NICOLÒ L'ARENA (Piazza Dante)
+  // Authored in dedicated modular `src/world/benedettini/benedettiniModule.ts`
+  // (mounted directly in `City.ts` with Piazza Dante Esedra, walkable Cloisters & Gardens).
   // =========================================================================
-  {
-    const lm = LANDMARK_BY_ID.benedettini;
-    const g = new THREE.Group();
-    g.name = 'landmark-benedettini';
-    g.position.set(lm.x, 0, lm.z);
-
-    // Piazza Dante limestone plaza & sweeping monumental staircase
-    addBox(g, 126, 0.25, 96, 0, 0.06, 0, plazaMat);
-    for (let s = 0; s < 4; s++) {
-      addBox(g, 38, 0.35, 12 - s * 2.2, 28, 0.25 + s * 0.32, 34 - s * 1.2, limestoneMat);
-    }
-
-    // EAST WING: Chiesa di San Nicolò l'Arena (iconic UNFINISHED monumental facade!)
-    const chX = 28;
-    const chZ = -4;
-    addBox(g, 34, 22.0, 52, chX, 11.4, chZ, baroqueWarmMat, true);
-    // High vaulted transept & monumental Baroque dome
-    addBox(g, 46, 20.0, 18, chX, 10.4, chZ - 10, baroqueWarmMat, true);
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 7.2, 16), limestoneMat);
-    drum.position.set(chX, 24.5, chZ - 10);
-    g.add(drum);
-    const cupola = new THREE.Mesh(
-      new THREE.SphereGeometry(8.4, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      terracottaMat,
-    );
-    cupola.position.set(chX, 28.0, chZ - 10);
-    g.add(cupola);
-    const cupolaLantern = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.8, 3.8, 12), limestoneMat);
-    cupolaLantern.position.set(chX, 37.2, chZ - 10);
-    g.add(cupolaLantern);
-
-    // 8 Iconic Truncated Cylindrical Columns standing on massive plinths (the signature silhouette!)
-    const truncColGeo = new THREE.CylinderGeometry(1.15, 1.25, 7.6, 14);
-    const colOffsets = [-12.5, -8.5, -4.5, -1.8, 1.8, 4.5, 8.5, 12.5];
-    for (let i = 0; i < colOffsets.length; i++) {
-      const cx = chX + colOffsets[i];
-      const cz = chZ + 27.6;
-      addBox(g, 2.8, 4.2, 3.0, cx, 2.6, cz, limestoneMat);
-      const col = new THREE.Mesh(truncColGeo, limestoneMat);
-      // Slightly uneven authentic unfinished heights
-      const hScale = i === 0 || i === 7 ? 0.92 : i === 3 || i === 4 ? 1.1 : 1.0;
-      col.scale.set(1, hScale, 1);
-      col.position.set(cx, 4.7 + 3.8 * hScale, cz);
-      col.castShadow = !isSoftwareGl;
-      g.add(col);
-    }
-
-    // WEST WING: Monastero dei Benedettini (4-wing baroque cloister complex)
-    const moX = -26;
-    const moZ = -4;
-    const wingH = 14.8;
-    // South, North, West, East cloister wings around Chiostro dei Marmi
-    addBox(g, 56, wingH, 11.5, moX, wingH * 0.5 + 0.3, moZ + 24, baroqueWarmMat, true);
-    addBox(g, 56, wingH, 11.5, moX, wingH * 0.5 + 0.3, moZ - 24, baroqueWarmMat, true);
-    addBox(g, 11.5, wingH, 42, moX - 22.5, wingH * 0.5 + 0.3, moZ, baroqueWarmMat, true);
-    addBox(g, 11.5, wingH, 42, moX + 22.5, wingH * 0.5 + 0.3, moZ, baroqueWarmMat, true);
-    // Terracotta pitched roof ribbons
-    addBox(g, 57, 1.4, 12.2, moX, wingH + 0.9, moZ + 24, terracottaMat);
-    addBox(g, 57, 1.4, 12.2, moX, wingH + 0.9, moZ - 24, terracottaMat);
-    addBox(g, 12.2, 1.4, 42, moX - 22.5, wingH + 0.9, moZ, terracottaMat);
-    addBox(g, 12.2, 1.4, 42, moX + 22.5, wingH + 0.9, moZ, terracottaMat);
-    // Inner cloister lawn parterres + central baroque marble fountain
-    addBox(g, 30, 0.3, 30, moX, 0.24, moZ, pitchMat);
-    const fountain = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 1.6, 14), whiteTrimMat);
-    fountain.position.set(moX, 1.0, moZ);
-    g.add(fountain);
-
-    pushAABB(lm.x + chX, lm.z + chZ, 36, 56);
-    pushAABB(lm.x + moX, lm.z + moZ + 24, 56, 12);
-    pushAABB(lm.x + moX, lm.z + moZ - 24, 56, 12);
-    pushAABB(lm.x + moX - 22.5, lm.z + moZ, 12, 42);
-    pushAABB(lm.x + moX + 22.5, lm.z + moZ, 12, 42);
-
-    root.add(g);
-  }
 
   // =========================================================================
   // 5A. STAZIONE CENTRALE DI CATANIA (Piazza Giovanni XXIII)
