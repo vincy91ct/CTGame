@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from './City';
 import { clamp, mulberry32 } from '../utils';
-import { CATANIA_Z, VIA_ETNEA_HALF_W } from './duomoEtneaLayout';
+import { CATANIA_Z, VIA_ETNEA_HALF_W, etneaWorldToLocal } from './duomoEtneaLayout';
 
-export const SANGIULIANO_Z = CATANIA_Z.quattroCanti; // -285.0
+export const SANGIULIANO_Z = CATANIA_Z.quattroCanti; // -480.0
 export const SANGIULIANO_HALF_W = 3.5;
 export const SANGIULIANO_START_X = -VIA_ETNEA_HALF_W; // -5.5 (Quattro Canti west edge)
-export const SANGIULIANO_SUMMIT_X = -152.0; // Collina dei Benedettini / Via Osservatorio crest
-export const SANGIULIANO_MAX_CLIMB = 6.6;
+export const SANGIULIANO_SUMMIT_X = -96.0; // West edge of Via Etnea hero corridor
+export const SANGIULIANO_MAX_CLIMB = 5.4;
 
-/** Smooth 0..1 climb factor westward from Via Etnea (-5.5) up toward Benedettini (-152). */
+/** Smooth 0..1 climb factor westward from Via Etnea (-5.5) up toward Via Crociferi (-96). */
 export function sangiulianoSlopeT(x: number): number {
   if (x >= SANGIULIANO_START_X) return 0;
   const raw = clamp(
@@ -17,29 +17,34 @@ export function sangiulianoSlopeT(x: number): number {
     0,
     1
   );
-  // Smooth ease-in at Quattro Canti and gentle crest at Via Osservatorio
+  // Smooth ease-in at Quattro Canti and gentle crest at corridor edge
   return raw * raw * (3 - 2 * raw);
 }
 
-/** Z-axis envelope blending the ridge height smoothly into adjacent blocks without affecting Piazza Università or Stesicoro. */
+/** Z-axis envelope blending the ridge height smoothly into adjacent blocks without affecting nearby squares. */
 export function sangiulianoZBlend(z: number): number {
   const dz = Math.abs(z - SANGIULIANO_Z);
   if (dz <= 6.5) return 1;
-  // Blend out completely before z = -152.5 (south, above Piazza Università) and z = -236 (north, Piazza Stesicoro)
   if (dz >= 40.5) return 0;
   const u = (dz - 6.5) / (40.5 - 6.5);
   return 1 - u * u * (3 - 2 * u);
 }
 
 /**
- * Additional ground elevation (meters above base plane) along the western climb
- * of Via Antonino di Sangiuliano ("La 'Cchianata") and immediate uphill blocks.
+ * Local-space ground elevation (meters above base plane) along the western climb
+ * of Via Antonino di Sangiuliano ("La 'Cchianata") inside ETNEA_CORRIDOR_FRAME.
  */
 export function sangiulianoClimbOffset(x: number, z: number): number {
-  if (x >= SANGIULIANO_START_X) return 0;
+  if (x >= SANGIULIANO_START_X || x < -100.0) return 0;
   const zb = sangiulianoZBlend(z);
   if (zb <= 0) return 0;
   return SANGIULIANO_MAX_CLIMB * sangiulianoSlopeT(x) * zb;
+}
+
+/** World-space (1:1 Pure North) climb elevation along Salita di Sangiuliano. */
+export function sangiulianoClimbOffsetWorld(wx: number, wz: number): number {
+  const local = etneaWorldToLocal(wx, wz);
+  return sangiulianoClimbOffset(local.x, local.z);
 }
 
 /* ─────────────────────────── procedural PBR materials ─────────────────────────── */
@@ -475,13 +480,13 @@ export function buildSalitaSangiuliano(
   circles: CircleCollider[],
   sidewalkThickness: number
 ): void {
-  const segs = 44;
-  const xMin = -162.0;
+  const segs = 30;
+  const xMin = -98.0;
   const xMax = SANGIULIANO_START_X;
   const span = xMax - xMin;
 
-  // Cross-street centers matching City layout: Via Crociferi (-76) & Via Osservatorio (-130)
-  const crossXs = [-76.0, -130.0];
+  // Cross-street center matching Via Etnea corridor: Via Crociferi / Via San Giuseppe (-76)
+  const crossXs = [-76.0];
   const crossHalfGap = 4.6;
   const isCrossStreet = (x: number, extraPad = 0): boolean =>
     crossXs.some((cx) => Math.abs(x - cx) < crossHalfGap + extraPad);
@@ -688,9 +693,8 @@ export function buildSalitaSangiuliano(
   /* ── 2. Continuous flat base apron + stepped outer pedestrian staircases & terraced planters ── */
   // Segment spans between intersections: Quattro Canti -> Via Crociferi -> Via Osservatorio -> Benedettini
   const streetSegments: Array<[number, number, boolean]> = [
-    [-162.0, -135.2, false], // Upper crest beyond Via Osservatorio (gentle slope)
-    [-124.8, -81.2, true], // Upper steep flight (Via Crociferi -> Via Osservatorio)
-    [-70.8, -11.8, true], // Iconic lower-mid steep climb ("La 'Cchianata")
+    [-98.0, -81.2, false], // Upper crest west of Via Crociferi
+    [-70.8, -11.8, true], // Iconic steep climb ("La 'Cchianata")
     [-11.8, SANGIULIANO_START_X, false], // Quattro Canti transition apron
   ];
 
@@ -950,7 +954,7 @@ export function buildSalitaSangiuliano(
   }
 
   /* ── 5. Historic Catanese double-globe lamps, overhead street wires & marble street plaques ── */
-  const lampXs = [-14.0, -32.0, -50.0, -68.0, -84.0, -102.0, -120.0, -138.0, -154.0];
+  const lampXs = [-14.0, -32.0, -50.0, -68.0, -84.0];
   for (const x of lampXs) {
     const baseY = yWalkAt(x);
     for (const side of [-1, 1] as const) {

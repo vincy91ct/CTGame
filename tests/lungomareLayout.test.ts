@@ -7,13 +7,14 @@ import {
   LUNGOMARE_SOLARIUMS,
   LUNGOMARE_STATIONS,
   lungomareGroundHeight,
+  lungomareLocalToWorld,
   lungomareLocationName,
 } from '../src/world/lungomare/lungomareLayout';
 
 test('Lungomare coastal stations are ordered monotonically south to north along the Ionian coast', () => {
   const zs = [
     LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter,
-    LUNGOMARE_STATIONS.piazzaEuropa.centerZ,
+    LUNGOMARE_STATIONS.piazzaEuropa.belvedereZ,
     LUNGOMARE_STATIONS.monumentoCaduti.zCenter,
     LUNGOMARE_SOLARIUMS[0].zCenter,
     LUNGOMARE_STATIONS.piazzaNettuno.zCenter,
@@ -26,43 +27,60 @@ test('Lungomare coastal stations are ordered monotonically south to north along 
 });
 
 test('lungomareGroundHeight returns accurate elevations across road, bike lane, promenade, beach, solarium, and Ognina harbor', () => {
+  const h = (lx: number, lz: number) => {
+    const w = lungomareLocalToWorld(lx, lz);
+    return lungomareGroundHeight(w.x, w.z);
+  };
+
   // Coastal avenue & bike lane
-  assert.equal(lungomareGroundHeight(LUNGOMARE_METRICS.roadX, -710), LUNGOMARE_METRICS.roadY);
-  assert.equal(lungomareGroundHeight(LUNGOMARE_METRICS.cycleLaneX, -710), LUNGOMARE_METRICS.cycleY);
-  assert.equal(lungomareGroundHeight(LUNGOMARE_METRICS.promenadeX, -710), LUNGOMARE_METRICS.promenadeY);
+  assert.equal(h(LUNGOMARE_METRICS.roadX, -710), LUNGOMARE_METRICS.roadY);
+  assert.equal(h(LUNGOMARE_METRICS.cycleLaneX, -710), LUNGOMARE_METRICS.cycleY);
+  assert.equal(h(LUNGOMARE_METRICS.promenadeX, -710), LUNGOMARE_METRICS.promenadeY);
 
   // San Giovanni Li Cuti volcanic black-sand beach slopes downward toward sea
-  const beachNear = lungomareGroundHeight(953, -424);
-  const beachSeaward = lungomareGroundHeight(970, -424);
+  const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
+  const beachNear = h(953, lc.zCenter);
+  const beachSeaward = h(970, lc.zCenter);
   assert.ok(beachNear !== null && beachSeaward !== null && beachSeaward < beachNear);
 
   // Solarium wooden decks sit safely above Ionian sea mean level
   for (const sol of LUNGOMARE_SOLARIUMS) {
-    const y = lungomareGroundHeight((sol.deckX0 + sol.deckX1) * 0.5, sol.zCenter);
+    const y = h((sol.deckX0 + sol.deckX1) * 0.5, sol.zCenter);
     assert.equal(y, sol.deckY);
     assert.ok(y! > 0.3, 'Solarium deck must remain above wave crests');
   }
 
   // Ognina protective breakwater pier sits safely above sea level
   const og = LUNGOMARE_STATIONS.porticcioloOgnina;
-  assert.equal(lungomareGroundHeight(og.harborOuterX - 4, og.zCenter), og.breakwaterY);
+  assert.equal(h(og.harborOuterX - 4, og.zCenter), og.breakwaterY);
 
   // Inland Hero Zones (Piazza Duomo, Piazza Trento) return null so Hero Zones remain untouched
   assert.equal(lungomareGroundHeight(0, 0), null);
-  assert.equal(lungomareGroundHeight(190, -645), null);
+  assert.equal(lungomareGroundHeight(370, -1330), null);
 });
 
 test('lungomareLocationName resolves exact Italian toponymy for each coastal district', () => {
-  assert.match(lungomareLocationName(922, -424) ?? '', /San Giovanni Li Cuti/i);
-  assert.match(lungomareLocationName(962, -424) ?? '', /Spiaggia Nera/i);
-  assert.match(lungomareLocationName(942, -546) ?? '', /Belvedere Leonardo Sciascia/i);
-  assert.match(lungomareLocationName(922, -666) ?? '', /Monumento ai Caduti/i);
-  assert.match(lungomareLocationName(962, -748) ?? '', /Solarium/i);
-  assert.match(lungomareLocationName(920, -864) ?? '', /Piazza Nettuno/i);
-  assert.match(lungomareLocationName(944, -960) ?? '', /Viale Artale Alagona/i);
-  assert.match(lungomareLocationName(985, -1178) ?? '', /Porticciolo di Ognina/i);
-  assert.match(lungomareLocationName(922, -1245) ?? '', /Piazza Mancini Battaglia/i);
-  assert.match(lungomareLocationName(946, -1380) ?? '', /Scogliera/i);
+  const loc = (lx: number, lz: number) => {
+    const w = lungomareLocalToWorld(lx, lz);
+    return lungomareLocationName(w.x, w.z) ?? '';
+  };
+
+  const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
+  const eu = LUNGOMARE_STATIONS.piazzaEuropa;
+  const mc = LUNGOMARE_STATIONS.monumentoCaduti;
+  const pn = LUNGOMARE_STATIONS.piazzaNettuno;
+  const og = LUNGOMARE_STATIONS.porticcioloOgnina;
+
+  assert.match(loc(922, lc.zCenter), /San Giovanni Li Cuti/i);
+  assert.match(loc(962, lc.zCenter), /Spiaggia Nera/i);
+  assert.match(loc(942, eu.belvedereZ), /Belvedere Leonardo Sciascia/i);
+  assert.match(loc(922, mc.zCenter), /Monumento ai Caduti/i);
+  assert.match(loc(962, LUNGOMARE_SOLARIUMS[0].zCenter), /Solarium/i);
+  assert.match(loc(920, pn.zCenter), /Piazza Nettuno/i);
+  assert.match(loc(944, -1400), /Viale Artale Alagona/i);
+  assert.match(loc(985, og.zCenter), /Porticciolo di Ognina/i);
+  assert.match(loc(922, og.manciniZ), /Piazza Mancini Battaglia/i);
+  assert.match(loc(946, og.zMin - 90), /Scogliera/i);
 
   // Inland Hero Zones return null
   assert.equal(lungomareLocationName(0, -100), null);

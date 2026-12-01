@@ -1,98 +1,160 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
-import { corsoPoint } from '../corsoItaliaLayout';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS } from '../lungomare/lungomareLayout';
+import { legacyWorldToGeoWorld } from '../geoProjection';
+import { CATANIA_Z, etneaLocalToWorld } from '../duomoEtneaLayout';
+import { CORSO_METRICS, corsoPoint } from '../corsoItaliaLayout';
+import {
+  LUNGOMARE_METRICS,
+  LUNGOMARE_STATIONS,
+  lungomareLocalToWorld,
+  lungomareWorldToLocal,
+} from '../lungomare/lungomareLayout';
+import { MONUMENT_ORIGINS } from '../monuments/monumentsLayout';
 
 /**
- * Pure Three.js-free geospatial layout for the Eastern Catania, Stazione Centrale,
- * San Berillo, Picanello, Guardia, & Ognina/Rotolo inland road network.
+ * Pure Three.js-free 1:1 Pure Geographic North geospatial layout for Eastern Catania,
+ * Stazione Centrale, San Berillo, Teatro Massimo, Picanello, Guardia, & Ognina/Rotolo.
  *
- * Calibrated to:
- * - Projected OpenStreetMap waypoints (`world_catania_streets.json` via `geoProjection.ts`)
- * - Existing Downtown / Via Etnea anchors (Corso Sicilia x=170 z=-425, Via Umberto I x=100 z=-581,
- *   Via Cardinale Dusmet Est / Porto SS114)
- * - `corsoItaliaLayout` cross-streets (`s = 245, 408, 530, 655, 775, 898`) without duplicating
- *   Corso Italia's carriageway or plazas
- * - `lungomare` coastline (`x = 944`, Piazza Europa z=-546, Piazza Nettuno z=-864,
- *   Ognina / Piazza Mancini Battaglia z=-1245, Scogliera Nord z=-1485) without duplicating
- *   Viale Ruggero di Lauria / Viale Artale Alagona or entering the Ionian Sea (`x >= 952`).
+ * Every vertex is strictly clamped inland of `LUNGOMARE_FRAME` (`localX <= roadX - 2`)
+ * so zero eastern roads ever cross into the Ionian Sea, and routed cleanly around
+ * Teatro Massimo Bellini, Stazione Centrale, and Le Ciminiere.
  */
+
+function r1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
 
 function cp(s: number, u = 0): [number, number] {
   const pt = corsoPoint(s, u);
-  return [Math.round(pt.x * 10) / 10, Math.round(pt.z * 10) / 10];
+  return [r1(pt.x), r1(pt.z)];
 }
 
-export const EST_PICANELLO_BOUNDS = {
-  minX: 95,
-  maxX: LUNGOMARE_METRICS.roadX, // 944
-  minZ: LUNGOMARE_STATIONS.scoglieraNord.zMin - 5, // -1490
-  maxZ: 28,
-} as const;
+function etneaPt(lx: number, lz: number): [number, number] {
+  const pt = etneaLocalToWorld(lx, lz);
+  return [r1(pt.x), r1(pt.z)];
+}
+
+function coastPt(lx: number, lz: number): [number, number] {
+  const pt = lungomareLocalToWorld(lx, lz);
+  return [r1(pt.x), r1(pt.z)];
+}
+
+/** Convert legacy OSM waypoint to 1:1 Pure North and guarantee it stays inland of the Ionian coast. */
+function l2g(oldX: number, oldZ: number): [number, number] {
+  const [wx, wz] = legacyWorldToGeoWorld(oldX, oldZ);
+  const loc = lungomareWorldToLocal(wx, wz);
+  const maxAllowedX = LUNGOMARE_METRICS.roadX - 4.0;
+  if (loc.x > maxAllowedX) {
+    const clamped = lungomareLocalToWorld(maxAllowedX, loc.z);
+    return [r1(clamped.x), r1(clamped.z)];
+  }
+  return [wx, wz];
+}
+
+// Monument-anchored 1:1 plaza & corridor coordinates
+const STAZ_X = MONUMENT_ORIGINS.stazioneCentrale.x;
+const STAZ_Z = MONUMENT_ORIGINS.stazioneCentrale.z;
+const PT_GIOVANNI_XXIII: [number, number] = [r1(STAZ_X - 13.9), r1(STAZ_Z - 31.3)];
+
+const TEATRO_X = MONUMENT_ORIGINS.teatroMassimo.x;
+const TEATRO_Z = MONUMENT_ORIGINS.teatroMassimo.z;
+const PT_PIAZZA_BELLINI: [number, number] = [r1(TEATRO_X), r1(TEATRO_Z + 34.0)];
+const PT_TEATRO_E: [number, number] = [r1(TEATRO_X + 36.0), r1(TEATRO_Z + 34.0)];
+const PT_TEATRO_E_N: [number, number] = [r1(TEATRO_X + 36.0), r1(TEATRO_Z - 38.0)];
+const PT_TEATRO_W: [number, number] = [r1(TEATRO_X - 36.0), r1(TEATRO_Z + 34.0)];
+const PT_TEATRO_W_N: [number, number] = [r1(TEATRO_X - 36.0), r1(TEATRO_Z - 34.0)];
+
+const CIM_X = MONUMENT_ORIGINS.leCiminiere.x;
+const CIM_Z = MONUMENT_ORIGINS.leCiminiere.z;
+const PT_CIMINIERE_W_S: [number, number] = [r1(CIM_X - 68.0), r1(CIM_Z + 44.0)];
+const PT_CIMINIERE_W_N: [number, number] = [r1(CIM_X - 68.0), r1(CIM_Z - 48.0)];
+
+const PT_REPUBBLICA = l2g(282.0, -372.0);
+const PT_JOLANDA = l2g(514.0, -506.0);
+const PT_GALATEA = l2g(744.4, -485.7);
+const PT_CORSICA = l2g(639.2, -722.8);
+const PT_GUARDIA = l2g(848.6, -756.6);
+const PT_PICANELLO = l2g(660.0, -1064.0);
+
+// 1:1 Lungomare coastal junctions along angled LUNGOMARE_FRAME
+const PT_EUROPA_VIALE_AFRICA = cp(CORSO_METRICS.europaS - 36, 16);
+const PT_EUROPA_DE_GASPERI = coastPt(LUNGOMARE_METRICS.roadX - 8, LUNGOMARE_STATIONS.piazzaEuropa.zMin - 24);
+const PT_NETTUNO_INLAND = coastPt(LUNGOMARE_METRICS.roadX - 52, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
+const PT_NETTUNO_COAST = coastPt(LUNGOMARE_METRICS.roadX - 10, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
+const PT_OGNINA_ULISSE = coastPt(LUNGOMARE_METRICS.roadX - 74, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ);
+const PT_OGNINA_MANCINI = coastPt(LUNGOMARE_METRICS.roadX - 10, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ);
+const PT_SCOGLIERA_NORD = coastPt(LUNGOMARE_METRICS.roadX - 6, LUNGOMARE_STATIONS.scoglieraNord.zMin);
+
+// Corso Italia 1:1 cross-street station positions
+const S_TRENTO = CORSO_METRICS.trentoS; // 670
+const S_VERGA = CORSO_METRICS.vergaS;   // 1075
+const S_LIBERTA = 1320.0;
+const S_VENETO = 1560.0;
+const S_MESSINA = 1810.0;
 
 export const EST_PICANELLO_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'piazza_giovanni_xxiii',
     name: 'Piazza Giovanni XXIII · Stazione Centrale',
-    x: 535.0,
-    z: -250.0,
-    radius: 18.0,
+    x: PT_GIOVANNI_XXIII[0],
+    z: PT_GIOVANNI_XXIII[1],
+    radius: 19.0,
     kind: 'plaza',
   },
   {
     id: 'piazza_vincenzo_bellini',
     name: 'Piazza Vincenzo Bellini · Teatro Massimo',
-    x: 259.8,
-    z: -112.0,
-    radius: 14.0,
+    x: PT_PIAZZA_BELLINI[0],
+    z: PT_PIAZZA_BELLINI[1],
+    radius: 15.0,
     kind: 'plaza',
   },
   {
     id: 'piazza_repubblica',
     name: 'Piazza della Repubblica · San Berillo',
-    x: 282.0,
-    z: -372.0,
-    radius: 15.0,
+    x: PT_REPUBBLICA[0],
+    z: PT_REPUBBLICA[1],
+    radius: 16.0,
     kind: 'plaza',
   },
   {
     id: 'piazza_jolanda',
     name: 'Piazza Jolanda',
-    x: 514.0,
-    z: -506.0,
+    x: PT_JOLANDA[0],
+    z: PT_JOLANDA[1],
     radius: 15.0,
     kind: 'plaza',
   },
   {
     id: 'piazza_galatea',
     name: 'Piazza Galatea · Metro Galatea',
-    x: 744.4,
-    z: -485.7,
-    radius: 14.0,
+    x: PT_GALATEA[0],
+    z: PT_GALATEA[1],
+    radius: 15.0,
     kind: 'roundabout',
-    islandRadius: 5.2,
+    islandRadius: 5.5,
   },
   {
     id: 'piazza_corsica',
     name: 'Piazza Corsica',
-    x: 639.2,
-    z: -722.8,
+    x: PT_CORSICA[0],
+    z: PT_CORSICA[1],
     radius: 15.0,
     kind: 'plaza',
   },
   {
     id: 'rotatoria_ognina_ulisse',
     name: 'Rotatoria Ognina · Viale Ulisse',
-    x: 868.0,
-    z: LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ, // -1245
-    radius: 14.0,
+    x: PT_OGNINA_ULISSE[0],
+    z: PT_OGNINA_ULISSE[1],
+    radius: 15.0,
     kind: 'roundabout',
-    islandRadius: 5.5,
+    islandRadius: 5.8,
   },
 ] as const;
 
 export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
-  // 1. Corso Sicilia (east of stesicoroLayout x=170 -> Piazza della Repubblica)
+  // 1. Corso Sicilia (east of stesicoroLayout lx=100 -> Piazza della Repubblica)
   {
     id: 'est_corso_sicilia',
     name: 'Corso Sicilia',
@@ -101,9 +163,9 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [170.0, -425.0],
-      [225.3, -400.0],
-      [282.0, -372.0],
+      etneaPt(100.0, CATANIA_Z.piazzaStesicoro),
+      l2g(225.3, -400.0),
+      PT_REPUBBLICA,
     ],
   },
   // 2. Corso Martiri della Libertà (Piazza della Repubblica -> Stazione Centrale / Piazza Giovanni XXIII)
@@ -115,12 +177,12 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [282.0, -372.0],
-      [316.0, -334.0],
-      [351.1, -285.6],
-      [422.0, -274.0],
-      [486.5, -260.4],
-      [535.0, -250.0],
+      PT_REPUBBLICA,
+      l2g(316.0, -334.0),
+      l2g(351.1, -285.6),
+      l2g(422.0, -274.0),
+      l2g(486.5, -260.4),
+      PT_GIOVANNI_XXIII,
     ],
   },
   // 3. Via VI Aprile (Porto / Vecchia Dogana SS114 -> Stazione Centrale)
@@ -132,14 +194,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [360.0, -115.0],
-      [392.0, -148.0],
-      [452.0, -194.0],
-      [508.0, -238.0],
-      [535.0, -250.0],
+      l2g(360.0, -115.0),
+      l2g(392.0, -148.0),
+      l2g(452.0, -194.0),
+      l2g(508.0, -238.0),
+      PT_GIOVANNI_XXIII,
     ],
   },
-  // 4. Viale Africa (Stazione Centrale -> Le Ciminiere -> Piazza Galatea -> Piazza Europa)
+  // 4. Viale Africa (Stazione Centrale -> west flank of Le Ciminiere -> Piazza Galatea -> Piazza Europa)
   {
     id: 'est_viale_africa',
     name: 'Viale Africa',
@@ -148,18 +210,15 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [535.0, -250.0],
-      [576.0, -288.0],
-      [598.0, -348.0],
-      [604.0, -384.0],
-      [664.0, -432.0],
-      [744.4, -485.7],
-      [815.0, -518.0],
-      [854.0, -542.0],
-      [866.0, -546.0],
+      PT_GIOVANNI_XXIII,
+      PT_CIMINIERE_W_S,
+      PT_CIMINIERE_W_N,
+      PT_GALATEA,
+      l2g(815.0, -518.0),
+      PT_EUROPA_VIALE_AFRICA,
     ],
   },
-  // 5. Viale della Libertà (Corso Martiri -> Piazza Jolanda -> Corso Italia s=530)
+  // 5. Viale della Libertà (Corso Martiri -> Piazza Jolanda -> Corso Italia)
   {
     id: 'est_viale_della_liberta',
     name: 'Viale della Libertà',
@@ -168,14 +227,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [486.5, -260.4],
-      [496.0, -340.0],
-      [506.0, -425.0],
-      [514.0, -506.0],
-      cp(530.0, 17.6),
+      l2g(486.5, -260.4),
+      l2g(496.0, -340.0),
+      l2g(506.0, -425.0),
+      PT_JOLANDA,
+      cp(S_LIBERTA, 17.6),
     ],
   },
-  // 6. Via Francesco Crispi (Porto -> Corso Martiri -> Piazza Giovanni Verga s=408)
+  // 6. Via Francesco Crispi (Porto -> Corso Martiri -> Piazza Giovanni Verga)
   {
     id: 'est_via_francesco_crispi',
     name: 'Via Francesco Crispi',
@@ -184,15 +243,15 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [335.0, -35.0],
-      [343.0, -175.2],
-      [351.1, -285.6],
-      [360.5, -423.0],
-      [370.7, -532.0],
-      cp(408.0, 44.0),
+      l2g(335.0, -35.0),
+      l2g(343.0, -175.2),
+      l2g(351.1, -285.6),
+      l2g(360.5, -423.0),
+      l2g(370.7, -532.0),
+      cp(S_VERGA, 44.0),
     ],
   },
-  // 7. Via Monsignor Ventimiglia (Porto / Dusmet -> East flank of Teatro Massimo -> Piazza della Repubblica -> Piazza Trento s=245)
+  // 7. Via Monsignor Ventimiglia (Porto -> East flank of Teatro Massimo -> Piazza della Repubblica -> Piazza Trento)
   {
     id: 'est_via_monsignor_ventimiglia',
     name: 'Via Monsignor Ventimiglia',
@@ -201,17 +260,17 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [268.0, 22.0],
-      [296.5, -96.0],
-      [296.5, -188.0],
-      [282.0, -372.0],
-      [298.0, -475.0],
-      [308.0, -542.0],
-      [275.0, -575.0],
-      cp(245.0, 34.0),
+      l2g(268.0, 22.0),
+      PT_TEATRO_E,
+      PT_TEATRO_E_N,
+      PT_REPUBBLICA,
+      l2g(298.0, -475.0),
+      l2g(308.0, -542.0),
+      l2g(275.0, -575.0),
+      cp(S_TRENTO, 34.0),
     ],
   },
-  // 8. Via Umberto I / Viale Ionio (Via Etnea / Villa Bellini x=100 -> Piazza Jolanda -> Piazza Galatea)
+  // 8. Via Umberto I / Viale Ionio (Via Etnea / Villa Bellini -> Piazza Jolanda -> Piazza Galatea)
   {
     id: 'est_via_umberto_viale_ionio',
     name: 'Via Umberto I / Viale Ionio',
@@ -220,17 +279,17 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [100.0, -581.0],
-      [170.0, -568.0],
-      [248.0, -553.0],
-      [308.0, -542.0],
-      [370.7, -532.0],
-      [514.0, -506.0],
-      [645.0, -496.0],
-      [744.4, -485.7],
+      etneaPt(100.0, CATANIA_Z.viaPaciniUmberto),
+      l2g(170.0, -568.0),
+      l2g(248.0, -553.0),
+      l2g(308.0, -542.0),
+      l2g(370.7, -532.0),
+      PT_JOLANDA,
+      l2g(645.0, -496.0),
+      PT_GALATEA,
     ],
   },
-  // 9. Viale Vittorio Veneto Sud (Viale Ionio -> Corso Italia / Metro Italia s=655 south edge)
+  // 9. Viale Vittorio Veneto Sud (Viale Ionio -> Corso Italia / Metro Italia south edge)
   {
     id: 'est_viale_vittorio_veneto_sud',
     name: 'Viale Vittorio Veneto',
@@ -239,11 +298,11 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [645.0, -496.0],
-      cp(655.0, 17.6),
+      l2g(645.0, -496.0),
+      cp(S_VENETO, 17.6),
     ],
   },
-  // 10. Viale Vittorio Veneto (Corso Italia / Metro Italia s=655 north -> Piazza Corsica -> Viale Ulisse)
+  // 10. Viale Vittorio Veneto (Corso Italia north -> Piazza Corsica -> Viale Ulisse)
   {
     id: 'est_viale_vittorio_veneto',
     name: 'Viale Vittorio Veneto',
@@ -252,16 +311,16 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      cp(655.0, -17.6),
-      [639.2, -722.8],
-      [628.0, -762.0],
-      [612.0, -805.0],
-      [604.0, -925.0],
-      [582.0, -1080.0],
-      [564.0, -1245.0],
+      cp(S_VENETO, -17.6),
+      PT_CORSICA,
+      l2g(628.0, -762.0),
+      l2g(612.0, -805.0),
+      l2g(604.0, -925.0),
+      l2g(582.0, -1080.0),
+      l2g(564.0, -1245.0),
     ],
   },
-  // 11. Corso delle Province / Via Gabriele D'Annunzio (Piazza Verga s=408 north -> Piazza Corsica -> Guardia)
+  // 11. Corso delle Province / Via Gabriele D'Annunzio (Piazza Verga north -> Piazza Corsica -> Guardia)
   {
     id: 'est_corso_province_dannunzio',
     name: "Corso delle Province / Via Gabriele D'Annunzio",
@@ -270,14 +329,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      cp(408.0, -44.0),
-      [525.0, -695.0],
-      [639.2, -722.8],
-      [765.0, -745.0],
-      [848.6, -756.6],
+      cp(S_VERGA, -44.0),
+      l2g(525.0, -695.0),
+      PT_CORSICA,
+      l2g(765.0, -745.0),
+      PT_GUARDIA,
     ],
   },
-  // 12. Viale della Libertà Nord link (Corso Italia s=530 north -> Corso delle Province)
+  // 12. Viale della Libertà Nord link
   {
     id: 'est_viale_liberta_nord',
     name: 'Viale della Libertà · Corso delle Province',
@@ -286,11 +345,11 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      cp(530.0, -17.6),
-      [525.0, -695.0],
+      cp(S_LIBERTA, -17.6),
+      l2g(525.0, -695.0),
     ],
   },
-  // 13. Via Messina Sud (Piazza Galatea -> Corso Italia s=775 south edge)
+  // 13. Via Messina Sud (Piazza Galatea -> Corso Italia south edge)
   {
     id: 'est_via_messina_sud',
     name: 'Via Messina Sud · Piazza Galatea',
@@ -299,12 +358,12 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [744.4, -485.7],
-      [758.0, -518.0],
-      cp(775.0, 17.6),
+      PT_GALATEA,
+      l2g(758.0, -518.0),
+      cp(S_MESSINA, 17.6),
     ],
   },
-  // 14. Via Messina (Corso Italia s=775 north -> Guardia -> Picanello -> Ognina -> Scogliera Nord / Cannizzaro)
+  // 14. Via Messina (Corso Italia north -> Guardia -> Picanello -> Ognina -> Scogliera Nord)
   {
     id: 'est_via_messina',
     name: 'Via Messina',
@@ -313,18 +372,15 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      cp(775.0, -17.6),
-      [808.0, -668.0],
-      [848.6, -756.6],
-      [864.0, -812.0],
-      [880.0, -864.0],
-      [890.0, -955.0],
-      [894.0, -1045.0],
-      [882.0, -1140.0],
-      [868.0, -1245.0],
-      [888.0, -1355.0],
-      [916.0, -1445.0],
-      [939.4, -1485.0],
+      cp(S_MESSINA, -17.6),
+      l2g(808.0, -668.0),
+      PT_GUARDIA,
+      PT_NETTUNO_INLAND,
+      coastPt(LUNGOMARE_METRICS.roadX - 58, -1420),
+      coastPt(LUNGOMARE_METRICS.roadX - 66, -1700),
+      PT_OGNINA_ULISSE,
+      coastPt(LUNGOMARE_METRICS.roadX - 42, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ - 210),
+      PT_SCOGLIERA_NORD,
     ],
   },
   // 15. Viale Alcide De Gasperi (Piazza Europa -> Piazza Nettuno -> Rotolo / Viale Ulisse)
@@ -336,17 +392,13 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [939.4, -598.0],
-      [894.0, -648.0],
-      [900.0, -708.0],
-      [916.0, -756.0],
-      [912.0, -810.0],
-      [890.0, -864.0],
-      [912.0, -922.0],
-      [920.0, -1008.0],
-      [910.0, -1065.0],
-      [886.0, -1120.0],
-      [868.0, -1245.0],
+      PT_EUROPA_DE_GASPERI,
+      coastPt(LUNGOMARE_METRICS.roadX - 42, -760),
+      coastPt(LUNGOMARE_METRICS.roadX - 36, -960),
+      PT_NETTUNO_INLAND,
+      coastPt(LUNGOMARE_METRICS.roadX - 32, -1420),
+      coastPt(LUNGOMARE_METRICS.roadX - 44, -1700),
+      PT_OGNINA_ULISSE,
     ],
   },
   // 16. Viale Ulisse (Circonvallazione Est: Borgo Nord -> Picanello -> Rotatoria Ognina -> Piazza Mancini Battaglia)
@@ -358,15 +410,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [360.0, -1245.0],
-      [404.0, -1245.0],
-      [564.0, -1245.0],
-      [660.0, -1272.0],
-      [745.0, -1318.0],
-      [815.0, -1342.0],
-      [868.0, -1295.0],
-      [868.0, -1245.0],
-      [894.0, -1245.0],
+      l2g(365.7, -1287.3),
+      l2g(404.0, -1245.0),
+      l2g(564.0, -1245.0),
+      l2g(660.0, -1272.0),
+      l2g(745.0, -1318.0),
+      l2g(815.0, -1342.0),
+      PT_OGNINA_ULISSE,
+      PT_OGNINA_MANCINI,
     ],
   },
   // 17. Via Duca degli Abruzzi (Guardia / Via Messina -> Picanello -> Viale Ulisse)
@@ -378,12 +429,12 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [848.6, -756.6],
-      [782.9, -869.8],
-      [735.1, -945.5],
-      [660.0, -1064.0],
-      [582.6, -1187.4],
-      [564.0, -1245.0],
+      PT_GUARDIA,
+      l2g(782.9, -869.8),
+      l2g(735.1, -945.5),
+      PT_PICANELLO,
+      l2g(582.6, -1187.4),
+      l2g(564.0, -1245.0),
     ],
   },
   // 18. Via Giacomo Leopardi (Viale Vittorio Veneto -> Guardia -> Viale Alcide De Gasperi)
@@ -395,14 +446,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [628.0, -762.0],
-      [684.7, -759.9],
-      [747.2, -758.8],
-      [848.6, -756.6],
-      [916.0, -756.0],
+      l2g(628.0, -762.0),
+      l2g(684.7, -759.9),
+      l2g(747.2, -758.8),
+      PT_GUARDIA,
+      coastPt(LUNGOMARE_METRICS.roadX - 36, -960),
     ],
   },
-  // 19. Via Cavaliere (Viale Vittorio Veneto -> Via Duca degli Abruzzi -> Via Timoleone -> Via Messina)
+  // 19. Via Cavaliere
   {
     id: 'est_via_cavaliere',
     name: 'Via Cavaliere',
@@ -411,14 +462,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [612.0, -805.0],
-      [686.9, -917.9],
-      [735.1, -945.5],
-      [836.0, -953.5],
-      [890.0, -955.0],
+      l2g(612.0, -805.0),
+      l2g(686.9, -917.9),
+      l2g(735.1, -945.5),
+      l2g(836.0, -953.5),
+      coastPt(LUNGOMARE_METRICS.roadX - 58, -1420),
     ],
   },
-  // 20. Via Principe Nicola (Via Giacomo Leopardi -> Via Messina -> Piazza Nettuno)
+  // 20. Via Principe Nicola (Via Giacomo Leopardi -> Piazza Nettuno)
   {
     id: 'est_via_principe_nicola',
     name: 'Via Principe Nicola',
@@ -427,14 +478,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [747.2, -758.8],
-      [763.8, -764.0],
-      [822.4, -801.3],
-      [880.0, -864.0],
-      [896.0, -864.0],
+      l2g(747.2, -758.8),
+      l2g(763.8, -764.0),
+      l2g(822.4, -801.3),
+      PT_NETTUNO_INLAND,
+      PT_NETTUNO_COAST,
     ],
   },
-  // 21. Via Re Martino (Via Duca degli Abruzzi -> Via Timoleone -> Via Messina -> Viale De Gasperi)
+  // 21. Via Re Martino
   {
     id: 'est_via_re_martino',
     name: 'Via Re Martino',
@@ -443,13 +494,13 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [782.9, -869.8],
-      [836.0, -953.5],
-      [894.0, -1045.0],
-      [910.0, -1065.0],
+      l2g(782.9, -869.8),
+      l2g(836.0, -953.5),
+      coastPt(LUNGOMARE_METRICS.roadX - 66, -1700),
+      coastPt(LUNGOMARE_METRICS.roadX - 44, -1700),
     ],
   },
-  // 22. Via Timoleone (Piazza Nettuno / Via Messina -> Picanello -> Viale Ulisse)
+  // 22. Via Timoleone
   {
     id: 'est_via_timoleone',
     name: 'Via Timoleone',
@@ -458,14 +509,14 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [745.0, -1318.0],
-      [776.8, -1152.8],
-      [836.0, -1060.0],
-      [836.0, -953.5],
-      [880.0, -864.0],
+      l2g(745.0, -1318.0),
+      l2g(776.8, -1152.8),
+      l2g(836.0, -1060.0),
+      l2g(836.0, -953.5),
+      PT_NETTUNO_INLAND,
     ],
   },
-  // 23. Via Teatro Massimo (Civita -> Piazza Vincenzo Bellini -> Via Monsignor Ventimiglia)
+  // 23. Via Teatro Massimo (Via Vittorio Emanuele Est -> Piazza Vincenzo Bellini -> Via Monsignor Ventimiglia)
   {
     id: 'est_via_teatro_massimo',
     name: 'Via Teatro Massimo · Piazza Vincenzo Bellini',
@@ -474,10 +525,10 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [158.0, -129.5],
-      [216.0, -116.0],
-      [259.8, -112.0],
-      [296.5, -110.0],
+      etneaPt(100.0, -63.0),
+      PT_TEATRO_W,
+      PT_PIAZZA_BELLINI,
+      PT_TEATRO_E,
     ],
   },
   // 24. Via Landolina / Via Michele Rapisardi (San Berillo -> West flank of Teatro Massimo -> Piazza Bellini)
@@ -489,10 +540,9 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [160.0, -214.0],
-      [220.0, -196.0],
-      [221.0, -144.5],
-      [216.0, -116.0],
+      etneaPt(100.0, CATANIA_Z.quattroCanti),
+      PT_TEATRO_W_N,
+      PT_TEATRO_W,
     ],
   },
   // 25. Via Perrotta / Civita Sud (Piazza Vincenzo Bellini -> Piazza Cutelli -> Via Dusmet / Porto)
@@ -504,12 +554,12 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [216.0, -116.0],
-      [216.0, -52.0],
-      [268.0, 22.0],
+      PT_TEATRO_W,
+      [r1(TEATRO_X - 36.0), r1(TEATRO_Z + 120.0)],
+      l2g(268.0, 22.0),
     ],
   },
-  // 26. Via Archimede (Via Francesco Crispi -> Viale della Libertà -> Viale Ionio / San Berillo Est)
+  // 26. Via Archimede
   {
     id: 'est_via_archimede',
     name: 'Via Archimede',
@@ -518,11 +568,11 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [351.1, -285.6],
-      [428.0, -356.0],
-      [506.0, -425.0],
-      [576.0, -460.0],
-      [645.0, -496.0],
+      l2g(351.1, -285.6),
+      l2g(428.0, -356.0),
+      l2g(506.0, -425.0),
+      l2g(576.0, -460.0),
+      l2g(645.0, -496.0),
     ],
   },
   // 27. Via Conte di Torino / Via Don Luigi Sturzo (Viale della Libertà -> Le Ciminiere / Viale Africa)
@@ -534,9 +584,8 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [496.0, -340.0],
-      [548.0, -344.0],
-      [598.0, -348.0],
+      l2g(496.0, -340.0),
+      PT_CIMINIERE_W_S,
     ],
   },
   // 28. Via Fiume / Via Luigi Sturzo (Via Francesco Crispi -> Stazione Centrale)
@@ -548,12 +597,12 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [343.0, -175.2],
-      [432.0, -186.0],
-      [508.0, -238.0],
+      l2g(343.0, -175.2),
+      l2g(432.0, -186.0),
+      l2g(508.0, -238.0),
     ],
   },
-  // 29. Via Picanello / Via Messina Nord-Ovest (Viale Vittorio Veneto -> Via Duca degli Abruzzi -> Via Timoleone -> Via Messina)
+  // 29. Via Picanello / Via del Rotolo
   {
     id: 'est_via_picanello_trasversa',
     name: 'Via Picanello · Via del Rotolo',
@@ -562,25 +611,56 @@ export const EST_PICANELLO_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [582.0, -1080.0],
-      [660.0, -1064.0],
-      [748.0, -1062.0],
-      [836.0, -1060.0],
-      [894.0, -1045.0],
+      l2g(582.0, -1080.0),
+      PT_PICANELLO,
+      l2g(748.0, -1062.0),
+      l2g(836.0, -1060.0),
+      coastPt(LUNGOMARE_METRICS.roadX - 66, -1700),
     ],
   },
 ] as const;
 
+function computeEstPicanelloBounds() {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const poly of EST_PICANELLO_POLYLINES) {
+    const pad = poly.width * 0.5 + 12;
+    for (const [x, z] of poly.points) {
+      if (x - pad < minX) minX = x - pad;
+      if (x + pad > maxX) maxX = x + pad;
+      if (z - pad < minZ) minZ = z - pad;
+      if (z + pad > maxZ) maxZ = z + pad;
+    }
+  }
+  for (const j of EST_PICANELLO_JUNCTIONS) {
+    const pad = j.radius + 12;
+    if (j.x - pad < minX) minX = j.x - pad;
+    if (j.x + pad > maxX) maxX = j.x + pad;
+    if (j.z - pad < minZ) minZ = j.z - pad;
+    if (j.z + pad > maxZ) maxZ = j.z + pad;
+  }
+  return {
+    minX: Math.floor(minX),
+    maxX: Math.ceil(maxX),
+    minZ: Math.floor(minZ),
+    maxZ: Math.ceil(maxZ),
+  } as const;
+}
+
+export const EST_PICANELLO_BOUNDS = computeEstPicanelloBounds();
+
 export const EST_PICANELLO_LANDMARKS: readonly { name: string; x: number; z: number }[] = [
-  { name: 'Piazza Giovanni XXIII · Stazione Centrale', x: 535.0, z: -250.0 },
-  { name: 'Piazza Vincenzo Bellini · Teatro Massimo', x: 259.8, z: -112.0 },
-  { name: 'Piazza della Repubblica · San Berillo', x: 282.0, z: -372.0 },
-  { name: 'Piazza Jolanda', x: 514.0, z: -506.0 },
-  { name: 'Piazza Galatea · Metro Galatea', x: 744.4, z: -485.7 },
-  { name: 'Piazza Corsica', x: 639.2, z: -722.8 },
-  { name: 'Guardia · Via Giacomo Leopardi / Via Messina', x: 848.6, z: -756.6 },
-  { name: 'Picanello · Via Duca degli Abruzzi', x: 660.0, z: -1064.0 },
-  { name: 'Rotatoria Ognina · Viale Ulisse', x: 868.0, z: -1245.0 },
+  { name: 'Piazza Giovanni XXIII · Stazione Centrale', x: PT_GIOVANNI_XXIII[0], z: PT_GIOVANNI_XXIII[1] },
+  { name: 'Piazza Vincenzo Bellini · Teatro Massimo', x: PT_PIAZZA_BELLINI[0], z: PT_PIAZZA_BELLINI[1] },
+  { name: 'Piazza della Repubblica · San Berillo', x: PT_REPUBBLICA[0], z: PT_REPUBBLICA[1] },
+  { name: 'Piazza Jolanda', x: PT_JOLANDA[0], z: PT_JOLANDA[1] },
+  { name: 'Piazza Galatea · Metro Galatea', x: PT_GALATEA[0], z: PT_GALATEA[1] },
+  { name: 'Piazza Corsica', x: PT_CORSICA[0], z: PT_CORSICA[1] },
+  { name: 'Guardia · Via Giacomo Leopardi / Via Messina', x: PT_GUARDIA[0], z: PT_GUARDIA[1] },
+  { name: 'Picanello · Via Duca degli Abruzzi', x: PT_PICANELLO[0], z: PT_PICANELLO[1] },
+  { name: 'Rotatoria Ognina · Viale Ulisse', x: PT_OGNINA_ULISSE[0], z: PT_OGNINA_ULISSE[1] },
 ] as const;
 
 function distSqToSeg(
@@ -620,7 +700,6 @@ function minClearanceToPolyline(px: number, pz: number, poly: StreetPolyline): n
   return best;
 }
 
-/** True if `(x, z)` sits inside any drivable roadway or junction in Eastern Catania / Picanello. */
 export function isPointInEstPicanelloRoad(x: number, z: number, extraMargin = 0): boolean {
   if (
     x < EST_PICANELLO_BOUNDS.minX - extraMargin - 20 ||
@@ -651,10 +730,6 @@ export function isPointInEstPicanelloRoad(x: number, z: number, extraMargin = 0)
   return false;
 }
 
-/**
- * Exact ground height (Y) matching `buildRoadNetworkGroup` surfaces across Eastern Catania & Picanello.
- * Returns `null` outside the roads, curbs, and junctions so surrounding Hero Zones & City blocks stay untouched.
- */
 export function estPicanelloGroundHeight(x: number, z: number, _sidewalk = 0.24): number | null {
   if (
     x < EST_PICANELLO_BOUNDS.minX - 20 ||
@@ -688,11 +763,6 @@ export function estPicanelloGroundHeight(x: number, z: number, _sidewalk = 0.24)
   return null;
 }
 
-/**
- * High-precision Italian street & square toponymy for Eastern Catania, San Berillo,
- * Stazione Centrale, Picanello, Guardia, and Ognina inland arteries.
- * Returns `null` outside roads and junctions.
- */
 export function estPicanelloLocationName(x: number, z: number): string | null {
   if (
     x < EST_PICANELLO_BOUNDS.minX - 22 ||

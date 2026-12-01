@@ -95,14 +95,16 @@ describe('Full Catania Stradario & Modular Road Network', () => {
     const maxW = Math.max(...pleb.segmentWidths);
     assert.ok(minW <= 6.0 && maxW >= 8.2, `Expected variable historic widths (min=${minW}, max=${maxW})`);
 
-    // Crescent geometry spans South (Castello Ursino) -> West (Fortino) -> North (Antico Corso)
+    // Crescent geometry spans South (Castello Ursino) -> West (Fortino) -> North (Antico Corso) at 1:1 scale
     const xs = pleb.points.map((p) => p[0]);
     const zs = pleb.points.map((p) => p[1]);
-    assert.ok(Math.min(...xs) < -420, 'Via Plebiscito must curve far west past Fortino');
-    assert.ok(Math.max(...zs) > 80 && Math.min(...zs) < -390, 'Via Plebiscito must span South Ursino to North Antico Corso');
+    assert.ok(Math.min(...xs) < -900, 'Via Plebiscito must curve far west past Fortino (~1:1 scale)');
+    assert.ok(Math.max(...zs) > 450 && Math.min(...zs) < -550, 'Via Plebiscito must span South Ursino to North Antico Corso (~1:1 scale)');
 
-    // Ground height & toponymy at Castello Ursino bend, Palestro, and Antico Corso
-    for (const [px, pz] of [[-126.4, 93.8], [-409.6, -73.1], [-228.4, -400.6]]) {
+    // Ground height & toponymy along sampled Via Plebiscito waypoints (South, West Fortino, North Antico Corso)
+    const sampleIndices = [2, Math.floor(pleb.points.length * 0.5), pleb.points.length - 3];
+    for (const idx of sampleIndices) {
+      const [px, pz] = pleb.points[idx];
       assert.equal(isPointInPlebiscitoRoad(px, pz), true);
       assert.equal(isPointOnPolylineRoad(px, pz), true);
       assert.ok(Math.abs((plebiscitoGroundHeight(px, pz, 0.55) ?? 0) - 0.066) < 1e-6);
@@ -110,27 +112,31 @@ describe('Full Catania Stradario & Modular Road Network', () => {
     }
 
     // Off-road Piazza del Duomo must return null so Hero Zones are never overwritten
-    assert.equal(plebiscitoGroundHeight(-7, -31.125, 0.55), null);
-    assert.equal(plebiscitoLocationName(-7, -31.125), null);
+    assert.equal(plebiscitoGroundHeight(0, 0, 0.55), null);
+    assert.equal(plebiscitoLocationName(0, 0), null);
   });
 
   it('gives Corso Italia authentic twin controviali, twin spartitraffico medians, and 35.2 m total width', () => {
-    assert.equal(hasControvialiAt(120), false); // Viale XX Settembre
-    assert.equal(hasControvialiAt(320), true);  // Corso Italia Trento -> Verga
-    assert.equal(hasControvialiAt(600), true);  // Corso Italia Verga -> Europa
+    const sXX = 220; // Viale XX Settembre (before Piazza Trento at s=670)
+    const sTrentoVerga = 860; // Corso Italia between Piazza Trento (670) and Piazza Verga (1075)
+    const sVergaEuropa = 1520; // Corso Italia between Piazza Verga (1075) and Piazza Europa (2084)
 
-    const cs = corsoCrossSectionAt(600);
+    assert.equal(hasControvialiAt(sXX), false);
+    assert.equal(hasControvialiAt(sTrentoVerga), true);
+    assert.equal(hasControvialiAt(sVergaEuropa), true);
+
+    const cs = corsoCrossSectionAt(sVergaEuropa);
     assert.equal(cs.hasControviali, true);
     assert.equal(cs.halfMain * 2, CORSO_METRICS.corsoItaliaRoadW);
     assert.equal(cs.medianOuter - cs.medianInner, CORSO_METRICS.corsoItaliaMedianW);
     assert.equal(cs.controvialeOuter - cs.controvialeInner, CORSO_METRICS.corsoItaliaControvialeW);
     assert.equal(cs.sidewalkOuter * 2, 35.2);
 
-    const pMain = corsoPoint(600, 0);
-    const pMed = corsoPoint(600, 7.4);
-    const pControN = corsoPoint(600, -11.5);
-    const pControS = corsoPoint(600, 11.5);
-    const pWalk = corsoPoint(600, 15.8);
+    const pMain = corsoPoint(sVergaEuropa, 0);
+    const pMed = corsoPoint(sVergaEuropa, 7.4);
+    const pControN = corsoPoint(sVergaEuropa, -11.5);
+    const pControS = corsoPoint(sVergaEuropa, 11.5);
+    const pWalk = corsoPoint(sVergaEuropa, 15.8);
 
     assert.equal(isPointOnCorsoItaliaRoad(pMain.x, pMain.z), true);
     assert.equal(isPointOnCorsoItaliaRoad(pMed.x, pMed.z), false);
@@ -140,36 +146,56 @@ describe('Full Catania Stradario & Modular Road Network', () => {
   });
 
   it('resolves ground height, road membership, and toponymy across all 5 districts in City.ts', () => {
-    // Porto Sud (Faro Biscari roundabout & Viale Kennedy)
-    assert.equal(isPointInPortoSudRoad(185, 52), true);
-    assert.ok(portoSudGroundHeight(185, 52, 0.55) !== null);
-    assert.ok((portoSudLocationName(185, 52) ?? '').includes('Porto'));
-    assert.ok(getLocationName(-159.9, 655.1).includes('Faro Biscari'));
+    // Porto Sud (Via Dusmet Est / Porto & Faro Biscari)
+    const portoPoly = PORTO_SUD_POLYLINES.find((p) => p.name.includes('Porto'));
+    assert.ok(portoPoly, 'Missing Porto polyline');
+    const [pX, pZ] = portoPoly.points[Math.floor(portoPoly.points.length / 2)];
+    assert.equal(isPointInPortoSudRoad(pX, pZ), true);
+    assert.ok(portoSudGroundHeight(pX, pZ, 0.55) !== null);
+    assert.ok((portoSudLocationName(pX, pZ) ?? '').includes('Porto'));
 
-    // Ovest / Nesima (Piazza Eroi d'Ungheria & Corso Indipendenza)
-    assert.equal(isPointInOvestNesimaRoad(-1295, -652), true);
-    assert.ok(ovestNesimaGroundHeight(-1295, -652, 0.55) !== null);
-    assert.ok((ovestNesimaLocationName(-1295, -652) ?? '').includes('Eroi'));
+    const faroJunc = PORTO_SUD_JUNCTIONS.find((j) => j.name.includes('Faro Biscari'));
+    assert.ok(faroJunc, 'Missing Faro Biscari junction');
+    assert.ok(getLocationName(faroJunc.x, faroJunc.z).includes('Faro Biscari'));
 
-    // Borgo Nord (Tondo Gioeni & Via Caronda)
-    assert.equal(isPointInBorgoNordRoad(50.5, -820), true);
-    assert.ok(borgoNordGroundHeight(50.5, -820, 0.55) !== null);
-    assert.equal(borgoNordLocationName(50.5, -820), 'Via Caronda');
-    assert.ok(getLocationName(0, -1245).includes('Tondo Gioeni') || getLocationName(0, -1245).includes('Circonvallazione'));
+    // Ovest / Nesima (Piazza Eroi d'Ungheria)
+    const eroiJunc = OVEST_NESIMA_JUNCTIONS.find((j) => j.name.includes('Eroi'));
+    assert.ok(eroiJunc, 'Missing Piazza Eroi junction');
+    const eroiRingX = eroiJunc.x + (eroiJunc.kind === 'roundabout' ? (eroiJunc.radius ?? 8) * 0.85 : 0);
+    assert.equal(isPointInOvestNesimaRoad(eroiRingX, eroiJunc.z), true);
+    assert.ok(ovestNesimaGroundHeight(eroiRingX, eroiJunc.z, 0.55) !== null);
+    assert.ok((ovestNesimaLocationName(eroiRingX, eroiJunc.z) ?? '').includes('Eroi'));
 
-    // Est / Picanello (Piazza Giovanni XXIII Stazione & Piazza Galatea roundabout ring + island)
-    assert.equal(isPointInEstPicanelloRoad(744.4, -485.7), false); // central roundabout island
-    assert.ok(Math.abs((estPicanelloGroundHeight(744.4, -485.7, 0.55) ?? 0) - 0.26) < 1e-6);
-    assert.equal(isPointInEstPicanelloRoad(744.4 + 8.0, -485.7), true); // drivable roundabout ring
-    assert.ok(estPicanelloGroundHeight(744.4 + 8.0, -485.7, 0.55) !== null);
-    assert.ok((estPicanelloLocationName(744.4 + 8.0, -485.7) ?? '').includes('Galatea'));
-    assert.ok(Math.abs(getGroundHeight(744.4 + 8.0, -485.7) - 0.0665) < 0.05);
+    // Borgo Nord (Via Caronda & Tondo Gioeni)
+    const carondaPoly = BORGO_NORD_POLYLINES.find((p) => p.name === 'Via Caronda');
+    assert.ok(carondaPoly, 'Missing Via Caronda polyline');
+    const [cX, cZ] = carondaPoly.points[Math.floor(carondaPoly.points.length / 2)];
+    assert.equal(isPointInBorgoNordRoad(cX, cZ), true);
+    assert.ok(borgoNordGroundHeight(cX, cZ, 0.55) !== null);
+    assert.equal(borgoNordLocationName(cX, cZ), 'Via Caronda');
 
-    // Off-road far field returns null from all 5 district resolvers
-    assert.equal(portoSudGroundHeight(0, -31.125, 0.55), null);
-    assert.equal(ovestNesimaGroundHeight(0, -31.125, 0.55), null);
-    assert.equal(borgoNordGroundHeight(0, -31.125, 0.55), null);
-    assert.equal(estPicanelloGroundHeight(0, -31.125, 0.55), null);
-    assert.equal(polylineLocationName(0, -31.125), null);
+    const tondoJunc = BORGO_NORD_JUNCTIONS.find((j) => j.name.includes('Tondo Gioeni'));
+    assert.ok(tondoJunc, 'Missing Tondo Gioeni junction');
+    assert.ok(
+      getLocationName(tondoJunc.x, tondoJunc.z).includes('Tondo Gioeni') ||
+        getLocationName(tondoJunc.x, tondoJunc.z).includes('Circonvallazione'),
+    );
+
+    // Est / Picanello (Piazza Galatea roundabout ring + island)
+    const galateaJunc = EST_PICANELLO_JUNCTIONS.find((j) => j.name.includes('Galatea'));
+    assert.ok(galateaJunc, 'Missing Piazza Galatea junction');
+    assert.equal(isPointInEstPicanelloRoad(galateaJunc.x, galateaJunc.z), false); // central roundabout island
+    assert.ok(Math.abs((estPicanelloGroundHeight(galateaJunc.x, galateaJunc.z, 0.55) ?? 0) - 0.26) < 1e-6);
+    assert.equal(isPointInEstPicanelloRoad(galateaJunc.x + 8.0, galateaJunc.z), true); // drivable roundabout ring
+    assert.ok(estPicanelloGroundHeight(galateaJunc.x + 8.0, galateaJunc.z, 0.55) !== null);
+    assert.ok((estPicanelloLocationName(galateaJunc.x + 8.0, galateaJunc.z) ?? '').includes('Galatea'));
+    assert.ok(Math.abs(getGroundHeight(galateaJunc.x + 8.0, galateaJunc.z) - 0.0665) < 0.05);
+
+    // Off-road Piazza del Duomo open paving returns null from all 5 district & polyline resolvers
+    assert.equal(portoSudGroundHeight(-25, -25, 0.55), null);
+    assert.equal(ovestNesimaGroundHeight(-25, -25, 0.55), null);
+    assert.equal(borgoNordGroundHeight(-25, -25, 0.55), null);
+    assert.equal(estPicanelloGroundHeight(-25, -25, 0.55), null);
+    assert.equal(polylineLocationName(-25, -25), null);
   });
 });

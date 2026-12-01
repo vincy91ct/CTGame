@@ -1,9 +1,10 @@
-import { PLAZA, CATANIA_Z } from './duomoEtneaLayout';
-import { CORSO_ORIGIN, CORSO_PLAZAS, corsoPoint } from './corsoItaliaLayout';
-
 /**
- * Calibrated 2D conformal similarity projection between WGS84 (lat, lon)
- * and the Catania 3D game world coordinate system (North = -Z, East = +X).
+ * Exact 1:1 Pure Geographic North WGS84 tangent-plane projection for Catania, Sicily.
+ *
+ * - Scale: 1.000 world unit = 1.000 real meter (TRUE 1:1 Google Maps / WGS84 scale)
+ * - Orientation: Pure Geographic North (-Z = True North, +X = True East, northRotationRad = 0)
+ * - Origin (0, 0): Piazza del Duomo (Fontana dell'Elefante · 37.502142° N, 15.087039° E)
+ * - Real Via Etnea azimuth: ~13.3° West of True North (pointing NNW straight toward Mount Etna)
  *
  * Kept Three.js-free so it can be shared across runtime, build scripts, and unit tests.
  */
@@ -34,11 +35,11 @@ export interface SimilarityCalibration {
   originLon: number;
   metersPerDegLat: number;
   metersPerDegLon: number;
-  /** World units per real-world meter (~0.45-0.49 in the ~1:2 Catania world). */
+  /** World units per real-world meter (exact 1.0 in 1:1 Catania world). */
   worldScale: number;
   /**
-   * Clockwise rotation angle (radians) from true geographic North to game -Z (Via Etnea axis).
-   * Positive because real Via Etnea runs ~13 deg W of North and is aligned to -Z in game.
+   * Clockwise rotation angle (radians) from true geographic North to game -Z.
+   * Exact 0.0 in Pure Geographic North mode (-Z = True North, +X = True East).
    */
   northRotationRad: number;
   cosRot: number;
@@ -78,55 +79,92 @@ export const METERS_PER_DEG_LON =
   111412.84 * Math.cos(REF_LAT * DEG2RAD) -
   93.5 * Math.cos(3 * REF_LAT * DEG2RAD);
 
-const DUOMO_WORLD_X = (PLAZA.x0 + PLAZA.x1) * 0.5; // -7.0
-const DUOMO_WORLD_Z = CATANIA_Z.duomoCenter; // -31.125
-const TRENTO_WORLD = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
-const VERGA_WORLD = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
-const EUROPA_WORLD = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+/** Authoritative world origin (0, 0): Piazza del Duomo (Fontana dell'Elefante), Catania. */
+export const DUOMO_ORIGIN_GEO: Readonly<GeoPoint> = {
+  lat: 37.502142,
+  lon: 15.087039,
+} as const;
 
-/** Real Catania control points paired with their authoritative in-game Hero Zone coordinates. */
-export const GEO_CONTROL_POINTS: readonly GeoControlPoint[] = [
-  {
-    id: 'duomo',
-    name: 'Piazza del Duomo',
-    lat: 37.5024,
-    lon: 15.087,
-    worldX: DUOMO_WORLD_X,
-    worldZ: DUOMO_WORLD_Z,
-  },
-  {
-    id: 'roma',
-    name: 'Piazza Roma (Corso Origin)',
-    lat: 37.5138,
-    lon: 15.0837,
-    worldX: CORSO_ORIGIN.x,
-    worldZ: CORSO_ORIGIN.z,
-  },
-  {
-    id: 'trento',
-    name: 'Piazza Trento',
-    lat: 37.5136,
-    lon: 15.0912,
-    worldX: TRENTO_WORLD.x,
-    worldZ: TRENTO_WORLD.z,
-  },
-  {
-    id: 'verga',
-    name: 'Piazza Giovanni Verga',
-    lat: 37.5142,
-    lon: 15.0958,
-    worldX: VERGA_WORLD.x,
-    worldZ: VERGA_WORLD.z,
-  },
-  {
-    id: 'europa',
-    name: 'Piazza Europa',
-    lat: 37.5152,
-    lon: 15.1072,
-    worldX: EUROPA_WORLD.x,
-    worldZ: EUROPA_WORLD.z,
-  },
-] as const;
+/** Exact 1:1 Pure Geographic North calibration (1 world unit = 1 meter, -Z = True North). */
+export const PURE_NORTH_1TO1_CALIBRATION: SimilarityCalibration = {
+  anchorAId: 'duomo',
+  anchorBId: 'europa',
+  originLat: DUOMO_ORIGIN_GEO.lat,
+  originLon: DUOMO_ORIGIN_GEO.lon,
+  metersPerDegLat: METERS_PER_DEG_LAT,
+  metersPerDegLon: METERS_PER_DEG_LON,
+  worldScale: 1.0,
+  northRotationRad: 0.0,
+  cosRot: 1.0,
+  sinRot: 0.0,
+  originX: 0.0,
+  originZ: 0.0,
+};
+
+/**
+ * Exact CCW yaw (radians, Three.js rotation.y) aligning a local -Z axis onto Catania's
+ * real Google Maps Via Etnea corridor (Piazza del Duomo -> Piazza Cavour / Il Borgo, ~13.30° W of North).
+ */
+export const VIA_ETNEA_YAW_RAD = Math.atan2(
+  (DUOMO_ORIGIN_GEO.lon - 15.08190) * METERS_PER_DEG_LON,
+  (37.51945 - DUOMO_ORIGIN_GEO.lat) * METERS_PER_DEG_LAT,
+);
+
+export const VIA_ETNEA_YAW_DEG = (VIA_ETNEA_YAW_RAD * 180) / Math.PI;
+
+/** Verified Google Maps WGS84 coordinates for key Catania squares & landmarks. */
+export const CATANIA_GEO_ANCHORS = {
+  duomo: { lat: 37.502142, lon: 15.087039 },
+  universita: { lat: 37.50375, lon: 15.08655 },
+  quattroCanti: { lat: 37.50606, lon: 15.08586 },
+  stesicoro: { lat: 37.50745, lon: 15.08546 },
+  villaBellini: { lat: 37.51085, lon: 15.08420 },
+  roma: { lat: 37.51370, lon: 15.08355 },
+  borgo: { lat: 37.51945, lon: 15.08190 },
+  tondoGioeni: { lat: 37.52560, lon: 15.08025 },
+  trento: { lat: 37.51355, lon: 15.09130 },
+  verga: { lat: 37.51420, lon: 15.09585 },
+  europa: { lat: 37.51520, lon: 15.10720 },
+  castelloUrsino: { lat: 37.498925, lon: 15.084468 },
+  benedettini: { lat: 37.50370, lon: 15.07995 },
+  portaGaribaldi: { lat: 37.49986, lon: 15.07670 },
+  teatroMassimo: { lat: 37.50425, lon: 15.09335 },
+  stazioneCentrale: { lat: 37.50690, lon: 15.10035 },
+  leCiminiere: { lat: 37.51030, lon: 15.10210 },
+  portoCatania: { lat: 37.49650, lon: 15.09550 },
+  ognina: { lat: 37.52680, lon: 15.11540 },
+  stadioMassimino: { lat: 37.51590, lon: 15.07170 },
+} as const;
+
+export function projectWithCalibration(
+  cal: SimilarityCalibration,
+  lat: number,
+  lon: number,
+): WorldPoint {
+  const e = (lon - cal.originLon) * cal.metersPerDegLon;
+  const n = (lat - cal.originLat) * cal.metersPerDegLat;
+  const rotE = e * cal.cosRot + n * cal.sinRot;
+  const rotN = -e * cal.sinRot + n * cal.cosRot;
+  return {
+    x: cal.originX + rotE * cal.worldScale,
+    z: cal.originZ - rotN * cal.worldScale,
+  };
+}
+
+export function unprojectWithCalibration(
+  cal: SimilarityCalibration,
+  x: number,
+  z: number,
+): GeoPoint {
+  const rotE = (x - cal.originX) / cal.worldScale;
+  const rotN = (cal.originZ - z) / cal.worldScale;
+  const e = rotE * cal.cosRot - rotN * cal.sinRot;
+  const n = rotE * cal.sinRot + rotN * cal.cosRot;
+  return {
+    lat: cal.originLat + n / cal.metersPerDegLat,
+    lon: cal.originLon + e / cal.metersPerDegLon,
+  };
+}
 
 /** Exact 2-anchor conformal similarity calibration from anchor A and anchor B. */
 export function calibrateFromTwoAnchors(
@@ -161,35 +199,26 @@ export function calibrateFromTwoAnchors(
   };
 }
 
-export function projectWithCalibration(
-  cal: SimilarityCalibration,
-  lat: number,
-  lon: number,
-): WorldPoint {
-  const e = (lon - cal.originLon) * cal.metersPerDegLon;
-  const n = (lat - cal.originLat) * cal.metersPerDegLat;
-  const rotE = e * cal.cosRot + n * cal.sinRot;
-  const rotN = -e * cal.sinRot + n * cal.cosRot;
+function makeControlPoint(id: string, name: string, lat: number, lon: number): GeoControlPoint {
+  const pt = projectWithCalibration(PURE_NORTH_1TO1_CALIBRATION, lat, lon);
   return {
-    x: cal.originX + rotE * cal.worldScale,
-    z: cal.originZ - rotN * cal.worldScale,
+    id,
+    name,
+    lat,
+    lon,
+    worldX: Math.round(pt.x * 100) / 100,
+    worldZ: Math.round(pt.z * 100) / 100,
   };
 }
 
-export function unprojectWithCalibration(
-  cal: SimilarityCalibration,
-  x: number,
-  z: number,
-): GeoPoint {
-  const rotE = (x - cal.originX) / cal.worldScale;
-  const rotN = (cal.originZ - z) / cal.worldScale;
-  const e = rotE * cal.cosRot - rotN * cal.sinRot;
-  const n = rotE * cal.sinRot + rotN * cal.cosRot;
-  return {
-    lat: cal.originLat + n / cal.metersPerDegLat,
-    lon: cal.originLon + e / cal.metersPerDegLon,
-  };
-}
+/** Authoritative Google Maps WGS84 control points paired with their exact 1:1 True North world coordinates. */
+export const GEO_CONTROL_POINTS: readonly GeoControlPoint[] = [
+  makeControlPoint('duomo', 'Piazza del Duomo', CATANIA_GEO_ANCHORS.duomo.lat, CATANIA_GEO_ANCHORS.duomo.lon),
+  makeControlPoint('roma', 'Piazza Roma (Corso Origin)', CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon),
+  makeControlPoint('trento', 'Piazza Trento', CATANIA_GEO_ANCHORS.trento.lat, CATANIA_GEO_ANCHORS.trento.lon),
+  makeControlPoint('verga', 'Piazza Giovanni Verga', CATANIA_GEO_ANCHORS.verga.lat, CATANIA_GEO_ANCHORS.verga.lon),
+  makeControlPoint('europa', 'Piazza Europa', CATANIA_GEO_ANCHORS.europa.lat, CATANIA_GEO_ANCHORS.europa.lon),
+] as const;
 
 export function evaluateCalibration(
   cal: SimilarityCalibration,
@@ -228,7 +257,6 @@ export function evaluateCalibration(
   };
 }
 
-// Compare Candidate 1 (Piazza Duomo + Piazza Europa) vs Candidate 2 (Piazza Roma + Piazza Europa)
 const PT_DUOMO = GEO_CONTROL_POINTS[0];
 const PT_ROMA = GEO_CONTROL_POINTS[1];
 const PT_EUROPA = GEO_CONTROL_POINTS[4];
@@ -241,36 +269,78 @@ export const CALIBRATION_ROMA_EUROPA = evaluateCalibration(
   calibrateFromTwoAnchors(PT_ROMA, PT_EUROPA),
 );
 
-/** Automatically select the anchor pair with lower overall RMSE across all 5 Catania Hero control points. */
-export const ACTIVE_CALIBRATION_EVAL: CalibrationEvaluation =
-  CALIBRATION_ROMA_EUROPA.rmseMeters < CALIBRATION_DUOMO_EUROPA.rmseMeters
-    ? CALIBRATION_ROMA_EUROPA
-    : CALIBRATION_DUOMO_EUROPA;
+/** Active 1:1 Pure Geographic North calibration (RMSE ~0 m across all Catania control points). */
+export const ACTIVE_CALIBRATION_EVAL: CalibrationEvaluation = evaluateCalibration(
+  PURE_NORTH_1TO1_CALIBRATION,
+);
 
-export const ACTIVE_CALIBRATION: SimilarityCalibration = ACTIVE_CALIBRATION_EVAL.calibration;
+export const ACTIVE_CALIBRATION: SimilarityCalibration = PURE_NORTH_1TO1_CALIBRATION;
 
-/** World units per real-world meter (~0.453). */
+/** World units per real-world meter (exact 1.0 in 1:1 Catania world). */
 export const WORLD_SCALE: number = ACTIVE_CALIBRATION.worldScale;
 
-/** Clockwise rotation angle (radians) aligning true North to game -Z. */
+/** Clockwise rotation angle (radians) from True North to -Z (exact 0.0 = Pure Geographic North). */
 export const NORTH_ROTATION_RAD: number = ACTIVE_CALIBRATION.northRotationRad;
 
-/** Convert real-world WGS84 (lat, lon) into Catania 3D game world (x, z). */
+/** Convert real-world WGS84 (lat, lon) into 1:1 Pure Geographic North Catania 3D world (x, z). */
 export function latLonToWorld(lat: number, lon: number): WorldPoint {
   return projectWithCalibration(ACTIVE_CALIBRATION, lat, lon);
 }
 
-/** Convert Catania 3D game world (x, z) back into WGS84 (lat, lon). */
+/** Convert 1:1 Pure Geographic North Catania 3D world (x, z) back into WGS84 (lat, lon). */
 export function worldToLatLon(x: number, z: number): GeoPoint {
   return unprojectWithCalibration(ACTIVE_CALIBRATION, x, z);
 }
 
-/** Scale a real-world metric length (meters) into in-game world units. */
+/** Scale a real-world metric length (meters) into in-game world units (1:1 identity). */
 export function metersToWorld(meters: number): number {
   return meters * WORLD_SCALE;
 }
 
-/** Scale an in-game world distance back into real-world meters. */
+/** Scale an in-game world distance back into real-world meters (1:1 identity). */
 export function worldToMeters(units: number): number {
   return units / WORLD_SCALE;
+}
+
+/**
+ * Legacy ~1:2 rotated calibration (Piazza Roma -> Piazza Europa in the old Via-Etnea-aligned frame).
+ * Used ONLY to faithfully unproject legacy OSM-derived polyline waypoints back to their true
+ * WGS84 (lat, lon) and re-project them into 1:1 Pure Geographic North.
+ */
+const LEGACY_CORSO_ANGLE = (8.0 * Math.PI) / 180;
+const LEGACY_EUROPA_X = Math.cos(LEGACY_CORSO_ANGLE) * 898.0;
+const LEGACY_EUROPA_Z = -671.0 + Math.sin(LEGACY_CORSO_ANGLE) * 898.0;
+
+export const LEGACY_CALIBRATION: SimilarityCalibration = calibrateFromTwoAnchors(
+  {
+    id: 'legacy_roma',
+    name: 'Legacy Piazza Roma',
+    lat: 37.5138,
+    lon: 15.0837,
+    worldX: 0.0,
+    worldZ: -671.0,
+  },
+  {
+    id: 'legacy_europa',
+    name: 'Legacy Piazza Europa',
+    lat: 37.5152,
+    lon: 15.1072,
+    worldX: LEGACY_EUROPA_X,
+    worldZ: LEGACY_EUROPA_Z,
+  },
+);
+
+/** Recover original WGS84 (lat, lon) from a legacy ~1:2 rotated world coordinate. */
+export function legacyWorldToLatLon(oldX: number, oldZ: number): GeoPoint {
+  return unprojectWithCalibration(LEGACY_CALIBRATION, oldX, oldZ);
+}
+
+/**
+ * Convert a legacy ~1:2 rotated OSM waypoint [oldX, oldZ] into exact 1:1 Pure Geographic North [x, z]
+ * by inverting the old similarity transform back to WGS84 and re-projecting at 1:1 True North.
+ */
+export function legacyWorldToGeoWorld(oldX: number, oldZ: number): [number, number] {
+  const { lat, lon } = unprojectWithCalibration(LEGACY_CALIBRATION, oldX, oldZ);
+  const p = projectWithCalibration(ACTIVE_CALIBRATION, lat, lon);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
 }

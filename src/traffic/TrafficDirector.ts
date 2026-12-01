@@ -5,6 +5,7 @@ import type { City, TrafficRoute } from '../world/City';
 import type { CarType } from '../world/CarFactory';
 import type { RoadClass } from '../world/streetPolylines';
 import type { Sfx } from '../game/Audio';
+import { CATANIA_Z, etneaWorldToLocal } from '../world/duomoEtneaLayout';
 
 export interface AxialRoute {
   kind: 'axial';
@@ -47,16 +48,17 @@ export function routeAllowedForVehicle(type: CarType, roadClass: RoadClass): boo
   return true;
 }
 
-/** True when a world point lies inside Catania's pedestrian-only historic core (Piazza del Duomo & Via Etnea bassa). */
+/** True when a 1:1 world point lies inside Catania's pedestrian-only historic core (Piazza del Duomo & Via Etnea bassa). */
 export function isPedestrianOnlyPoint(x: number, z: number): boolean {
+  const et = etneaWorldToLocal(x, z);
   // Piazza del Duomo & immediate Cathedral/Elefante apron
-  if (x >= -50 && x <= 34 && z >= -64 && z <= 6) return true;
+  if (et.x >= -50 && et.x <= 34 && et.z >= -64 && et.z <= 6) return true;
   // Via Etnea bassa: Duomo -> Piazza Università -> Collegiata -> Quattro Canti -> Piazza Stesicoro
-  if (Math.abs(x) <= 13 && z >= -453 && z <= 6) return true;
+  if (Math.abs(et.x) <= 13 && et.z >= CATANIA_Z.piazzaStesicoro - 28 && et.z <= 6) return true;
   // Piazza Università wings
-  if (x >= -34 && x <= 34 && z >= -155 && z <= -112) return true;
+  if (et.x >= -34 && et.x <= 34 && et.z >= CATANIA_Z.piazzaUniversita - 24 && et.z <= CATANIA_Z.piazzaUniversita + 24) return true;
   // Via Dusmet behind Piazza del Duomo
-  if (x >= -85 && x <= 85 && z >= 10 && z <= 25) return true;
+  if (et.x >= -85 && et.x <= 85 && et.z >= 10 && et.z <= 25) return true;
   return false;
 }
 
@@ -419,8 +421,8 @@ export class TrafficDirector {
 
     const now = performance.now();
     const margin = 12;
-    const visDistSq = 195 * 195;
-    const slopeDistSq = 115 * 115;
+    const visDistSq = 290 * 290;
+    const slopeDistSq = 135 * 135;
 
     for (let ci = 0; ci < this.cars.length; ci++) {
       const car = this.cars[ci];

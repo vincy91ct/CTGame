@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CONFIG } from '../config';
 import { clamp, damp, lerp } from '../utils';
+import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
 
 export interface PlayerCollisionInfo {
-  colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  colliders: OrientedAABB[];
   circles: Array<{ x: number; z: number; r: number }>;
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
   onRoad: (x: number, z: number) => boolean;
@@ -1529,26 +1530,13 @@ export class Player {
     this.x = clamp(this.x, info.bounds.xMin, info.bounds.xMax);
     this.z = clamp(this.z, info.bounds.zMin, info.bounds.zMax);
 
-    // collide with buildings (AABB)
+    // collide with buildings (exact OBB narrow-phase for rotated corridors + AABB broad-phase)
     const r = CONFIG.player.radius;
     for (const b of info.colliders) {
-      const nx = clamp(this.x, b.minX, b.maxX);
-      const nz = clamp(this.z, b.minZ, b.maxZ);
-      let dx = this.x - nx, dz = this.z - nz;
-      const dist = Math.hypot(dx, dz);
-      if (dist < r) {
-        if (dist < 1e-4) {
-          // center inside: push out along smallest axis
-          const penL = this.x - b.minX, penR = b.maxX - this.x;
-          const penB = this.z - b.minZ, penF = b.maxZ - this.z;
-          const mX = Math.min(penL, penR), mZ = Math.min(penB, penF);
-          if (mX < mZ) this.x += (penL < penR ? -1 : 1) * (mX + r);
-          else this.z += (penB < penF ? -1 : 1) * (mZ + r);
-        } else {
-          const pen = r - dist;
-          dx /= dist; dz /= dist;
-          this.x += dx * pen; this.z += dz * pen;
-        }
+      const hit = resolveCircleAgainstCollider(this.x, this.z, r, b);
+      if (hit) {
+        this.x += hit.pushX;
+        this.z += hit.pushZ;
       }
     }
     // collide with circles (trees, planters, cars)

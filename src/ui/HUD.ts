@@ -1,6 +1,13 @@
-import { CATANIA_Z } from '../world/duomoEtneaLayout';
+import {
+  CATANIA_Z,
+  ETNEA_CORRIDOR_FRAME,
+  etneaLocalToWorld,
+  etneaWorldToLocal,
+} from '../world/duomoEtneaLayout';
 import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
-import { CORSO_ANGLE_RAD, CORSO_METRICS, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
+import { CORSO_ANGLE_RAD, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
+import { LUNGOMARE_METRICS, lungomareLocalToWorld } from '../world/lungomare/lungomareLayout';
+import { LANDMARK_BY_ID } from '../world/cataniaMasks';
 
 export interface MinimapStreetNS {
   x: number;
@@ -539,8 +546,8 @@ export class HUD {
     const H = this.minimapCanvas.height;
     const cx = W * 0.5;
     const cy = H * 0.5;
-    const pxPerMeter = 1.85; // ~190m diameter across the circular radar
-    const visRadiusM = (cx / pxPerMeter) + 75;
+    const pxPerMeter = 1.38; // ~255m diameter across the circular radar for 1:1 readability
+    const visRadiusM = (cx / pxPerMeter) + 95;
     const data = this.minimapData;
 
     ctx.clearRect(0, 0, W, H);
@@ -557,25 +564,25 @@ export class HUD {
     ctx.scale(pxPerMeter, pxPerMeter);
     ctx.translate(-state.x, -state.z);
 
-    // Ionian Sea & Porto di Catania water surfaces (east of relocated Lungomare coastline)
+    // Ionian Sea & Porto di Catania water polygon (exact 1:1 angled Lungomare coastline)
+    const coastN = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zNorthEnd - 400);
+    const coastMid = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, 0);
+    const coastS = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zSouthEnd + 220);
     ctx.fillStyle = '#1b3e57';
-    ctx.fillRect(CORSO_METRICS.coastlineX, data.bounds.zMin - 200, 480, data.bounds.zMax - data.bounds.zMin + 420);
-    ctx.fillRect(-18, 48, CORSO_METRICS.coastlineX + 120, 260);
+    ctx.beginPath();
+    ctx.moveTo(coastN.x, coastN.z);
+    ctx.lineTo(coastMid.x, coastMid.z);
+    ctx.lineTo(coastS.x, coastS.z);
+    ctx.lineTo(680, 740);
+    ctx.lineTo(240, 760);
+    ctx.lineTo(240, 2200);
+    ctx.lineTo(5200, 2200);
+    ctx.lineTo(5200, -4500);
+    ctx.closePath();
+    ctx.fill();
 
-    // Urban blocks, plazas & parks within radar cull radius
-    for (let i = 0; i < data.blocks.length; i++) {
-      const b = data.blocks[i];
-      if (Math.abs(b.x - state.x) > visRadiusM + b.w * 0.5 || Math.abs(b.z - state.z) > visRadiusM + b.d * 0.5) continue;
-      if (b.type === 'park') {
-        ctx.fillStyle = '#2b6140';
-      } else if (b.type === 'plaza' || b.type === 'docks') {
-        ctx.fillStyle = '#534f47';
-      } else {
-        ctx.fillStyle = '#282f3a';
-      }
-      ctx.fillRect(b.x - b.w * 0.5 + 0.6, b.z - b.d * 0.5 + 0.6, Math.max(1, b.w - 1.2), Math.max(1, b.d - 1.2));
-    }
-
+    // Etnea Hero Corridor local coordinates for rotated blocks, streets & Villa Bellini Cavalcavia
+    const etLocal = etneaWorldToLocal(state.x, state.z);
     const isMajorRoad = (name: string) =>
       name.includes('Via Etnea') ||
       name.includes("Sant'Euplio") ||
@@ -595,37 +602,74 @@ export class HUD {
       name.includes('Vittorio Emanuele') ||
       name.includes('Sangiuliano');
 
-    // East-West streets
+    ctx.save();
+    ctx.translate(ETNEA_CORRIDOR_FRAME.originX, ETNEA_CORRIDOR_FRAME.originZ);
+    ctx.rotate(-ETNEA_CORRIDOR_FRAME.yaw);
+
+    // Urban blocks, plazas & parks along Via Etnea corridor
+    for (let i = 0; i < data.blocks.length; i++) {
+      const b = data.blocks[i];
+      if (Math.abs(b.x - etLocal.x) > visRadiusM + b.w * 0.5 || Math.abs(b.z - etLocal.z) > visRadiusM + b.d * 0.5) continue;
+      if (b.type === 'park') {
+        ctx.fillStyle = '#2b6140';
+      } else if (b.type === 'plaza' || b.type === 'docks') {
+        ctx.fillStyle = '#534f47';
+      } else {
+        ctx.fillStyle = '#282f3a';
+      }
+      ctx.fillRect(b.x - b.w * 0.5 + 0.6, b.z - b.d * 0.5 + 0.6, Math.max(1, b.w - 1.2), Math.max(1, b.d - 1.2));
+    }
+
+    // Etnea-local East-West streets
     for (let i = 0; i < data.streetsEW.length; i++) {
       const s = data.streetsEW[i];
-      if (Math.abs(s.z - state.z) > visRadiusM + s.w) continue;
+      if (Math.abs(s.z - etLocal.z) > visRadiusM + s.w) continue;
       const major = isMajorRoad(s.name);
       ctx.fillStyle = major ? '#bfa05a' : '#656e7d';
-      const spans = s.xs ?? [[data.bounds.xMin, data.bounds.xMax]];
+      const spans = s.xs ?? [[-100, 100]];
       for (let j = 0; j < spans.length; j++) {
-        const x0 = Math.max(data.bounds.xMin, spans[j][0]);
-        const x1 = Math.min(data.bounds.xMax, spans[j][1]);
+        const x0 = spans[j][0];
+        const x1 = spans[j][1];
         if (x1 <= x0) continue;
         ctx.fillRect(x0, s.z - s.w * 0.5, x1 - x0, s.w);
       }
     }
 
-    // North-South streets
+    // Etnea-local North-South streets
     for (let i = 0; i < data.streetsNS.length; i++) {
       const s = data.streetsNS[i];
-      if (Math.abs(s.x - state.x) > visRadiusM + s.w) continue;
+      if (Math.abs(s.x - etLocal.x) > visRadiusM + s.w) continue;
       const major = isMajorRoad(s.name);
       ctx.fillStyle = major ? '#c9a85c' : '#656e7d';
-      const spans = s.spans ?? [[data.bounds.zMin, data.bounds.zMax]];
+      const spans = s.spans ?? [[CATANIA_Z.circonvallazione - 30, 92]];
       for (let j = 0; j < spans.length; j++) {
-        const z0 = Math.max(data.bounds.zMin, spans[j][0]);
-        const z1 = Math.min(data.bounds.zMax, spans[j][1]);
+        const z0 = spans[j][0];
+        const z1 = spans[j][1];
         if (z1 <= z0) continue;
         ctx.fillRect(s.x - s.w * 0.5, z0, s.w, z1 - z0);
       }
     }
 
-    // Curved & oblique Catania street polylines (Via Caronda, Via Plebiscito, Via Passo Gravina, Via Giuffrida, Porto SS114)
+    // Villa Bellini Cavalcavia Monumentale passing OVER Via Sant'Euplio tunnel
+    const se = VILLA_BELLINI_LAYOUT.santEuplio;
+    const vbCz = VILLA_BELLINI_LAYOUT.cz;
+    if (Math.hypot(se.x - etLocal.x, vbCz - etLocal.z) < visRadiusM + 80) {
+      ctx.fillStyle = 'rgba(43, 97, 64, 0.72)';
+      ctx.fillRect(se.minX, se.tunnelMinZ, se.w, se.tunnelMaxZ - se.tunnelMinZ);
+      ctx.strokeStyle = 'rgba(225, 200, 128, 0.9)';
+      ctx.lineWidth = 0.85;
+      ctx.setLineDash([2.4, 2.0]);
+      ctx.beginPath();
+      ctx.moveTo(se.minX + 0.5, se.tunnelMinZ);
+      ctx.lineTo(se.minX + 0.5, se.tunnelMaxZ);
+      ctx.moveTo(se.maxX - 0.5, se.tunnelMinZ);
+      ctx.lineTo(se.maxX - 0.5, se.tunnelMaxZ);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+
+    // World-space 1:1 Catania street polylines (Corso Italia, Lungomare, Circonvallazione, Plebiscito, Cibali, Borgo, Picanello, Porto)
     if (data.streetPolylines && data.streetPolylines.length > 0) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -649,7 +693,7 @@ export class HUD {
     // Oriented plaza footprints for Piazza Trento, Piazza Giovanni Verga & Piazza Europa on the minimap
     for (const pz of [CORSO_PLAZAS.trento, CORSO_PLAZAS.verga, CORSO_PLAZAS.europa]) {
       const center = corsoPoint(pz.sCenter, (pz.uMin + pz.uMax) * 0.5);
-      if (Math.hypot(center.x - state.x, center.z - state.z) > visRadiusM + 60) continue;
+      if (Math.hypot(center.x - state.x, center.z - state.z) > visRadiusM + 90) continue;
       ctx.save();
       ctx.translate(center.x, center.z);
       ctx.rotate(CORSO_ANGLE_RAD);
@@ -658,28 +702,9 @@ export class HUD {
       ctx.restore();
     }
 
-    // Villa Bellini Cavalcavia Monumentale passing OVER Via Sant'Euplio tunnel
-    const se = VILLA_BELLINI_LAYOUT.santEuplio;
-    const vbCz = VILLA_BELLINI_LAYOUT.cz;
-    if (Math.hypot(se.x - state.x, vbCz - state.z) < visRadiusM + 60) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(43, 97, 64, 0.72)';
-      ctx.fillRect(se.minX, se.tunnelMinZ, se.w, se.tunnelMaxZ - se.tunnelMinZ);
-      ctx.strokeStyle = 'rgba(225, 200, 128, 0.9)';
-      ctx.lineWidth = 0.85;
-      ctx.setLineDash([2.4, 2.0]);
-      ctx.beginPath();
-      ctx.moveTo(se.minX + 0.5, se.tunnelMinZ);
-      ctx.lineTo(se.minX + 0.5, se.tunnelMaxZ);
-      ctx.moveTo(se.maxX - 0.5, se.tunnelMinZ);
-      ctx.lineTo(se.maxX - 0.5, se.tunnelMaxZ);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Upright micro street/landmark labels inside radar (calibrated ~1:2 Catania coordinates)
+    // Upright micro street/landmark labels inside radar (exact 1:1 Pure Geographic North)
     const drawUprightLabel = (lx: number, lz: number, text: string, color = 'rgba(244,246,248,0.78)') => {
-      if (Math.hypot(lx - state.x, lz - state.z) > visRadiusM * 0.72) return;
+      if (Math.hypot(lx - state.x, lz - state.z) > visRadiusM * 0.78) return;
       ctx.save();
       ctx.translate(lx, lz);
       ctx.rotate(-state.camYaw);
@@ -694,40 +719,53 @@ export class HUD {
       ctx.fillText(text, 0, 0);
       ctx.restore();
     };
+    const drawEtneaLabel = (lx: number, lz: number, text: string, color?: string) => {
+      const w = etneaLocalToWorld(lx, lz);
+      drawUprightLabel(w.x, w.z, text, color);
+    };
 
-    drawUprightLabel(-7, CATANIA_Z.duomoCenter, 'P. Duomo');
-    drawUprightLabel(0, CATANIA_Z.piazzaUniversita, 'P. Università');
-    drawUprightLabel(0, CATANIA_Z.quattroCanti, 'Q. Canti');
-    drawUprightLabel(-54, CATANIA_Z.quattroCanti, 'Salita S. Giuliano');
-    drawUprightLabel(0, CATANIA_Z.piazzaStesicoro, 'P. Stesicoro');
-    drawUprightLabel(80, CATANIA_Z.piazzaStesicoro, 'Corso Sicilia');
-    drawUprightLabel(-48, CATANIA_Z.villaBelliniCenter, 'Villa Bellini', '#9be3b4');
-    drawUprightLabel(se.x, CATANIA_Z.viaPaciniUmberto + 8, 'Via S. Euplio', '#f2d98b');
-    drawUprightLabel(-31.5, CATANIA_Z.piazzaRomaCenter, 'Piazza Roma', '#ffe3a8');
-    drawUprightLabel(-78, CATANIA_Z.villaBelliniCenter, 'Via Tomaselli');
-    drawUprightLabel(-68, -860, 'Via Caronda', '#f2d98b');
-    drawUprightLabel(-92, -960, 'Via Caronda', '#f2d98b');
-    drawUprightLabel(0, CATANIA_Z.piazzaCavourBorgo, 'P. Cavour · Borgo', '#ffe3a8');
-    drawUprightLabel(-125, -1105, 'Passo Gravina', '#f2d98b');
-    drawUprightLabel(-148, -195, 'Via Plebiscito');
-    drawUprightLabel(126, -830, 'Via Giuffrida');
-    drawUprightLabel(0, CATANIA_Z.circonvallazione, 'Tondo Gioeni · Circonv.');
-    drawUprightLabel(22, 18, 'Via Dusmet');
-    drawUprightLabel(130, 62, 'Porto SS114', '#9cd4f5');
-    // Viale XX Settembre -> Piazza Trento -> Corso Italia -> Piazza Giovanni Verga -> Piazza Europa
-    const pXX = corsoPoint(122, 0);
+    drawEtneaLabel(-7, CATANIA_Z.duomoCenter, 'P. Duomo');
+    drawEtneaLabel(0, CATANIA_Z.piazzaUniversita, 'P. Università');
+    drawEtneaLabel(0, CATANIA_Z.quattroCanti, 'Q. Canti');
+    drawEtneaLabel(-54, CATANIA_Z.quattroCanti, 'Salita S. Giuliano');
+    drawEtneaLabel(0, CATANIA_Z.piazzaStesicoro, 'P. Stesicoro');
+    drawEtneaLabel(75, CATANIA_Z.piazzaStesicoro, 'Corso Sicilia');
+    drawEtneaLabel(-48, CATANIA_Z.villaBelliniCenter, 'Villa Bellini', '#9be3b4');
+    drawEtneaLabel(se.x, CATANIA_Z.viaPaciniUmberto + 8, 'Via S. Euplio', '#f2d98b');
+    drawEtneaLabel(-31.5, CATANIA_Z.piazzaRomaCenter, 'Piazza Roma', '#ffe3a8');
+    drawEtneaLabel(0, CATANIA_Z.piazzaCavourBorgo, 'P. Cavour · Borgo', '#ffe3a8');
+    drawEtneaLabel(0, CATANIA_Z.circonvallazione, 'Tondo Gioeni · Circonv.');
+    drawEtneaLabel(22, 22, 'Via Dusmet');
+
+    // Major 1:1 Iconic Landmarks
+    for (const id of [
+      'castello_ursino',
+      'teatro_massimo',
+      'benedettini',
+      'porta_garibaldi',
+      'stazione_centrale',
+      'le_ciminiere',
+      'stadio_massimino',
+      'ognina',
+      'porto_catania',
+    ]) {
+      const lm = LANDMARK_BY_ID[id];
+      if (lm) drawUprightLabel(lm.x, lm.z, lm.name.split('·')[0].trim(), '#ffe3a8');
+    }
+
+    // Viale XX Settembre -> Piazza Trento -> Corso Italia -> Piazza Giovanni Verga -> Piazza Europa -> Lungomare
+    const pXX = corsoPoint(320, 0);
     const pTrento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
     const pVerga = corsoPoint(CORSO_PLAZAS.verga.sCenter, -20);
-    const pCorsoMid = corsoPoint(590, 0);
-    const pMetroIt = corsoPoint(655, -16);
+    const pCorsoMid = corsoPoint(1500, 0);
     const pEuropa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+    const pLungo = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, 0);
     drawUprightLabel(pXX.x, pXX.z, 'V.le XX Settembre', '#f2d98b');
     drawUprightLabel(pTrento.x, pTrento.z, 'P. Trento', '#ffe3a8');
     drawUprightLabel(pVerga.x, pVerga.z, 'P. Giovanni Verga', '#ffe3a8');
     drawUprightLabel(pCorsoMid.x, pCorsoMid.z, 'Corso Italia', '#f2d98b');
-    drawUprightLabel(pMetroIt.x, pMetroIt.z, 'Metro Italia', '#9cd4f5');
     drawUprightLabel(pEuropa.x, pEuropa.z, 'Piazza Europa', '#ffe3a8');
-    drawUprightLabel(CORSO_METRICS.lungomareX, pEuropa.z + 36, 'Lungomare', '#9cd4f5');
+    drawUprightLabel(pLungo.x, pLungo.z, 'Lungomare', '#9cd4f5');
 
     // Nearby hostile / alerted gang members (subtle crimson indicators)
     if (state.enemies && state.enemies.length > 0) {

@@ -1,21 +1,13 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { VehicleType } from '../../config';
 import { STADIO_METRICS, STADIO_ORIGIN } from '../stadio/stadioLayout';
+import { CATANIA_Z, etneaLocalToWorld } from '../duomoEtneaLayout';
+import { latLonToWorld } from '../geoProjection';
 
 /**
- * Pure Three.js-free geospatial layout for Quartiere Cibali (Catania),
- * connecting Stadio Angelo Massimino seamlessly to the rest of Catania
- * following the real Google Maps road network:
- *
- * - Via Cifali (Piazza S.M. di Gesù / V.le Regina Margherita -> Stadio South -> Piazza Bonadies)
- * - Piazza Vincenzo Spedini · Via Susanna · Via Ingegnere (Stadio North -> Piazza Cavour / Il Borgo)
- * - Via Cibele (V.le Mario Rapisardi -> Stadio Curva Nord -> Metro Cibali FCE -> V.le Lorenzo Bolano)
- * - Via Susanna Nord (Stadio East -> Metro Milo / V.le Andrea Doria / Circonvallazione)
- * - Viale Lorenzo Bolano (Circonvallazione Ovest continuation along z = -1245)
- * - Viale Mario Rapisardi (Cibali Sud arterial from Via Lago di Nicito / Plebiscito)
- * - Via Luigi Negrelli · Via Giuseppe Fava (V.le Mario Rapisardi -> Stadio Via Cifali)
- * - Via Sabato Martelli Castaldi · Piazza Bonadies (West Cibali spine)
- * - Via Cibali Alta / Via Galermo (Metro Cibali crosstown link)
+ * Pure Three.js-free 1:1 Pure Geographic North geospatial layout for Quartiere Cibali (Catania),
+ * anchored directly around 1:1 `STADIO_ORIGIN` (~(-1355.8, -1526.9)) and stitched seamlessly
+ * to Piazza Santa Maria di Gesù, Piazza Cavour / Il Borgo, Circonvallazione Ovest, and Nesima.
  */
 
 export interface CibaliBuildingLot {
@@ -52,47 +44,71 @@ export interface CibaliPedestrianLoop {
   count: number;
 }
 
-export const CIBALI_BOUNDS = {
-  minX: -725,
-  maxX: -195,
-  minZ: -1258,
-  maxZ: -468,
-} as const;
+function geoPt(lat: number, lon: number): [number, number] {
+  const p = latLonToWorld(lat, lon);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
 
-/** Key neighborhood landmarks in Quartiere Cibali calibrated to real Google Maps positions. */
+function etneaPt(lx: number, lz: number): [number, number] {
+  const p = etneaLocalToWorld(lx, lz);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
+
+function r1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+// Authoritative 1:1 Stadio Angelo Massimino center & perimeter road coordinates
+const SX = STADIO_ORIGIN.x; // ~ -1355.8
+const SZ = STADIO_ORIGIN.z; // ~ -1526.9
+const VIA_CIFALI_Z = r1(SZ + STADIO_METRICS.apronHalfD + 6.5); // south flank (~ -1466.4)
+const PIAZZA_SPEDINI_Z = r1(SZ - STADIO_METRICS.apronHalfD - 6.5); // north flank (~ -1587.4)
+const VIA_CIBELE_X = r1(SX - STADIO_METRICS.apronHalfW - 7.5); // west flank (~ -1436.3)
+const VIA_SUSANNA_X = r1(SX + STADIO_METRICS.apronHalfW + 7.5); // east flank (~ -1275.3)
+
+// True 1:1 connectors to adjacent districts (Plebiscito, Via Etnea, Borgo Nord, Ovest Nesima)
+const PT_SM_GESU = geoPt(37.5119, 15.0795);
+const PT_BORGO_W = etneaPt(-98.0, CATANIA_Z.piazzaCavourBorgo);
+const PT_CIRCONVALLAZIONE_W = etneaPt(-98.0, CATANIA_Z.circonvallazione);
+const PT_BOLANO_MID: [number, number] = [r1(SX - 80), r1(SZ - 560)];
+const PT_BOLANO_W: [number, number] = [r1(SX - 340), r1(SZ - 560)];
+const PT_CASTALDI_X = r1(SX - 255);
+const PT_BONADIES_Z = r1(SZ - 92);
+const PT_METRO_X = r1(VIA_CIBELE_X + 24);
+const PT_METRO_Z = r1(SZ - 260);
+const PT_RAPISARDI_E = geoPt(37.5082, 15.0762);
+const PT_RAPISARDI_S: [number, number] = [r1(SX), r1(SZ + 245)];
+const PT_RAPISARDI_W: [number, number] = [PT_CASTALDI_X, r1(SZ + 130)];
+const PT_RAPISARDI_NESIMA: [number, number] = [r1(SX - 360), r1(SZ + 75)];
+
+/** Key neighborhood landmarks in Quartiere Cibali calibrated to exact 1:1 positions around Stadio Massimino. */
 export const CIBALI_LANDMARKS = {
   metroCibali: {
     name: 'Stazione Metro Cibali (FCE) · Via Cibele',
-    x: -468,
-    z: -1104,
+    x: r1(PT_METRO_X + 18),
+    z: PT_METRO_Z,
     w: 18,
     d: 14,
   },
   piazzaBonadies: {
     name: 'Piazza Bonadies · Cibali',
-    x: -618,
-    z: -956,
+    x: r1(PT_CASTALDI_X + 24),
+    z: PT_BONADIES_Z,
     w: 28,
     d: 26,
   },
   piazzaSpediniHub: {
     name: 'Piazza Vincenzo Spedini · Stadio Angelo Massimino',
-    x: STADIO_ORIGIN.x,
-    z: -926.5,
+    x: SX,
+    z: PIAZZA_SPEDINI_Z,
   },
   viaCifaliStadio: {
     name: 'Via Cifali · Stadio Angelo Massimino',
-    x: STADIO_ORIGIN.x,
-    z: -806.5,
+    x: SX,
+    z: VIA_CIFALI_Z,
   },
 } as const;
 
-/**
- * Complete Google Maps Cibali road network joining existing Catania roads at x = -195
- * (z = -1245 Circonvallazione, z = -1000 Piazza Cavour, z = -671 Viale Regina Margherita, z = -474 Viale Mario Rapisardi).
- * `customRender: true` tells City.ts that cibaliModule.ts renders high-craft asphalt, curbs, markings & crosswalks,
- * while City.ts still mounts all of them into `trafficRoutes` & minimap/onRoad/toponymy!
- */
 export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
   {
     id: 'cibali_via_cifali',
@@ -101,14 +117,14 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'bus-corridor',
     customRender: true,
     points: [
-      [-195, -671],
-      [-265, -738],
-      [-348, -806.5],
-      [-425.5, -806.5],
-      [-506, -810],
-      [-578, -878],
-      [-640, -942],
-      [-705, -956],
+      PT_SM_GESU,
+      [r1((PT_SM_GESU[0] + VIA_SUSANNA_X) * 0.5), r1((PT_SM_GESU[1] + VIA_CIFALI_Z) * 0.5)],
+      [VIA_SUSANNA_X, VIA_CIFALI_Z],
+      [SX, VIA_CIFALI_Z],
+      [VIA_CIBELE_X, VIA_CIFALI_Z],
+      [r1(SX - 175), r1(SZ - 25)],
+      [PT_CASTALDI_X, PT_BONADIES_Z],
+      [r1(PT_CASTALDI_X - 85), r1(PT_BONADIES_Z - 14)],
     ],
   },
   {
@@ -118,11 +134,11 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'bus-corridor',
     customRender: true,
     points: [
-      [-506, -926.5],
-      [-425.5, -926.5],
-      [-348, -926.5],
-      [-276, -966],
-      [-195, -1000],
+      [VIA_CIBELE_X, PIAZZA_SPEDINI_Z],
+      [SX, PIAZZA_SPEDINI_Z],
+      [VIA_SUSANNA_X, PIAZZA_SPEDINI_Z],
+      [r1((VIA_SUSANNA_X + PT_BORGO_W[0]) * 0.5), r1((PIAZZA_SPEDINI_Z + PT_BORGO_W[1]) * 0.5)],
+      PT_BORGO_W,
     ],
   },
   {
@@ -132,11 +148,11 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'bus-corridor',
     customRender: true,
     points: [
-      [-520, -685],
-      [-506, -810],
-      [-506, -926.5],
-      [-482, -1095],
-      [-448, -1245],
+      [r1(VIA_CIBELE_X - 18), r1(SZ + 185)],
+      [VIA_CIBELE_X, VIA_CIFALI_Z],
+      [VIA_CIBELE_X, PIAZZA_SPEDINI_Z],
+      [PT_METRO_X, PT_METRO_Z],
+      PT_BOLANO_MID,
     ],
   },
   {
@@ -146,11 +162,11 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-348, -806.5],
-      [-348, -926.5],
-      [-318, -1065],
-      [-258, -1168],
-      [-195, -1245],
+      [VIA_SUSANNA_X, VIA_CIFALI_Z],
+      [VIA_SUSANNA_X, PIAZZA_SPEDINI_Z],
+      [r1(VIA_SUSANNA_X + 40), r1(SZ - 255)],
+      [r1((VIA_SUSANNA_X + PT_CIRCONVALLAZIONE_W[0]) * 0.5), r1((SZ - 320 + PT_CIRCONVALLAZIONE_W[1]) * 0.5)],
+      PT_CIRCONVALLAZIONE_W,
     ],
   },
   {
@@ -160,10 +176,11 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'peripheral',
     customRender: true,
     points: [
-      [-195, -1245],
-      [-448, -1245],
-      [-640, -1245],
-      [-715, -1245],
+      PT_CIRCONVALLAZIONE_W,
+      [r1((PT_CIRCONVALLAZIONE_W[0] + PT_BOLANO_MID[0]) * 0.5), r1((PT_CIRCONVALLAZIONE_W[1] + PT_BOLANO_MID[1]) * 0.5)],
+      PT_BOLANO_MID,
+      [PT_CASTALDI_X, PT_BOLANO_MID[1]],
+      PT_BOLANO_W,
     ],
   },
   {
@@ -173,12 +190,12 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'bus-corridor',
     customRender: true,
     points: [
-      [-195, -474],
-      [-312, -552],
-      [-425, -626],
-      [-520, -685],
-      [-640, -762],
-      [-715, -812],
+      PT_RAPISARDI_E,
+      [r1((PT_RAPISARDI_E[0] + PT_RAPISARDI_S[0]) * 0.5), r1((PT_RAPISARDI_E[1] + PT_RAPISARDI_S[1]) * 0.5)],
+      PT_RAPISARDI_S,
+      [r1(VIA_CIBELE_X - 18), r1(SZ + 185)],
+      PT_RAPISARDI_W,
+      PT_RAPISARDI_NESIMA,
     ],
   },
   {
@@ -188,8 +205,8 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-425, -626],
-      [-425.5, -806.5],
+      PT_RAPISARDI_S,
+      [SX, VIA_CIFALI_Z],
     ],
   },
   {
@@ -199,10 +216,10 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'bus-corridor',
     customRender: true,
     points: [
-      [-640, -762],
-      [-640, -942],
-      [-640, -1095],
-      [-640, -1245],
+      PT_RAPISARDI_W,
+      [PT_CASTALDI_X, PT_BONADIES_Z],
+      [PT_CASTALDI_X, PT_METRO_Z],
+      [PT_CASTALDI_X, PT_BOLANO_MID[1]],
     ],
   },
   {
@@ -212,21 +229,50 @@ export const CIBALI_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-640, -1095],
-      [-482, -1095],
-      [-318, -1065],
+      [PT_CASTALDI_X, PT_METRO_Z],
+      [PT_METRO_X, PT_METRO_Z],
+      [r1(VIA_SUSANNA_X + 40), r1(SZ - 255)],
     ],
   },
 ] as const;
 
-/** Exclusion boxes registered in cataniaMasks.ts so OSM chunks never collide with bespoke Cibali streets/blocks. */
+function computeCibaliBounds() {
+  let minX = STADIO_ORIGIN.x - STADIO_METRICS.apronHalfW - 40;
+  let maxX = STADIO_ORIGIN.x + STADIO_METRICS.apronHalfW + 40;
+  let minZ = STADIO_ORIGIN.z - STADIO_METRICS.apronHalfD - 40;
+  let maxZ = STADIO_ORIGIN.z + STADIO_METRICS.apronHalfD + 40;
+  for (const poly of CIBALI_POLYLINES) {
+    const pad = poly.width * 0.5 + 12;
+    for (const [x, z] of poly.points) {
+      if (x - pad < minX) minX = x - pad;
+      if (x + pad > maxX) maxX = x + pad;
+      if (z - pad < minZ) minZ = z - pad;
+      if (z + pad > maxZ) maxZ = z + pad;
+    }
+  }
+  return {
+    minX: Math.floor(minX),
+    maxX: Math.ceil(maxX),
+    minZ: Math.floor(minZ),
+    maxZ: Math.ceil(maxZ),
+  } as const;
+}
+
+export const CIBALI_BOUNDS = computeCibaliBounds();
+
+/** Tight exclusion box around the curated Stadio + inner Cibali bespoke lots (never overlaps Via Etnea or Benedettini). */
 export const CIBALI_EXCLUSION_BOXES: readonly {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
 }[] = [
-  { minX: -725, maxX: -200, minZ: -1260, maxZ: -468 },
+  {
+    minX: Math.floor(SX - 300),
+    maxX: Math.ceil(SX + 220),
+    minZ: Math.floor(SZ - 390),
+    maxZ: Math.ceil(SZ + 275),
+  },
 ] as const;
 
 /** Point-to-segment squared distance helper (pure math). */
@@ -276,7 +322,6 @@ function isLotClearOfRoadsAndLandmarks(lot: CibaliBuildingLot): boolean {
   const hw = lot.w * 0.5 + 3.2;
   const hd = lot.d * 0.5 + 3.2;
 
-  // Keep clear of Stadio Angelo Massimino apron
   const stMinX = STADIO_ORIGIN.x - STADIO_METRICS.apronHalfW - 4;
   const stMaxX = STADIO_ORIGIN.x + STADIO_METRICS.apronHalfW + 4;
   const stMinZ = STADIO_ORIGIN.z - STADIO_METRICS.apronHalfD - 4;
@@ -290,7 +335,6 @@ function isLotClearOfRoadsAndLandmarks(lot: CibaliBuildingLot): boolean {
     return false;
   }
 
-  // Keep clear of Metro Cibali pavilion & Piazza Bonadies square
   const mc = CIBALI_LANDMARKS.metroCibali;
   if (Math.abs(lot.x - mc.x) < hw + mc.w * 0.5 + 3 && Math.abs(lot.z - mc.z) < hd + mc.d * 0.5 + 3) {
     return false;
@@ -300,7 +344,6 @@ function isLotClearOfRoadsAndLandmarks(lot: CibaliBuildingLot): boolean {
     return false;
   }
 
-  // Sample corners + edge midpoints + center against every Cibali street centerline
   const samples: [number, number][] = [
     [lot.x, lot.z],
     [lot.x - hw, lot.z - hd],
@@ -318,80 +361,87 @@ function isLotClearOfRoadsAndLandmarks(lot: CibaliBuildingLot): boolean {
   return true;
 }
 
-/** Raw curated residential & commercial Cibali blocks framing Via Cifali, Via Cibele, Piazza Spedini, Metro Cibali & Viale Mario Rapisardi. */
+function lot(
+  dx: number,
+  dz: number,
+  w: number,
+  d: number,
+  floors: number,
+  paletteIndex: number,
+  hasShops?: boolean,
+  shopLabel?: string,
+): CibaliBuildingLot {
+  return {
+    x: r1(SX + dx),
+    z: r1(SZ + dz),
+    w,
+    d,
+    floors,
+    paletteIndex,
+    hasShops,
+    shopLabel,
+  };
+}
+
+/** Curated residential & commercial Cibali blocks framing Via Cifali, Via Cibele, Piazza Spedini, Metro Cibali & Viale Rapisardi. */
 const RAW_CIBALI_BUILDINGS: readonly CibaliBuildingLot[] = [
-  // East of Stadio (between Via Susanna x=-348 & Existing Catania x=-195)
-  { x: -292, z: -878, w: 30, d: 28, floors: 5, paletteIndex: 0, hasShops: true, shopLabel: 'BAR CIBALI' },
-  { x: -242, z: -876, w: 32, d: 30, floors: 6, paletteIndex: 1, hasShops: true, shopLabel: 'PANIFICIO' },
-  { x: -296, z: -838, w: 28, d: 22, floors: 4, paletteIndex: 2, hasShops: true, shopLabel: 'TABACCHI' },
-  { x: -244, z: -832, w: 30, d: 24, floors: 5, paletteIndex: 3 },
-  { x: -296, z: -912, w: 26, d: 18, floors: 5, paletteIndex: 4, hasShops: true, shopLabel: 'CAFFÈ SPEDINI' },
-  { x: -242, z: -926, w: 28, d: 24, floors: 5, paletteIndex: 0 },
+  // East of Stadio (along Via Susanna)
+  lot(132, -12, 30, 28, 5, 0, true, 'BAR CIBALI'),
+  lot(182, -10, 32, 30, 6, 1, true, 'PANIFICIO'),
+  lot(132, 28, 28, 22, 4, 2, true, 'TABACCHI'),
+  lot(182, 32, 30, 24, 5, 3),
+  lot(132, -46, 26, 18, 5, 4, true, 'CAFFÈ SPEDINI'),
+  lot(182, -56, 28, 24, 5, 0),
 
-  // North-East Cibali (between Via Ingegnere z=-980 & Circonvallazione z=-1245)
-  { x: -252, z: -1042, w: 32, d: 26, floors: 6, paletteIndex: 1, hasShops: true, shopLabel: 'FARMACIA' },
-  { x: -248, z: -1094, w: 30, d: 28, floors: 6, paletteIndex: 2 },
-  { x: -240, z: -1152, w: 28, d: 24, floors: 5, paletteIndex: 3 },
-  { x: -282, z: -1202, w: 30, d: 26, floors: 7, paletteIndex: 0, hasShops: true, shopLabel: 'MARKET' },
-  { x: -346, z: -1198, w: 34, d: 28, floors: 7, paletteIndex: 4 },
-  { x: -400, z: -1196, w: 32, d: 28, floors: 6, paletteIndex: 1 },
-  { x: -396, z: -1146, w: 32, d: 24, floors: 5, paletteIndex: 2, hasShops: true, shopLabel: 'PIZZERIA' },
-  { x: -398, z: -1012, w: 34, d: 28, floors: 5, paletteIndex: 0, hasShops: true, shopLabel: 'TRATTORIA' },
-  { x: -446, z: -1012, w: 30, d: 26, floors: 5, paletteIndex: 3 },
-  { x: -392, z: -966, w: 30, d: 22, floors: 4, paletteIndex: 1, hasShops: true, shopLabel: 'STORE CATANIA' },
-  { x: -444, z: -966, w: 28, d: 22, floors: 5, paletteIndex: 4 },
+  // North of Stadio (between Piazza Spedini & Metro Cibali / Via Galermo)
+  lot(162, -165, 32, 26, 6, 1, true, 'FARMACIA'),
+  lot(166, -215, 30, 28, 6, 2),
+  lot(142, -315, 30, 26, 7, 0, true, 'MARKET'),
+  lot(76, -315, 34, 28, 7, 4),
+  lot(22, -315, 32, 28, 6, 1),
+  lot(26, -210, 32, 24, 5, 2, true, 'PIZZERIA'),
+  lot(28, -148, 34, 28, 5, 0, true, 'TRATTORIA'),
+  lot(-22, -148, 30, 26, 5, 3),
+  lot(32, -100, 30, 22, 4, 1, true, 'STORE CATANIA'),
+  lot(-20, -100, 28, 22, 5, 4),
 
-  // North-West Cibali (between Via Cibele x=-506 & Via Castaldi x=-640, north of Piazza Spedini)
-  { x: -574, z: -1196, w: 34, d: 28, floors: 6, paletteIndex: 2 },
-  { x: -522, z: -1196, w: 30, d: 28, floors: 6, paletteIndex: 0 },
-  { x: -574, z: -1144, w: 34, d: 26, floors: 5, paletteIndex: 3, hasShops: true, shopLabel: 'PASTICCERIA' },
-  { x: -524, z: -1144, w: 28, d: 24, floors: 5, paletteIndex: 1 },
-  { x: -574, z: -1042, w: 34, d: 28, floors: 5, paletteIndex: 4, hasShops: true, shopLabel: 'BAR METRO' },
-  { x: -528, z: -1042, w: 26, d: 26, floors: 5, paletteIndex: 0 },
-  { x: -576, z: -992, w: 30, d: 24, floors: 4, paletteIndex: 2 },
-  { x: -536, z: -984, w: 26, d: 24, floors: 5, paletteIndex: 1 },
+  // North-West Cibali (between Via Cibele & Via Castaldi)
+  lot(-165, -315, 34, 28, 6, 2),
+  lot(-112, -315, 30, 28, 6, 0),
+  lot(-165, -210, 34, 26, 5, 3, true, 'PASTICCERIA'),
+  lot(-165, -158, 34, 28, 5, 4, true, 'BAR METRO'),
+  lot(-115, -158, 26, 26, 5, 0),
+  lot(-165, -110, 30, 24, 4, 2),
+  lot(-120, -106, 26, 24, 5, 1),
 
-  // West of Stadio (between Via Cibele x=-506 & Via Castaldi x=-640, south of Via Cifali)
-  { x: -566, z: -810, w: 28, d: 24, floors: 5, paletteIndex: 0, hasShops: true, shopLabel: 'EDICOLA' },
-  { x: -586, z: -766, w: 28, d: 24, floors: 5, paletteIndex: 3 },
-  { x: -544, z: -754, w: 26, d: 22, floors: 4, paletteIndex: 1 },
+  // West of Stadio (south of Via Cifali)
+  lot(-165, 40, 28, 24, 5, 0, true, 'EDICOLA'),
+  lot(-185, 90, 28, 24, 5, 3),
+  lot(-138, 102, 26, 22, 4, 1),
 
-  // South of Via Cifali (between Via Cifali & Viale Mario Rapisardi — classic Cibali Sud blocks!)
-  { x: -378, z: -758, w: 30, d: 24, floors: 5, paletteIndex: 0, hasShops: true, shopLabel: 'BAR CIFALI' },
-  { x: -378, z: -708, w: 30, d: 26, floors: 5, paletteIndex: 2, hasShops: true, shopLabel: 'PANINOTECA' },
-  { x: -378, z: -658, w: 28, d: 22, floors: 6, paletteIndex: 4 },
-  { x: -468, z: -758, w: 30, d: 24, floors: 5, paletteIndex: 1, hasShops: true, shopLabel: 'MACELLERIA' },
-  { x: -468, z: -708, w: 30, d: 26, floors: 5, paletteIndex: 3 },
-  { x: -326, z: -718, w: 26, d: 22, floors: 5, paletteIndex: 0 },
-  { x: -326, z: -664, w: 28, d: 26, floors: 6, paletteIndex: 1, hasShops: true, shopLabel: 'FARMACIA' },
-  { x: -326, z: -612, w: 28, d: 24, floors: 6, paletteIndex: 2 },
-  { x: -270, z: -662, w: 30, d: 26, floors: 5, paletteIndex: 4 },
-  { x: -270, z: -608, w: 30, d: 26, floors: 6, paletteIndex: 0, hasShops: true, shopLabel: 'CAFFÈ RAPISARDI' },
-  { x: -270, z: -556, w: 28, d: 22, floors: 5, paletteIndex: 3 },
-  { x: -226, z: -608, w: 24, d: 28, floors: 6, paletteIndex: 1 },
-  { x: -226, z: -554, w: 24, d: 24, floors: 5, paletteIndex: 2 },
+  // South of Via Cifali (between Via Cifali & Viale Mario Rapisardi)
+  lot(48, 112, 30, 24, 5, 0, true, 'BAR CIFALI'),
+  lot(48, 162, 30, 26, 5, 2, true, 'PANINOTECA'),
+  lot(48, 210, 28, 22, 6, 4),
+  lot(-48, 112, 30, 24, 5, 1, true, 'MACELLERIA'),
+  lot(-48, 162, 30, 26, 5, 3),
+  lot(100, 148, 28, 24, 5, 0),
+  lot(100, 200, 28, 26, 6, 1, true, 'FARMACIA'),
+  lot(156, 200, 30, 26, 5, 4),
+  lot(156, 248, 30, 26, 6, 0, true, 'CAFFÈ RAPISARDI'),
 
-  // South side of Viale Mario Rapisardi & West Cibali dense urban fabric
-  { x: -366, z: -532, w: 32, d: 26, floors: 6, paletteIndex: 1, hasShops: true, shopLabel: 'SUPERMERCATO' },
-  { x: -454, z: -578, w: 32, d: 26, floors: 6, paletteIndex: 0 },
-  { x: -548, z: -632, w: 32, d: 26, floors: 5, paletteIndex: 4 },
-  { x: -598, z: -682, w: 30, d: 26, floors: 5, paletteIndex: 2 },
-  { x: -678, z: -876, w: 26, d: 30, floors: 5, paletteIndex: 2 },
-  { x: -678, z: -1028, w: 26, d: 30, floors: 5, paletteIndex: 3 },
-  { x: -678, z: -1168, w: 28, d: 30, floors: 6, paletteIndex: 0 },
-  // Extra inner Cibali infill palazzi (road-cleared automatically by filter)
-  { x: -574, z: -926, w: 28, d: 24, floors: 5, paletteIndex: 3, hasShops: true },
-  { x: -596, z: -1042, w: 28, d: 26, floors: 5, paletteIndex: 1 },
-  { x: -540, z: -862, w: 24, d: 24, floors: 4, paletteIndex: 2 },
-  { x: -314, z: -1012, w: 28, d: 24, floors: 5, paletteIndex: 4, hasShops: true },
-  { x: -348, z: -1138, w: 30, d: 26, floors: 6, paletteIndex: 0 },
-  { x: -436, z: -1146, w: 26, d: 24, floors: 5, paletteIndex: 1 },
-  { x: -292, z: -1146, w: 28, d: 24, floors: 6, paletteIndex: 3 },
-  { x: -482, z: -1196, w: 26, d: 26, floors: 6, paletteIndex: 4 },
-  { x: -610, z: -1196, w: 28, d: 28, floors: 5, paletteIndex: 1 },
-  { x: -610, z: -1144, w: 28, d: 24, floors: 5, paletteIndex: 2 },
-  { x: -480, z: -644, w: 28, d: 24, floors: 5, paletteIndex: 0, hasShops: true },
-  { x: -222, z: -768, w: 24, d: 24, floors: 5, paletteIndex: 4 },
+  // West of Via Castaldi
+  lot(-292, -16, 26, 30, 5, 2),
+  lot(-292, -168, 26, 30, 5, 3),
+  lot(-292, -310, 28, 30, 6, 0),
+  // Extra inner Cibali infill palazzi
+  lot(-165, -46, 28, 24, 5, 3, true),
+  lot(76, -158, 28, 24, 5, 4, true),
+  lot(76, -210, 30, 26, 6, 0),
+  lot(-20, -210, 26, 24, 5, 1),
+  lot(-68, -315, 26, 26, 6, 4),
+  lot(-204, -315, 28, 28, 5, 1),
+  lot(-50, 212, 28, 24, 5, 0, true),
 ] as const;
 
 /** Road-cleared, stadium-cleared verified Cibali building lots. */
@@ -406,128 +456,98 @@ export const CIBALI_CAMERA_PRESETS: readonly CibaliCameraPreset[] = [
     name: 'Quartiere Cibali · Metro Cibali & Via Cibele',
     shortName: 'Metro Cibali',
     category: 'Stadio & Nord',
-    pos: [-526, 26, -1042],
-    target: [-468, 5, -1104],
-    teleportPos: [-494, -1095],
+    pos: [r1(CIBALI_LANDMARKS.metroCibali.x - 58), 26, r1(CIBALI_LANDMARKS.metroCibali.z + 62)],
+    target: [CIBALI_LANDMARKS.metroCibali.x, 5, CIBALI_LANDMARKS.metroCibali.z],
+    teleportPos: [PT_METRO_X, PT_METRO_Z],
   },
   {
     id: 'cibali_piazza_bonadies',
     name: 'Piazza Bonadies · Via Cifali Ovest',
     shortName: 'P. Bonadies',
     category: 'Stadio & Nord',
-    pos: [-662, 22, -918],
-    target: [-618, 4, -956],
-    teleportPos: [-632, -952],
+    pos: [r1(CIBALI_LANDMARKS.piazzaBonadies.x - 44), 22, r1(CIBALI_LANDMARKS.piazzaBonadies.z + 38)],
+    target: [CIBALI_LANDMARKS.piazzaBonadies.x, 4, CIBALI_LANDMARKS.piazzaBonadies.z],
+    teleportPos: [r1(PT_CASTALDI_X + 8), PT_BONADIES_Z],
   },
 ] as const;
 
 /** Parked auto, moto, scooter & AMTS bus along Cibali streets, Piazza Spedini, Via Cifali & Metro Cibali. */
 export const CIBALI_PARKED_VEHICLES: readonly CibaliParkedVehicle[] = [
-  // Piazza Vincenzo Spedini & Stadio north side (bus AMTS 442/733, scooters, moto, cars)
-  { x: -454, z: -923.8, heading: Math.PI / 2, type: 'bus' },
-  { x: -404, z: -923.8, heading: -Math.PI / 2, type: 'scooter' },
-  { x: -397, z: -923.8, heading: -Math.PI / 2, type: 'motorcycle' },
-  { x: -378, z: -923.8, heading: Math.PI / 2, type: 'taxi' },
-  // Via Cifali along the "50 Volti" mural wall
-  { x: -455, z: -803.6, heading: Math.PI / 2, type: 'sedan' },
-  { x: -404, z: -803.6, heading: -Math.PI / 2, type: 'scooter' },
-  { x: -372, z: -803.6, heading: Math.PI / 2, type: 'van' },
-  { x: -292, z: -764, heading: 0.72, type: 'scooter' },
-  // Via Cibele & Stazione Metro Cibali (FCE)
-  { x: -502.8, z: -870, heading: 0, type: 'sedan' },
-  { x: -485.0, z: -1068, heading: Math.PI, type: 'bus' },
-  { x: -479.5, z: -1104, heading: 0, type: 'scooter' },
-  { x: -479.5, z: -1110, heading: 0, type: 'motorcycle' },
-  // Piazza Bonadies & Viale Mario Rapisardi
-  { x: -636.8, z: -956, heading: 0, type: 'taxi' },
-  { x: -636.8, z: -964, heading: 0, type: 'scooter' },
-  { x: -422.2, z: -708, heading: Math.PI, type: 'sedan' },
-  { x: -418.0, z: -622, heading: 1.0, type: 'bus' },
-  { x: -315.0, z: -556, heading: -2.1, type: 'sports' },
+  { x: r1(SX - 28), z: r1(PIAZZA_SPEDINI_Z + 2.8), heading: Math.PI / 2, type: 'bus' },
+  { x: r1(SX + 22), z: r1(PIAZZA_SPEDINI_Z + 2.8), heading: -Math.PI / 2, type: 'scooter' },
+  { x: r1(SX + 29), z: r1(PIAZZA_SPEDINI_Z + 2.8), heading: -Math.PI / 2, type: 'motorcycle' },
+  { x: r1(SX + 48), z: r1(PIAZZA_SPEDINI_Z + 2.8), heading: Math.PI / 2, type: 'taxi' },
+  { x: r1(SX - 29), z: r1(VIA_CIFALI_Z + 2.8), heading: Math.PI / 2, type: 'sedan' },
+  { x: r1(SX + 22), z: r1(VIA_CIFALI_Z + 2.8), heading: -Math.PI / 2, type: 'scooter' },
+  { x: r1(SX + 54), z: r1(VIA_CIFALI_Z + 2.8), heading: Math.PI / 2, type: 'van' },
+  { x: r1(VIA_CIBELE_X + 3.0), z: r1(SZ), heading: 0, type: 'sedan' },
+  { x: r1(PT_METRO_X - 3.0), z: r1(PT_METRO_Z + 24), heading: Math.PI, type: 'bus' },
+  { x: r1(PT_METRO_X + 3.0), z: PT_METRO_Z, heading: 0, type: 'scooter' },
+  { x: r1(PT_METRO_X + 3.0), z: r1(PT_METRO_Z - 6), heading: 0, type: 'motorcycle' },
+  { x: r1(PT_CASTALDI_X + 3.2), z: PT_BONADIES_Z, heading: 0, type: 'taxi' },
+  { x: r1(PT_CASTALDI_X + 3.2), z: r1(PT_BONADIES_Z - 8), heading: 0, type: 'scooter' },
+  { x: r1(SX + 3.0), z: r1(SZ + 150), heading: Math.PI, type: 'sedan' },
+  { x: r1(SX + 12), z: r1(SZ + 242), heading: 1.0, type: 'bus' },
 ] as const;
 
-/** Lively pedestrian loops populating ALL of Cibali + fans walking right into Stadio Angelo Massimino! */
+/** Lively pedestrian loops populating Cibali + fans walking right into Stadio Angelo Massimino! */
 export const CIBALI_PEDESTRIAN_LOOPS: readonly CibaliPedestrianLoop[] = [
   // 1. Walk-in visitors strolling from Piazza Vincenzo Spedini through the Players' Tunnel onto the track & pitch!
   {
     waypoints: [
-      [STADIO_ORIGIN.x - 10, STADIO_ORIGIN.z - 49.5],
-      [STADIO_ORIGIN.x, STADIO_ORIGIN.z - 48.0],
-      [STADIO_ORIGIN.x, STADIO_ORIGIN.z - 25.0],
-      [STADIO_ORIGIN.x + 14, STADIO_ORIGIN.z - 22.0],
-      [STADIO_ORIGIN.x + 14, STADIO_ORIGIN.z + 18.0],
-      [STADIO_ORIGIN.x, STADIO_ORIGIN.z + 24.0],
-      [STADIO_ORIGIN.x, STADIO_ORIGIN.z - 25.0],
-      [STADIO_ORIGIN.x, STADIO_ORIGIN.z - 48.0],
+      [SX - 10, SZ - 49.5],
+      [SX, SZ - 48.0],
+      [SX, SZ - 25.0],
+      [SX + 14, SZ - 22.0],
+      [SX + 14, SZ + 18.0],
+      [SX, SZ + 24.0],
+      [SX, SZ - 25.0],
+      [SX, SZ - 48.0],
     ],
     count: 6,
   },
-  // 2. Piazza Vincenzo Spedini & Via Ingegnere promenade
+  // 2. Piazza Vincenzo Spedini promenade
   {
     waypoints: [
-      [-486, -920.5],
-      [-364, -920.5],
-      [-282, -960],
-      [-212, -994],
-      [-282, -972],
-      [-364, -932.5],
-      [-486, -932.5],
+      [r1(SX - 60), r1(PIAZZA_SPEDINI_Z + 6)],
+      [r1(SX + 62), r1(PIAZZA_SPEDINI_Z + 6)],
+      [r1(SX + 62), r1(PIAZZA_SPEDINI_Z - 6)],
+      [r1(SX - 60), r1(PIAZZA_SPEDINI_Z - 6)],
     ],
     count: 7,
   },
-  // 3. Via Cifali "50 Volti per il Cibali" mural sidewalk walk -> Piazza Santa Maria di Gesù
+  // 3. Via Cifali "50 Volti per il Cibali" mural sidewalk walk
   {
     waypoints: [
-      [-492, -812.5],
-      [-356, -812.5],
-      [-272, -746],
-      [-208, -682],
-      [-264, -732],
-      [-352, -800.5],
-      [-492, -800.5],
+      [r1(SX - 66), r1(VIA_CIFALI_Z - 6)],
+      [r1(SX + 68), r1(VIA_CIFALI_Z - 6)],
+      [r1(SX + 68), r1(VIA_CIFALI_Z + 6)],
+      [r1(SX - 66), r1(VIA_CIFALI_Z + 6)],
     ],
     count: 7,
   },
   // 4. Stazione Metro Cibali (FCE) & Via Cibele commuters
   {
     waypoints: [
-      [-499, -942],
-      [-476, -1086],
-      [-476, -1122],
-      [-454, -1232],
-      [-442, -1232],
-      [-488, -1104],
-      [-512, -942],
+      [r1(VIA_CIBELE_X + 6), r1(PIAZZA_SPEDINI_Z - 16)],
+      [r1(PT_METRO_X + 6), r1(PT_METRO_Z + 12)],
+      [r1(PT_METRO_X + 6), r1(PT_METRO_Z - 24)],
+      [r1(PT_METRO_X - 6), r1(PT_METRO_Z - 24)],
+      [r1(VIA_CIBELE_X - 6), r1(PIAZZA_SPEDINI_Z - 16)],
     ],
     count: 7,
   },
   // 5. Piazza Bonadies & Via Sabato Martelli Castaldi neighborhood walkers
   {
     waypoints: [
-      [-634, -840],
-      [-634, -936],
-      [-612, -948],
-      [-612, -968],
-      [-634, -972],
-      [-634, -1085],
-      [-646, -1085],
-      [-646, -840],
+      [r1(PT_CASTALDI_X + 6), r1(PT_BONADIES_Z + 60)],
+      [r1(PT_CASTALDI_X + 6), r1(PT_BONADIES_Z + 12)],
+      [r1(PT_CASTALDI_X + 32), r1(PT_BONADIES_Z + 8)],
+      [r1(PT_CASTALDI_X + 32), r1(PT_BONADIES_Z - 12)],
+      [r1(PT_CASTALDI_X + 6), r1(PT_BONADIES_Z - 16)],
+      [r1(PT_CASTALDI_X - 6), r1(PT_BONADIES_Z + 60)],
     ],
     count: 6,
-  },
-  // 6. Viale Mario Rapisardi & Via Negrelli shoppers
-  {
-    waypoints: [
-      [-212, -488],
-      [-318, -562],
-      [-420, -632],
-      [-420, -796],
-      [-431, -796],
-      [-431, -632],
-      [-520, -692],
-      [-310, -546],
-    ],
-    count: 7,
   },
 ] as const;
 
@@ -547,7 +567,6 @@ export function cibaliGroundHeight(x: number, z: number, sidewalkY = 0.24): numb
   if (isPointOnCibaliRoad(x, z, 0.25)) {
     return 0.066;
   }
-  // Raised basalt sidewalks flanking every Cibali street & neighborhood plazas
   if (isPointOnCibaliRoad(x, z, 3.6)) {
     return sidewalkY;
   }
@@ -559,7 +578,7 @@ export function cibaliGroundHeight(x: number, z: number, sidewalkY = 0.24): numb
   if (Math.abs(x - mc.x) <= mc.w * 0.5 + 4 && Math.abs(z - mc.z) <= mc.d * 0.5 + 4) {
     return sidewalkY;
   }
-  return 0.14;
+  return null;
 }
 
 /**
@@ -597,5 +616,10 @@ export function cibaliLocationName(x: number, z: number): string | null {
     }
   }
 
-  return 'Quartiere Cibali · Catania';
+  // Only label inner Cibali neighborhood inside the curated exclusion box
+  const ex = CIBALI_EXCLUSION_BOXES[0];
+  if (x >= ex.minX && x <= ex.maxX && z >= ex.minZ && z <= ex.maxZ) {
+    return 'Quartiere Cibali · Catania';
+  }
+  return null;
 }

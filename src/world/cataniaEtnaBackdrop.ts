@@ -105,10 +105,11 @@ export function buildCataniaEtnaBackdrop(isSoftwareGl = false): EtnaBackdropHand
   const group = new THREE.Group();
   group.name = 'catania-etna-backdrop';
 
-  // Positioned NNW of Catania along Via Etnea's real sightline (visible from Duomo, Corso Italia, Lungomare)
-  const ETNA_X = -520;
-  const ETNA_Z = -4850;
+  // Positioned NNW of 1:1 Catania along Via Etnea's true 13.3° W of North sightline
+  const ETNA_X = -1950;
+  const ETNA_Z = -8400;
   group.position.set(ETNA_X, -2.0, ETNA_Z);
+  group.scale.set(1.65, 1.55, 1.65);
 
   const width = 5200;
   const depth = 4400;

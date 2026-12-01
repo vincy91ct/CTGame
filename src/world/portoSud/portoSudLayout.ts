@@ -1,16 +1,14 @@
-import { latLonToWorld } from '../geoProjection';
+import { latLonToWorld, legacyWorldToGeoWorld } from '../geoProjection';
+import { etneaLocalToWorld } from '../duomoEtneaLayout';
+import { MONUMENT_ORIGINS } from '../monuments/monumentsLayout';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
 import type { StreetPolyline } from '../streetPolylines';
 
 /**
- * Pure Three.js-free geospatial road-network layout for Southern & Port Catania
+ * Pure Three.js-free 1:1 Pure Geographic North geospatial road-network layout for Southern & Port Catania
  * (Porto Sud, Angeli Custodi, San Cristoforo Sud, Acquicella, Zia Lisa,
  * Faro Biscari, Lungomare della Plaia / Viale Kennedy, Via San Giuseppe La Rena,
  * Aeroporto Fontanarossa, Asse dei Servizi, and Quartiere Librino).
- *
- * Waypoints combine exact projected OpenStreetMap coordinates from
- * `world_catania_streets.json` with calibrated `latLonToWorld(lat, lon)` anchors
- * from `../geoProjection`.
  */
 
 function geoPt(lat: number, lon: number): [number, number] {
@@ -18,21 +16,31 @@ function geoPt(lat: number, lon: number): [number, number] {
   return [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
 }
 
-// Key calibrated junction coordinates shared across polylines, junctions & landmarks
-const PT_PIAZZA_BORSELLINO: [number, number] = [28.0, 58.0];
-const PT_PIAZZA_PALESTRO: [number, number] = geoPt(37.4997, 15.0755); // [-448.7, -78.4]
-const PT_COLOMBO_TEMPIO_GATE: [number, number] = [73.0, 211.0];
-const PT_FARO_BISCARI_NORTH: [number, number] = [-158.4, 502.0];
-const PT_FARO_BISCARI_ROTO: [number, number] = geoPt(37.486, 15.087); // [-159.9, 655.1]
-const PT_TONDICELLO_PLAIA: [number, number] = [-245.1, 497.0];
-const PT_NODO_ZIA_LISA_ACQUICELLA: [number, number] = [-628.1, 300.6];
-const PT_ZIA_LISA_SUD: [number, number] = [-992.6, 664.9];
+function l2g(oldX: number, oldZ: number): [number, number] {
+  return legacyWorldToGeoWorld(oldX, oldZ);
+}
+
+const ALCALA = etneaLocalToWorld(23.5, 57.5);
+const PT_PIAZZA_BORSELLINO: [number, number] = [
+  Math.round(ALCALA.x * 10) / 10,
+  Math.round(ALCALA.z * 10) / 10,
+];
+const PT_PIAZZA_PALESTRO: [number, number] = [
+  MONUMENT_ORIGINS.piazzaPalestro.x,
+  MONUMENT_ORIGINS.piazzaPalestro.z,
+];
+const PT_COLOMBO_TEMPIO_GATE: [number, number] = l2g(73.0, 211.0);
+const PT_FARO_BISCARI_NORTH: [number, number] = l2g(-158.4, 502.0);
+const PT_FARO_BISCARI_ROTO: [number, number] = geoPt(37.486, 15.087);
+const PT_TONDICELLO_PLAIA: [number, number] = l2g(-245.1, 497.0);
+const PT_NODO_ZIA_LISA_ACQUICELLA: [number, number] = l2g(-628.1, 300.6);
+const PT_ZIA_LISA_SUD: [number, number] = l2g(-992.6, 664.9);
 const PT_LA_RENA_FONTANAROSSA: [number, number] = geoPt(37.4705, 15.0742);
 const PT_ROTO_FONTANAROSSA: [number, number] = geoPt(37.4715, 15.0672);
 const PT_AEROPORTO_TERMINAL: [number, number] = geoPt(37.4668, 15.0664);
 const PT_ASSE_AIRPORT: [number, number] = geoPt(37.4728, 15.065);
-const PT_NODO_LIBRINO_NITTA: [number, number] = [-1151.9, 570.2];
-const PT_SAN_TEODORO_SE: [number, number] = [-1472.9, 501.1];
+const PT_NODO_LIBRINO_NITTA: [number, number] = l2g(-1151.9, 570.2);
+const PT_SAN_TEODORO_SE: [number, number] = l2g(-1472.9, 501.1);
 const PT_BUMMACARO_NE: [number, number] = geoPt(37.482, 15.0515);
 const PT_CASTAGNOLA_N: [number, number] = geoPt(37.4815, 15.055);
 const PT_PLAIA_SUD: [number, number] = geoPt(37.456, 15.084);
@@ -51,8 +59,8 @@ export const PORTO_SUD_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Rotatoria Faro Biscari · Viale Kennedy',
     x: PT_FARO_BISCARI_ROTO[0],
     z: PT_FARO_BISCARI_ROTO[1],
-    radius: 19,
-    islandRadius: 7.5,
+    radius: 20,
+    islandRadius: 8.0,
     kind: 'roundabout',
   },
   {
@@ -60,8 +68,8 @@ export const PORTO_SUD_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Tondicello della Plaia · Via Domenico Tempio',
     x: PT_TONDICELLO_PLAIA[0],
     z: PT_TONDICELLO_PLAIA[1],
-    radius: 18,
-    islandRadius: 7.0,
+    radius: 19,
+    islandRadius: 7.5,
     kind: 'roundabout',
   },
   {
@@ -69,8 +77,8 @@ export const PORTO_SUD_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Nodo Via Zia Lisa · Via Acquicella',
     x: PT_NODO_ZIA_LISA_ACQUICELLA[0],
     z: PT_NODO_ZIA_LISA_ACQUICELLA[1],
-    radius: 16,
-    islandRadius: 5.5,
+    radius: 17,
+    islandRadius: 6.0,
     kind: 'roundabout',
   },
   {
@@ -78,8 +86,8 @@ export const PORTO_SUD_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Rotatoria Aeroporto Fontanarossa',
     x: PT_ROTO_FONTANAROSSA[0],
     z: PT_ROTO_FONTANAROSSA[1],
-    radius: 20,
-    islandRadius: 8.0,
+    radius: 22,
+    islandRadius: 8.5,
     kind: 'roundabout',
   },
   {
@@ -87,8 +95,8 @@ export const PORTO_SUD_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Nodo Librino · Viale Nitta',
     x: PT_NODO_LIBRINO_NITTA[0],
     z: PT_NODO_LIBRINO_NITTA[1],
-    radius: 17,
-    islandRadius: 6.0,
+    radius: 18,
+    islandRadius: 6.5,
     kind: 'roundabout',
   },
 ] as const;
@@ -104,13 +112,13 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_PIAZZA_BORSELLINO,
-      [50.2, 56.0],
-      [71.2, 90.3],
-      [83.9, 174.2],
+      l2g(50.2, 56.0),
+      l2g(71.2, 90.3),
+      l2g(83.9, 174.2),
       PT_COLOMBO_TEMPIO_GATE,
     ],
   },
-  // 2. Via Cardinale Dusmet Est / SS114 Porto (Piazza Borsellino east along port viaduct)
+  // 2. Via Cardinale Dusmet Est / SS114 Porto (Piazza Borsellino east along port viaduct -> Via VI Aprile)
   {
     id: 'porto_sud_via_dusmet_est',
     name: 'Via Cardinale Dusmet Est / SS114 Porto',
@@ -120,12 +128,12 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_PIAZZA_BORSELLINO,
-      [36.0, 68.0],
-      [105.0, 64.0],
-      [185.0, 52.0],
-      [268.0, 22.0],
-      [335.0, -35.0],
-      [360.0, -115.0],
+      l2g(36.0, 68.0),
+      l2g(105.0, 64.0),
+      l2g(185.0, 52.0),
+      l2g(268.0, 22.0),
+      l2g(335.0, -35.0),
+      l2g(360.0, -115.0),
     ],
   },
   // 3. Via Domenico Tempio (Via Colombo south gate -> Faro Biscari -> Tondicello della Plaia)
@@ -138,15 +146,15 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_COLOMBO_TEMPIO_GATE,
-      [-8.0, 413.0],
-      [-24.3, 436.2],
-      [-38.4, 450.4],
-      [-56.1, 456.6],
-      [-152.0, 479.4],
+      l2g(-8.0, 413.0),
+      l2g(-24.3, 436.2),
+      l2g(-38.4, 450.4),
+      l2g(-56.1, 456.6),
+      l2g(-152.0, 479.4),
       PT_FARO_BISCARI_NORTH,
-      [-172.2, 489.0],
-      [-197.3, 510.9],
-      [-207.0, 511.3],
+      l2g(-172.2, 489.0),
+      l2g(-197.3, 510.9),
+      l2g(-207.0, 511.3),
       PT_TONDICELLO_PLAIA,
     ],
   },
@@ -160,9 +168,9 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_PIAZZA_PALESTRO,
-      [-562.0, -69.2],
-      [-593.3, 177.8],
-      [-598.6, 219.4],
+      l2g(-562.0, -69.2),
+      l2g(-593.3, 177.8),
+      l2g(-598.6, 219.4),
       PT_NODO_ZIA_LISA_ACQUICELLA,
     ],
   },
@@ -175,8 +183,8 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-598.6, 219.4],
-      [-496.6, 336.6],
+      l2g(-598.6, 219.4),
+      l2g(-496.6, 336.6),
       geoPt(37.4905, 15.079),
       PT_TONDICELLO_PLAIA,
     ],
@@ -190,9 +198,9 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [-160.2, -38.4],
-      [-152.5, -40.5],
-      [-76.2, -66.2],
+      l2g(-160.2, -38.4),
+      l2g(-152.5, -40.5),
+      l2g(-76.2, -66.2),
     ],
   },
   // 7. Via Zurria / San Cristoforo Sud (Via Cristoforo Colombo -> Angeli Custodi -> Via Plebiscito Sud)
@@ -204,12 +212,12 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [71.2, 90.3],
-      [28.0, 98.0],
+      l2g(71.2, 90.3),
+      l2g(28.0, 98.0),
       geoPt(37.4962, 15.0865),
-      [-145.0, 96.0],
-      [-232.2, 40.0],
-      [-304.4, 1.0],
+      l2g(-145.0, 96.0),
+      l2g(-232.2, 40.0),
+      l2g(-304.4, 1.0),
     ],
   },
   // 8. Via Belfiore (San Cristoforo Sud -> Via Acquicella Porto)
@@ -221,8 +229,8 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     major: false,
     customRender: true,
     points: [
-      [-304.4, 1.0],
-      [-496.6, 336.6],
+      l2g(-304.4, 1.0),
+      l2g(-496.6, 336.6),
     ],
   },
   // 9. Viale Kennedy / Lungomare della Plaia (Faro Biscari 37.486,15.087 -> South Plaia 37.456,15.084)
@@ -253,13 +261,13 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_NODO_ZIA_LISA_ACQUICELLA,
-      [-681.3, 405.4],
-      [-744.5, 536.6],
-      [-777.1, 561.8],
-      [-839.2, 599.1],
-      [-905.6, 622.3],
+      l2g(-681.3, 405.4),
+      l2g(-744.5, 536.6),
+      l2g(-777.1, 561.8),
+      l2g(-839.2, 599.1),
+      l2g(-905.6, 622.3),
       PT_ZIA_LISA_SUD,
-      [-1075.0, 720.0],
+      l2g(-1075.0, 720.0),
       geoPt(37.4762, 15.0638),
       PT_ASSE_AIRPORT,
     ],
@@ -329,7 +337,7 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
       PT_ROTO_FONTANAROSSA,
     ],
   },
-  // 14. Librino Ring — Viale San Teodoro (exact world_catania_streets.json loop)
+  // 14. Librino Ring — Viale San Teodoro
   {
     id: 'porto_sud_librino_viale_san_teodoro',
     name: 'Viale San Teodoro (Librino)',
@@ -338,45 +346,45 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-1919.2, 36.4],
-      [-1897.9, 43.7],
-      [-1868.1, 48.8],
-      [-1856.0, 46.7],
-      [-1822.1, 29.9],
-      [-1805.4, 29.0],
-      [-1748.5, 39.4],
-      [-1738.1, 49.6],
-      [-1726.0, 55.7],
-      [-1529.4, 93.9],
-      [-1520.5, 101.9],
-      [-1460.7, 190.5],
-      [-1458.4, 205.4],
-      [-1462.9, 235.1],
-      [-1457.5, 253.2],
-      [-1399.5, 338.1],
-      [-1384.5, 347.3],
-      [-1349.1, 356.5],
-      [-1336.4, 369.5],
-      [-1336.3, 378.9],
-      [-1360.1, 416.5],
-      [-1400.1, 457.3],
-      [-1436.1, 484.8],
+      l2g(-1919.2, 36.4),
+      l2g(-1897.9, 43.7),
+      l2g(-1868.1, 48.8),
+      l2g(-1856.0, 46.7),
+      l2g(-1822.1, 29.9),
+      l2g(-1805.4, 29.0),
+      l2g(-1748.5, 39.4),
+      l2g(-1738.1, 49.6),
+      l2g(-1726.0, 55.7),
+      l2g(-1529.4, 93.9),
+      l2g(-1520.5, 101.9),
+      l2g(-1460.7, 190.5),
+      l2g(-1458.4, 205.4),
+      l2g(-1462.9, 235.1),
+      l2g(-1457.5, 253.2),
+      l2g(-1399.5, 338.1),
+      l2g(-1384.5, 347.3),
+      l2g(-1349.1, 356.5),
+      l2g(-1336.4, 369.5),
+      l2g(-1336.3, 378.9),
+      l2g(-1360.1, 416.5),
+      l2g(-1400.1, 457.3),
+      l2g(-1436.1, 484.8),
       PT_SAN_TEODORO_SE,
-      [-1483.1, 492.4],
-      [-1539.8, 410.5],
-      [-1559.5, 392.3],
-      [-1662.7, 372.3],
-      [-1677.3, 366.8],
-      [-1687.8, 356.6],
-      [-1727.0, 299.4],
-      [-1748.6, 282.3],
-      [-1910.9, 249.4],
-      [-1920.5, 242.0],
-      [-1961.3, 184.0],
-      [-1919.2, 36.4],
+      l2g(-1483.1, 492.4),
+      l2g(-1539.8, 410.5),
+      l2g(-1559.5, 392.3),
+      l2g(-1662.7, 372.3),
+      l2g(-1677.3, 366.8),
+      l2g(-1687.8, 356.6),
+      l2g(-1727.0, 299.4),
+      l2g(-1748.6, 282.3),
+      l2g(-1910.9, 249.4),
+      l2g(-1920.5, 242.0),
+      l2g(-1961.3, 184.0),
+      l2g(-1919.2, 36.4),
     ],
   },
-  // 15. Librino Ring — Viale Nitta (exact world_catania_streets.json loop)
+  // 15. Librino Ring — Viale Nitta
   {
     id: 'porto_sud_librino_viale_nitta',
     name: 'Viale Nitta (Librino)',
@@ -385,35 +393,35 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-1206.5, 241.4],
-      [-1198.3, 251.8],
-      [-1194.1, 267.3],
-      [-1201.4, 316.8],
-      [-1200.8, 335.9],
-      [-1175.0, 387.1],
-      [-1138.4, 415.5],
-      [-1104.7, 450.2],
-      [-1088.0, 456.3],
-      [-1038.0, 464.5],
-      [-985.5, 508.0],
-      [-987.4, 522.4],
-      [-1054.4, 592.2],
-      [-1068.0, 592.5],
-      [-1134.3, 579.3],
+      l2g(-1206.5, 241.4),
+      l2g(-1198.3, 251.8),
+      l2g(-1194.1, 267.3),
+      l2g(-1201.4, 316.8),
+      l2g(-1200.8, 335.9),
+      l2g(-1175.0, 387.1),
+      l2g(-1138.4, 415.5),
+      l2g(-1104.7, 450.2),
+      l2g(-1088.0, 456.3),
+      l2g(-1038.0, 464.5),
+      l2g(-985.5, 508.0),
+      l2g(-987.4, 522.4),
+      l2g(-1054.4, 592.2),
+      l2g(-1068.0, 592.5),
+      l2g(-1134.3, 579.3),
       PT_NODO_LIBRINO_NITTA,
-      [-1186.1, 525.8],
-      [-1196.2, 519.4],
-      [-1228.3, 511.6],
-      [-1236.1, 505.7],
-      [-1306.4, 403.3],
-      [-1306.7, 394.3],
-      [-1275.1, 336.6],
-      [-1220.9, 252.1],
-      [-1213.1, 242.4],
-      [-1206.5, 241.4],
+      l2g(-1186.1, 525.8),
+      l2g(-1196.2, 519.4),
+      l2g(-1228.3, 511.6),
+      l2g(-1236.1, 505.7),
+      l2g(-1306.4, 403.3),
+      l2g(-1306.7, 394.3),
+      l2g(-1275.1, 336.6),
+      l2g(-1220.9, 252.1),
+      l2g(-1213.1, 242.4),
+      l2g(-1206.5, 241.4),
     ],
   },
-  // 16. Librino Ring — Viale Bummacaro (south-west Librino loop linking San Teodoro & Asse dei Servizi)
+  // 16. Librino Ring — Viale Bummacaro
   {
     id: 'porto_sud_librino_viale_bummacaro',
     name: 'Viale Bummacaro (Librino)',
@@ -431,7 +439,7 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
       PT_SAN_TEODORO_SE,
     ],
   },
-  // 17. Librino Ring — Viale Castagnola (south-east Librino loop linking Viale Nitta, Bummacaro & Asse dei Servizi)
+  // 17. Librino Ring — Viale Castagnola
   {
     id: 'porto_sud_librino_viale_castagnola',
     name: 'Viale Castagnola (Librino)',
@@ -449,7 +457,7 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
       PT_CASTAGNOLA_N,
     ],
   },
-  // 18. Librino East-West Connector (Via Zia Lisa <-> Nodo Librino / Viale Nitta <-> Castagnola)
+  // 18. Librino East-West Connector
   {
     id: 'porto_sud_librino_raccordo_nitta',
     name: 'Stradale Cravone · Raccordo Librino',
@@ -459,9 +467,9 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_ZIA_LISA_SUD,
-      [-1054.4, 592.2],
+      l2g(-1054.4, 592.2),
       PT_NODO_LIBRINO_NITTA,
-      [-1306.4, 403.3],
+      l2g(-1306.4, 403.3),
       PT_CASTAGNOLA_N,
     ],
   },

@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { CONFIG, type VehicleType } from '../config';
 import { angleLerp, clamp, damp, lerp } from '../utils';
 import type { ArcadeCar } from '../vehicles/ArcadeCar';
+import { rayIntersectColliderXZ, type OrientedAABB } from '../world/orientedFrame';
 
 export type CameraMode = 'top' | 'third' | 'first';
 
-interface AABB { minX: number; maxX: number; minZ: number; maxZ: number }
+type AABB = OrientedAABB;
 
 export interface RigUpdateOptions {
   sprint?: boolean;
@@ -250,7 +251,7 @@ export class CameraRig {
   private updateVehicle(dt: number, mode: 'third' | 'first', car: ArcadeCar) {
     const VC = CONFIG.vehicleCam;
     const speedAbs = car.speedAbs;
-    const speedNorm = clamp(speedAbs / 32, 0, 1);
+    const speedNorm = clamp(speedAbs / 48, 0, 1);
     this.vehicleLookIdle += dt;
 
     if (!this.wasVehicleThird && mode === 'third') {
@@ -448,31 +449,8 @@ export class CameraRig {
     dir.divideScalar(len);
     let best = len;
     for (let i = 0; i < this.colliders.length; i++) {
-      const c = this.colliders[i];
-      let tMin = 0, tMax = len;
-      // x slab
-      if (Math.abs(dir.x) < 1e-8) {
-        if (headX < c.minX || headX > c.maxX) continue;
-      } else {
-        let t1 = (c.minX - headX) / dir.x;
-        let t2 = (c.maxX - headX) / dir.x;
-        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-        tMin = Math.max(tMin, t1);
-        tMax = Math.min(tMax, t2);
-        if (tMin > tMax) continue;
-      }
-      // z slab
-      if (Math.abs(dir.z) < 1e-8) {
-        if (headZ < c.minZ || headZ > c.maxZ) continue;
-      } else {
-        let t1 = (c.minZ - headZ) / dir.z;
-        let t2 = (c.maxZ - headZ) / dir.z;
-        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-        tMin = Math.max(tMin, t1);
-        tMax = Math.min(tMax, t2);
-        if (tMin > tMax) continue;
-      }
-      if (tMin < best) best = Math.max(tMin - 0.35, 0.85);
+      const tHit = rayIntersectColliderXZ(headX, headZ, dir.x, dir.z, this.colliders[i], 0, best);
+      if (tHit !== null && tHit < best) best = Math.max(tHit - 0.35, 0.85);
     }
     return this._pulled.set(headX + dir.x * best, headY + dir.y * best, headZ + dir.z * best);
   }

@@ -5,13 +5,30 @@ import { AtmosphereManager, type TimeOfDayPreset } from '../graphics/AtmosphereM
 import { ShadowCSMManager, type GraphicsQualityPreset } from '../graphics/ShadowCSMManager';
 import { PostFXPipeline } from '../graphics/PostFXPipeline';
 import { buildCity, type City } from '../world/City';
-import { CATANIA_Z, PIAZZA_UNIVERSITA } from '../world/duomoEtneaLayout';
+import {
+  CATANIA_Z,
+  ETNEA_CORRIDOR_FRAME,
+  PIAZZA_UNIVERSITA,
+  etneaLocalToWorld,
+} from '../world/duomoEtneaLayout';
 import { STESICORO_Z } from '../world/stesicoroLayout';
 import { SANGIULIANO_Z } from '../world/sangiulianoSlope';
 import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
-import { CORSO_METRICS, corsoPoint } from '../world/corsoItaliaLayout';
+import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { CIBALI_PEDESTRIAN_LOOPS } from '../world/cibali/cibaliLayout';
-import { LUNGOMARE_STATIONS } from '../world/lungomare/lungomareLayout';
+import {
+  LUNGOMARE_METRICS,
+  LUNGOMARE_STATIONS,
+  lungomareLocalToWorld,
+  lungomareWorldToLocal,
+} from '../world/lungomare/lungomareLayout';
+import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+import {
+  circleIntersectsCollider,
+  rayIntersectColliderXZ,
+  resolveCircleAgainstCollider,
+  type OrientedAABB,
+} from '../world/orientedFrame';
 import {
   buildFallbackCataniaWeather,
   fetchCataniaLiveWeather,
@@ -201,7 +218,7 @@ export class Game {
 
     // scene & physically based Catania atmosphere (Preetham Sky + PMREM IBL + FogExp2)
     this.scene.background = new THREE.Color(0xcbe2f5);
-    this.scene.fog = new THREE.FogExp2(0xcbe2f5, 0.00026);
+    this.scene.fog = new THREE.FogExp2(0xcbe2f5, 0.00018);
     this.currentEnv = this.computeEffectiveEnvironment();
     const initialTod = this.resolveAtmospherePreset(this.currentEnv);
     this.settings.timeOfDay = initialTod;
@@ -252,11 +269,12 @@ export class Game {
       this.cars.push(car);
     }
 
-    // player — inside enlarged Piazza del Duomo facing Fontana dell'Elefante, scaled Cathedral + Floretta & unclipped Palazzo degli Elefanti
-    const spawnX = -17.5;
-    const spawnZ = -19.5;
+    // player — inside Piazza del Duomo (1:1 Pure Geographic North) facing Fontana dell'Elefante & Duomo Cathedral
+    const spawnW = etneaLocalToWorld(-17.5, -19.5);
+    const spawnX = spawnW.x;
+    const spawnZ = spawnW.z;
     const spawnY = this.city.getGroundHeight(spawnX, spawnZ);
-    this.player.place(spawnX, spawnZ, Math.PI - 0.50, spawnY);
+    this.player.place(spawnX, spawnZ, Math.PI - 0.50 + ETNEA_CORRIDOR_FRAME.yaw, spawnY);
     this.scene.add(this.player.group);
 
     // fx
@@ -267,7 +285,7 @@ export class Game {
     this.rig = new CameraRig(CONFIG.camera.fov, window.innerWidth / window.innerHeight);
     this.rig.snapTo(spawnX, spawnZ, spawnY);
     this.rig.setColliders(this.city.colliders);
-    this.rig.yaw = -0.50; this.rig.pitch = -0.02;
+    this.rig.yaw = -0.50 + ETNEA_CORRIDOR_FRAME.yaw; this.rig.pitch = -0.02;
     this.scene.add(this.rig.camera);
 
     // HUD
@@ -427,8 +445,7 @@ export class Game {
     const isSpotClear = (x: number, z: number, pad = 0.65) => {
       const cols = this.city.colliders;
       for (let i = 0; i < cols.length; i++) {
-        const b = cols[i];
-        if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) return false;
+        if (circleIntersectsCollider(x, z, pad, cols[i])) return false;
       }
       const circs = this.city.circles;
       for (let i = 0; i < circs.length; i++) {
@@ -461,26 +478,33 @@ export class Game {
       this.scene.add(ped.group);
     };
 
-    const anchor = new Pedestrian(-7.5, -14.5, mulberry32(101), 11, this.city.getGroundHeight(-7.5, -14.5));
-    const anchor2 = new Pedestrian(8.0, -21.0, mulberry32(202), 11, this.city.getGroundHeight(8.0, -21.0));
+    const etPt = (lx: number, lz: number) => etneaLocalToWorld(lx, lz);
+    const etLoop = (pts: Array<{ x: number; z: number }>) => pts.map((p) => etneaLocalToWorld(p.x, p.z));
+    const lmLoop = (pts: Array<{ x: number; z: number }>) => pts.map((p) => lungomareLocalToWorld(p.x, p.z));
+
+    const a1 = etPt(-7.5, -14.5);
+    const a2 = etPt(8.0, -21.0);
+    const anchor = new Pedestrian(a1.x, a1.z, mulberry32(101), 11, this.city.getGroundHeight(a1.x, a1.z));
+    const anchor2 = new Pedestrian(a2.x, a2.z, mulberry32(202), 11, this.city.getGroundHeight(a2.x, a2.z));
     this.pedestrians.push(anchor, anchor2);
     this.scene.add(anchor.group);
     this.scene.add(anchor2.group);
 
     // Extra walkers in Piazza del Duomo, Giardino della Floretta & Via Vittorio Emanuele II
     const duomoLoops: Array<Array<{ x: number; z: number }>> = [
-      [{ x: -19, z: -16 }, { x: 17, z: -16 }, { x: 17, z: -22 }, { x: -19, z: -22 }],
-      [{ x: -19, z: -43 }, { x: 17, z: -43 }, { x: 17, z: -47.5 }, { x: -19, z: -47.5 }],
-      [{ x: -24.5, z: -14 }, { x: -19.5, z: -14 }, { x: -19.5, z: -46 }, { x: -24.5, z: -46 }],
-      [{ x: 8.5, z: -20 }, { x: 16.5, z: -20 }, { x: 16.5, z: -44 }, { x: 8.5, z: -44 }],
-      [{ x: -13.2, z: -24.0 }, { x: -1.0, z: -24.0 }, { x: -1.0, z: -42.0 }, { x: -13.2, z: -42.0 }],
-      [{ x: 38, z: -44.2 }, { x: 65, z: -44.2 }, { x: 65, z: -42.8 }, { x: 38, z: -42.8 }],
+      etLoop([{ x: -19, z: -16 }, { x: 17, z: -16 }, { x: 17, z: -22 }, { x: -19, z: -22 }]),
+      etLoop([{ x: -19, z: -43 }, { x: 17, z: -43 }, { x: 17, z: -47.5 }, { x: -19, z: -47.5 }]),
+      etLoop([{ x: -24.5, z: -14 }, { x: -19.5, z: -14 }, { x: -19.5, z: -46 }, { x: -24.5, z: -46 }]),
+      etLoop([{ x: 8.5, z: -20 }, { x: 16.5, z: -20 }, { x: 16.5, z: -44 }, { x: 8.5, z: -44 }]),
+      etLoop([{ x: -13.2, z: -24.0 }, { x: -1.0, z: -24.0 }, { x: -1.0, z: -42.0 }, { x: -13.2, z: -42.0 }]),
+      etLoop([{ x: 38, z: -44.2 }, { x: 65, z: -44.2 }, { x: 65, z: -42.8 }, { x: 38, z: -42.8 }]),
     ];
     for (let i = 0; i < duomoLoops.length; i++) {
-      addPed(0, -22, 10, duomoLoops[i], 300 + i);
+      const p0 = duomoLoops[i][0];
+      addPed(p0.x, p0.z, 10, duomoLoops[i], 300 + i);
     }
 
-    // Sidewalk perimeter walkers around city blocks
+    // Sidewalk perimeter walkers around Etnea corridor blocks (transformed into 1:1 Pure North world space)
     const sidewalkBlocks = this.city.blocks.filter(
       (b) =>
         (b.type === 'buildings' || b.type === 'historic-buildings' || b.type === 'park') &&
@@ -488,8 +512,7 @@ export class Game {
         b.w > 12 &&
         b.d > 12
     );
-    // Prioritize blocks near the historic center & main avenues first
-    sidewalkBlocks.sort((a, b) => Math.hypot(a.x, a.z + 110) - Math.hypot(b.x, b.z + 110));
+    sidewalkBlocks.sort((a, b) => Math.hypot(a.x, a.z + 250) - Math.hypot(b.x, b.z + 250));
     let blockPedCount = 0;
     for (let i = 0; i < sidewalkBlocks.length && blockPedCount < 48; i++) {
       const b = sidewalkBlocks[i];
@@ -500,7 +523,7 @@ export class Game {
       const rz = effD * 0.5 - 0.52;
       if (rx < 3.5 || rz < 3.5) continue;
       const ccw = rng() < 0.5;
-      const corners = ccw
+      const localCorners = ccw
         ? [
             { x: b.x - rx, z: b.z - rz },
             { x: b.x - rx, z: b.z + rz },
@@ -513,83 +536,91 @@ export class Game {
             { x: b.x + rx, z: b.z + rz },
             { x: b.x - rx, z: b.z + rz },
           ];
+      const corners = etLoop(localCorners);
       if (!corners.every((pt) => isSpotClear(pt.x, pt.z, 0.5))) continue;
-      addPed(b.x, b.z, 12, corners, 500 + i * 7);
+      addPed(corners[0].x, corners[0].z, 12, corners, 500 + i * 7);
       blockPedCount++;
-      // Larger/central blocks get a second walker on the opposite phase
       if (blockPedCount < 48 && (b.w > 26 || b.d > 26) && i % 2 === 0) {
-        addPed(b.x, b.z, 12, [corners[2], corners[3], corners[0], corners[1]], 900 + i * 11);
+        addPed(corners[2].x, corners[2].z, 12, [corners[2], corners[3], corners[0], corners[1]], 900 + i * 11);
         blockPedCount++;
       }
     }
 
-    // Promenade & plaza walkers along Via Etnea, Piazza Università, Piazza Stesicoro, Villa Bellini, Teatro Massimo, Castello Ursino & Piazza Europa
+    // Promenade & plaza walkers along 1:1 Via Etnea, Piazza Università, Piazza Stesicoro, Villa Bellini, Teatro Massimo, Corso Italia & Lungomare
     const uniZ = PIAZZA_UNIVERSITA.cz;
     const vbZ = VILLA_BELLINI_LAYOUT.cz;
     const prZ = CATANIA_Z.piazzaRomaCenter;
+    const tmLm = LANDMARK_BY_ID.teatro_massimo;
+    const europaPt = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
     const promenadeLoops: Array<Array<{ x: number; z: number }>> = [
-      // Via Etnea west & east sidewalks (Duomo -> Piazza Università -> Quattro Canti -> Piazza Stesicoro -> Villa Bellini)
-      [{ x: -5.35, z: -68 }, { x: -5.35, z: -98 }, { x: -4.85, z: -98 }, { x: -4.85, z: -68 }],
-      [{ x: 5.35, z: -98 }, { x: 5.35, z: -68 }, { x: 4.85, z: -68 }, { x: 4.85, z: -98 }],
-      [{ x: -5.35, z: -162 }, { x: -5.35, z: -278 }, { x: -4.85, z: -278 }, { x: -4.85, z: -162 }],
-      [{ x: 5.35, z: -278 }, { x: 5.35, z: -162 }, { x: 4.85, z: -162 }, { x: 4.85, z: -278 }],
-      [{ x: -5.35, z: -292 }, { x: -5.35, z: -575 }, { x: -4.85, z: -575 }, { x: -4.85, z: -292 }],
-      [{ x: 5.35, z: -575 }, { x: 5.35, z: -292 }, { x: 4.85, z: -292 }, { x: 4.85, z: -575 }],
+      // Via Etnea west & east sidewalks (Duomo -> Università -> Quattro Canti -> Stesicoro -> Villa Bellini)
+      etLoop([{ x: -5.35, z: -72 }, { x: -5.35, z: uniZ + 32 }, { x: -4.85, z: uniZ + 32 }, { x: -4.85, z: -72 }]),
+      etLoop([{ x: 5.35, z: uniZ + 32 }, { x: 5.35, z: -72 }, { x: 4.85, z: -72 }, { x: 4.85, z: uniZ + 32 }]),
+      etLoop([{ x: -5.35, z: uniZ - 35 }, { x: -5.35, z: SANGIULIANO_Z + 18 }, { x: -4.85, z: SANGIULIANO_Z + 18 }, { x: -4.85, z: uniZ - 35 }]),
+      etLoop([{ x: 5.35, z: SANGIULIANO_Z + 18 }, { x: 5.35, z: uniZ - 35 }, { x: 4.85, z: uniZ - 35 }, { x: 4.85, z: SANGIULIANO_Z + 18 }]),
+      etLoop([{ x: -5.35, z: SANGIULIANO_Z - 18 }, { x: -5.35, z: CATANIA_Z.viaUmbertoSud + 16 }, { x: -4.85, z: CATANIA_Z.viaUmbertoSud + 16 }, { x: -4.85, z: SANGIULIANO_Z - 18 }]),
+      etLoop([{ x: 5.35, z: CATANIA_Z.viaUmbertoSud + 16 }, { x: 5.35, z: SANGIULIANO_Z - 18 }, { x: 4.85, z: SANGIULIANO_Z - 18 }, { x: 4.85, z: CATANIA_Z.viaUmbertoSud + 16 }]),
       // Via Vittorio Emanuele II promenade (south sidewalk past Floretta & Palazzo Elefanti)
-      [{ x: -34, z: -60.2 }, { x: 64, z: -60.2 }, { x: 64, z: -60.9 }, { x: -34, z: -60.9 }],
+      etLoop([{ x: -34, z: -60.2 }, { x: 64, z: -60.2 }, { x: 64, z: -60.9 }, { x: -34, z: -60.9 }]),
       // Piazza Università (west & east wings + courtyard)
-      [{ x: -12.5, z: uniZ + 18 }, { x: -6.5, z: uniZ + 18 }, { x: -6.5, z: uniZ - 18 }, { x: -12.5, z: uniZ - 18 }],
-      [{ x: 6.5, z: uniZ + 18 }, { x: 12.5, z: uniZ + 18 }, { x: 12.5, z: uniZ - 18 }, { x: 6.5, z: uniZ - 18 }],
-      [{ x: -48, z: uniZ + 9 }, { x: -38, z: uniZ + 9 }, { x: -38, z: uniZ - 9 }, { x: -48, z: uniZ - 9 }],
-      // Piazza Stesicoro (Bellini Monument promenade, McDonald's terrace, Metro Stesicoro, Catania Vecchia stairs & Fera 'o Luni)
-      [{ x: 11.5, z: STESICORO_Z + 19.5 }, { x: 27.5, z: STESICORO_Z + 19.5 }, { x: 27.5, z: STESICORO_Z + 7.5 }, { x: 11.5, z: STESICORO_Z + 7.5 }],
-      [{ x: 11.5, z: STESICORO_Z - 7.5 }, { x: 32.0, z: STESICORO_Z - 7.5 }, { x: 32.0, z: STESICORO_Z - 19.5 }, { x: 11.5, z: STESICORO_Z - 19.5 }],
-      // Walkers descending into Anfiteatro Romano ("Catania Vecchia") and returning up the steps
-      [{ x: -7.5, z: STESICORO_Z + 14.0 }, { x: -19.5, z: STESICORO_Z + 14.0 }, { x: -18.5, z: STESICORO_Z }, { x: -19.5, z: STESICORO_Z + 14.0 }],
-      // Walkers browsing the Fera 'o Luni historic market lane
-      [{ x: 41.0, z: STESICORO_Z - 19.25 }, { x: 64.5, z: STESICORO_Z - 19.25 }, { x: 64.5, z: STESICORO_Z - 18.6 }, { x: 41.0, z: STESICORO_Z - 18.6 }],
-      // Villa Bellini promenades (Cavalcavia Monumentale, Vasca dei Cigni, Viale Uomini Illustri) & Piazza Roma
-      [{ x: -6.5, z: vbZ + 5 }, { x: -24.5, z: vbZ + 5 }, { x: -24.5, z: vbZ - 5 }, { x: -6.5, z: vbZ - 5 }],
-      [{ x: -62.5, z: vbZ + 26 }, { x: -62.5, z: vbZ - 28 }, { x: -64.5, z: vbZ - 28 }, { x: -64.5, z: vbZ + 26 }],
-      [{ x: -42.0, z: prZ + 14 }, { x: -16.5, z: prZ + 14 }, { x: -16.5, z: prZ - 14 }, { x: -42.0, z: prZ - 14 }],
-      // Via Sangiuliano & Corso Sicilia covered rationalist portici (keeping pedestrians off active bus/traffic roadway)
-      [{ x: -48, z: SANGIULIANO_Z - 0.2 }, { x: 48, z: SANGIULIANO_Z - 0.2 }, { x: 48, z: SANGIULIANO_Z + 0.6 }, { x: -48, z: SANGIULIANO_Z + 0.6 }],
-      [{ x: 41.5, z: STESICORO_Z - 7.3 }, { x: 96.0, z: STESICORO_Z - 7.3 }, { x: 96.0, z: STESICORO_Z - 7.8 }, { x: 41.5, z: STESICORO_Z - 7.8 }],
-      [{ x: 41.5, z: STESICORO_Z + 7.3 }, { x: 96.0, z: STESICORO_Z + 7.3 }, { x: 96.0, z: STESICORO_Z + 7.8 }, { x: 41.5, z: STESICORO_Z + 7.8 }],
-      // Piazza Teatro Massimo & Piazza Cutelli
-      [{ x: 105, z: uniZ + 16 }, { x: 122, z: uniZ + 16 }, { x: 122, z: uniZ - 16 }, { x: 105, z: uniZ - 16 }],
-      [{ x: 138, z: -12 }, { x: 154, z: -12 }, { x: 154, z: -40 }, { x: 138, z: -40 }],
-      // Via Garibaldi / Amenano esplanade, La Pescheria, Via Cardinale Dusmet, Giardino Pacini (under Archi della Marina!) & Piazza Alcalà
-      [{ x: -35, z: 0.8 }, { x: -6.0, z: 0.8 }, { x: -6.0, z: 1.6 }, { x: -35, z: 1.6 }],
-      [{ x: -14.0, z: 4.5 }, { x: -7.5, z: 4.5 }, { x: -7.5, z: 13.0 }, { x: -14.0, z: 13.0 }],
-      [{ x: -20.0, z: 18.2 }, { x: 36.0, z: 18.2 }, { x: 36.0, z: 19.4 }, { x: -20.0, z: 19.4 }],
-      [{ x: 20.6, z: 19.2 }, { x: 20.6, z: 29.0 }, { x: 14.2, z: 34.0 }, { x: 4.2, z: 34.0 }, { x: 14.2, z: 34.0 }, { x: 20.6, z: 39.2 }, { x: 20.6, z: 49.0 }, { x: 20.6, z: 39.2 }],
-      [{ x: 14.0, z: 49.5 }, { x: 31.0, z: 49.5 }, { x: 31.0, z: 64.5 }, { x: 14.0, z: 64.5 }],
-      [{ x: -16, z: 22.4 }, { x: -7, z: 22.4 }, { x: -7, z: 28.5 }, { x: -16, z: 28.5 }],
-      // Piazza Europa & Corso Italia promenades
-      [{ x: 375, z: vbZ + 10 }, { x: 415, z: vbZ + 10 }, { x: 415, z: vbZ + 36 }, { x: 375, z: vbZ + 36 }],
-      [{ x: 180, z: vbZ - 0.5 }, { x: 340, z: vbZ - 0.5 }, { x: 340, z: vbZ + 0.5 }, { x: 180, z: vbZ + 0.5 }],
-      [corsoPoint(120, 7.6), corsoPoint(340, 7.6), corsoPoint(340, 8.6), corsoPoint(120, 8.6)],
-      [corsoPoint(440, -7.6), corsoPoint(690, -7.6), corsoPoint(690, -8.6), corsoPoint(440, -8.6)],
-      // Complete Lungomare di Catania waterfront promenade (San Giovanni Li Cuti, Piazza Europa, Piazza Nettuno, Ognina)
+      etLoop([{ x: -12.5, z: uniZ + 18 }, { x: -6.5, z: uniZ + 18 }, { x: -6.5, z: uniZ - 18 }, { x: -12.5, z: uniZ - 18 }]),
+      etLoop([{ x: 6.5, z: uniZ + 18 }, { x: 12.5, z: uniZ + 18 }, { x: 12.5, z: uniZ - 18 }, { x: 6.5, z: uniZ - 18 }]),
+      etLoop([{ x: -48, z: uniZ + 9 }, { x: -38, z: uniZ + 9 }, { x: -38, z: uniZ - 9 }, { x: -48, z: uniZ - 9 }]),
+      // Piazza Stesicoro (Bellini Monument promenade, Anfiteatro steps & Fera 'o Luni)
+      etLoop([{ x: 11.5, z: STESICORO_Z + 19.5 }, { x: 27.5, z: STESICORO_Z + 19.5 }, { x: 27.5, z: STESICORO_Z + 7.5 }, { x: 11.5, z: STESICORO_Z + 7.5 }]),
+      etLoop([{ x: 11.5, z: STESICORO_Z - 7.5 }, { x: 32.0, z: STESICORO_Z - 7.5 }, { x: 32.0, z: STESICORO_Z - 19.5 }, { x: 11.5, z: STESICORO_Z - 19.5 }]),
+      etLoop([{ x: -7.5, z: STESICORO_Z + 14.0 }, { x: -19.5, z: STESICORO_Z + 14.0 }, { x: -18.5, z: STESICORO_Z }, { x: -19.5, z: STESICORO_Z + 14.0 }]),
+      etLoop([{ x: 41.0, z: STESICORO_Z - 19.25 }, { x: 64.5, z: STESICORO_Z - 19.25 }, { x: 64.5, z: STESICORO_Z - 18.6 }, { x: 41.0, z: STESICORO_Z - 18.6 }]),
+      // Villa Bellini promenades & Piazza Roma
+      etLoop([{ x: -6.5, z: vbZ + 5 }, { x: -24.5, z: vbZ + 5 }, { x: -24.5, z: vbZ - 5 }, { x: -6.5, z: vbZ - 5 }]),
+      etLoop([{ x: -62.5, z: vbZ + 26 }, { x: -62.5, z: vbZ - 28 }, { x: -64.5, z: vbZ - 28 }, { x: -64.5, z: vbZ + 26 }]),
+      etLoop([{ x: -42.0, z: prZ + 14 }, { x: -16.5, z: prZ + 14 }, { x: -16.5, z: prZ - 14 }, { x: -42.0, z: prZ - 14 }]),
+      // Via Sangiuliano & Corso Sicilia covered portici
+      etLoop([{ x: -48, z: SANGIULIANO_Z - 0.2 }, { x: 48, z: SANGIULIANO_Z - 0.2 }, { x: 48, z: SANGIULIANO_Z + 0.6 }, { x: -48, z: SANGIULIANO_Z + 0.6 }]),
+      etLoop([{ x: 41.5, z: STESICORO_Z - 7.3 }, { x: 96.0, z: STESICORO_Z - 7.3 }, { x: 96.0, z: STESICORO_Z - 7.8 }, { x: 41.5, z: STESICORO_Z - 7.8 }]),
+      etLoop([{ x: 41.5, z: STESICORO_Z + 7.3 }, { x: 96.0, z: STESICORO_Z + 7.3 }, { x: 96.0, z: STESICORO_Z + 7.8 }, { x: 41.5, z: STESICORO_Z + 7.8 }]),
+      // Piazza Teatro Massimo (1:1 monument plaza)
       [
-        { x: 952.5, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 35 },
-        { x: 952.5, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 45 },
-        { x: 954.2, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 45 },
-        { x: 954.2, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 35 },
+        { x: tmLm.x - 16, z: tmLm.z + 20 },
+        { x: tmLm.x + 16, z: tmLm.z + 20 },
+        { x: tmLm.x + 16, z: tmLm.z + 26 },
+        { x: tmLm.x - 16, z: tmLm.z + 26 },
       ],
+      // Via Garibaldi / Amenano esplanade, La Pescheria, Via Cardinale Dusmet, Giardino Pacini & Piazza Alcalà
+      etLoop([{ x: -35, z: 0.8 }, { x: -6.0, z: 0.8 }, { x: -6.0, z: 1.6 }, { x: -35, z: 1.6 }]),
+      etLoop([{ x: -14.0, z: 4.5 }, { x: -7.5, z: 4.5 }, { x: -7.5, z: 13.0 }, { x: -14.0, z: 13.0 }]),
+      etLoop([{ x: -20.0, z: 18.2 }, { x: 36.0, z: 18.2 }, { x: 36.0, z: 19.4 }, { x: -20.0, z: 19.4 }]),
+      etLoop([{ x: 20.6, z: 19.2 }, { x: 20.6, z: 29.0 }, { x: 14.2, z: 34.0 }, { x: 4.2, z: 34.0 }, { x: 14.2, z: 34.0 }, { x: 20.6, z: 39.2 }, { x: 20.6, z: 49.0 }, { x: 20.6, z: 39.2 }]),
+      etLoop([{ x: 14.0, z: 49.5 }, { x: 31.0, z: 49.5 }, { x: 31.0, z: 64.5 }, { x: 14.0, z: 64.5 }]),
+      etLoop([{ x: -16, z: 22.4 }, { x: -7, z: 22.4 }, { x: -7, z: 28.5 }, { x: -16, z: 28.5 }]),
+      // Corso Italia & Piazza Europa promenades (1:1)
+      [corsoPoint(240, 8.2), corsoPoint(680, 8.2), corsoPoint(680, 9.2), corsoPoint(240, 9.2)],
+      [corsoPoint(1080, -8.2), corsoPoint(1640, -8.2), corsoPoint(1640, -9.2), corsoPoint(1080, -9.2)],
       [
-        { x: 952.5, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 55 },
-        { x: 952.5, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 55 },
-        { x: 954.2, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 55 },
-        { x: 954.2, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 55 },
+        { x: europaPt.x - 18, z: europaPt.z + 10 },
+        { x: europaPt.x + 14, z: europaPt.z + 10 },
+        { x: europaPt.x + 14, z: europaPt.z + 24 },
+        { x: europaPt.x - 18, z: europaPt.z + 24 },
       ],
-      [
-        { x: 952.5, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 48 },
-        { x: 952.5, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 42 },
-        { x: 954.2, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 42 },
-        { x: 954.2, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 48 },
-      ],
+      // Complete 1:1 angled Lungomare di Catania waterfront promenade (San Giovanni Li Cuti, Piazza Nettuno, Ognina)
+      lmLoop([
+        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 45 },
+        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 55 },
+        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 55 },
+        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 45 },
+      ]),
+      lmLoop([
+        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 65 },
+        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 65 },
+        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 65 },
+        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 65 },
+      ]),
+      lmLoop([
+        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 55 },
+        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 48 },
+        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 48 },
+        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 55 },
+      ]),
     ];
     for (let i = 0; i < promenadeLoops.length; i++) {
       const loop = promenadeLoops[i];
@@ -600,7 +631,7 @@ export class Game {
       }
     }
 
-    // Quartiere Cibali & Stadio Angelo Massimino pedestrians (Piazza Spedini, Via Cifali, Metro Cibali, Piazza Bonadies, Rapisardi & Stadio pitch visitors!)
+    // Quartiere Cibali & Stadio Angelo Massimino pedestrians
     for (let li = 0; li < CIBALI_PEDESTRIAN_LOOPS.length; li++) {
       const cfg = CIBALI_PEDESTRIAN_LOOPS[li];
       const pts = cfg.waypoints.map(([x, z]) => ({ x, z }));
@@ -614,26 +645,27 @@ export class Game {
     }
 
     // animals — dogs and cats in Piazza del Duomo, Giardino Pacini, Piazza Alcalà, historic plazas & parks
-    const centerDog = new Animal('dog', -14, -22, mulberry32(9), this.city.getGroundHeight(-14, -22));
-    const centerCat = new Animal('cat', 12, -26, mulberry32(21), this.city.getGroundHeight(12, -26));
+    const dog0 = etPt(-14, -22);
+    const cat0 = etPt(12, -26);
+    const centerDog = new Animal('dog', dog0.x, dog0.z, mulberry32(9), this.city.getGroundHeight(dog0.x, dog0.z));
+    const centerCat = new Animal('cat', cat0.x, cat0.z, mulberry32(21), this.city.getGroundHeight(cat0.x, cat0.z));
     this.animals.push(centerDog, centerCat);
     this.scene.add(centerDog.group);
     this.scene.add(centerCat.group);
     const animalSpots: Array<{ species: 'dog' | 'cat'; x: number; z: number }> = [
-      { species: 'dog', x: -9.5, z: uniZ + 2 },          // Piazza Università ovest
-      { species: 'cat', x: 9.5, z: uniZ - 4 },           // Piazza Università est
-      { species: 'cat', x: 14, z: STESICORO_Z - 8 },     // Piazza Stesicoro
-      { species: 'dog', x: 28, z: STESICORO_Z + 12 },    // Piazza Stesicoro
-      { species: 'dog', x: -32, z: vbZ + 20 },           // Villa Bellini
-      { species: 'cat', x: -42, z: vbZ - 14 },           // Villa Bellini
-      { species: 'dog', x: -20, z: prZ },                // Piazza Roma
-      { species: 'cat', x: -10.6, z: 8.5 },              // La Pescheria
-      { species: 'dog', x: 23.2, z: 36.2 },              // Giardino Pacini
-      { species: 'cat', x: 28.0, z: 42.2 },              // Chiosco Pacini / Piazza Alcalà
-      { species: 'dog', x: 18.0, z: 54.0 },              // Piazza Alcalà
-      { species: 'dog', x: 114, z: uniZ },               // Piazza Teatro Massimo
-      { species: 'cat', x: 146, z: -26 },                // Piazza Cutelli
-      { species: 'dog', x: 395, z: vbZ + 22 },           // Piazza Europa
+      { species: 'dog', ...etPt(-9.5, uniZ + 2) },
+      { species: 'cat', ...etPt(9.5, uniZ - 4) },
+      { species: 'cat', ...etPt(14, STESICORO_Z - 8) },
+      { species: 'dog', ...etPt(28, STESICORO_Z + 12) },
+      { species: 'dog', ...etPt(-32, vbZ + 20) },
+      { species: 'cat', ...etPt(-42, vbZ - 14) },
+      { species: 'dog', ...etPt(-20, prZ) },
+      { species: 'cat', ...etPt(-10.6, 8.5) },
+      { species: 'dog', ...etPt(23.2, 36.2) },
+      { species: 'cat', ...etPt(28.0, 42.2) },
+      { species: 'dog', ...etPt(18.0, 54.0) },
+      { species: 'dog', x: tmLm.x, z: tmLm.z + 22 },
+      { species: 'dog', x: europaPt.x, z: europaPt.z + 18 },
     ];
     for (let i = 0; i < animalSpots.length; i++) {
       const sp = animalSpots[i];
@@ -645,9 +677,12 @@ export class Game {
       this.scene.add(ani.group);
     }
     // birds — over the historic center and the parks
-    this.birds.push(new BirdFlock(-40, -80, mulberry32(3)));
-    this.birds.push(new BirdFlock(60, -30, mulberry32(11)));
-    this.birds.push(new BirdFlock(0, 60, mulberry32(31)));
+    const b1 = etPt(-40, -140);
+    const b2 = etPt(60, -60);
+    const b3 = etPt(0, 60);
+    this.birds.push(new BirdFlock(b1.x, b1.z, mulberry32(3)));
+    this.birds.push(new BirdFlock(b2.x, b2.z, mulberry32(11)));
+    this.birds.push(new BirdFlock(b3.x, b3.z, mulberry32(31)));
     for (const f of this.birds) this.scene.add(f.group);
 
     // ————— Step 4: combat, wanted, gangs, police, pickups —————
@@ -1388,6 +1423,26 @@ export class Game {
     return tMin;
   }
 
+  private rayColliderT(
+    ox: number, oy: number, oz: number,
+    dx: number, dy: number, dz: number,
+    b: OrientedAABB,
+    tMinInit: number, tMaxInit: number
+  ): number | null {
+    let tMin = tMinInit, tMax = tMaxInit;
+    if (Math.abs(dy) < 1e-8) {
+      if (oy < 0 || oy > 45) return null;
+    } else {
+      let t1 = (0 - oy) / dy;
+      let t2 = (45 - oy) / dy;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tMin = Math.max(tMin, t1);
+      tMax = Math.min(tMax, t2);
+      if (tMin > tMax) return null;
+    }
+    return rayIntersectColliderXZ(ox, oz, dx, dz, b, tMin, tMax);
+  }
+
   /** crosshair/cursor → 3D target (full 3D cylinder/wall raycast in shooter modes) */
   private updateAim(playerGroundY = 0) {
     const w = window.innerWidth, h = window.innerHeight;
@@ -1483,8 +1538,7 @@ export class Game {
     scanAimCarList(this.cars);
     scanAimCarList(this.emergency.activeCars);
     for (let i = 0; i < this.city.colliders.length; i++) {
-      const b = this.city.colliders[i];
-      const t = this.rayAabbT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, minT, bestT);
+      const t = this.rayColliderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, this.city.colliders[i], minT, bestT);
       if (t !== null && t < bestT) { bestT = t; hostile = false; }
     }
     this.groundPlane.constant = -playerGroundY;
@@ -2036,8 +2090,9 @@ export class Game {
     );
     this.director.update(dt);
 
+    const lmCam = lungomareWorldToLocal(camFocusX, camFocusZ);
     const distCoast = Math.min(
-      Math.max(0, CORSO_METRICS.coastlineX - camFocusX),
+      Math.max(0, LUNGOMARE_METRICS.coastX - lmCam.x),
       Math.max(0, PORTO_COASTLINE_Z - camFocusZ),
     );
     const coastProx = clamp(1 - distCoast / 240, 0, 1);
@@ -2153,10 +2208,9 @@ export class Game {
     let bestOfficer: PoliceOfficer | null = null;
     let bestCar: ArcadeCar | null = null;
 
-    // 1. Building walls
+    // 1. Building walls (exact OBB raycast)
     for (let i = 0; i < this.city.colliders.length; i++) {
-      const b = this.city.colliders[i];
-      const t = this.rayAabbT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, min, bestT);
+      const t = this.rayColliderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, this.city.colliders[i], min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
     }
 
@@ -2670,25 +2724,11 @@ export class Game {
 
     const cols = this.city.colliders;
     for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      const nx = clamp(cx, b.minX, b.maxX);
-      const nz = clamp(cz, b.minZ, b.maxZ);
-      let dx = cx - nx, dz = cz - nz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < r * r) {
+      const res = resolveCircleAgainstCollider(cx, cz, r, cols[i]);
+      if (res) {
         hit = true;
-        if (d2 < 1e-8) {
-          const penL = cx - b.minX, penR = b.maxX - cx;
-          const penB = cz - b.minZ, penF = b.maxZ - cz;
-          const mX = Math.min(penL, penR), mZ = Math.min(penB, penF);
-          if (mX < mZ) cx += (penL < penR ? -1 : 1) * (mX + r);
-          else cz += (penB < penF ? -1 : 1) * (mZ + r);
-        } else {
-          const d = Math.sqrt(d2);
-          const pen = r - d;
-          cx += (dx / d) * pen;
-          cz += (dz / d) * pen;
-        }
+        cx += res.pushX;
+        cz += res.pushZ;
       }
     }
 
@@ -3010,8 +3050,7 @@ export class Game {
     const rdx = dx * inv, rdy = dy * inv, rdz = dz * inv;
     const cols = this.city.colliders;
     for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      const t = this.rayAabbT(x1, y1, z1, rdx, rdy, rdz, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, 0.25, dist - 0.25);
+      const t = this.rayColliderT(x1, y1, z1, rdx, rdy, rdz, cols[i], 0.25, dist - 0.25);
       if (t !== null) return false;
     }
     return true;
@@ -3021,11 +3060,10 @@ export class Game {
     const maxDist = 36;
     let bestT = maxDist;
 
-    // Occlude against building walls
+    // Occlude against building walls (exact OBB raycast)
     const cols = this.city.colliders;
     for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      const t = this.rayAabbT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, b.minX, b.maxX, 0, 45, b.minZ, b.maxZ, 0.2, bestT);
+      const t = this.rayColliderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, cols[i], 0.2, bestT);
       if (t !== null && t < bestT) bestT = t;
     }
 
@@ -3099,12 +3137,12 @@ export class Game {
 
   private isSpotClearForNpc(x: number, z: number, pad = 1.1): boolean {
     const bnd = this.city.bounds;
-    if (x < bnd.xMin + 10 || x > Math.min(bnd.xMax - 10, CORSO_METRICS.coastlineX - 18)) return false;
-    if (z < bnd.zMin + 10 || z > Math.min(bnd.zMax - 10, 92)) return false;
+    if (x < bnd.xMin + 10 || x > bnd.xMax - 10) return false;
+    if (z < bnd.zMin + 10 || z > Math.min(bnd.zMax - 10, PORTO_COASTLINE_Z - 14)) return false;
+    if (lungomareWorldToLocal(x, z).x > LUNGOMARE_METRICS.coastX - 18) return false;
     const cols = this.city.colliders;
     for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) return false;
+      if (circleIntersectsCollider(x, z, pad, cols[i])) return false;
     }
     const circs = this.city.circles;
     for (let i = 0; i < circs.length; i++) {
@@ -3138,8 +3176,11 @@ export class Game {
         const side = Math.floor(this.gangRng() * 4);
         const ox = b.w * 0.5 + 1.8;
         const oz = b.d * 0.5 + 1.8;
-        cx = b.x + (side === 0 ? ox : side === 1 ? -ox : (this.gangRng() - 0.5) * b.w);
-        cz = b.z + (side === 2 ? oz : side === 3 ? -oz : (this.gangRng() - 0.5) * b.d);
+        const lx = b.x + (side === 0 ? ox : side === 1 ? -ox : (this.gangRng() - 0.5) * b.w);
+        const lz = b.z + (side === 2 ? oz : side === 3 ? -oz : (this.gangRng() - 0.5) * b.d);
+        const wp = etneaLocalToWorld(lx, lz);
+        cx = wp.x;
+        cz = wp.z;
       }
 
       if (avoidDuomo && isPedestrianOnlyPoint(cx, cz)) continue;

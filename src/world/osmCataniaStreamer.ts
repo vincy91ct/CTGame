@@ -13,6 +13,7 @@ import {
   makeRoofTexture,
 } from './Textures';
 import { LANDMARK_ZONES } from './cataniaMasks';
+import { pointInOBB } from './orientedFrame';
 
 export interface OsmBuildingRecord {
   id: number;
@@ -113,9 +114,9 @@ const OSM_ROAD_Y = 0.04;
 const OSM_PARK_Y = 0.10;
 const OSM_BUILDING_BASE_Y = 0.0;
 
-const LOD0_RADIUS = 2; // Chebyshev <= 2 (~500-600 u)
-const LOD1_RADIUS = 6; // Chebyshev 3..6 (~700-1600 u)
-const UNLOAD_RADIUS = 7; // Chebyshev > 7 -> unload & dispose geometries
+const LOD0_RADIUS = 2; // Chebyshev <= 2 (~640-800 m detailed textured blocks at 1:1)
+const LOD1_RADIUS = 5; // Chebyshev 3..5 (~960-1600 m horizon blocks at 1:1)
+const UNLOAD_RADIUS = 6; // Chebyshev > 6 -> unload & dispose geometries
 const MAX_CONCURRENT_FETCHES = 4;
 const MAX_BUILDS_PER_FRAME = 2;
 
@@ -894,10 +895,12 @@ export class OsmCataniaStreamer {
 
   /** Dynamic toponymy fallback across all of Catania (landmarks, OSM streets, and districts.json). */
   getCataniaDistrictName(x: number, z: number): string | null {
-    // 1. Phase 3 Iconic Landmarks
+    // 1. Phase 3 Iconic Landmarks (exact OBB check when available)
     for (let i = 0; i < LANDMARK_ZONES.length; i++) {
       const lm = LANDMARK_ZONES[i];
-      if (x >= lm.box.minX && x <= lm.box.maxX && z >= lm.box.minZ && z <= lm.box.maxZ) {
+      if (lm.box.obb) {
+        if (pointInOBB(x, z, lm.box.obb, 0)) return lm.name;
+      } else if (x >= lm.box.minX && x <= lm.box.maxX && z >= lm.box.minZ && z <= lm.box.maxZ) {
         return lm.name;
       }
     }

@@ -6,6 +6,7 @@ import {
   corsoPoint,
 } from '../corsoItaliaLayout';
 import type { LungomareMaterials } from './materials';
+import { makeOBB, obbToAABB } from '../orientedFrame';
 
 const PAVE_Y = 0.36;
 
@@ -123,7 +124,7 @@ export function buildPiazzaEuropaModule(
       // Wooden outdoor café deck in front of shops
       addBoulevardBox(group, 14.2, 0.12, 3.6, pS, PAVE_Y + 0.62, pU + 5.1, mats.woodDeck, false, true);
       const pt = corsoPoint(pS, pU);
-      colliders.push({ minX: pt.x - 7.5, maxX: pt.x + 7.5, minZ: pt.z - 4.2, maxZ: pt.z + 4.2 });
+      colliders.push(obbToAABB(makeOBB(pt.x, pt.z, 7.5, 4.2, BOULEVARD_YAW)));
     }
 
     // Grand travertine steps descending from Borghetto Europa toward the Belvedere
@@ -148,7 +149,7 @@ export function buildPiazzaEuropaModule(
       addBoulevardBox(group, 0.55, 3.1, 0.55, eu.sCenter - 12.0 + sx, PAVE_Y + 0.56, baseU + 4.2, mats.travertine, cast, true);
     }
     const pPt = corsoPoint(eu.sCenter - 12.0, baseU + 1.0);
-    colliders.push({ minX: pPt.x - 8.6, maxX: pPt.x + 8.6, minZ: pPt.z - 4.0, maxZ: pPt.z + 4.0 });
+    colliders.push(obbToAABB(makeOBB(pPt.x, pPt.z, 8.6, 4.0, BOULEVARD_YAW)));
 
     // Contemporary curved-style stepped wooden benches & shade pergola (south esplanade)
     addBoulevardBox(group, 14.0, 0.14, 7.0, eu.sCenter + 8.0, PAVE_Y + 0.56, baseU, mats.woodDeck, false, true);

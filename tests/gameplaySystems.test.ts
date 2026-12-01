@@ -2,8 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG, VEHICLE_PROFILES } from '../src/config.ts';
 import { isPedestrianOnlyPoint, routeAllowedForVehicle } from '../src/traffic/TrafficDirector.ts';
-import { CATANIA_Z } from '../src/world/duomoEtneaLayout.ts';
-import { corsoPoint } from '../src/world/corsoItaliaLayout.ts';
+import { CATANIA_Z, etneaLocalToWorld } from '../src/world/duomoEtneaLayout.ts';
+import { CORSO_PLAZAS, corsoPoint } from '../src/world/corsoItaliaLayout.ts';
 
 describe('Catania Gameplay Systems: Pedestrian Zoning, Emergency 118, Combat & Rush-Hour Config', () => {
   it('keeps Piazza del Duomo and lower Via Etnea pedestrian-only for civilian traffic while allowing 118 ambulances and police', () => {
@@ -17,17 +17,23 @@ describe('Catania Gameplay Systems: Pedestrian Zoning, Emergency 118, Combat & R
     assert.equal(routeAllowedForVehicle('ambulance', 'center'), true);
     assert.equal(routeAllowedForVehicle('ambulance', 'bus-corridor'), true);
 
-    // Spatial pedestrian-only core check
-    assert.equal(isPedestrianOnlyPoint(-7, CATANIA_Z.duomoCenter), true, 'Piazza del Duomo must be pedestrian-only');
-    assert.equal(isPedestrianOnlyPoint(0, CATANIA_Z.piazzaUniversita), true, 'Piazza Università must be pedestrian-only');
-    assert.equal(isPedestrianOnlyPoint(0, CATANIA_Z.quattroCanti), true, 'Quattro Canti / Via Etnea bassa must be pedestrian-only');
-    assert.equal(isPedestrianOnlyPoint(0, -420), true, 'Lower Via Etnea south of Villa Bellini must be pedestrian-only');
+    // Spatial pedestrian-only core check (1:1 Pure North Via Etnea coordinates)
+    const duomoPt = etneaLocalToWorld(-7, CATANIA_Z.duomoCenter);
+    const uniPt = etneaLocalToWorld(0, CATANIA_Z.piazzaUniversita);
+    const qcPt = etneaLocalToWorld(0, CATANIA_Z.quattroCanti);
+    const lowerEtneaPt = etneaLocalToWorld(0, CATANIA_Z.piazzaStesicoro + 60);
+    assert.equal(isPedestrianOnlyPoint(duomoPt.x, duomoPt.z), true, 'Piazza del Duomo must be pedestrian-only');
+    assert.equal(isPedestrianOnlyPoint(uniPt.x, uniPt.z), true, 'Piazza Università must be pedestrian-only');
+    assert.equal(isPedestrianOnlyPoint(qcPt.x, qcPt.z), true, 'Quattro Canti / Via Etnea bassa must be pedestrian-only');
+    assert.equal(isPedestrianOnlyPoint(lowerEtneaPt.x, lowerEtneaPt.z), true, 'Lower Via Etnea south of Piazza Stesicoro must be pedestrian-only');
 
     // Main boulevards must NOT be flagged as pedestrian-only
-    const corsoMid = corsoPoint(520, 0);
+    const corsoMid = corsoPoint(CORSO_PLAZAS.verga.sCenter + 220, 0);
+    const upperEtnea = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo - 150);
+    const corsoSicilia = etneaLocalToWorld(120, CATANIA_Z.piazzaStesicoro);
     assert.equal(isPedestrianOnlyPoint(corsoMid.x, corsoMid.z), false, 'Corso Italia must allow rush-hour traffic');
-    assert.equal(isPedestrianOnlyPoint(0, -720), false, 'Upper Via Etnea must allow traffic');
-    assert.equal(isPedestrianOnlyPoint(90, -370), false, 'Corso Sicilia must allow traffic');
+    assert.equal(isPedestrianOnlyPoint(upperEtnea.x, upperEtnea.z), false, 'Upper Via Etnea must allow traffic');
+    assert.equal(isPedestrianOnlyPoint(corsoSicilia.x, corsoSicilia.z), false, 'Corso Sicilia must allow traffic');
   });
 
   it('defines balanced physics, vehicle fire, police dismount, 118 emergency, and random squad configs', () => {

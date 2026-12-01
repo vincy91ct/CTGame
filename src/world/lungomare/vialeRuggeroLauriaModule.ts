@@ -265,7 +265,7 @@ export function buildVialeRuggeroLauriaModule(
     // Classic octagonal Cataniote "Chiosco" (seltz, limone e sale kiosk) at Piazza Nettuno
     addCataniaChiosco(group, pCx - 10.5, pn.plazaY, pn.zCenter - 15.5, mats, cast, colliders);
     // Second Chiosco near Viale Ruggero di Lauria / Solarium Sud
-    addCataniaChiosco(group, 932.5, LUNGOMARE_METRICS.promenadeY, -748, mats, cast, colliders);
+    addCataniaChiosco(group, 932.5, LUNGOMARE_METRICS.promenadeY, LUNGOMARE_SOLARIUMS[0].zCenter, mats, cast, colliders);
   }
 
   // 4. TWO ICONIC WOODEN SOLARIUM SUNBATHING DECKS PROJECTING OVER THE VOLCANIC LAVA CLIFF

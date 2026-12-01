@@ -4,6 +4,7 @@ import { ArcadeCar, type CollisionInfo } from '../vehicles/ArcadeCar';
 import type { City } from '../world/City';
 import { CONFIG } from '../config';
 import { angleDiff, clamp, damp, lerp, mulberry32 } from '../utils';
+import { circleIntersectsCollider } from '../world/orientedFrame';
 
 export interface EmergencyCasualty {
   x: number;
@@ -630,8 +631,7 @@ export class Emergency118 {
   private collidesBuilding(x: number, z: number, r: number): boolean {
     const cols = this.city.colliders;
     for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+      if (circleIntersectsCollider(x, z, r, cols[i])) return true;
     }
     return false;
   }

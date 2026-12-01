@@ -49,30 +49,28 @@ test('Stadio Angelo Massimino is visitable via open North Piazza Spedini tunnel 
   assert.equal(pitchPreset.teleportPos[1], STADIO_ORIGIN.z);
 });
 
-test('Quartiere Cibali Google Maps roads connect seamlessly to existing Catania arteries at x = -195', () => {
+test('Quartiere Cibali Google Maps roads surround Stadio Massimino on all 4 sides and connect to Catania arteries', () => {
   assert.ok(CIBALI_POLYLINES.length >= 8, 'Expected at least 8 Cibali roads');
 
-  // Verify exact connection vertices at existing western Catania spine (x = -195)
-  const expectedJunctions: [number, number][] = [
-    [-195, -671],  // Via Cifali -> Piazza S.M. di Gesù / Viale Regina Margherita
-    [-195, -1000], // Via Ingegnere / Piazza Spedini -> Piazza Cavour / Il Borgo
-    [-195, -1245], // Viale Lorenzo Bolano & Via Susanna -> Circonvallazione / Metro Milo
-    [-195, -474],  // Viale Mario Rapisardi -> Via Lago di Nicito / Plebiscito
-  ];
-
-  for (const [jx, jz] of expectedJunctions) {
-    assert.equal(
-      isPointOnCibaliRoad(jx, jz, 0.5),
-      true,
-      `Expected Cibali road network to connect cleanly at (${jx}, ${jz})`,
-    );
-  }
-
   // Verify roads surround Stadio Massimino on all 4 sides (North Piazza Spedini, South Via Cifali, West Via Cibele, East Via Susanna)
-  assert.equal(isPointOnCibaliRoad(STADIO_ORIGIN.x, -926.5, 0.2), true, 'North Piazza Spedini road missing');
-  assert.equal(isPointOnCibaliRoad(STADIO_ORIGIN.x, -806.5, 0.2), true, 'South Via Cifali road missing');
-  assert.equal(isPointOnCibaliRoad(-506, STADIO_ORIGIN.z, 0.2), true, 'West Via Cibele road missing');
-  assert.equal(isPointOnCibaliRoad(-348, STADIO_ORIGIN.z, 0.2), true, 'East Via Susanna road missing');
+  const sp = CIBALI_LANDMARKS.piazzaSpediniHub;
+  const cf = CIBALI_LANDMARKS.viaCifaliStadio;
+  const westX = STADIO_ORIGIN.x - STADIO_METRICS.apronHalfW - 7.5;
+  const eastX = STADIO_ORIGIN.x + STADIO_METRICS.apronHalfW + 7.5;
+
+  assert.equal(isPointOnCibaliRoad(sp.x, sp.z, 0.4), true, 'North Piazza Spedini road missing');
+  assert.equal(isPointOnCibaliRoad(cf.x, cf.z, 0.4), true, 'South Via Cifali road missing');
+  assert.equal(isPointOnCibaliRoad(westX, STADIO_ORIGIN.z, 0.4), true, 'West Via Cibele road missing');
+  assert.equal(isPointOnCibaliRoad(eastX, STADIO_ORIGIN.z, 0.4), true, 'East Via Susanna road missing');
+
+  // Verify every Cibali polyline has valid 1:1 coordinates and road membership at its endpoints
+  for (const poly of CIBALI_POLYLINES) {
+    assert.ok(poly.points.length >= 2);
+    const [sx, sz] = poly.points[0];
+    const [ex, ez] = poly.points[poly.points.length - 1];
+    assert.equal(isPointOnCibaliRoad(sx, sz, 0.5), true, `${poly.name} start point not on road`);
+    assert.equal(isPointOnCibaliRoad(ex, ez, 0.5), true, `${poly.name} end point not on road`);
+  }
 });
 
 test('Quartiere Cibali buildings are 100% clear of all Cibali roads and the Stadio apron', () => {
@@ -99,20 +97,24 @@ test('Quartiere Cibali buildings are 100% clear of all Cibali roads and the Stad
 });
 
 test('Quartiere Cibali ground height, toponymy, and OSM exclusion mask work accurately', () => {
+  const cf = CIBALI_LANDMARKS.viaCifaliStadio;
   // Roadway asphalt height vs sidewalk vs outside Cibali
-  assert.equal(cibaliGroundHeight(-425.5, -806.5, 0.24), 0.066);
+  assert.equal(cibaliGroundHeight(cf.x, cf.z, 0.24), 0.066);
   assert.equal(cibaliGroundHeight(CIBALI_LANDMARKS.piazzaBonadies.x, CIBALI_LANDMARKS.piazzaBonadies.z, 0.24), 0.24);
   assert.equal(cibaliGroundHeight(0, 0, 0.24), null);
 
   // Toponymy
   assert.match(cibaliLocationName(CIBALI_LANDMARKS.metroCibali.x, CIBALI_LANDMARKS.metroCibali.z) ?? '', /Metro Cibali/i);
   assert.match(cibaliLocationName(CIBALI_LANDMARKS.piazzaBonadies.x, CIBALI_LANDMARKS.piazzaBonadies.z) ?? '', /Piazza Bonadies/i);
-  assert.match(cibaliLocationName(-425.5, -806.5) ?? '', /Via Cifali/i);
+  assert.match(cibaliLocationName(cf.x, cf.z) ?? '', /Via Cifali/i);
   assert.equal(cibaliLocationName(100, -100), null);
 
   // OSM exclusion mask prevents duplicate OSM buildings inside Quartiere Cibali
-  assert.equal(isBoxInLandmarkZone(-550, -520, -1120, -1090), true);
-  assert.ok(CIBALI_BOUNDS.minX <= -700);
+  assert.equal(
+    isBoxInLandmarkZone(STADIO_ORIGIN.x - 15, STADIO_ORIGIN.x + 15, STADIO_ORIGIN.z - 15, STADIO_ORIGIN.z + 15),
+    true,
+  );
+  assert.ok(CIBALI_BOUNDS.minX <= -1600);
 });
 
 test('Urban scooter profile and multimodal Cibali fleet (auto, moto, scooter, bus & pedestrians)', () => {

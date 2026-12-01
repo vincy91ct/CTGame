@@ -1,16 +1,20 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
-import { latLonToWorld } from '../geoProjection';
+import { latLonToWorld, legacyWorldToGeoWorld } from '../geoProjection';
+import { CATANIA_Z, etneaLocalToWorld } from '../duomoEtneaLayout';
+import { MONUMENT_ORIGINS } from '../monuments/monumentsLayout';
+import { BENEDETTINI_ORIGIN } from '../benedettini/benedettiniLayout';
 
 /**
- * Pure Three.js-free geospatial layout for the Via Plebiscito crescent and
- * connected western historic-center Catania street network
+ * Pure Three.js-free 1:1 Pure Geographic North geospatial layout for the Via Plebiscito
+ * crescent and connected western historic-center Catania street network
  * (Castello Ursino, San Cristoforo, Piazza Palestro / Porta Garibaldi,
  * Piazza Santa Maria dell'Idria, Piazza Risorgimento, Piazza Dante / Benedettini,
  * Antico Corso, Via Rocca Romana / Via Lago di Nicito -> Piazza Santa Maria di Gesù).
  *
- * Waypoints are sourced from projected OSM Catania centerlines (`world_catania_streets.json`)
- * plus calibrated `latLonToWorld(lat, lon)` connectors from `geoProjection.ts`.
+ * Every coordinate is projected at 1:1 WGS84 metric scale (-Z = True North, +X = True East)
+ * and stitched onto Via Etnea (`etneaLocalToWorld`) and the detailed monument precincts
+ * with zero overlap through monument footprints.
  */
 
 function geoPt(lat: number, lon: number): [number, number] {
@@ -18,27 +22,79 @@ function geoPt(lat: number, lon: number): [number, number] {
   return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
 }
 
-// Calibrated geo-projected connectors for plazas and cross-streets
-const PT_PIAZZA_MAZZINI = geoPt(37.5015, 15.0842); // ~[-106.5, -92.0]
-const PT_GARIBALDI_MID = geoPt(37.5006, 15.0803); // ~[-260.9, -81.6]
-const PT_PALESTRO = [-409.6, -73.1] as [number, number]; // Via Plebiscito vertex 20 (Porta Garibaldi)
-const PT_PALESTRO_W = geoPt(37.4996, 15.0754); // ~[-453.5, -74.5]
-const PT_VIA_PALERMO_START = [-577.1, -88.7] as [number, number];
+function etneaPt(lx: number, lz: number): [number, number] {
+  const p = etneaLocalToWorld(lx, lz);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
 
-const PT_PIAZZA_DANTE = [-220.0, -190.0] as [number, number]; // Open Piazza Dante plaza south of San Nicolò l'Arena
-const PT_IDRIA = [-423.3, -279.0] as [number, number]; // Via Plebiscito vertex 31 / Via Vittorio Emanuele II
-const PT_RISORGIMENTO = geoPt(37.5048, 15.0715); // ~[-545.8, -349.2]
+function l2g(oldX: number, oldZ: number): [number, number] {
+  return legacyWorldToGeoWorld(oldX, oldZ);
+}
 
-const PT_FEDERICO_SVEVIA = [-118.0, 10.0] as [number, number]; // North forecourt of Castello Ursino
-const PT_ZURRIA_W = geoPt(37.4975, 15.0846); // ~[-132.3, 98.2]
-const PT_ZURRIA_M = geoPt(37.4972, 15.0865); // ~[-64.6, 127.6]
-const PT_ZURRIA_E = geoPt(37.4970, 15.0885); // ~[7.9, 153.1]
+// Monument-anchored & Google Maps verified 1:1 junctions
+const PT_DUOMO_GARIBALDI = etneaPt(-98.0, -58.0);
+const PT_PIAZZA_MAZZINI = geoPt(37.5015, 15.0842);
+const PT_GARIBALDI_MID = geoPt(37.5006, 15.0803);
+const PT_PORTA_GARIBALDI: [number, number] = [
+  MONUMENT_ORIGINS.portaGaribaldi.x,
+  MONUMENT_ORIGINS.portaGaribaldi.z,
+];
+const PT_PALESTRO: [number, number] = [
+  MONUMENT_ORIGINS.piazzaPalestro.x,
+  MONUMENT_ORIGINS.piazzaPalestro.z,
+];
+const PT_PALESTRO_W = geoPt(37.4996, 15.0754);
+const PT_VIA_PALERMO_START = l2g(-577.1, -88.7);
 
-const PT_SM_GESU = [-195.0, -671.0] as [number, number]; // Piazza Santa Maria di Gesù / Viale Regina Margherita
-const PT_REGINA_ROCCA = [-130.0, -671.0] as [number, number]; // Viale Regina Margherita / Via Rocca Romana
+// Piazza Dante sits cleanly east of the Monastero dei Benedettini facade (never slicing through the monastery)
+const BX = BENEDETTINI_ORIGIN.x;
+const BZ = BENEDETTINI_ORIGIN.z;
+const PT_PIAZZA_DANTE: [number, number] = [
+  Math.round((BX + 78.0) * 10) / 10,
+  Math.round((BZ + 8.0) * 10) / 10,
+];
+const PT_DANTE_SOUTH: [number, number] = [
+  Math.round((BX + 76.0) * 10) / 10,
+  Math.round((BZ + 56.0) * 10) / 10,
+];
+const PT_DANTE_NORTH: [number, number] = [
+  Math.round((BX + 76.0) * 10) / 10,
+  Math.round((BZ - 56.0) * 10) / 10,
+];
+const PT_BENEDETTINI_SW: [number, number] = [
+  Math.round((BX - 78.0) * 10) / 10,
+  Math.round((BZ + 56.0) * 10) / 10,
+];
+const PT_BENEDETTINI_NW: [number, number] = [
+  Math.round((BX - 78.0) * 10) / 10,
+  Math.round((BZ - 56.0) * 10) / 10,
+];
 
-/** Full 48-waypoint Via Plebiscito historic volcanic-basalt crescent (47 segments). */
-const VIA_PLEBISCITO_POINTS: [number, number][] = [
+const PT_IDRIA = l2g(-423.3, -279.0);
+const PT_RISORGIMENTO = geoPt(37.5048, 15.0715);
+
+// Castello Ursino north forecourt (Piazza Federico di Svevia), cleanly north of the moat (halfD = 29 m)
+const UX = MONUMENT_ORIGINS.castelloUrsino.x;
+const UZ = MONUMENT_ORIGINS.castelloUrsino.z;
+const PT_FEDERICO_SVEVIA: [number, number] = [
+  Math.round(UX * 10) / 10,
+  Math.round((UZ - 35.0) * 10) / 10,
+];
+
+const PT_ZURRIA_W = geoPt(37.4975, 15.0846);
+const PT_ZURRIA_M = geoPt(37.4972, 15.0865);
+const PT_ZURRIA_E = geoPt(37.4970, 15.0885);
+
+// Piazza Santa Maria di Gesù & Viale Regina Margherita Ovest connecting cleanly to 1:1 Via Etnea
+const PT_SM_GESU = geoPt(37.5119, 15.0795);
+const PT_REGINA_ETNEA_W = etneaPt(-98.0, CATANIA_Z.vialeReginaMargherita);
+const PT_REGINA_ROCCA: [number, number] = [
+  Math.round(((PT_REGINA_ETNEA_W[0] + PT_SM_GESU[0]) * 0.5) * 10) / 10,
+  Math.round(((PT_REGINA_ETNEA_W[1] + PT_SM_GESU[1]) * 0.5) * 10) / 10,
+];
+
+/** Raw legacy OSM waypoints for the 48-vertex Via Plebiscito historic crescent, converted to 1:1 Pure North. */
+const RAW_PLEBISCITO_LEGACY: readonly [number, number][] = [
   [15.9, -14.9],
   [-30.8, 19.3],
   [-42.4, 28.4],
@@ -89,6 +145,24 @@ const VIA_PLEBISCITO_POINTS: [number, number][] = [
   [-90.6, -361.8],
 ];
 
+/** Full 48-waypoint Via Plebiscito historic volcanic-basalt crescent (47 segments) at 1:1 Pure North. */
+const VIA_PLEBISCITO_POINTS: [number, number][] = RAW_PLEBISCITO_LEGACY.map(([ox, oz], idx) => {
+  if (idx === 0) return etneaPt(-30.0, 56.0);
+  if (idx === 20) return PT_PORTA_GARIBALDI;
+  return l2g(ox, oz);
+});
+
+const PT_PLEBISCITO_CASTELLO_SW = VIA_PLEBISCITO_POINTS[8];
+const PT_PLEBISCITO_CASTELLO_SE = VIA_PLEBISCITO_POINTS[4];
+const PT_PLEBISCITO_SAN_CRIST_1 = VIA_PLEBISCITO_POINTS[11];
+const PT_PLEBISCITO_BELFIORE = VIA_PLEBISCITO_POINTS[14];
+const PT_PLEBISCITO_SAN_CRIST_2 = VIA_PLEBISCITO_POINTS[16];
+const PT_PLEBISCITO_SAN_CRIST_3 = VIA_PLEBISCITO_POINTS[18];
+const PT_PLEBISCITO_FORTINO_N = VIA_PLEBISCITO_POINTS[25];
+const PT_PLEBISCITO_LAGO = VIA_PLEBISCITO_POINTS[38];
+const PT_PLEBISCITO_ANTICO = VIA_PLEBISCITO_POINTS[42];
+const PT_PLEBISCITO_ROCCA = VIA_PLEBISCITO_POINTS[47];
+
 /**
  * Authentic irregular per-segment widths (length = 47 = points.length - 1):
  * - Tight historic bends near Castello Ursino & Antico Corso: 5.8 - 6.4 m
@@ -96,23 +170,16 @@ const VIA_PLEBISCITO_POINTS: [number, number][] = [
  * - Wider square approaches (Piazza Palestro, Via Vitt. Emanuele / Idria, Via Rocca Romana): 8.0 - 8.6 m
  */
 const VIA_PLEBISCITO_SEGMENT_WIDTHS: number[] = [
-  6.6, 6.4, 6.2, // Via Garibaldi / Porto approach
-  6.0, 5.8, 5.8, 5.9, 6.0, 6.0, 6.2, 6.4, // Castello Ursino SW historic bend
-  6.8, 7.0, 7.2, 7.4, // San Cristoforo WNW stretch (past Via Belfiore)
-  7.8, 8.2, 8.4, 8.6, 8.4, 8.0, // Piazza Palestro (Porta Garibaldi) approach & crossing
-  7.4, 7.2, 7.2, 7.4, 7.4, 7.6, 7.8, // North stretch toward Via Vittorio Emanuele II
-  8.2, 8.4, 8.6, 8.4, 8.2, 8.0, // Piazza S.M. dell'Idria / Via Vittorio Emanuele II square
-  7.4, 7.2, 7.0, 7.4, // NE climb toward Via Lago di Nicito
-  6.4, 6.0, 5.8, 5.9, 6.2, 6.4, // Tight historic Antico Corso / Benedettini bends
-  7.0, 7.8, 8.2, // SE/E approach to Via Rocca Romana & Via Santa Maddalena
+  6.6, 6.4, 6.2,
+  6.0, 5.8, 5.8, 5.9, 6.0, 6.0, 6.2, 6.4,
+  6.8, 7.0, 7.2, 7.4,
+  7.8, 8.2, 8.4, 8.6, 8.4, 8.0,
+  7.4, 7.2, 7.2, 7.4, 7.4, 7.6, 7.8,
+  8.2, 8.4, 8.6, 8.4, 8.2, 8.0,
+  7.4, 7.2, 7.0, 7.4,
+  6.4, 6.0, 5.8, 5.9, 6.2, 6.4,
+  7.0, 7.8, 8.2,
 ];
-
-export const PLEBISCITO_BOUNDS = {
-  minX: -585,
-  maxX: 24,
-  minZ: -690,
-  maxZ: 345,
-} as const;
 
 export const PLEBISCITO_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
@@ -120,7 +187,7 @@ export const PLEBISCITO_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Piazza Federico di Svevia (Castello Ursino)',
     x: PT_FEDERICO_SVEVIA[0],
     z: PT_FEDERICO_SVEVIA[1],
-    radius: 15,
+    radius: 16,
     kind: 'plaza',
   },
   {
@@ -128,7 +195,7 @@ export const PLEBISCITO_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Piazza Palestro (Porta Garibaldi · Il Fortino)',
     x: PT_PALESTRO[0],
     z: PT_PALESTRO[1],
-    radius: 16,
+    radius: 18,
     kind: 'plaza',
   },
   {
@@ -136,16 +203,16 @@ export const PLEBISCITO_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Piazza Risorgimento',
     x: PT_RISORGIMENTO[0],
     z: PT_RISORGIMENTO[1],
-    radius: 22,
+    radius: 24,
     kind: 'roundabout',
-    islandRadius: 9,
+    islandRadius: 9.5,
   },
   {
     id: 'piazza_santa_maria_idria',
     name: "Piazza Santa Maria dell'Idria",
     x: PT_IDRIA[0],
     z: PT_IDRIA[1],
-    radius: 13,
+    radius: 14,
     kind: 'plaza',
   },
   {
@@ -161,9 +228,9 @@ export const PLEBISCITO_JUNCTIONS: readonly RoadJunctionSpec[] = [
     name: 'Piazza Santa Maria di Gesù',
     x: PT_SM_GESU[0],
     z: PT_SM_GESU[1],
-    radius: 16,
+    radius: 18,
     kind: 'roundabout',
-    islandRadius: 4.5,
+    islandRadius: 5.5,
   },
 ];
 
@@ -200,8 +267,8 @@ export const PLEBISCITO_LANDMARKS = {
   },
   viaPlebiscitoSanCristoforo: {
     name: 'Via Plebiscito · San Cristoforo',
-    x: -304.4,
-    z: 1.0,
+    x: PT_PLEBISCITO_BELFIORE[0],
+    z: PT_PLEBISCITO_BELFIORE[1],
   },
 } as const;
 
@@ -224,22 +291,35 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-223.1, -403.6],
-      [-201.6, -601.1],
+      PT_PLEBISCITO_LAGO,
+      l2g(-201.6, -601.1),
       PT_SM_GESU,
     ],
   },
   {
     id: 'plebiscito_via_rocca_romana',
     name: 'Via Rocca Romana · Viale Regina Margherita Ovest',
-    width: 7.2,
+    width: 7.4,
     roadClass: 'center',
     major: true,
     customRender: true,
     points: [
-      [-90.6, -361.8],
-      [-108.0, -455.0],
-      [-122.0, -560.0],
+      PT_PLEBISCITO_ROCCA,
+      l2g(-108.0, -455.0),
+      l2g(-122.0, -560.0),
+      PT_REGINA_ROCCA,
+      PT_SM_GESU,
+    ],
+  },
+  {
+    id: 'plebiscito_viale_regina_margherita_ovest',
+    name: 'Viale Regina Margherita Ovest',
+    width: 8.6,
+    roadClass: 'bus-corridor',
+    major: true,
+    customRender: true,
+    points: [
+      PT_REGINA_ETNEA_W,
       PT_REGINA_ROCCA,
       PT_SM_GESU,
     ],
@@ -248,13 +328,14 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     id: 'plebiscito_via_garibaldi_ovest',
     name: 'Via Giuseppe Garibaldi Ovest · Via Palermo',
     width: 7.8,
-    segmentWidths: [7.6, 8.2, 8.4, 8.0],
+    segmentWidths: [7.6, 8.2, 8.4, 8.2, 8.0],
     roadClass: 'center',
     major: true,
     customRender: true,
     points: [
       PT_PIAZZA_MAZZINI,
       PT_GARIBALDI_MID,
+      PT_PORTA_GARIBALDI,
       PT_PALESTRO,
       PT_PALESTRO_W,
       PT_VIA_PALERMO_START,
@@ -264,29 +345,29 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     id: 'plebiscito_via_vittorio_emanuele_ovest',
     name: 'Via Vittorio Emanuele II Ovest',
     width: 7.8,
-    segmentWidths: [7.6, 7.8, 8.2, 8.2, 8.4],
+    segmentWidths: [7.6, 7.8, 8.0, 8.2, 8.4],
     roadClass: 'center',
     major: true,
     customRender: true,
     points: [
-      PT_PIAZZA_DANTE,
-      [-329.6, -208.4],
-      [-380.0, -242.0],
+      PT_DANTE_SOUTH,
+      PT_BENEDETTINI_SW,
+      l2g(-380.0, -242.0),
       PT_IDRIA,
-      [-490.0, -315.0],
+      l2g(-490.0, -315.0),
       PT_RISORGIMENTO,
     ],
   },
   {
     id: 'plebiscito_via_antico_corso',
     name: 'Via Antico Corso',
-    width: 6.0,
+    width: 6.2,
     roadClass: 'center',
     customRender: true,
     points: [
-      [-191.7, -400],
-      [-196.5, -364.7],
-      [-212.7, -299.1],
+      PT_PLEBISCITO_ANTICO,
+      l2g(-196.5, -364.7),
+      PT_DANTE_NORTH,
     ],
   },
   {
@@ -296,26 +377,25 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-94.9, -453.1],
-      [-90.2, -437.1],
-      [-87.2, -405.2],
-      [-87.9, -364.3],
-      [-90.6, -361.8],
-      [-92, -333],
-      [-104.9, -257.9],
+      l2g(-94.9, -453.1),
+      l2g(-90.2, -437.1),
+      l2g(-87.2, -405.2),
+      l2g(-87.9, -364.3),
+      PT_PLEBISCITO_ROCCA,
+      l2g(-92.0, -333.0),
+      l2g(-104.9, -257.9),
     ],
   },
   {
     id: 'plebiscito_via_cappuccini',
     name: 'Via Cappuccini',
-    width: 5.8,
+    width: 6.0,
     roadClass: 'center',
     customRender: true,
     points: [
-      [-90.6, -361.8],
-      [-61.5, -382.8],
-      [-50.7, -368.2],
-      [-25.5, -366.9],
+      PT_PLEBISCITO_ROCCA,
+      l2g(-61.5, -382.8),
+      etneaPt(-98.0, CATANIA_Z.piazzaStesicoro),
     ],
   },
   {
@@ -325,23 +405,35 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-67.9, -633.6],
-      [-87.7, -451.8],
-      [-94.9, -453.1],
+      PT_REGINA_ETNEA_W,
+      l2g(-87.7, -451.8),
+      l2g(-94.9, -453.1),
     ],
   },
   {
     id: 'plebiscito_via_teatro_greco',
-    name: 'Via Teatro Greco',
-    width: 6.2,
+    name: 'Via Teatro Greco · Via Vittorio Emanuele II',
+    width: 6.4,
     roadClass: 'center',
     customRender: true,
     points: [
-      [-67.5, -171.2],
-      [-134.6, -177.2],
-      [-212.9, -189.7],
-      [-230.5, -192.5],
-      [-329.6, -208.4],
+      etneaPt(-98.0, -63.0),
+      l2g(-134.6, -177.2),
+      PT_DANTE_SOUTH,
+      PT_PIAZZA_DANTE,
+    ],
+  },
+  {
+    id: 'plebiscito_via_sangiuliano_ovest',
+    name: 'Via Antonino di Sangiuliano Ovest',
+    width: 7.4,
+    roadClass: 'center',
+    major: true,
+    customRender: true,
+    points: [
+      etneaPt(-98.0, CATANIA_Z.quattroCanti),
+      l2g(-104.9, -257.9),
+      PT_DANTE_NORTH,
     ],
   },
   {
@@ -351,8 +443,8 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-496.6, 336.6],
-      [-304.4, 1],
+      l2g(-496.6, 336.6),
+      PT_PLEBISCITO_BELFIORE,
     ],
   },
   {
@@ -363,9 +455,8 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_FEDERICO_SVEVIA,
-      [-94.3, -12.3],
-      [-35.4, -43.8],
-      [-25, -46.6],
+      l2g(-94.3, -12.3),
+      etneaPt(-98.0, 20.0),
     ],
   },
   {
@@ -375,9 +466,9 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-160.2, -38.4],
-      [-152.5, -40.5],
-      [-76.2, -66.2],
+      l2g(-160.2, -38.4),
+      l2g(-152.5, -40.5),
+      PT_PIAZZA_MAZZINI,
     ],
   },
   {
@@ -387,7 +478,7 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-131.5, 93.9],
+      PT_PLEBISCITO_CASTELLO_SW,
       PT_ZURRIA_W,
       PT_ZURRIA_M,
       PT_ZURRIA_E,
@@ -396,30 +487,27 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
   {
     id: 'plebiscito_via_gesuiti_dante',
     name: 'Via Gesuiti · Piazza Dante Nord',
-    width: 5.8,
+    width: 6.0,
     roadClass: 'center',
     customRender: true,
     points: [
-      [-166.5, -184.0],
-      [-165.5, -242.0],
-      [-178.0, -296.5],
-      [-212.7, -299.1],
+      PT_PIAZZA_DANTE,
+      PT_DANTE_NORTH,
+      PT_BENEDETTINI_NW,
     ],
   },
   {
     id: 'plebiscito_via_osservatorio_benedettini',
     name: 'Via Osservatorio · Monastero dei Benedettini',
-    width: 5.8,
+    width: 6.0,
     roadClass: 'center',
     customRender: true,
     points: [
-      [-308.0, -205.0],
-      [-308.5, -264.0],
-      [-304.0, -296.5],
-      [-212.7, -299.1],
+      PT_BENEDETTINI_SW,
+      PT_BENEDETTINI_NW,
+      PT_PLEBISCITO_ANTICO,
     ],
   },
-  // Newly scanned Centro Storico connectors (Via Garibaldi Est, Castello Ursino ring, Via Gisira, San Cristoforo & Fortino)
   {
     id: 'plebiscito_via_garibaldi_centro',
     name: 'Via Giuseppe Garibaldi · Piazza Mazzini',
@@ -428,8 +516,7 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-38.0, -58.0],
-      [-76.2, -66.2],
+      PT_DUOMO_GARIBALDI,
       PT_PIAZZA_MAZZINI,
     ],
   },
@@ -440,8 +527,9 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-76.2, -66.2],
-      [-98.0, -34.0],
+      PT_PIAZZA_MAZZINI,
+      [Math.round((PT_PIAZZA_MAZZINI[0] + PT_FEDERICO_SVEVIA[0]) * 0.5 * 10) / 10,
+       Math.round((PT_PIAZZA_MAZZINI[1] + PT_FEDERICO_SVEVIA[1]) * 0.5 * 10) / 10],
       PT_FEDERICO_SVEVIA,
     ],
   },
@@ -453,9 +541,9 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_FEDERICO_SVEVIA,
-      [-150.0, 12.0],
-      [-150.0, 62.0],
-      [-131.5, 93.9],
+      [Math.round((UX - 36.0) * 10) / 10, Math.round((UZ - 28.0) * 10) / 10],
+      [Math.round((UX - 36.0) * 10) / 10, Math.round((UZ + 34.0) * 10) / 10],
+      PT_PLEBISCITO_CASTELLO_SW,
     ],
   },
   {
@@ -466,9 +554,9 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_FEDERICO_SVEVIA,
-      [-86.0, 12.0],
-      [-86.0, 62.0],
-      [-83.6, 68.0],
+      [Math.round((UX + 36.0) * 10) / 10, Math.round((UZ - 28.0) * 10) / 10],
+      [Math.round((UX + 36.0) * 10) / 10, Math.round((UZ + 34.0) * 10) / 10],
+      PT_PLEBISCITO_CASTELLO_SE,
     ],
   },
   {
@@ -478,11 +566,11 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-183.7, 67.7],
-      [-248.0, 46.0],
-      [-318.0, 12.0],
-      [-371.3, -32.2],
-      [-398.0, -56.9],
+      PT_PLEBISCITO_SAN_CRIST_1,
+      l2g(-248.0, 46.0),
+      l2g(-318.0, 12.0),
+      PT_PLEBISCITO_SAN_CRIST_2,
+      PT_PLEBISCITO_SAN_CRIST_3,
     ],
   },
   {
@@ -493,11 +581,42 @@ export const PLEBISCITO_POLYLINES: readonly StreetPolyline[] = [
     customRender: true,
     points: [
       PT_PALESTRO_W,
-      [-462.0, -138.0],
-      [-434.7, -191.9],
+      l2g(-462.0, -138.0),
+      PT_PLEBISCITO_FORTINO_N,
     ],
   },
 ];
+
+function computePlebiscitoBounds() {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const poly of PLEBISCITO_POLYLINES) {
+    const pad = poly.width * 0.5 + 10;
+    for (const [x, z] of poly.points) {
+      if (x - pad < minX) minX = x - pad;
+      if (x + pad > maxX) maxX = x + pad;
+      if (z - pad < minZ) minZ = z - pad;
+      if (z + pad > maxZ) maxZ = z + pad;
+    }
+  }
+  for (const j of PLEBISCITO_JUNCTIONS) {
+    const pad = j.radius + 10;
+    if (j.x - pad < minX) minX = j.x - pad;
+    if (j.x + pad > maxX) maxX = j.x + pad;
+    if (j.z - pad < minZ) minZ = j.z - pad;
+    if (j.z + pad > maxZ) maxZ = j.z + pad;
+  }
+  return {
+    minX: Math.floor(minX),
+    maxX: Math.ceil(maxX),
+    minZ: Math.floor(minZ),
+    maxZ: Math.ceil(maxZ),
+  } as const;
+}
+
+export const PLEBISCITO_BOUNDS = computePlebiscitoBounds();
 
 function distSqToSegment(
   px: number,
@@ -575,7 +694,6 @@ export function isPointInPlebiscitoRoad(x: number, z: number, extraMargin = 0): 
 export function plebiscitoGroundHeight(x: number, z: number, _sidewalk = 0.24): number | null {
   if (!isWithinPlebiscitoBounds(x, z, 6)) return null;
 
-  // Raised roundabout central islands sit above converging carriageway ribbons
   for (let i = 0; i < PLEBISCITO_JUNCTIONS.length; i++) {
     const j = PLEBISCITO_JUNCTIONS[i];
     if (j.islandRadius && j.islandRadius > 0.5) {
@@ -612,7 +730,6 @@ export function plebiscitoGroundHeight(x: number, z: number, _sidewalk = 0.24): 
 export function plebiscitoLocationName(x: number, z: number): string | null {
   if (!isWithinPlebiscitoBounds(x, z, 8)) return null;
 
-  // Prefer named junction / plaza when inside its square footprint
   let bestJunctionName: string | null = null;
   let bestJunctionDistSq = Infinity;
   for (let i = 0; i < PLEBISCITO_JUNCTIONS.length; i++) {
@@ -626,7 +743,6 @@ export function plebiscitoLocationName(x: number, z: number): string | null {
   }
   if (bestJunctionName) return bestJunctionName;
 
-  // Otherwise return the closest street polyline within carriageway + sidewalk margin
   const margin = 2.5;
   let bestStreetName: string | null = null;
   let bestClearance = Infinity;

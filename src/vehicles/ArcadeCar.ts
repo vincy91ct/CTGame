@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG, VEHICLE_PROFILES, type VehicleProfile } from '../config';
 import { clamp, damp } from '../utils';
 import { buildCar, type CarType, type BuiltCar } from '../world/CarFactory';
+import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
 
 export interface CarInput {
   throttle: number;    // -1..1 (1 = forward)
@@ -11,7 +12,7 @@ export interface CarInput {
 
 export interface CollisionInfo {
   onRoad: (x: number, z: number) => boolean;
-  colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  colliders: OrientedAABB[];
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
 }
 
@@ -394,34 +395,16 @@ export class ArcadeCar {
       const cz = this.z + nfz * off * dir;
       let pushX = 0, pushZ = 0;
       for (const b of info.colliders) {
-        const nx = clamp(cx, b.minX, b.maxX);
-        const nz = clamp(cz, b.minZ, b.maxZ);
-        let dx = cx - nx, dz = cz - nz;
-        const dist = Math.sqrt(dx * dx + dz * dz);
-        if (dist < r) {
-          if (dist < 1e-4) {
-            const penLeft = cx - b.minX, penRight = b.maxX - cx;
-            const penBack = cz - b.minZ, penFront = b.maxZ - cz;
-            const minX = Math.min(penLeft, penRight), minZ = Math.min(penBack, penFront);
-            if (minX < minZ) {
-              dx = penLeft < penRight ? -1 : 1; dz = 0;
-              pushX += dx * (minX + r);
-            } else {
-              dz = penBack < penFront ? -1 : 1; dx = 0;
-              pushZ += dz * (minZ + r);
-            }
-            continue;
-          }
-          const pen = r - dist;
-          dx /= dist; dz /= dist;
-          pushX += dx * pen; pushZ += dz * pen;
-          const vn = this.vx * dx + this.vz * dz;
-          if (vn < 0) {
-            const restitution = p.collisionRestitution;
-            this.vx -= (1 + restitution) * vn * dx;
-            this.vz -= (1 + restitution) * vn * dz;
-            this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
-          }
+        const hit = resolveCircleAgainstCollider(cx, cz, r, b);
+        if (!hit) continue;
+        pushX += hit.pushX;
+        pushZ += hit.pushZ;
+        const vn = this.vx * hit.nx + this.vz * hit.nz;
+        if (vn < 0) {
+          const restitution = p.collisionRestitution;
+          this.vx -= (1 + restitution) * vn * hit.nx;
+          this.vz -= (1 + restitution) * vn * hit.nz;
+          this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
         }
       }
       this.x += pushX; this.z += pushZ;

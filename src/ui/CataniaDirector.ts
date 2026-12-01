@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
-import { DUOMO_PLACEMENTS } from '../world/duomoEtneaLayout';
+import { CATANIA_Z, DUOMO_PLACEMENTS, etneaLocalToWorld } from '../world/duomoEtneaLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
-import { LUNGOMARE_CAMERA_PRESETS, LUNGOMARE_STATIONS } from '../world/lungomare/lungomareLayout';
+import {
+  LUNGOMARE_CAMERA_PRESETS,
+  LUNGOMARE_METRICS,
+  LUNGOMARE_STATIONS,
+  lungomareLocalToWorld,
+} from '../world/lungomare/lungomareLayout';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
 import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
 import { CIBALI_CAMERA_PRESETS, CIBALI_POLYLINES } from '../world/cibali/cibaliLayout';
 import { MONUMENT_CAMERA_PRESETS } from '../world/monuments/monumentsLayout';
+import { STREET_POLYLINES } from '../world/streetPolylines';
 import type {
   CoverageManifest,
   MonumentCoverageEntry,
@@ -52,24 +58,38 @@ export interface DirectorHooks {
 const STORAGE_KEY = 'catania_director_custom_presets_v1';
 
 const MAP_BOUNDS = {
-  minX: -740,
-  maxX: 1120,
-  minZ: -1340,
-  maxZ: 280,
+  minX: -1850,
+  maxX: 2950,
+  minZ: -3100,
+  maxZ: 1050,
 };
 
 function buildBuiltInPresets(): CameraPreset[] {
   const trento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 12);
   const verga = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
-  const metroItalia = corsoPoint(655, 0);
+  const metroItalia = corsoPoint(1500, 0);
   const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
   const porto = LANDMARK_BY_ID.porto_catania;
 
+  const duomoCam = etneaLocalToWorld(DUOMO_PLACEMENTS.elephantFountain.x - 16, DUOMO_PLACEMENTS.elephantFountain.z + 32);
+  const duomoTgt = etneaLocalToWorld(0, -160);
+  const duomoTp = etneaLocalToWorld(-17.5, -19.5);
+
+  const vbCam = etneaLocalToWorld(28, CATANIA_Z.villaBelliniCenter + 75);
+  const vbTgt = etneaLocalToWorld(-40, CATANIA_Z.villaBelliniCenter);
+  const vbTp = etneaLocalToWorld(0, CATANIA_Z.villaBelliniCenter + 20);
+
+  const etnaTp = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo);
+
+  const liCutiTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter);
+  const nettunoTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
+  const ogninaTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 18);
+
   const lungomareTeleports: Record<string, [number, number]> = {
-    piazza_europa: [europa.x - 12, europa.z + 10],
-    san_giovanni_li_cuti: [942, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter],
-    piazza_nettuno_solarium: [936, LUNGOMARE_STATIONS.piazzaNettuno.zCenter],
-    ognina: [950, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 14],
+    piazza_europa: [europa.x - 16, europa.z + 12],
+    san_giovanni_li_cuti: [liCutiTp.x, liCutiTp.z],
+    piazza_nettuno_solarium: [nettunoTp.x, nettunoTp.z],
+    ognina: [ogninaTp.x, ogninaTp.z],
   };
 
   const lungomareShort: Record<string, string> = {
@@ -85,18 +105,18 @@ function buildBuiltInPresets(): CameraPreset[] {
       name: 'Piazza Duomo & Via Etnea',
       shortName: 'Duomo',
       category: 'Centro',
-      pos: [DUOMO_PLACEMENTS.elephantFountain.x - 16, 18, DUOMO_PLACEMENTS.elephantFountain.z + 32],
-      target: [0, 8, -160],
-      teleportPos: [-17.5, -19.5],
+      pos: [duomoCam.x, 18, duomoCam.z],
+      target: [duomoTgt.x, 8, duomoTgt.z],
+      teleportPos: [duomoTp.x, duomoTp.z],
     },
     {
       id: 'villa_bellini',
       name: 'Villa Bellini & Via Etnea',
       shortName: 'V. Bellini',
       category: 'Centro',
-      pos: [28, 34, -490],
-      target: [-40, 10, -560],
-      teleportPos: [0, -520],
+      pos: [vbCam.x, 34, vbCam.z],
+      target: [vbTgt.x, 10, vbTgt.z],
+      teleportPos: [vbTp.x, vbTp.z],
     },
     {
       id: 'piazza_trento',
@@ -175,18 +195,18 @@ function buildBuiltInPresets(): CameraPreset[] {
       name: 'Porto di Catania',
       shortName: 'Porto',
       category: 'Porto & Sud',
-      pos: [porto.x + 195, 58, porto.z + 165],
+      pos: [porto.x + 210, 68, porto.z + 180],
       target: [porto.x - 10, 6, porto.z - 10],
-      teleportPos: [56, 94],
+      teleportPos: [porto.x - 150, porto.z - 60],
     },
     {
       id: 'panoramica_etna',
       name: 'Panoramica Catania + Etna',
       shortName: 'Etna Vista',
       category: 'Stadio & Nord',
-      pos: [380, 225, 420],
-      target: [-80, 75, -1400],
-      teleportPos: [0, -780],
+      pos: [520, 340, 640],
+      target: [-260, 120, -2800],
+      teleportPos: [etnaTp.x, etnaTp.z],
     },
   ];
 }
@@ -931,18 +951,23 @@ export class CataniaDirector {
     ctx.fillStyle = '#141c28';
     ctx.fillRect(0, 0, w, h);
 
-    // Ionian Sea polygon on East/South-East coast
+    // Ionian Sea polygon on East/South-East coast (exact 1:1 Pure North Lungomare + Porto)
+    const cN = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zNorthEnd);
+    const cOgn = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter);
+    const cEur = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_STATIONS.piazzaEuropa.belvedereZ);
+    const cS = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zSouthEnd);
     const seaPts: [number, number][] = [
-      [970, -1340],
-      [975, -1080],
-      [956, -720],
-      [955, -360],
-      [810, -200],
-      [420, -20],
-      [280, 120],
-      [180, 280],
-      [1120, 280],
-      [1120, -1340],
+      [cN.x, MAP_BOUNDS.minZ],
+      [cN.x, cN.z],
+      [cOgn.x, cOgn.z],
+      [cEur.x, cEur.z],
+      [cS.x, cS.z],
+      [1120, 120],
+      [740, 740],
+      [280, 760],
+      [260, MAP_BOUNDS.maxZ],
+      [MAP_BOUNDS.maxX, MAP_BOUNDS.maxZ],
+      [MAP_BOUNDS.maxX, MAP_BOUNDS.minZ],
     ];
     ctx.beginPath();
     seaPts.forEach(([wx, wz], idx) => {
@@ -963,7 +988,7 @@ export class CataniaDirector {
     ctx.textAlign = 'right';
     ctx.fillText('MAR IONIO', w - 10, h - 10);
 
-    // 2. Primary Catania Road Arteries
+    // 2. Primary Catania Road Arteries (exact 1:1 Pure Geographic North)
     const drawArtery = (pts: [number, number][], color: string, width: number) => {
       ctx.beginPath();
       pts.forEach(([wx, wz], idx) => {
@@ -976,19 +1001,29 @@ export class CataniaDirector {
       ctx.stroke();
     };
 
-    // Circonvallazione (East-West north ring including Viale Lorenzo Bolano Ovest)
-    drawArtery([[-715, -1245], [950, -1245]], 'rgba(255,255,255,0.20)', 1.5);
-    // Via Etnea (North-South spine)
-    drawArtery([[0, 60], [0, -1250]], 'rgba(255, 209, 102, 0.48)', 2.0);
+    // All mounted 1:1 Catania district polylines (Circonvallazione, Plebiscito, Borgo, Picanello, Ovest, Porto)
+    for (const poly of STREET_POLYLINES) {
+      drawArtery(
+        poly.points as [number, number][],
+        poly.major ? 'rgba(255, 255, 255, 0.24)' : 'rgba(160, 178, 204, 0.16)',
+        poly.major ? 1.4 : 0.9,
+      );
+    }
+    // Via Etnea (13.3° NNW spine)
+    const etS = etneaLocalToWorld(0, 74);
+    const etN = etneaLocalToWorld(0, CATANIA_Z.circonvallazione);
+    drawArtery([[etS.x, etS.z], [etN.x, etN.z]], 'rgba(255, 209, 102, 0.62)', 2.2);
     // Corso Italia (oblique Piazza Roma -> Piazza Europa)
     const pRoma = corsoPoint(0, 0);
     const pEur = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
-    drawArtery([[pRoma.x, pRoma.z], [pEur.x, pEur.z]], 'rgba(255, 209, 102, 0.42)', 1.8);
-    // Lungomare coastal boulevard (Li Cuti -> Europa -> Nettuno -> Ognina)
-    drawArtery([[944, -360], [944, -1240]], 'rgba(76, 201, 240, 0.52)', 2.0);
+    drawArtery([[pRoma.x, pRoma.z], [pEur.x, pEur.z]], 'rgba(255, 209, 102, 0.56)', 2.0);
+    // Lungomare coastal boulevard (angled Li Cuti -> Europa -> Nettuno -> Ognina -> Scogliera)
+    const lmS = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd);
+    const lmN = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zNorthEnd);
+    drawArtery([[lmS.x, lmS.z], [lmN.x, lmN.z]], 'rgba(76, 201, 240, 0.62)', 2.0);
     // Real Google Maps Quartiere Cibali road network linking Stadio Angelo Massimino to Catania
     for (const poly of CIBALI_POLYLINES) {
-      drawArtery(poly.points as [number, number][], 'rgba(239, 71, 111, 0.48)', 1.5);
+      drawArtery(poly.points as [number, number][], 'rgba(239, 71, 111, 0.52)', 1.5);
     }
 
     // 2B. Street Scanner Coverage Layer (rendered when "Copertura Vie" mode is active)

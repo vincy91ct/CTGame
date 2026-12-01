@@ -1,14 +1,13 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
+import { legacyWorldToGeoWorld } from '../geoProjection';
+import { MONUMENT_ORIGINS } from '../monuments/monumentsLayout';
+import { CIBALI_POLYLINES } from '../cibali/cibaliLayout';
 
 /**
- * Pure Three.js-free geospatial layout for Western Catania & Nesima / Rapisardi / Monte Po / San Nullo,
- * calibrated from georeferenced OSM waypoints (`world_catania_streets.json`) and stitched cleanly
- * onto Quartiere Cibali (`cibaliLayout.ts`) and Western Catania (`City.ts` Via Garibaldi Ovest / Plebiscito)
- * without duplicating any polyline in `CIBALI_POLYLINES`.
- *
- * Kept Three.js-free so it can be imported in Node unit tests and shared across
- * `ovestNesimaModule.ts`, `streetPolylines.ts`, `TrafficDirector.ts`, and `City.ts`.
+ * Pure Three.js-free 1:1 Pure Geographic North geospatial layout for Western Catania &
+ * Nesima / Rapisardi / Monte Po / San Nullo / Trappeto / San Giovanni Galermo.
+ * Stitched cleanly onto 1:1 Quartiere Cibali (`cibaliLayout.ts`) and Piazza Palestro.
  */
 
 export interface OvestNesimaLandmark {
@@ -18,24 +17,38 @@ export interface OvestNesimaLandmark {
   z: number;
 }
 
-export const OVEST_NESIMA_BOUNDS = {
-  minX: -1680,
-  maxX: -190,
-  minZ: -2320,
-  maxZ: 20,
-} as const;
+function l2g(oldX: number, oldZ: number): [number, number] {
+  return legacyWorldToGeoWorld(oldX, oldZ);
+}
 
-/**
- * Major roundabouts and plazas in Western Catania & Nesima.
- * Used both for batched asphalt/island rendering in `roadRibbonBuilder.ts`
- * and for high-precision ground-height & toponymy queries.
- */
+// Pull exact 1:1 stitch endpoints from Cibali & Piazza Palestro
+const cibaliRapisardi = CIBALI_POLYLINES.find((p) => p.id === 'cibali_viale_rapisardi')!;
+const cibaliViaCifali = CIBALI_POLYLINES.find((p) => p.id === 'cibali_via_cifali')!;
+const cibaliBolano = CIBALI_POLYLINES.find((p) => p.id === 'cibali_viale_bolano')!;
+
+const PT_CIBALI_RAPISARDI_W = cibaliRapisardi.points[cibaliRapisardi.points.length - 1];
+const PT_CIBALI_CIFALI_W = cibaliViaCifali.points[cibaliViaCifali.points.length - 1];
+const PT_CIBALI_BOLANO_W = cibaliBolano.points[cibaliBolano.points.length - 1];
+const PT_PALESTRO: [number, number] = [
+  MONUMENT_ORIGINS.piazzaPalestro.x,
+  MONUMENT_ORIGINS.piazzaPalestro.z,
+];
+
+const PT_EROI_UNGHERIA = l2g(-1295, -652);
+const PT_RISORGIMENTO = l2g(-635, -216);
+const PT_METRO_NESIMA = l2g(-1152, -1066);
+const PT_SAN_NULLO = l2g(-856, -1109);
+const PT_MONTE_PO = l2g(-1606.5, -916.2);
+const PT_PALERMO_RAPISARDI = l2g(-1442.5, -652);
+const PT_VIALE_TIRRENO = l2g(-545, -1700);
+const PT_SAN_GIOVANNI_GALERMO = l2g(-773.7, -2154.3);
+
 export const OVEST_NESIMA_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'piazza_eroi_ungheria',
     name: "Piazza Eroi d'Ungheria · Nesima",
-    x: -1295,
-    z: -652,
+    x: PT_EROI_UNGHERIA[0],
+    z: PT_EROI_UNGHERIA[1],
     radius: 26,
     kind: 'roundabout',
     islandRadius: 11,
@@ -43,8 +56,8 @@ export const OVEST_NESIMA_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'piazza_risorgimento',
     name: 'Piazza Risorgimento · Corso Indipendenza',
-    x: -635,
-    z: -216,
+    x: PT_RISORGIMENTO[0],
+    z: PT_RISORGIMENTO[1],
     radius: 20,
     kind: 'roundabout',
     islandRadius: 8,
@@ -52,8 +65,8 @@ export const OVEST_NESIMA_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'rotatoria_metro_nesima',
     name: 'Rotatoria Metro Nesima (FCE) · Viale Lorenzo Bolano',
-    x: -1152,
-    z: -1066,
+    x: PT_METRO_NESIMA[0],
+    z: PT_METRO_NESIMA[1],
     radius: 22,
     kind: 'roundabout',
     islandRadius: 9,
@@ -61,8 +74,8 @@ export const OVEST_NESIMA_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'rotatoria_san_nullo',
     name: 'Rotatoria San Nullo · Via Sebastiano Catania',
-    x: -856,
-    z: -1109,
+    x: PT_SAN_NULLO[0],
+    z: PT_SAN_NULLO[1],
     radius: 19,
     kind: 'roundabout',
     islandRadius: 7.5,
@@ -70,8 +83,8 @@ export const OVEST_NESIMA_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'rotatoria_monte_po',
     name: 'Rotatoria Monte Po · Via Palermo',
-    x: -1606.5,
-    z: -916.2,
+    x: PT_MONTE_PO[0],
+    z: PT_MONTE_PO[1],
     radius: 22,
     kind: 'roundabout',
     islandRadius: 9,
@@ -79,71 +92,64 @@ export const OVEST_NESIMA_JUNCTIONS: readonly RoadJunctionSpec[] = [
   {
     id: 'incrocio_palermo_rapisardi',
     name: 'Incrocio Via Palermo · Viale Mario Rapisardi',
-    x: -1442.5,
-    z: -652,
+    x: PT_PALERMO_RAPISARDI[0],
+    z: PT_PALERMO_RAPISARDI[1],
     radius: 14,
     kind: 'intersection',
   },
 ] as const;
 
-/** Key navigation & minimap landmarks across Western Catania, Nesima, San Nullo, Trappeto, and Monte Po. */
 export const OVEST_NESIMA_LANDMARKS: readonly OvestNesimaLandmark[] = [
   {
     id: 'piazza_eroi_ungheria',
     name: "Piazza Eroi d'Ungheria · Nesima",
-    x: -1295,
-    z: -652,
+    x: PT_EROI_UNGHERIA[0],
+    z: PT_EROI_UNGHERIA[1],
   },
   {
     id: 'piazza_risorgimento',
     name: 'Piazza Risorgimento · Corso Indipendenza',
-    x: -635,
-    z: -216,
+    x: PT_RISORGIMENTO[0],
+    z: PT_RISORGIMENTO[1],
   },
   {
     id: 'metro_nesima',
     name: 'Stazione Metro Nesima (FCE) · Viale Lorenzo Bolano',
-    x: -1152,
-    z: -1066,
+    x: PT_METRO_NESIMA[0],
+    z: PT_METRO_NESIMA[1],
   },
   {
     id: 'rotatoria_san_nullo',
     name: 'Rotatoria San Nullo · Via Sebastiano Catania',
-    x: -856,
-    z: -1109,
+    x: PT_SAN_NULLO[0],
+    z: PT_SAN_NULLO[1],
   },
   {
     id: 'monte_po',
     name: 'Monte Po · Via Palermo',
-    x: -1606.5,
-    z: -916.2,
+    x: PT_MONTE_PO[0],
+    z: PT_MONTE_PO[1],
   },
   {
     id: 'piazza_palestro',
     name: 'Piazza Palestro (Il Fortino) · Via Palermo',
-    x: -435,
-    z: -74,
+    x: PT_PALESTRO[0],
+    z: PT_PALESTRO[1],
   },
   {
     id: 'viale_tirreno',
     name: 'Viale Tirreno · Trappeto Nord',
-    x: -545,
-    z: -1700,
+    x: PT_VIALE_TIRRENO[0],
+    z: PT_VIALE_TIRRENO[1],
   },
   {
     id: 'san_giovanni_galermo',
     name: 'San Giovanni Galermo · Via Galermo',
-    x: -773.7,
-    z: -2154.3,
+    x: PT_SAN_GIOVANNI_GALERMO[0],
+    z: PT_SAN_GIOVANNI_GALERMO[1],
   },
 ] as const;
 
-/**
- * Complete georeferenced road network for Western Catania & Nesima / Rapisardi / Monte Po / San Nullo.
- * All polylines carry `customRender: true` so `ovestNesimaModule.ts` renders them via
- * `buildRoadNetworkGroup(...)` while remaining compatible with `STREET_POLYLINES` traffic & minimap pipelines.
- * Zero overlap with `CIBALI_POLYLINES`.
- */
 export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
   {
     id: 'ovest_viale_rapisardi_ovest',
@@ -153,16 +159,15 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-640, -762],
-      [-660, -685],
-      [-725, -650],
-      [-910, -650.5],
-      [-1100, -651.5],
-      [-1266.6, -652.3],
-      [-1295, -652],
-      [-1322.6, -651.5],
-      [-1429, -652.1],
-      [-1442.5, -652],
+      PT_CIBALI_RAPISARDI_W,
+      l2g(-725, -650),
+      l2g(-910, -650.5),
+      l2g(-1100, -651.5),
+      l2g(-1266.6, -652.3),
+      PT_EROI_UNGHERIA,
+      l2g(-1322.6, -651.5),
+      l2g(-1429, -652.1),
+      PT_PALERMO_RAPISARDI,
     ],
   },
   {
@@ -173,25 +178,22 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-210, 0],
-      [-260, -16],
-      [-345, -45],
-      [-435, -74],
-      [-577.1, -88.7],
-      [-639.7, -86.7],
-      [-891.1, -80.7],
-      [-938.9, -81.9],
-      [-1146, -289],
-      [-1353.8, -497.2],
-      [-1415.6, -554.5],
-      [-1438.6, -600],
-      [-1441.9, -640.7],
-      [-1442.5, -652],
-      [-1446, -753.9],
-      [-1511.5, -796.8],
-      [-1606.5, -916.2],
-      [-1624.9, -927.7],
-      [-1657.8, -935.3],
+      PT_PALESTRO,
+      l2g(-577.1, -88.7),
+      l2g(-639.7, -86.7),
+      l2g(-891.1, -80.7),
+      l2g(-938.9, -81.9),
+      l2g(-1146, -289),
+      l2g(-1353.8, -497.2),
+      l2g(-1415.6, -554.5),
+      l2g(-1438.6, -600),
+      l2g(-1441.9, -640.7),
+      PT_PALERMO_RAPISARDI,
+      l2g(-1446, -753.9),
+      l2g(-1511.5, -796.8),
+      PT_MONTE_PO,
+      l2g(-1624.9, -927.7),
+      l2g(-1657.8, -935.3),
     ],
   },
   {
@@ -202,17 +204,17 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-635, -216],
-      [-649.3, -216.9],
-      [-730.6, -224.5],
-      [-803.4, -241.5],
-      [-827.6, -249.1],
-      [-927.5, -284.2],
-      [-975.3, -310],
-      [-1025.5, -345.9],
-      [-1200.5, -526.1],
-      [-1273, -618.2],
-      [-1295, -652],
+      PT_RISORGIMENTO,
+      l2g(-649.3, -216.9),
+      l2g(-730.6, -224.5),
+      l2g(-803.4, -241.5),
+      l2g(-827.6, -249.1),
+      l2g(-927.5, -284.2),
+      l2g(-975.3, -310),
+      l2g(-1025.5, -345.9),
+      l2g(-1200.5, -526.1),
+      l2g(-1273, -618.2),
+      PT_EROI_UNGHERIA,
     ],
   },
   {
@@ -223,10 +225,10 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-1295, -652],
-      [-1250, -790],
-      [-1202, -932],
-      [-1152, -1066],
+      PT_EROI_UNGHERIA,
+      l2g(-1250, -790),
+      l2g(-1202, -932),
+      PT_METRO_NESIMA,
     ],
   },
   {
@@ -237,16 +239,16 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-715, -1245],
-      [-788, -1178],
-      [-856, -1109],
-      [-1000, -1088],
-      [-1131, -1068.8],
-      [-1152, -1066],
-      [-1168.2, -1068.6],
-      [-1364.4, -1038.8],
-      [-1495, -1004],
-      [-1606.5, -916.2],
+      PT_CIBALI_BOLANO_W,
+      l2g(-788, -1178),
+      PT_SAN_NULLO,
+      l2g(-1000, -1088),
+      l2g(-1131, -1068.8),
+      PT_METRO_NESIMA,
+      l2g(-1168.2, -1068.6),
+      l2g(-1364.4, -1038.8),
+      l2g(-1495, -1004),
+      PT_MONTE_PO,
     ],
   },
   {
@@ -257,32 +259,32 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-705, -956],
-      [-725.5, -932.4],
-      [-753.7, -951.2],
-      [-779.4, -999.1],
-      [-784.2, -1017.8],
-      [-806.8, -1039.4],
-      [-813.8, -1063.1],
-      [-847.5, -1103.6],
-      [-856, -1109],
-      [-869.7, -1127.4],
-      [-883.3, -1179.6],
-      [-917.8, -1209.5],
-      [-939.3, -1259.8],
-      [-956, -1312.4],
-      [-957.3, -1342.2],
-      [-958.6, -1370.1],
-      [-978, -1414.9],
-      [-1006.2, -1436.7],
-      [-1017, -1458.7],
-      [-972.7, -1499.3],
-      [-954, -1536.2],
-      [-920.4, -1579.8],
-      [-889, -1665],
-      [-868.1, -1773.1],
-      [-838.6, -1814.1],
-      [-796.2, -1844.2],
+      PT_CIBALI_CIFALI_W,
+      l2g(-725.5, -932.4),
+      l2g(-753.7, -951.2),
+      l2g(-779.4, -999.1),
+      l2g(-784.2, -1017.8),
+      l2g(-806.8, -1039.4),
+      l2g(-813.8, -1063.1),
+      l2g(-847.5, -1103.6),
+      PT_SAN_NULLO,
+      l2g(-869.7, -1127.4),
+      l2g(-883.3, -1179.6),
+      l2g(-917.8, -1209.5),
+      l2g(-939.3, -1259.8),
+      l2g(-956, -1312.4),
+      l2g(-957.3, -1342.2),
+      l2g(-958.6, -1370.1),
+      l2g(-978, -1414.9),
+      l2g(-1006.2, -1436.7),
+      l2g(-1017, -1458.7),
+      l2g(-972.7, -1499.3),
+      l2g(-954, -1536.2),
+      l2g(-920.4, -1579.8),
+      l2g(-889, -1665),
+      l2g(-868.1, -1773.1),
+      l2g(-838.6, -1814.1),
+      l2g(-796.2, -1844.2),
     ],
   },
   {
@@ -292,14 +294,14 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-715, -1245],
-      [-749.8, -1276.8],
-      [-765.6, -1286.3],
-      [-797.1, -1296.9],
-      [-843.1, -1298.8],
-      [-894.2, -1316.8],
-      [-925.4, -1335.2],
-      [-957.3, -1342.2],
+      PT_CIBALI_BOLANO_W,
+      l2g(-749.8, -1276.8),
+      l2g(-765.6, -1286.3),
+      l2g(-797.1, -1296.9),
+      l2g(-843.1, -1298.8),
+      l2g(-894.2, -1316.8),
+      l2g(-925.4, -1335.2),
+      l2g(-957.3, -1342.2),
     ],
   },
   {
@@ -310,29 +312,29 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     major: true,
     customRender: true,
     points: [
-      [-564, -1245],
-      [-546.1, -1320.6],
-      [-531.8, -1359.8],
-      [-530.3, -1386.2],
-      [-516.9, -1410.6],
-      [-536.8, -1431.8],
-      [-583.6, -1448.2],
-      [-599.2, -1480.9],
-      [-609.2, -1513.3],
-      [-625, -1527],
-      [-634.4, -1529.5],
-      [-660.3, -1593.5],
-      [-701.5, -1638.5],
-      [-717.2, -1690.2],
-      [-725, -1725],
-      [-744.9, -1747.7],
-      [-796.2, -1844.2],
-      [-808.8, -1943.5],
-      [-767.1, -2053.5],
-      [-766.5, -2107.9],
-      [-773.7, -2154.3],
-      [-770.2, -2242.6],
-      [-804.9, -2296.1],
+      l2g(-564, -1245),
+      l2g(-546.1, -1320.6),
+      l2g(-531.8, -1359.8),
+      l2g(-530.3, -1386.2),
+      l2g(-516.9, -1410.6),
+      l2g(-536.8, -1431.8),
+      l2g(-583.6, -1448.2),
+      l2g(-599.2, -1480.9),
+      l2g(-609.2, -1513.3),
+      l2g(-625, -1527),
+      l2g(-634.4, -1529.5),
+      l2g(-660.3, -1593.5),
+      l2g(-701.5, -1638.5),
+      l2g(-717.2, -1690.2),
+      l2g(-725, -1725),
+      l2g(-744.9, -1747.7),
+      l2g(-796.2, -1844.2),
+      l2g(-808.8, -1943.5),
+      l2g(-767.1, -2053.5),
+      l2g(-766.5, -2107.9),
+      PT_SAN_GIOVANNI_GALERMO,
+      l2g(-770.2, -2242.6),
+      l2g(-804.9, -2296.1),
     ],
   },
   {
@@ -342,27 +344,27 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'bus-corridor',
     customRender: true,
     points: [
-      [-625, -1527],
-      [-597.4, -1526.5],
-      [-574.6, -1530.4],
-      [-549.5, -1546.3],
-      [-539, -1576.5],
-      [-552.5, -1608.8],
-      [-584.2, -1647.9],
-      [-575.3, -1673.9],
-      [-546.9, -1699.2],
-      [-496.8, -1805.8],
-      [-473, -1835],
-      [-497.4, -1873.4],
-      [-524.4, -1890.4],
-      [-549.7, -1890],
-      [-666.1, -1855.8],
-      [-691.7, -1833.2],
-      [-697.3, -1802.2],
-      [-690.5, -1772.5],
-      [-694.1, -1752.4],
-      [-710.2, -1733.4],
-      [-725, -1725],
+      l2g(-625, -1527),
+      l2g(-597.4, -1526.5),
+      l2g(-574.6, -1530.4),
+      l2g(-549.5, -1546.3),
+      l2g(-539, -1576.5),
+      l2g(-552.5, -1608.8),
+      l2g(-584.2, -1647.9),
+      l2g(-575.3, -1673.9),
+      l2g(-546.9, -1699.2),
+      l2g(-496.8, -1805.8),
+      l2g(-473, -1835),
+      l2g(-497.4, -1873.4),
+      l2g(-524.4, -1890.4),
+      l2g(-549.7, -1890),
+      l2g(-666.1, -1855.8),
+      l2g(-691.7, -1833.2),
+      l2g(-697.3, -1802.2),
+      l2g(-690.5, -1772.5),
+      l2g(-694.1, -1752.4),
+      l2g(-710.2, -1733.4),
+      l2g(-725, -1725),
     ],
   },
   {
@@ -372,23 +374,23 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-577.1, -88.7],
-      [-554.7, -172.4],
-      [-584.1, -238.1],
-      [-606.5, -253.3],
-      [-632, -269],
-      [-642.6, -278.9],
-      [-648.3, -304.1],
-      [-673.2, -304.7],
-      [-703.9, -312.3],
-      [-725.9, -326.3],
-      [-741.3, -338.2],
-      [-729.4, -350.8],
-      [-746.6, -411.5],
-      [-739.4, -471.7],
-      [-741, -505.3],
-      [-710.4, -647],
-      [-725, -650],
+      l2g(-577.1, -88.7),
+      l2g(-554.7, -172.4),
+      l2g(-584.1, -238.1),
+      l2g(-606.5, -253.3),
+      l2g(-632, -269),
+      l2g(-642.6, -278.9),
+      l2g(-648.3, -304.1),
+      l2g(-673.2, -304.7),
+      l2g(-703.9, -312.3),
+      l2g(-725.9, -326.3),
+      l2g(-741.3, -338.2),
+      l2g(-729.4, -350.8),
+      l2g(-746.6, -411.5),
+      l2g(-739.4, -471.7),
+      l2g(-741, -505.3),
+      l2g(-710.4, -647),
+      l2g(-725, -650),
     ],
   },
   {
@@ -398,10 +400,10 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-639.7, -86.7],
-      [-634.5, -173.4],
-      [-635, -216],
-      [-632, -269],
+      l2g(-639.7, -86.7),
+      l2g(-634.5, -173.4),
+      PT_RISORGIMENTO,
+      l2g(-632, -269),
     ],
   },
   {
@@ -411,12 +413,12 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-435, -74],
-      [-432, -180],
-      [-424, -320],
-      [-420, -445],
-      [-418, -500],
-      [-425, -626],
+      PT_PALESTRO,
+      l2g(-432, -180),
+      l2g(-424, -320),
+      l2g(-420, -445),
+      l2g(-418, -500),
+      cibaliRapisardi.points[2],
     ],
   },
   {
@@ -426,18 +428,47 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
     roadClass: 'center',
     customRender: true,
     points: [
-      [-1025.5, -345.9],
-      [-885, -385],
-      [-746.6, -411.5],
-      [-580, -430],
-      [-420, -445],
-      [-280, -455],
-      [-195, -474],
+      l2g(-1025.5, -345.9),
+      l2g(-885, -385),
+      l2g(-746.6, -411.5),
+      l2g(-580, -430),
+      l2g(-420, -445),
+      cibaliRapisardi.points[0],
     ],
   },
 ] as const;
 
-/** Point-to-segment squared distance helper (pure math). */
+function computeOvestNesimaBounds() {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const poly of OVEST_NESIMA_POLYLINES) {
+    const pad = poly.width * 0.5 + 12;
+    for (const [x, z] of poly.points) {
+      if (x - pad < minX) minX = x - pad;
+      if (x + pad > maxX) maxX = x + pad;
+      if (z - pad < minZ) minZ = z - pad;
+      if (z + pad > maxZ) maxZ = z + pad;
+    }
+  }
+  for (const j of OVEST_NESIMA_JUNCTIONS) {
+    const pad = j.radius + 12;
+    if (j.x - pad < minX) minX = j.x - pad;
+    if (j.x + pad > maxX) maxX = j.x + pad;
+    if (j.z - pad < minZ) minZ = j.z - pad;
+    if (j.z + pad > maxZ) maxZ = j.z + pad;
+  }
+  return {
+    minX: Math.floor(minX),
+    maxX: Math.ceil(maxX),
+    minZ: Math.floor(minZ),
+    maxZ: Math.ceil(maxZ),
+  } as const;
+}
+
+export const OVEST_NESIMA_BOUNDS = computeOvestNesimaBounds();
+
 function distToSegSq(
   px: number,
   pz: number,

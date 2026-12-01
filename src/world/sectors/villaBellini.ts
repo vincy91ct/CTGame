@@ -12,6 +12,7 @@ import {
   VILLA_BELLINI_LANDMARKS,
   isInViaSantEuplioRoadway,
   villaBelliniGroundHeight,
+  villaBelliniGroundHeightLocal,
   villaBelliniLocationName,
   type Span,
   type StreetEW,
@@ -27,6 +28,7 @@ export {
   VILLA_BELLINI_LANDMARKS,
   isInViaSantEuplioRoadway,
   villaBelliniGroundHeight,
+  villaBelliniGroundHeightLocal,
   villaBelliniLocationName,
   type Span,
   type StreetEW,
@@ -218,7 +220,7 @@ function buildSculptedGridMesh(
       if (!inNorthGate) sampleZ = Math.max(L.minZ + 1.65, sampleZ);
       sampleZ = Math.min(L.maxZ - 1.65, sampleZ);
     }
-    const y = villaBelliniGroundHeight(sampleX, sampleZ, sidewalk, 6.0) ?? 5.35;
+    const y = villaBelliniGroundHeightLocal(sampleX, sampleZ, sidewalk, 6.0) ?? 5.35;
     pos.setY(i, y);
 
     const c = colorAt(wx, wz, y);

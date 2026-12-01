@@ -1,4 +1,14 @@
-import { CORSO_METRICS, CORSO_PLAZAS, corsoPoint } from '../corsoItaliaLayout';
+import { CORSO_PLAZAS, corsoPoint } from '../corsoItaliaLayout';
+import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../geoProjection';
+import {
+  createOrientedFrame,
+  localRectToOBB,
+  localToWorld,
+  obbToAABB,
+  worldToLocal,
+  type OBBData,
+  type OrientedFrame,
+} from '../orientedFrame';
 
 export interface LungomareBox {
   id: string;
@@ -7,6 +17,7 @@ export interface LungomareBox {
   maxX: number;
   minZ: number;
   maxZ: number;
+  obb?: OBBData;
 }
 
 export interface SolariumSpec {
@@ -28,41 +39,79 @@ export interface CoastalPresetCoord {
   target: [number, number, number];
 }
 
+const EUROPA_CENTER = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+const EUROPA_COAST_WORLD = corsoPoint(CORSO_PLAZAS.europa.sCenter + 46.0, 0);
+const OGNINA_GEO_WORLD = latLonToWorld(
+  CATANIA_GEO_ANCHORS.ognina.lat,
+  CATANIA_GEO_ANCHORS.ognina.lon,
+);
+
+const COAST_DX = OGNINA_GEO_WORLD.x - EUROPA_COAST_WORLD.x;
+const COAST_DZ = OGNINA_GEO_WORLD.z - EUROPA_COAST_WORLD.z;
+const DIST_EUROPA_OGNINA = Math.hypot(COAST_DX, COAST_DZ); // ~1,452 m exact Google Maps distance
+
 /**
- * Pure Three.js-free spatial layout for Piazza Europa and the complete
- * Lungomare di Catania (San Giovanni Li Cuti -> Piazza Europa / Borghetto Europa ->
- * Monumento ai Caduti -> Viale Ruggero di Lauria -> Piazza Nettuno ->
- * Viale Artale Alagona -> Porticciolo di Ognina / Piazza Mancini Battaglia -> Scogliera Nord).
- *
- * Calibrated seamlessly to the Ionian Sea coastline (`CORSO_METRICS.coastlineX = 952`)
- * and Corso Italia (`CORSO_PLAZAS.europa`), with zero dependency on Three.js so it can
- * be unit-tested directly in Node.
+ * Three.js Y-rotation aligning the local -Z coastal corridor onto Catania's true
+ * NNE Ionian basalt coastline (Piazza Europa -> Porticciolo di Ognina, ~27.9° E of North).
+ */
+export const LUNGOMARE_YAW_RAD = -Math.atan2(COAST_DX, -COAST_DZ);
+
+const LOCAL_ROAD_X = 944.0;
+const LOCAL_EUROPA_Z = -546.0;
+const LOCAL_OGNINA_Z = Math.round(LOCAL_EUROPA_Z - DIST_EUROPA_OGNINA); // ~ -1998
+
+/**
+ * Authoritative rigid 2D frame mounting the entire coastal Lungomare strip
+ * (San Giovanni Li Cuti -> Viale Ruggero di Lauria -> Monumento ai Caduti ->
+ * Piazza Nettuno -> Viale Artale Alagona -> Porticciolo di Ognina -> Scogliera Nord)
+ * along Catania's exact 1:1 Google Maps Ionian shoreline.
+ */
+export const LUNGOMARE_FRAME: OrientedFrame = createOrientedFrame(
+  EUROPA_COAST_WORLD.x,
+  EUROPA_COAST_WORLD.z,
+  LUNGOMARE_YAW_RAD,
+  LOCAL_ROAD_X,
+  LOCAL_EUROPA_Z,
+);
+
+export function lungomareLocalToWorld(lx: number, lz: number): { x: number; z: number } {
+  return localToWorld(lx, lz, LUNGOMARE_FRAME);
+}
+
+export function lungomareWorldToLocal(wx: number, wz: number): { x: number; z: number } {
+  const local = worldToLocal(wx, wz, LUNGOMARE_FRAME);
+  return { x: local.lx, z: local.lz };
+}
+
+/**
+ * Pure Three.js-free spatial layout for Piazza Europa and the complete 1:1
+ * Lungomare di Catania. Local cross-section coordinates (`roadX = 944`, `coastX = 952`)
+ * are preserved for modular coastal builders and transformed to exact 1:1 Pure North
+ * world coordinates via `LUNGOMARE_FRAME`.
  */
 export const LUNGOMARE_METRICS = {
-  roadX: CORSO_METRICS.lungomareX, // 944.0
+  roadX: LOCAL_ROAD_X,
   roadWidth: 9.2,
-  cycleLaneX: CORSO_METRICS.lungomareX + 6.1, // 950.1
+  cycleLaneX: LOCAL_ROAD_X + 6.1,
   cycleLaneWidth: 2.3,
-  promenadeX: CORSO_METRICS.lungomareX + 9.15, // 953.15
+  promenadeX: LOCAL_ROAD_X + 9.15,
   promenadeWidth: 3.8,
-  coastX: CORSO_METRICS.coastlineX, // 952.0
+  coastX: LOCAL_ROAD_X + 8.0, // 952.0
   seaMeanY: -1.18,
-  /** Full continuous north-south span of the coastal avenue & promenade */
-  zSouthEnd: -290,
-  zNorthEnd: -1485,
+  /** Full continuous 1:1 coastal span along local Z (~2.3 km from Li Cuti to Scogliera Nord) */
+  zSouthEnd: -120,
+  zNorthEnd: LOCAL_OGNINA_Z - 420,
   roadY: 0.058,
   cycleY: 0.25,
   promenadeY: 0.28,
 } as const;
 
-const EUROPA_CENTER = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
-
 export const LUNGOMARE_STATIONS = {
   sanGiovanniLiCuti: {
     name: 'Borgo Marinaro di San Giovanni Li Cuti',
-    zCenter: -424,
-    zMin: -474,
-    zMax: -372,
+    zCenter: -246, // ~300 m SSW of Piazza Europa (matches Google Maps)
+    zMin: -302,
+    zMax: -190,
     villageMinX: 904,
     villageMaxX: 938,
     beachX0: 951,
@@ -70,32 +119,32 @@ export const LUNGOMARE_STATIONS = {
     beachY: -0.78,
     moloX0: 951,
     moloX1: 996,
-    moloZ: -392,
+    moloZ: -214,
     moloY: 0.62,
   },
   piazzaEuropa: {
     name: 'Piazza Europa · Borghetto Europa',
     centerX: EUROPA_CENTER.x,
-    centerZ: EUROPA_CENTER.z, // ~-546.02
-    zMin: -590,
-    zMax: -500,
-    belvedereX: 944,
-    belvedereZ: -546,
+    centerZ: EUROPA_CENTER.z,
+    zMin: LOCAL_EUROPA_Z - 44,
+    zMax: LOCAL_EUROPA_Z + 46,
+    belvedereX: LOCAL_ROAD_X,
+    belvedereZ: LOCAL_EUROPA_Z,
   },
   monumentoCaduti: {
     name: 'Monumento ai Caduti · Lungomare',
-    zCenter: -666,
-    zMin: -694,
-    zMax: -638,
+    zCenter: -765, // ~219 m NNE of Piazza Europa (matches Google Maps)
+    zMin: -795,
+    zMax: -735,
     plazaMinX: 906,
     plazaMaxX: 938,
     plazaY: 0.42,
   },
   piazzaNettuno: {
     name: 'Piazza Nettuno · Lungomare',
-    zCenter: -864,
-    zMin: -912,
-    zMax: -818,
+    zCenter: -1145, // ~599 m NNE of Piazza Europa (matches Google Maps)
+    zMin: -1195,
+    zMax: -1095,
     plazaMinX: 896,
     plazaMaxX: 938,
     belvedereX0: 951,
@@ -104,30 +153,30 @@ export const LUNGOMARE_STATIONS = {
   },
   vialeArtaleAlagona: {
     name: 'Viale Artale Alagona (Lungomare Ognina)',
-    zMin: -1098,
-    zMax: -912,
+    zMin: LOCAL_OGNINA_Z + 85,
+    zMax: -1195,
   },
   porticcioloOgnina: {
     name: 'Porticciolo di Ognina · Piazza Mancini Battaglia',
-    zCenter: -1178,
-    zMin: -1264,
-    zMax: -1098,
+    zCenter: LOCAL_OGNINA_Z,
+    zMin: LOCAL_OGNINA_Z - 86,
+    zMax: LOCAL_OGNINA_Z + 80,
     plazaMinX: 894,
     plazaMaxX: 938,
     quayX0: 948,
     quayX1: 960,
     quayY: 0.56,
     harborOuterX: 1034,
-    harborSouthZ: -1120,
-    harborNorthZ: -1228,
+    harborSouthZ: LOCAL_OGNINA_Z + 58,
+    harborNorthZ: LOCAL_OGNINA_Z - 50,
     breakwaterY: 0.96,
     jettyY: -0.58,
-    manciniZ: -1245,
+    manciniZ: LOCAL_OGNINA_Z - 67,
   },
   scoglieraNord: {
     name: 'Scogliera Lavica di Catania · Via Messina',
-    zMin: -1485,
-    zMax: -1264,
+    zMin: LUNGOMARE_METRICS.zNorthEnd,
+    zMax: LOCAL_OGNINA_Z - 86,
   },
 } as const;
 
@@ -135,8 +184,8 @@ export const LUNGOMARE_SOLARIUMS: readonly SolariumSpec[] = [
   {
     id: 'solarium_lauria',
     name: 'Solarium Lungomare (Viale Ruggero di Lauria)',
-    zCenter: -748,
-    lengthZ: 38,
+    zCenter: -955,
+    lengthZ: 42,
     deckX0: 954.2,
     deckX1: 972.5,
     deckY: 0.52,
@@ -145,8 +194,8 @@ export const LUNGOMARE_SOLARIUMS: readonly SolariumSpec[] = [
   {
     id: 'solarium_nautico',
     name: 'Solarium Nautico (Viale Artale Alagona)',
-    zCenter: -1006,
-    lengthZ: 44,
+    zCenter: -1560,
+    lengthZ: 46,
     deckX0: 954.2,
     deckX1: 974.5,
     deckY: 0.52,
@@ -154,88 +203,124 @@ export const LUNGOMARE_SOLARIUMS: readonly SolariumSpec[] = [
   },
 ] as const;
 
+function makeWorldExclusionBox(
+  id: string,
+  name: string,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): LungomareBox {
+  const obb = localRectToOBB(minX, maxX, minZ, maxZ, LUNGOMARE_FRAME);
+  const aabb = obbToAABB(obb);
+  return { id, name, minX: aabb.minX, maxX: aabb.maxX, minZ: aabb.minZ, maxZ: aabb.maxZ, obb };
+}
+
 /**
- * Western coastal footprints cleared of generic procedural blocks in City.ts
- * so San Giovanni Li Cuti, Monumento ai Caduti, Piazza Nettuno, and Santuario di Ognina
- * never clip with generic City blocks.
+ * World-space (1:1 Pure North) oriented exclusion boxes covering San Giovanni Li Cuti,
+ * Monumento ai Caduti, Piazza Nettuno, and Santuario/Porticciolo di Ognina.
  */
 export const LUNGOMARE_EXCLUSION_BOXES: readonly LungomareBox[] = [
-  {
-    id: 'li_cuti_village',
-    name: LUNGOMARE_STATIONS.sanGiovanniLiCuti.name,
-    minX: LUNGOMARE_STATIONS.sanGiovanniLiCuti.villageMinX,
-    maxX: LUNGOMARE_STATIONS.sanGiovanniLiCuti.villageMaxX + 4,
-    minZ: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zMin,
-    maxZ: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zMax,
-  },
-  {
-    id: 'monumento_caduti',
-    name: LUNGOMARE_STATIONS.monumentoCaduti.name,
-    minX: LUNGOMARE_STATIONS.monumentoCaduti.plazaMinX,
-    maxX: LUNGOMARE_STATIONS.monumentoCaduti.plazaMaxX + 4,
-    minZ: LUNGOMARE_STATIONS.monumentoCaduti.zMin,
-    maxZ: LUNGOMARE_STATIONS.monumentoCaduti.zMax,
-  },
-  {
-    id: 'piazza_nettuno',
-    name: LUNGOMARE_STATIONS.piazzaNettuno.name,
-    minX: LUNGOMARE_STATIONS.piazzaNettuno.plazaMinX,
-    maxX: LUNGOMARE_STATIONS.piazzaNettuno.plazaMaxX + 4,
-    minZ: LUNGOMARE_STATIONS.piazzaNettuno.zMin,
-    maxZ: LUNGOMARE_STATIONS.piazzaNettuno.zMax,
-  },
-  {
-    id: 'ognina_waterfront',
-    name: LUNGOMARE_STATIONS.porticcioloOgnina.name,
-    minX: LUNGOMARE_STATIONS.porticcioloOgnina.plazaMinX,
-    maxX: LUNGOMARE_STATIONS.porticcioloOgnina.plazaMaxX + 4,
-    minZ: LUNGOMARE_STATIONS.porticcioloOgnina.zMin,
-    maxZ: LUNGOMARE_STATIONS.porticcioloOgnina.zMax,
-  },
+  makeWorldExclusionBox(
+    'li_cuti_village',
+    LUNGOMARE_STATIONS.sanGiovanniLiCuti.name,
+    LUNGOMARE_STATIONS.sanGiovanniLiCuti.villageMinX,
+    LUNGOMARE_STATIONS.sanGiovanniLiCuti.villageMaxX + 4,
+    LUNGOMARE_STATIONS.sanGiovanniLiCuti.zMin,
+    LUNGOMARE_STATIONS.sanGiovanniLiCuti.zMax,
+  ),
+  makeWorldExclusionBox(
+    'monumento_caduti',
+    LUNGOMARE_STATIONS.monumentoCaduti.name,
+    LUNGOMARE_STATIONS.monumentoCaduti.plazaMinX,
+    LUNGOMARE_STATIONS.monumentoCaduti.plazaMaxX + 4,
+    LUNGOMARE_STATIONS.monumentoCaduti.zMin,
+    LUNGOMARE_STATIONS.monumentoCaduti.zMax,
+  ),
+  makeWorldExclusionBox(
+    'piazza_nettuno',
+    LUNGOMARE_STATIONS.piazzaNettuno.name,
+    LUNGOMARE_STATIONS.piazzaNettuno.plazaMinX,
+    LUNGOMARE_STATIONS.piazzaNettuno.plazaMaxX + 4,
+    LUNGOMARE_STATIONS.piazzaNettuno.zMin,
+    LUNGOMARE_STATIONS.piazzaNettuno.zMax,
+  ),
+  makeWorldExclusionBox(
+    'ognina_waterfront',
+    LUNGOMARE_STATIONS.porticcioloOgnina.name,
+    LUNGOMARE_STATIONS.porticcioloOgnina.plazaMinX,
+    LUNGOMARE_STATIONS.porticcioloOgnina.plazaMaxX + 4,
+    LUNGOMARE_STATIONS.porticcioloOgnina.zMin,
+    LUNGOMARE_STATIONS.porticcioloOgnina.zMax,
+  ),
 ] as const;
 
-/** Camera presets for CataniaDirector covering Piazza Europa and the complete Lungomare. */
+function coastalPreset(
+  id: string,
+  name: string,
+  localPos: [number, number, number],
+  localTarget: [number, number, number],
+): CoastalPresetCoord {
+  const p = lungomareLocalToWorld(localPos[0], localPos[2]);
+  const t = lungomareLocalToWorld(localTarget[0], localTarget[2]);
+  return {
+    id,
+    name,
+    category: 'Lungomare',
+    pos: [Math.round(p.x * 10) / 10, localPos[1], Math.round(p.z * 10) / 10],
+    target: [Math.round(t.x * 10) / 10, localTarget[1], Math.round(t.z * 10) / 10],
+  };
+}
+
+/** World-space (1:1 Pure North) camera presets for CataniaDirector covering Piazza Europa & Lungomare. */
 export const LUNGOMARE_CAMERA_PRESETS: readonly CoastalPresetCoord[] = [
   {
     id: 'piazza_europa',
     name: 'Piazza Europa & Borghetto Europa',
     category: 'Lungomare',
-    pos: [EUROPA_CENTER.x + 88, 32, EUROPA_CENTER.z + 52],
-    target: [EUROPA_CENTER.x + 8, 4, EUROPA_CENTER.z - 8],
+    pos: [Math.round(EUROPA_CENTER.x + 88), 32, Math.round(EUROPA_CENTER.z + 52)],
+    target: [Math.round(EUROPA_CENTER.x + 8), 4, Math.round(EUROPA_CENTER.z - 8)],
   },
-  {
-    id: 'san_giovanni_li_cuti',
-    name: 'San Giovanni Li Cuti (Spiaggia Nera)',
-    category: 'Lungomare',
-    pos: [1012, 22, -356],
-    target: [946, 2, -424],
-  },
-  {
-    id: 'piazza_nettuno_solarium',
-    name: 'Piazza Nettuno, Caduti & Solarium',
-    category: 'Lungomare',
-    pos: [1014, 34, -775],
-    target: [936, 3, -862],
-  },
-  {
-    id: 'ognina',
-    name: 'Porticciolo di Ognina & Scogliera',
-    category: 'Lungomare',
-    pos: [1058, 36, -1104],
-    target: [962, 4, -1188],
-  },
+  coastalPreset(
+    'san_giovanni_li_cuti',
+    'San Giovanni Li Cuti (Spiaggia Nera)',
+    [1012, 22, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 68],
+    [946, 2, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter],
+  ),
+  coastalPreset(
+    'piazza_nettuno_solarium',
+    'Piazza Nettuno, Caduti & Solarium',
+    [1014, 34, LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 88],
+    [936, 3, LUNGOMARE_STATIONS.piazzaNettuno.zCenter],
+  ),
+  coastalPreset(
+    'ognina',
+    'Porticciolo di Ognina & Scogliera',
+    [1058, 36, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 74],
+    [962, 4, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 10],
+  ),
 ] as const;
 
-/**
- * Exact visual ground elevation (Y) across the modular Lungomare, coastal plazas,
- * San Giovanni Li Cuti volcanic beach/molo, Solarium wooden decks, and Ognina harbor.
- * Returns `null` outside the coastal corridor so Hero Zones & City blocks remain untouched.
- */
-export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): number | null {
+/** World-space (1:1 Pure North) polyline points along the continuous Lungomare coastal road. */
+export const LUNGOMARE_ROAD_WORLD_POINTS: [number, number][] = [
+  LUNGOMARE_METRICS.zSouthEnd,
+  LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter,
+  LOCAL_EUROPA_Z,
+  LUNGOMARE_STATIONS.monumentoCaduti.zCenter,
+  LUNGOMARE_STATIONS.piazzaNettuno.zCenter,
+  -1560,
+  LUNGOMARE_STATIONS.porticcioloOgnina.zCenter,
+  LUNGOMARE_METRICS.zNorthEnd,
+].map((lz) => {
+  const p = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, lz);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+});
+
+/** Local-space ground height resolver for the Lungomare coastal strip. */
+export function lungomareGroundHeightLocal(x: number, z: number, sidewalkY = 0.24): number | null {
   if (z > LUNGOMARE_METRICS.zSouthEnd + 6 || z < LUNGOMARE_METRICS.zNorthEnd - 6) return null;
   if (x < 890 || x > 1052) return null;
 
-  // 1. Solarium wooden decks projecting over the black volcanic sea cliff
   for (const sol of LUNGOMARE_SOLARIUMS) {
     if (
       x >= sol.deckX0 &&
@@ -246,14 +331,12 @@ export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): n
     }
   }
 
-  // 2. San Giovanni Li Cuti cove: molo, black volcanic beach, fishermen piazzetta
   const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
   if (z >= lc.zMin && z <= lc.zMax) {
     if (x >= lc.moloX0 && x <= lc.moloX1 && Math.abs(z - lc.moloZ) <= 5.5) {
       return lc.moloY;
     }
     if (x >= lc.beachX0 && x <= lc.beachX1 && z >= lc.zMin + 10 && z <= lc.moloZ - 5.5) {
-      // Smooth volcanic black sand slope descending toward the Ionian water
       const t = Math.max(0, Math.min(1, (x - lc.beachX0) / (lc.beachX1 - lc.beachX0)));
       return -0.22 - t * 0.72;
     }
@@ -262,13 +345,11 @@ export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): n
     }
   }
 
-  // 3. Monumento ai Caduti coastal memorial plaza
   const mc = LUNGOMARE_STATIONS.monumentoCaduti;
   if (z >= mc.zMin && z <= mc.zMax && x >= mc.plazaMinX && x <= mc.plazaMaxX) {
     return mc.plazaY;
   }
 
-  // 4. Piazza Nettuno park & semicircular seaside belvedere
   const pn = LUNGOMARE_STATIONS.piazzaNettuno;
   if (z >= pn.zMin && z <= pn.zMax) {
     if (x >= pn.plazaMinX && x <= pn.plazaMaxX) return pn.plazaY;
@@ -277,10 +358,8 @@ export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): n
     }
   }
 
-  // 5. Porticciolo di Ognina & Piazza Mancini Battaglia
   const og = LUNGOMARE_STATIONS.porticcioloOgnina;
   if (z >= og.zMin && z <= og.zMax) {
-    // Breakwater piers (north arm, east arm, south arm)
     if (
       (x >= og.quayX1 && x <= og.harborOuterX && Math.abs(z - og.harborNorthZ) <= 6.2) ||
       (x >= og.harborOuterX - 12 && x <= og.harborOuterX + 2 && z >= og.harborNorthZ && z <= og.harborSouthZ) ||
@@ -288,7 +367,6 @@ export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): n
     ) {
       return og.breakwaterY;
     }
-    // Floating wooden marina jetties
     if (
       x >= og.quayX1 &&
       x <= og.quayX1 + 36 &&
@@ -296,14 +374,10 @@ export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): n
     ) {
       return og.jettyY;
     }
-    // Stone quay
     if (x >= og.quayX0 && x <= og.quayX1) return og.quayY;
-    // Piazza Mancini Battaglia / Santuario waterfront apron
     if (x >= og.plazaMinX && x <= og.plazaMaxX) return sidewalkY + 0.08;
   }
 
-  // 6. Continuous Viale Ruggero di Lauria / Viale Artale Alagona carriageway, bike lane & promenade
-  // (Skip Piazza Europa interior which is handled by corsoItaliaGroundHeight)
   const inEuropa =
     z >= LUNGOMARE_STATIONS.piazzaEuropa.zMin &&
     z <= LUNGOMARE_STATIONS.piazzaEuropa.zMax &&
@@ -323,11 +397,14 @@ export function lungomareGroundHeight(x: number, z: number, sidewalkY = 0.24): n
   return null;
 }
 
-/**
- * Pure Italian toponymy resolver for Piazza Europa & the complete Lungomare di Catania.
- * Returns `null` outside the coastal corridor.
- */
-export function lungomareLocationName(x: number, z: number): string | null {
+/** World-space (1:1 Pure North) ground elevation across the angled Lungomare di Catania. */
+export function lungomareGroundHeight(wx: number, wz: number, sidewalkY = 0.24): number | null {
+  const { x, z } = lungomareWorldToLocal(wx, wz);
+  return lungomareGroundHeightLocal(x, z, sidewalkY);
+}
+
+/** Local-space Italian toponymy resolver for the Lungomare di Catania. */
+export function lungomareLocationNameLocal(x: number, z: number): string | null {
   if (z > LUNGOMARE_METRICS.zSouthEnd + 4 || z < LUNGOMARE_METRICS.zNorthEnd - 4) return null;
   if (x < 890 || x > 1055) return null;
 
@@ -364,7 +441,7 @@ export function lungomareLocationName(x: number, z: number): string | null {
 
   const og = LUNGOMARE_STATIONS.porticcioloOgnina;
   if (z >= og.zMin && z <= og.zMax && x >= og.plazaMinX) {
-    if (z <= -1228) return 'Piazza Mancini Battaglia · Ognina';
+    if (z <= og.harborNorthZ) return 'Piazza Mancini Battaglia · Ognina';
     if (x >= og.quayX0) return 'Porticciolo di Ognina';
     return 'Santuario di Santa Maria di Ognina';
   }
@@ -382,4 +459,20 @@ export function lungomareLocationName(x: number, z: number): string | null {
   }
 
   return null;
+}
+
+/** World-space (1:1 Pure North) Italian toponymy resolver for the angled Lungomare di Catania. */
+export function lungomareLocationName(wx: number, wz: number): string | null {
+  const { x, z } = lungomareWorldToLocal(wx, wz);
+  return lungomareLocationNameLocal(x, z);
+}
+
+/** True if world point (wx, wz) lies on the drivable Lungomare coastal carriageway. */
+export function isPointOnLungomareRoad(wx: number, wz: number, extraMargin = 0): boolean {
+  const { x, z } = lungomareWorldToLocal(wx, wz);
+  return (
+    z >= LUNGOMARE_METRICS.zNorthEnd - extraMargin &&
+    z <= LUNGOMARE_METRICS.zSouthEnd + extraMargin &&
+    Math.abs(x - LUNGOMARE_METRICS.roadX) <= LUNGOMARE_METRICS.roadWidth * 0.5 + extraMargin
+  );
 }

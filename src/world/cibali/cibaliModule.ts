@@ -462,11 +462,14 @@ export function buildCibaliModule(
   // =========================================================================
   // 5. AMTS BUS STOP SHELTERS (PIAZZA SPEDINI, VIA CIFALI, METRO CIBALI, RAPISARDI)
   // =========================================================================
+  const sx = CIBALI_LANDMARKS.piazzaSpediniHub.x;
+  const spedZ = CIBALI_LANDMARKS.piazzaSpediniHub.z;
+  const cifZ = CIBALI_LANDMARKS.viaCifaliStadio.z;
   const busStops: [number, number, number][] = [
-    [-448, -932.6, 0],            // Piazza Vincenzo Spedini North
-    [-448, -800.2, Math.PI],      // Via Cifali Stadio South
-    [-477.5, -1116, -Math.PI / 2], // Metro Cibali FCE sidewalk (clear of Via Galermo crosswalk!)
-    [-424, -619.5, 0.55],         // Viale Mario Rapisardi
+    [sx - 22, spedZ - 6.2, 0],            // Piazza Vincenzo Spedini North
+    [sx - 22, cifZ + 6.2, Math.PI],       // Via Cifali Stadio South
+    [mc.x - 10, mc.z - 12, -Math.PI / 2], // Metro Cibali FCE sidewalk
+    [sx + 2, cifZ + 178, 0.55],           // Viale Mario Rapisardi
   ];
   for (const [bx, bz, rotY] of busStops) {
     const g = new THREE.Group();
@@ -525,10 +528,10 @@ export function buildCibaliModule(
   // 7. MEDITERRANEAN STREET TREES AT PLAZAS & AVENUES
   // =========================================================================
   const treeCoords: [number, number][] = [
-    [-627, -947], [-627, -965], [-608, -947], [-608, -965], // Piazza Bonadies
-    [-474, -1089], [-474, -1119], [-456, -1089], [-456, -1119], // Metro Cibali
-    [-334, -826], [-334, -906], [-294, -772], [-244, -722], // Via Susanna / Via Cifali
-    [-354, -578], [-462, -644], [-562, -708], // Viale Mario Rapisardi
+    [pb.x - 9, pb.z + 9], [pb.x - 9, pb.z - 9], [pb.x + 10, pb.z + 9], [pb.x + 10, pb.z - 9], // Piazza Bonadies
+    [mc.x - 10, mc.z + 15], [mc.x - 10, mc.z - 15], [mc.x + 10, mc.z + 15], [mc.x + 10, mc.z - 15], // Metro Cibali
+    [sx + 92, cifZ - 20], [sx + 92, spedZ + 20], // Via Susanna
+    [sx - 45, cifZ + 170], [sx + 55, cifZ + 170], // Viale Mario Rapisardi
   ];
   for (const [tx, tz] of treeCoords) {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 3.3, 6), trunkMat);

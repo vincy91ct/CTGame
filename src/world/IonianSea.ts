@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { CORSO_METRICS } from './corsoItaliaLayout';
+import { LUNGOMARE_FRAME, LUNGOMARE_METRICS, lungomareLocalToWorld } from './lungomare/lungomareLayout';
+import { frameGroupPosition } from './orientedFrame';
 import type { EffectiveCataniaEnvironment } from './CataniaEnvironmentData';
 import { clamp, damp, lerp } from '../utils';
 
-export const PORTO_COASTLINE_Z = 126.0;
+export const PORTO_COASTLINE_Z = 760.0;
 const SEA_MEAN_Y = -1.18;
 
 const SEA_VERTEX_SHADER = /* glsl */ `
@@ -12,7 +13,8 @@ uniform float uWaveAmp;
 uniform float uWaveFreq;
 uniform float uSteepness;
 uniform vec2 uWaveDir;
-uniform float uCoastX;
+uniform vec2 uEastCoastOrigin;
+uniform vec2 uEastCoastNormal;
 uniform float uCoastZ;
 
 varying vec3 vWorldPos;
@@ -59,12 +61,13 @@ void main() {
   vec4 wp0 = modelMatrix * vec4(position, 1.0);
   vec2 xz = wp0.xz;
 
-  // Distance to nearest Catania coastline (East Lungomare x = uCoastX OR South Porto z = uCoastZ)
-  float distEast = max(0.0, xz.x - uCoastX);
+  // Distance to nearest 1:1 Catania coastline (Angled East Lungomare OR South Porto z = uCoastZ)
+  float signedEast = dot(xz - uEastCoastOrigin, uEastCoastNormal);
+  float distEast = max(0.0, signedEast);
   float distSouth = max(0.0, xz.y - uCoastZ);
-  float coastDist = (xz.x > uCoastX && xz.y > uCoastZ)
+  float coastDist = (signedEast > 0.0 && xz.y > uCoastZ)
     ? length(vec2(distEast, distSouth))
-    : (xz.x >= uCoastX ? distEast : distSouth);
+    : (signedEast >= 0.0 ? distEast : distSouth);
 
   // Dampen vertical displacement gently right against the seawall so waves surge without clipping over roads
   float wallDamp = smoothstep(0.0, 14.0, coastDist);
@@ -308,6 +311,11 @@ export class IonianSea {
   constructor(isSoftwareGl = false) {
     this.group.userData.excludeFromGtao = true;
 
+    // Angled East Lungomare coastline point & seaward outward unit normal (+local X in LUNGOMARE_FRAME)
+    const eastCoastOrigin = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, -546.0);
+    const eastCoastNormalX = LUNGOMARE_FRAME.cos;
+    const eastCoastNormalZ = -LUNGOMARE_FRAME.sin;
+
     this.material = new THREE.ShaderMaterial({
       vertexShader: SEA_VERTEX_SHADER,
       fragmentShader: SEA_FRAGMENT_SHADER,
@@ -317,7 +325,8 @@ export class IonianSea {
         uWaveFreq: { value: this.curWaveFreq },
         uSteepness: { value: this.curSteepness },
         uWaveDir: { value: new THREE.Vector2(this.curWaveDirX, this.curWaveDirZ) },
-        uCoastX: { value: CORSO_METRICS.coastlineX },
+        uEastCoastOrigin: { value: new THREE.Vector2(eastCoastOrigin.x, eastCoastOrigin.z) },
+        uEastCoastNormal: { value: new THREE.Vector2(eastCoastNormalX, eastCoastNormalZ) },
         uCoastZ: { value: PORTO_COASTLINE_Z },
         uRoughness01: { value: this.curRoughness },
         uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.4) },
@@ -329,8 +338,8 @@ export class IonianSea {
         uSkyHorizon: { value: new THREE.Color(0xbcd8eb) },
         uSkyZenith: { value: new THREE.Color(0x4b89c8) },
         uFogColor: { value: new THREE.Color(0xc8dcf0) },
-        uFogNear: { value: 190 },
-        uFogFar: { value: 640 },
+        uFogNear: { value: 380 },
+        uFogFar: { value: 1400 },
         uFogDensity: { value: 0.0 },
         uFoamIntensity: { value: isSoftwareGl ? 0.25 : 0.85 },
         uDayFactor: { value: 1.0 },
@@ -339,6 +348,7 @@ export class IonianSea {
 
     const segMul = isSoftwareGl ? 0.5 : 1.0;
     const addSeaPatch = (
+      parent: THREE.Object3D,
       x0: number,
       x1: number,
       z0: number,
@@ -360,33 +370,38 @@ export class IonianSea {
       mesh.userData.excludeFromGtao = true;
       mesh.position.set((x0 + x1) * 0.5, SEA_MEAN_Y, (z0 + z1) * 0.5);
       mesh.frustumCulled = false;
-      this.group.add(mesh);
+      parent.add(mesh);
       return mesh;
     };
 
-    const cx = CORSO_METRICS.coastlineX - 0.5;
-    const cz = PORTO_COASTLINE_Z - 0.5;
+    // Mount East Ionian Sea aligned flush to LUNGOMARE_FRAME's true 27.9° NNE basalt coastline
+    const eastSeaGroup = new THREE.Group();
+    const fPos = frameGroupPosition(LUNGOMARE_FRAME);
+    eastSeaGroup.position.set(fPos.x, 0, fPos.z);
+    eastSeaGroup.rotation.y = LUNGOMARE_FRAME.yaw;
+    this.group.add(eastSeaGroup);
 
-    // 1. East Coastal Strip (Lungomare / Piazza Europa / Ognina / Scogliera / Aci Castello)
-    this.mesh = addSeaPatch(cx, cx + 620, -3400, 420, 72, 180);
+    const localCoastX = LUNGOMARE_METRICS.coastX - 0.5;
+    // 1. East Coastal Strip (San Giovanni Li Cuti -> Piazza Europa -> Ognina -> Scogliera / Aci Castello)
+    this.mesh = addSeaPatch(eastSeaGroup, localCoastX, localCoastX + 1200, -4800, 1400, 72, 180);
     this.mesh.name = 'ionian-sea';
-    // 2. East Far Ionian Horizon Ocean (extending cleanly out toward open sea)
-    addSeaPatch(cx + 620, cx + 3800, -4200, 2800, 32, 54);
-    // 3. South Coastal Sea (Porto di Catania / Playa di Catania / Golfo di Catania)
-    addSeaPatch(-1400, cx, cz, cz + 2650, 110, 80);
-    // 4. Southeast transition basin (Porto breakwater -> Golfo di Catania)
-    addSeaPatch(cx, cx + 620, 420, 2800, 26, 38);
+    // 2. East Far Ionian Horizon Ocean
+    addSeaPatch(eastSeaGroup, localCoastX + 1200, localCoastX + 5200, -5600, 3600, 32, 54);
 
-    // Southern Porto di Catania basalt seawall & volcanic breakwater boulders along z = 126
+    // 3. South Coastal Sea (Porto di Catania / Playa di Catania / Golfo di Catania)
+    const cz = PORTO_COASTLINE_Z - 0.5;
+    addSeaPatch(this.group, -2400, 3200, cz, cz + 4000, 110, 80);
+
+    // Southern Porto di Catania basalt seawall & volcanic breakwater boulders along z = PORTO_COASTLINE_Z
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x45464c, roughness: 0.93 });
-    const portoWall = new THREE.Mesh(new THREE.BoxGeometry(1392, 2.4, 3.4), wallMat);
-    portoWall.position.set(256, -0.58, PORTO_COASTLINE_Z + 0.4);
+    const portoWall = new THREE.Mesh(new THREE.BoxGeometry(2200, 2.4, 3.4), wallMat);
+    portoWall.position.set(550, -0.58, PORTO_COASTLINE_Z + 0.4);
     portoWall.receiveShadow = true;
     this.group.add(portoWall);
 
     const rockGeo = new THREE.DodecahedronGeometry(3.4, 1);
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x35373d, roughness: 0.96 });
-    const rockCount = 44;
+    const rockCount = 56;
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     rockInst.frustumCulled = false;
     const pos = new THREE.Vector3();
@@ -400,7 +415,7 @@ export class IonianSea {
       return seed / 4294967296;
     };
     for (let i = 0; i < rockCount; i++) {
-      const rx = -220 + i * 26.8 + (rand() - 0.5) * 8;
+      const rx = -400 + i * 34.0 + (rand() - 0.5) * 10;
       const rz = PORTO_COASTLINE_Z + 3.2 + rand() * 8.5;
       pos.set(rx, -1.25 + rand() * 0.45, rz);
       euler.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);

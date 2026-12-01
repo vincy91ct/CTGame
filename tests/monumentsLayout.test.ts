@@ -62,8 +62,9 @@ describe('monumentsLayout — 4 High-Detail Catania Monument Plazas', () => {
     assert.equal(isPointInPortaGaribaldiArch(p.x, p.z + 8.0), false);
     assert.equal(monumentsGroundHeight(p.x, p.z + 8.0), 0.22);
 
-    // Piazza Palestro to the west
-    assert.equal(monumentsLocationName(-432, -74), 'Piazza Palestro · Il Fortino');
+    // Piazza Palestro to the west (1:1 georeferenced coordinates)
+    const pg = MONUMENT_METRICS.portaGaribaldi;
+    assert.equal(monumentsLocationName(pg.palestroGardenCenterX, pg.palestroGardenCenterZ), 'Piazza Palestro · Il Fortino');
   });
 
   it('resolves Stazione Centrale, Fontana del Ratto di Proserpina, Metro Catania, and Le Ciminiere', () => {

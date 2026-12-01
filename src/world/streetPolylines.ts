@@ -13,6 +13,8 @@ import {
   CORSO_METRICS,
   VIALE_XX_SETTEMBRE_POINTS,
 } from './corsoItaliaLayout';
+import { CATANIA_Z, etneaLocalToWorld } from './duomoEtneaLayout';
+import { LUNGOMARE_METRICS, LUNGOMARE_ROAD_WORLD_POINTS } from './lungomare/lungomareLayout';
 import { CIBALI_POLYLINES } from './cibali/cibaliLayout';
 import { PLEBISCITO_POLYLINES } from './plebiscito/plebiscitoLayout';
 import { PORTO_SUD_POLYLINES } from './portoSud/portoSudLayout';
@@ -35,7 +37,50 @@ export interface StreetPolyline {
   customRender?: boolean;
 }
 
+function etneaPt(lx: number, lz: number): [number, number] {
+  const p = etneaLocalToWorld(lx, lz);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
+
 export const STREET_POLYLINES: StreetPolyline[] = [
+  {
+    id: 'via_etnea_alta',
+    name: 'Via Etnea Alta (Stesicoro · Villa Bellini · Borgo · Tondo Gioeni)',
+    width: 11.2,
+    roadClass: 'bus-corridor',
+    major: true,
+    customRender: true,
+    points: [
+      etneaPt(0, CATANIA_Z.piazzaStesicoro - 16),
+      etneaPt(0, CATANIA_Z.viaPaciniUmberto),
+      etneaPt(0, CATANIA_Z.vialeReginaMargherita),
+      etneaPt(0, CATANIA_Z.piazzaCavourBorgo),
+      etneaPt(0, CATANIA_Z.circonvallazione),
+    ],
+  },
+  {
+    id: 'via_etnea_pedonale',
+    name: 'Via Etnea (Zona Pedonale · Duomo · Università · Stesicoro)',
+    width: 11.0,
+    roadClass: 'pedestrian',
+    major: true,
+    customRender: true,
+    points: [
+      etneaPt(0, CATANIA_Z.duomoCenter),
+      etneaPt(0, CATANIA_Z.piazzaUniversita),
+      etneaPt(0, CATANIA_Z.quattroCanti),
+      etneaPt(0, CATANIA_Z.piazzaStesicoro),
+    ],
+  },
+  {
+    id: 'lungomare_viale_ruggero_lauria',
+    name: 'Lungomare di Catania (Viale Ruggero di Lauria · Viale Artale Alagona)',
+    width: LUNGOMARE_METRICS.roadWidth,
+    roadClass: 'bus-corridor',
+    major: true,
+    customRender: true,
+    points: LUNGOMARE_ROAD_WORLD_POINTS.map(([x, z]) => [x, z] as [number, number]),
+  },
   {
     name: 'Viale XX Settembre',
     width: CORSO_METRICS.xxSettembreRoadW,

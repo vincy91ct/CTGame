@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CONFIG } from '../config';
 import { pick, clamp, damp, lerp, angleDiff } from '../utils';
+import { circleIntersectsCollider, type OrientedAABB } from '../world/orientedFrame';
 
 export type GangId = 0 | 1 | 2;
 
@@ -190,7 +191,7 @@ export interface GangCombatContext {
   playerZ: number;
   playerAlive: boolean;
   hasLineOfSight: (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => boolean;
-  colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  colliders: OrientedAABB[];
   onShot: (shot: NpcShotEvent) => void;
   onAlertSquad?: (groupId: number, tx: number, tz: number) => void;
 }
@@ -946,11 +947,10 @@ export class GangMember {
     this.applyPose(dt);
   }
 
-  private collidesWall(x: number, z: number, colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>): boolean {
+  private collidesWall(x: number, z: number, colliders: OrientedAABB[]): boolean {
     const r = 0.52;
     for (let i = 0; i < colliders.length; i++) {
-      const b = colliders[i];
-      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+      if (circleIntersectsCollider(x, z, r, colliders[i])) return true;
     }
     return false;
   }

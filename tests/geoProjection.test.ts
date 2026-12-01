@@ -14,21 +14,22 @@ import {
   worldToMeters,
 } from '../src/world/geoProjection';
 
-test('geoProjection selects the lowest-RMSE anchor pair and calibrates anchors exactly', () => {
-  assert.ok(WORLD_SCALE > 0.38 && WORLD_SCALE < 0.55, `Unexpected WORLD_SCALE=${WORLD_SCALE}`);
-  assert.ok(
-    Math.abs((NORTH_ROTATION_RAD * 180) / Math.PI) < 25,
-    `Unexpected NORTH_ROTATION_DEG=${(NORTH_ROTATION_RAD * 180) / Math.PI}`,
-  );
+test('geoProjection enforces exact 1:1 metric scale and Pure Geographic North anchored at Piazza del Duomo', () => {
+  assert.equal(WORLD_SCALE, 1.0, `Expected exact 1:1 WORLD_SCALE=1.0, got ${WORLD_SCALE}`);
+  assert.equal(NORTH_ROTATION_RAD, 0.0, `Expected Pure Geographic North NORTH_ROTATION_RAD=0.0, got ${NORTH_ROTATION_RAD}`);
+
+  // Piazza del Duomo origin maps cleanly to (0, 0)
+  const duomo = latLonToWorld(GEO_CONTROL_POINTS[0].lat, GEO_CONTROL_POINTS[0].lon);
+  assert.ok(Math.hypot(duomo.x, duomo.z) < 1e-6, `Duomo origin residual too large: (${duomo.x}, ${duomo.z})`);
 
   // Selected pair must have <= RMSE of both candidates
   assert.ok(ACTIVE_CALIBRATION_EVAL.rmseMeters <= CALIBRATION_DUOMO_EUROPA.rmseMeters + 1e-9);
   assert.ok(ACTIVE_CALIBRATION_EVAL.rmseMeters <= CALIBRATION_ROMA_EUROPA.rmseMeters + 1e-9);
 
-  // Selected anchors must have zero residual
+  // Selected anchors must have sub-centimeter residual under exact 1:1 WGS84 metric projection
   for (const res of ACTIVE_CALIBRATION_EVAL.residuals) {
     if (res.id === ACTIVE_CALIBRATION.anchorAId || res.id === ACTIVE_CALIBRATION.anchorBId) {
-      assert.ok(res.worldErrorUnits < 1e-6, `Anchor ${res.id} error too large: ${res.worldErrorUnits}`);
+      assert.ok(res.worldErrorUnits < 0.01, `Anchor ${res.id} error too large: ${res.worldErrorUnits}`);
     }
   }
 });

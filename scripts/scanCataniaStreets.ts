@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { latLonToWorld, worldToLatLon } from '../src/world/geoProjection';
+import { CATANIA_Z, etneaLocalToWorld } from '../src/world/duomoEtneaLayout';
 import { CORSO_PLAZAS, corsoPoint } from '../src/world/corsoItaliaLayout';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS } from '../src/world/lungomare/lungomareLayout';
+import {
+  LUNGOMARE_METRICS,
+  LUNGOMARE_STATIONS,
+  lungomareLocalToWorld,
+} from '../src/world/lungomare/lungomareLayout';
 import { CIBALI_POLYLINES } from '../src/world/cibali/cibaliLayout';
 import { STREET_POLYLINES } from '../src/world/streetPolylines';
 import { LANDMARK_BY_ID } from '../src/world/cataniaMasks';
@@ -32,38 +37,58 @@ function geo(lat: number, lon: number): [number, number] {
   return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
 }
 
+function etneaPt(lx: number, lz: number): [number, number] {
+  const p = etneaLocalToWorld(lx, lz);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
+
+function lungoPt(lx: number, lz: number): [number, number] {
+  const p = lungomareLocalToWorld(lx, lz);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
+
 function collectExistingGameSegments(): ExistingNetworkSegment[] {
   const segs: ExistingNetworkSegment[] = [];
 
-  // 1. Hero Zone Primary Arteries (Via Etnea, Corso Italia, Viale XX Settembre, Via Umberto I, Lungomare, Duomo axes)
+  // 1. Hero Zone Primary Arteries (1:1 Pure Geographic North)
   const heroPolys: { name: string; width: number; pts: [number, number][] }[] = [
-    { name: 'Via Etnea', width: 12.5, pts: [[0, 60], [0, -1250]] },
-    { name: 'Via Vittorio Emanuele II', width: 8.0, pts: [[-220, -63], [160, -63]] },
-    { name: 'Via Giuseppe Garibaldi', width: 8.0, pts: [[-106, -92], [-7, -31.1]] },
-    { name: 'Via Antonino di Sangiuliano', width: 9.0, pts: [[-162, -250], [160, -250]] },
-    { name: 'Via dei Crociferi', width: 6.5, pts: [[-70, -63], [-70, -260]] },
-    { name: 'Corso Sicilia (Centro)', width: 11.0, pts: [[0, -425], [170, -425]] },
-    { name: 'Via Umberto I', width: 9.5, pts: [[0, -581], [100, -581]] },
-    { name: 'Viale Regina Margherita', width: 9.0, pts: [[-195, -671], [0, -671]] },
-    { name: 'Via Cardinale Dusmet', width: 9.0, pts: [[-100, 0], [268, 22]] },
-    { name: 'Circonvallazione (Viale Odorico da Pordenone / Viale Andrea Doria)', width: 12.0, pts: [[-715, -1245], [360, -1245]] },
+    {
+      name: 'Via Etnea',
+      width: 14.0,
+      pts: [
+        etneaPt(0, 74),
+        etneaPt(0, CATANIA_Z.piazzaUniversita),
+        etneaPt(0, CATANIA_Z.piazzaStesicoro),
+        etneaPt(0, CATANIA_Z.piazzaRoma),
+        etneaPt(0, CATANIA_Z.piazzaCavour),
+        etneaPt(0, CATANIA_Z.circonvallazione),
+      ],
+    },
+    { name: 'Via Vittorio Emanuele II', width: 9.0, pts: [etneaPt(-100, -64), etneaPt(0, -64), etneaPt(100, -64)] },
+    { name: 'Via Giuseppe Garibaldi', width: 9.0, pts: [etneaPt(-100, -32), etneaPt(-10, -32)] },
+    { name: 'Via Antonino di Sangiuliano', width: 10.0, pts: [etneaPt(-100, CATANIA_Z.sangiuliano), etneaPt(0, CATANIA_Z.sangiuliano), etneaPt(100, CATANIA_Z.sangiuliano)] },
+    { name: 'Via dei Crociferi', width: 7.5, pts: [etneaPt(-74, -64), etneaPt(-74, CATANIA_Z.sangiuliano - 25)] },
+    { name: 'Corso Sicilia (Centro)', width: 12.0, pts: [etneaPt(0, CATANIA_Z.piazzaStesicoro), etneaPt(100, CATANIA_Z.piazzaStesicoro)] },
+    { name: 'Via Umberto I', width: 10.5, pts: [etneaPt(0, CATANIA_Z.viaUmberto), etneaPt(100, CATANIA_Z.viaUmberto)] },
+    { name: 'Viale Regina Margherita', width: 10.5, pts: [etneaPt(-100, CATANIA_Z.piazzaRoma), etneaPt(0, CATANIA_Z.piazzaRoma)] },
+    { name: 'Via Cardinale Dusmet', width: 10.0, pts: [etneaPt(-100, 62), etneaPt(100, 62)] },
     {
       name: 'Corso Italia · Viale XX Settembre',
       width: 24.0,
-      pts: [0, 180, 360, 540, 720, CORSO_PLAZAS.europa.sCenter].map((s) => {
+      pts: [0, 420, 840, 1260, 1680, CORSO_PLAZAS.europa.sCenter].map((s) => {
         const p = corsoPoint(s, 0);
-        return [p.x, p.z] as [number, number];
+        return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10] as [number, number];
       }),
     },
     {
       name: 'Lungomare di Catania (Viale Ruggero di Lauria · Viale Artale Alagona)',
-      width: 14.0,
+      width: 15.0,
       pts: [
-        [LUNGOMARE_METRICS.roadX, -320],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaEuropa.zCenter],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.scoglieraNord.zMin],
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaEuropa.zCenter),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.scoglieraNord.zMin),
       ],
     },
   ];
@@ -87,28 +112,41 @@ function collectExistingGameSegments(): ExistingNetworkSegment[] {
 /**
  * Curated real-world Catania stradario benchmark for Priority Districts
  * (Centro Storico + Est / Picanello / Stazione / Viale Africa) plus key North/South anchors.
- * Projected through the calibrated `latLonToWorld` transform so coordinates match OSM exactly.
+ * Projected through the exact 1:1 Pure Geographic North `latLonToWorld` transform.
  */
 function buildCalibratedStradarioCatalog(): RawScannedStreet[] {
   const out: RawScannedStreet[] = [];
 
-  // 1. Primary Hero Zone arteries (calibrated directly to City.ts hero geometry)
+  // 1. Primary Hero Zone arteries (exact 1:1 Pure Geographic North geometry)
   const heroCatalog: { id: string; name: string; category: StreetCategory; district: ScanDistrictId; pts: [number, number][]; note: string }[] = [
-    { id: 'hero_via_etnea', name: 'Via Etnea', category: 'arteria', district: 'centro_storico', pts: [[0, 60], [0, -320], [0, -680], [0, -1245]], note: 'Asse monumentale Piazza Duomo -> Piazza Stesicoro -> Borgo -> Tondo Gioeni' },
-    { id: 'hero_via_vittorio_emanuele', name: 'Via Vittorio Emanuele II', category: 'arteria', district: 'centro_storico', pts: [[-220, -63], [-7, -63], [160, -63]], note: 'Decumano storico Piazza Dante -> Duomo -> Piazza Cutelli' },
-    { id: 'hero_via_sangiuliano', name: 'Via Antonino di Sangiuliano', category: 'arteria', district: 'centro_storico', pts: [[-162, -250], [0, -250], [160, -250]], note: 'Salita di Sangiuliano & Quattro Canti' },
-    { id: 'hero_via_crociferi', name: 'Via dei Crociferi', category: 'urbana', district: 'centro_storico', pts: [[-70, -63], [-70, -260]], note: 'Via barocca patrimonio UNESCO' },
-    { id: 'hero_corso_sicilia_centro', name: 'Corso Sicilia (Centro)', category: 'arteria', district: 'centro_storico', pts: [[0, -425], [170, -425]], note: 'Piazza Stesicoro -> San Berillo' },
-    { id: 'hero_via_umberto', name: 'Via Umberto I', category: 'arteria', district: 'centro_storico', pts: [[0, -581], [100, -581]], note: 'Villa Bellini -> Viale Ionio' },
-    { id: 'hero_via_dusmet', name: 'Via Cardinale Dusmet', category: 'arteria', district: 'centro_storico', pts: [[-100, 0], [80, 10], [268, 22]], note: 'Archi della Marina · Pescheria -> Porto' },
+    {
+      id: 'hero_via_etnea',
+      name: 'Via Etnea',
+      category: 'arteria',
+      district: 'centro_storico',
+      pts: [
+        etneaPt(0, 74),
+        etneaPt(0, CATANIA_Z.piazzaStesicoro),
+        etneaPt(0, CATANIA_Z.piazzaRoma),
+        etneaPt(0, CATANIA_Z.piazzaCavour),
+        etneaPt(0, CATANIA_Z.circonvallazione),
+      ],
+      note: 'Asse monumentale Piazza Duomo -> Piazza Stesicoro -> Borgo -> Tondo Gioeni (inclinazione reale 13.3°)',
+    },
+    { id: 'hero_via_vittorio_emanuele', name: 'Via Vittorio Emanuele II', category: 'arteria', district: 'centro_storico', pts: [etneaPt(-100, -64), etneaPt(0, -64), etneaPt(100, -64)], note: 'Decumano storico Piazza Dante -> Duomo -> Piazza Cutelli' },
+    { id: 'hero_via_sangiuliano', name: 'Via Antonino di Sangiuliano', category: 'arteria', district: 'centro_storico', pts: [etneaPt(-100, CATANIA_Z.sangiuliano), etneaPt(0, CATANIA_Z.sangiuliano), etneaPt(100, CATANIA_Z.sangiuliano)], note: 'Salita di Sangiuliano & Quattro Canti' },
+    { id: 'hero_via_crociferi', name: 'Via dei Crociferi', category: 'urbana', district: 'centro_storico', pts: [etneaPt(-74, -64), etneaPt(-74, CATANIA_Z.sangiuliano - 25)], note: 'Via barocca patrimonio UNESCO' },
+    { id: 'hero_corso_sicilia_centro', name: 'Corso Sicilia (Centro)', category: 'arteria', district: 'centro_storico', pts: [etneaPt(0, CATANIA_Z.piazzaStesicoro), etneaPt(100, CATANIA_Z.piazzaStesicoro)], note: 'Piazza Stesicoro -> San Berillo' },
+    { id: 'hero_via_umberto', name: 'Via Umberto I', category: 'arteria', district: 'centro_storico', pts: [etneaPt(0, CATANIA_Z.viaUmberto), etneaPt(100, CATANIA_Z.viaUmberto)], note: 'Villa Bellini -> Viale Ionio' },
+    { id: 'hero_via_dusmet', name: 'Via Cardinale Dusmet', category: 'arteria', district: 'centro_storico', pts: [etneaPt(-100, 62), etneaPt(0, 62), etneaPt(100, 62)], note: 'Archi della Marina · Pescheria -> Porto' },
     {
       id: 'hero_corso_italia',
       name: 'Corso Italia · Viale XX Settembre',
       category: 'arteria',
       district: 'est_picanello',
-      pts: [0, 180, 360, 540, 720, CORSO_PLAZAS.europa.sCenter].map((s) => {
+      pts: [0, 420, 840, 1260, 1680, CORSO_PLAZAS.europa.sCenter].map((s) => {
         const p = corsoPoint(s, 0);
-        return [p.x, p.z] as [number, number];
+        return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10] as [number, number];
       }),
       note: 'Piazza Roma -> Piazza Trento -> Piazza Verga -> Piazza Europa',
     },
@@ -118,15 +156,14 @@ function buildCalibratedStradarioCatalog(): RawScannedStreet[] {
       category: 'arteria',
       district: 'est_picanello',
       pts: [
-        [LUNGOMARE_METRICS.roadX, -360],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaEuropa.zCenter],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ],
-        [LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.scoglieraNord.zMin],
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaEuropa.zCenter),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ),
+        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.scoglieraNord.zMin),
       ],
       note: 'San Giovanni Li Cuti -> Piazza Europa -> Piazza Nettuno -> Porticciolo di Ognina',
     },
-    { id: 'hero_circonvallazione_nord', name: 'Viale Andrea Doria · Tondo Gioeni', category: 'arteria', district: 'nord', pts: [[-715, -1245], [-200, -1245], [0, -1245], [360, -1245]], note: 'Circonvallazione Nord di Catania' },
   ];
 
   for (const h of heroCatalog) {

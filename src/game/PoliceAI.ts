@@ -5,6 +5,7 @@ import type { City } from '../world/City';
 import { mulberry32, clamp, angleDiff, damp, lerp } from '../utils';
 import { CONFIG } from '../config';
 import type { NpcShotEvent } from '../people/GangMember';
+import { circleIntersectsCollider, type OrientedAABB } from '../world/orientedFrame';
 
 export interface PoliceTarget {
   x: number;
@@ -270,7 +271,7 @@ export class PoliceOfficer {
   update(
     dt: number,
     target: PoliceTarget,
-    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    colliders: OrientedAABB[],
     getGroundY: (x: number, z: number) => number,
     hooks?: PoliceCombatHooks,
   ): boolean {
@@ -419,11 +420,10 @@ export class PoliceOfficer {
     return false;
   }
 
-  private collidesWall(x: number, z: number, colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>): boolean {
+  private collidesWall(x: number, z: number, colliders: OrientedAABB[]): boolean {
     const r = 0.5;
     for (let i = 0; i < colliders.length; i++) {
-      const b = colliders[i];
-      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+      if (circleIntersectsCollider(x, z, r, colliders[i])) return true;
     }
     return false;
   }
@@ -983,12 +983,11 @@ export class PoliceAI {
   private isDoorSpotClear(
     x: number,
     z: number,
-    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    colliders: OrientedAABB[],
   ): boolean {
     const r = 0.65;
     for (let i = 0; i < colliders.length; i++) {
-      const b = colliders[i];
-      if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return false;
+      if (circleIntersectsCollider(x, z, r, colliders[i])) return false;
     }
     return true;
   }
@@ -997,7 +996,7 @@ export class PoliceAI {
   private dismountFromCruiser(
     slot: PoliceSlot,
     target: PoliceTarget,
-    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    colliders: OrientedAABB[],
     getGroundY?: (x: number, z: number) => number,
   ): number {
     if (!this.scene) return 0;
@@ -1053,7 +1052,7 @@ export class PoliceAI {
   private updateOfficers(
     dt: number,
     target: PoliceTarget,
-    colliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    colliders: OrientedAABB[],
     getGroundY: (x: number, z: number) => number,
     hooks?: PoliceCombatHooks,
   ) {

@@ -1,6 +1,12 @@
 import type { CityBlock } from '../City';
 import { clamp } from '../../utils';
-import { CATANIA_Z, PAVE_Y, VIA_ETNEA_HALF_W } from '../duomoEtneaLayout';
+import {
+  CATANIA_Z,
+  PAVE_Y,
+  VIA_ETNEA_HALF_W,
+  etneaLocalToWorld,
+  etneaWorldToLocal,
+} from '../duomoEtneaLayout';
 
 export type Span = [number, number];
 
@@ -18,18 +24,18 @@ export interface StreetEW {
   xs?: Span[];
 }
 
-/** Shift from original Villa Bellini center (-390.0) to calibrated ~1:2 center (-626.0). */
-export const VILLA_Z_OFFSET = CATANIA_Z.villaBelliniCenter - (-390.0); // -236.0
+/** Shift from original Villa Bellini center (-390.0) to exact 1:1 center (-1300.0). */
+export const VILLA_Z_OFFSET = CATANIA_Z.villaBelliniCenter - (-390.0); // -910.0
 const VZ = VILLA_Z_OFFSET;
 
-/** Exact Villa Bellini, Via Sant'Euplio underpass & Piazza Roma spatial constants (calibrated ~1:2 Via Etnea scale). */
+/** Exact Villa Bellini, Via Sant'Euplio underpass & Piazza Roma spatial constants (1:1 Via Etnea corridor local frame). */
 export const VILLA_BELLINI_LAYOUT = {
-  /** Main Giardino Bellini block footprint: x ∈ [-73.0, -5.5], z ∈ [-668.0, -584.0] */
+  /** Main Giardino Bellini block footprint: x ∈ [-73.0, -5.5], z ∈ [-1342.0, -1258.0] */
   minX: -73.0,
   maxX: -5.5,
-  minZ: -432.0 + VZ, // -668.0
-  maxZ: -348.0 + VZ, // -584.0
-  cz: CATANIA_Z.villaBelliniCenter, // -626.0
+  minZ: -432.0 + VZ, // -1342.0
+  maxZ: -348.0 + VZ, // -1258.0
+  cz: CATANIA_Z.villaBelliniCenter, // -1300.0
 
   /** Via Sant'Euplio passing directly underneath Villa Bellini's monumental bridge */
   santEuplio: {
@@ -37,10 +43,10 @@ export const VILLA_BELLINI_LAYOUT = {
     w: 8.0,
     minX: -22.5,
     maxX: -14.5,
-    tunnelMinZ: -416.0 + VZ, // -652.0
-    tunnelMaxZ: -364.0 + VZ, // -600.0
-    spanMinZ: -674.0,
-    spanMaxZ: -448.0,
+    tunnelMinZ: -416.0 + VZ, // -1326.0
+    tunnelMaxZ: -364.0 + VZ, // -1274.0
+    spanMinZ: CATANIA_Z.vialeReginaMargherita - 3.0, // -1348.0
+    spanMaxZ: CATANIA_Z.piazzaStesicoro - 23.0,      // -663.0
     roadY: 0.045,
     ceilingY: 4.95,
     bridgeDeckY: 5.35,
@@ -50,8 +56,8 @@ export const VILLA_BELLINI_LAYOUT = {
   etneaStair: {
     minX: -14.5,
     maxX: -6.2,
-    minZ: -402.0 + VZ, // -638.0
-    maxZ: -378.0 + VZ, // -614.0
+    minZ: -402.0 + VZ, // -1312.0
+    maxZ: -378.0 + VZ, // -1288.0
   },
 
   /** Second entrance (Ingresso Nord) from Piazza Roma across Viale Regina Margherita */
@@ -59,26 +65,26 @@ export const VILLA_BELLINI_LAYOUT = {
     cx: -37.5,
     minX: -46.0,
     maxX: -29.0,
-    minZ: -432.0 + VZ, // -668.0
-    maxZ: -415.0 + VZ, // -651.0
+    minZ: -432.0 + VZ, // -1342.0
+    maxZ: -415.0 + VZ, // -1325.0
   },
 
   /** Western entrance from Via Salvatore Tomaselli leading to Viale degli Uomini Illustri */
   tomaselliGate: {
     minX: -73.0,
     maxX: -63.0,
-    minZ: -398.0 + VZ, // -634.0
-    maxZ: -382.0 + VZ, // -618.0
+    minZ: -398.0 + VZ, // -1308.0
+    maxZ: -382.0 + VZ, // -1292.0
   },
 
   /** Piazza Roma urban square directly north of Villa Bellini's second entrance */
   piazzaRoma: {
     minX: -52.0,
     maxX: -5.5,
-    minZ: -713.0,
-    maxZ: -674.25,
+    minZ: CATANIA_Z.viaUghetti + 3.0,               // -1387.0
+    maxZ: CATANIA_Z.vialeReginaMargherita - 3.25,   // -1348.25
     cx: -28.75,
-    cz: CATANIA_Z.piazzaRomaCenter, // -693.625
+    cz: CATANIA_Z.piazzaRomaCenter,                 // -1367.625
     fountainX: -31.5,
     fountainZ: CATANIA_Z.piazzaRomaCenter,
   },
@@ -109,19 +115,23 @@ export const VILLA_BELLINI_NS_STREETS: StreetNS[] = [
     x: -76.0,
     w: 6.0,
     name: 'Via Salvatore Tomaselli',
-    spans: [[-674.0, -448.0]],
+    spans: [[CATANIA_Z.vialeReginaMargherita - 3.0, CATANIA_Z.piazzaStesicoro - 23.0]],
   },
   {
     x: 36.0,
     w: 4.5,
     name: 'Via Umberto I (traversa est)',
-    spans: [[-674.0, -471.0]],
+    spans: [[CATANIA_Z.vialeReginaMargherita - 3.0, CATANIA_Z.viaNeve + 3.0]],
   },
 ];
 
 export const VILLA_BELLINI_EW_STREETS: StreetEW[] = [
-  { z: CATANIA_Z.viaNeve, w: 6.0, name: 'Via Neve / Via Gemmellaro', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaNeve, w: 6.0, name: 'Via Neve / Via Gemmellaro Sud', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaGemmellaro, w: 6.0, name: 'Via Gemmellaro / Via San Michele', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaTeocrito, w: 6.0, name: 'Via Teocrito / Via San Michele Nord', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaSanMicheleNord, w: 6.0, name: 'Via Costanzo / Via Sant’Euplio Centro', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaCarondaSud, w: 6.0, name: 'Via Caronda Sud / Via Cimarosa', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaUmbertoSud, w: 6.0, name: 'Via Umberto Sud / Via Montesano', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaPaciniUmberto, w: 6.0, name: 'Via Pacini', xs: [[-100, -5.5]] },
   { z: CATANIA_Z.viaPaciniUmberto, w: 6.0, name: 'Via Umberto I', xs: [[5.5, 100]] },
   { z: CATANIA_Z.vialeReginaMargherita, w: 6.5, name: 'Viale Regina Margherita (Piazza Roma)', xs: [[-100, 0]] },
@@ -130,30 +140,36 @@ export const VILLA_BELLINI_EW_STREETS: StreetEW[] = [
 const eastEtneaW = 33.75 - VIA_ETNEA_HALF_W; // 28.25 -> spans [+5.5, +33.75]
 const eastEtneaX = VIA_ETNEA_HALF_W + eastEtneaW / 2; // 19.625
 
+function makeEtneaRowBlocks(zMin: number, zMax: number, tag: string): CityBlock[] {
+  const cz = (zMin + zMax) * 0.5;
+  const d = zMax - zMin;
+  return [
+    { x: -89.5, z: cz, w: 21.0, d, type: 'buildings', name: `Via Tomaselli · ${tag}` },
+    { x: -47.75, z: cz, w: 50.5, d, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Sant'Euplio · ${tag}` },
+    { x: -10.0, z: cz, w: 9.0, d, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Etnea Ovest · ${tag}` },
+    { x: eastEtneaX, z: cz, w: eastEtneaW, d, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Etnea Est · ${tag}` },
+    { x: 69.125, z: cz, w: 61.75, d, type: 'buildings', name: `Quartiere Umberto / San Michele · ${tag}` },
+  ];
+}
+
 export const VILLA_BELLINI_BLOCKS: CityBlock[] = [
-  // Fascia Intermedia 1 tra Palazzo del Toscano (z=-471) e Via Teocrito (z=-522) — Palazzi generici Via Etnea
-  { x: -89.5, z: -499.5, w: 21.0, d: 45.0, type: 'buildings', name: 'Via Tomaselli Sud' },
-  { x: -47.75, z: -499.5, w: 50.5, d: 45.0, type: 'historic-buildings', style: 'lots', name: "Palazzi Via Sant'Euplio Sud" },
-  { x: -10.0, z: -499.5, w: 9.0, d: 45.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Neve Ovest' },
-  { x: eastEtneaX, z: -499.5, w: eastEtneaW, d: 45.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Gemmellaro Est' },
-  { x: 69.125, z: -499.5, w: 61.75, d: 45.0, type: 'buildings', name: 'Quartiere San Michele / Teocrito' },
+  // 6 exact 1:1 intermediate Via Etnea bands between Palazzo del Toscano (-686) and Via Pacini/Umberto (-1252)
+  ...makeEtneaRowBlocks(-780.0, -692.0, 'Neve'),
+  ...makeEtneaRowBlocks(-875.0, -786.0, 'Gemmellaro'),
+  ...makeEtneaRowBlocks(-975.0, -881.0, 'Teocrito'),
+  ...makeEtneaRowBlocks(-1080.0, -981.0, 'San Michele'),
+  ...makeEtneaRowBlocks(-1170.0, -1086.0, 'Caronda Sud'),
+  ...makeEtneaRowBlocks(-1252.0, -1176.0, 'Umberto Sud'),
 
-  // Fascia Intermedia 2 tra Via Teocrito (z=-528) e Via Pacini / Via Umberto I (z=-578)
-  { x: -89.5, z: -553.0, w: 21.0, d: 50.0, type: 'buildings', name: 'Via Salvatore Tomaselli / Cibali Sud' },
-  { x: -47.75, z: -553.0, w: 50.5, d: 50.0, type: 'historic-buildings', style: 'lots', name: "Via Pacini / Via Sant'Euplio" },
-  { x: -10.0, z: -553.0, w: 9.0, d: 50.0, type: 'historic-buildings', style: 'lots', name: "Palazzi Via Etnea / Sant'Euplio" },
-  { x: eastEtneaX, z: -553.0, w: eastEtneaW, d: 50.0, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea Est' },
-  { x: 69.125, z: -553.0, w: 61.75, d: 50.0, type: 'buildings', name: 'Quartiere Umberto Sud' },
-
-  // Fascia Villa Bellini tra Via Pacini / Via Umberto I (z=-584) e Viale Regina Margherita / Viale XX Settembre
+  // Fascia Villa Bellini tra Via Pacini / Via Umberto I (-1258) e Viale Regina Margherita (-1342)
   { x: -89.5, z: CATANIA_Z.villaBelliniCenter, w: 21.0, d: 84, type: 'buildings', name: 'Via Salvatore Tomaselli Ovest' },
   { x: -39.25, z: CATANIA_Z.villaBelliniCenter, w: 67.5, d: 84, type: 'park', style: 'bare', name: 'Giardino Bellini (Villa Bellini)' },
-  // East of Via Etnea: north edge sits cleanly south of oblique Viale XX Settembre & its southern generic palazzi
-  { x: eastEtneaX, z: -611.0, w: eastEtneaW, d: 54, type: 'historic-buildings', style: 'lots', name: 'Via Etnea / Villa Bellini Est' },
-  { x: 69.125, z: -608.0, w: 61.75, d: 48, type: 'buildings', name: 'Quartiere Umberto Nord' },
+  // East of Via Etnea: north edge sits cleanly south of oblique Viale XX Settembre / Corso Italia origin
+  { x: eastEtneaX, z: CATANIA_Z.villaBelliniCenter + 15.0, w: eastEtneaW, d: 54, type: 'historic-buildings', style: 'lots', name: 'Via Etnea / Villa Bellini Est' },
+  { x: 69.125, z: CATANIA_Z.villaBelliniCenter + 18.0, w: 61.75, d: 48, type: 'buildings', name: 'Quartiere Umberto Nord' },
 ];
 
-export const VILLA_BELLINI_LANDMARKS: { name: string; x: number; z: number }[] = [
+const VILLA_BELLINI_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
   { name: 'Villa Bellini (Ingresso Via Etnea)', x: -8.0, z: VILLA_BELLINI_LAYOUT.cz },
   { name: "Sottopasso Via Sant'Euplio", x: -18.5, z: VILLA_BELLINI_LAYOUT.cz },
   { name: 'Vasca dei Cigni · Villa Bellini', x: VILLA_BELLINI_LAYOUT.vascaCigni.x, z: VILLA_BELLINI_LAYOUT.vascaCigni.z },
@@ -165,22 +181,35 @@ export const VILLA_BELLINI_LANDMARKS: { name: string; x: number; z: number }[] =
   { name: 'Viale Regina Margherita', x: -35.0, z: CATANIA_Z.vialeReginaMargherita },
 ];
 
+/** World-space (1:1 Pure North) landmarks for Villa Bellini & Piazza Roma. */
+export const VILLA_BELLINI_LANDMARKS: { name: string; x: number; z: number }[] =
+  VILLA_BELLINI_LANDMARKS_LOCAL.map((lm) => {
+    const w = etneaLocalToWorld(lm.x, lm.z);
+    return { name: lm.name, x: Math.round(w.x * 10) / 10, z: Math.round(w.z * 10) / 10 };
+  });
+
 function smooth01(t: number): number {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
 }
 
-/** True when (x, z) lies inside the Via Sant'Euplio drivable asphalt corridor passing under Villa Bellini. */
-export function isInViaSantEuplioRoadway(x: number, z: number): boolean {
+/** Local-space check for Via Sant'Euplio roadway passing under Villa Bellini. */
+export function isInViaSantEuplioRoadwayLocal(x: number, z: number): boolean {
   const se = VILLA_BELLINI_LAYOUT.santEuplio;
   return x >= se.minX && x <= se.maxX && z >= se.spanMinZ && z <= se.spanMaxZ;
 }
 
+/** World-space (1:1 Pure North) check for Via Sant'Euplio roadway passing under Villa Bellini. */
+export function isInViaSantEuplioRoadway(wx: number, wz: number): boolean {
+  const local = etneaWorldToLocal(wx, wz);
+  return isInViaSantEuplioRoadwayLocal(local.x, local.z);
+}
+
 /**
- * Pure two-level walkable & drivable ground height across Giardino Bellini,
+ * Local-space two-level walkable & drivable ground height across Giardino Bellini,
  * Via Sant'Euplio underpass/overpass bridge, twin hills, and Piazza Roma.
  */
-export function villaBelliniGroundHeight(
+export function villaBelliniGroundHeightLocal(
   x: number,
   z: number,
   sidewalk: number,
@@ -190,19 +219,16 @@ export function villaBelliniGroundHeight(
   const se = L.santEuplio;
   const pr = L.piazzaRoma;
 
-  // 1. Piazza Roma north of Viale Regina Margherita
   if (x >= pr.minX && x <= pr.maxX && z >= pr.minZ && z <= pr.maxZ) {
     const dFount = Math.hypot(x - pr.fountainX, z - pr.fountainZ);
     if (dFount < 8.5) {
-      return PAVE_Y + 0.16; // raised central garden ring
+      return PAVE_Y + 0.16;
     }
     return PAVE_Y;
   }
 
-  // Outside Villa Bellini park footprint
   if (x < L.minX || x > L.maxX || z < L.minZ || z > L.maxZ) return null;
 
-  // 2. Via Sant'Euplio underpass corridor (two-level: road below at 0.045m, monumental bridge above at 5.35m)
   if (x >= se.minX && x <= se.maxX) {
     const onBridgeZ = z >= se.tunnelMinZ && z <= se.tunnelMaxZ;
     if (onBridgeZ && currentY !== undefined && currentY >= 2.4) {
@@ -211,7 +237,6 @@ export function villaBelliniGroundHeight(
     return se.roadY;
   }
 
-  // 3. East entrance strip between Via Etnea (-5.5) and Via Sant'Euplio (-14.5)
   if (x > se.maxX && x <= L.maxX) {
     if (z >= L.etneaStair.minZ && z <= L.etneaStair.maxZ) {
       const t = clamp((L.etneaStair.maxX - x) / (L.etneaStair.maxX - L.etneaStair.minX), 0, 1);
@@ -224,7 +249,6 @@ export function villaBelliniGroundHeight(
     return sidewalk;
   }
 
-  // 4. Main elevated Villa Bellini park interior (west of Via Sant'Euplio: x ∈ [-73.0, -22.5])
   const terraceY = se.bridgeDeckY;
 
   if (z <= L.piazzaRomaGate.maxZ && x >= L.piazzaRomaGate.minX && x <= L.piazzaRomaGate.maxX) {
@@ -256,8 +280,19 @@ export function villaBelliniGroundHeight(
   return terraceY + Math.max(sudLift + chioscoPodium, nordLift, clockLift);
 }
 
-/** High-precision sub-zone & level-aware location resolver for Villa Bellini, Via Sant'Euplio & Piazza Roma. */
-export function villaBelliniLocationName(x: number, z: number, currentY?: number): string | null {
+/** World-space (1:1 Pure North) two-level ground height across Giardino Bellini & Piazza Roma. */
+export function villaBelliniGroundHeight(
+  wx: number,
+  wz: number,
+  sidewalk: number,
+  currentY?: number,
+): number | null {
+  const local = etneaWorldToLocal(wx, wz);
+  return villaBelliniGroundHeightLocal(local.x, local.z, sidewalk, currentY);
+}
+
+/** Local-space sub-zone & level-aware location resolver for Villa Bellini, Via Sant'Euplio & Piazza Roma. */
+export function villaBelliniLocationNameLocal(x: number, z: number, currentY?: number): string | null {
   const L = VILLA_BELLINI_LAYOUT;
   const se = L.santEuplio;
   const pr = L.piazzaRoma;
@@ -301,4 +336,10 @@ export function villaBelliniLocationName(x: number, z: number, currentY?: number
     return 'Viale degli Uomini Illustri · Giardino Bellini';
   }
   return 'Giardino Bellini (Villa Bellini)';
+}
+
+/** World-space (1:1 Pure North) sub-zone & level-aware location resolver for Villa Bellini & Piazza Roma. */
+export function villaBelliniLocationName(wx: number, wz: number, currentY?: number): string | null {
+  const local = etneaWorldToLocal(wx, wz);
+  return villaBelliniLocationNameLocal(local.x, local.z, currentY);
 }

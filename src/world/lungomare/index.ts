@@ -6,6 +6,12 @@ import { buildPiazzaEuropaModule } from './piazzaEuropaModule';
 import { buildSanGiovanniLiCutiModule } from './sanGiovanniLiCutiModule';
 import { buildVialeRuggeroLauriaModule } from './vialeRuggeroLauriaModule';
 import { buildOgninaScoglieraModule } from './ogninaScoglieraModule';
+import {
+  frameGroupPosition,
+  localToWorld,
+  transformLocalCollider,
+} from '../orientedFrame';
+import { LUNGOMARE_FRAME } from './lungomareLayout';
 
 export interface LungomareEnsembleHandle {
   group: THREE.Group;
@@ -77,9 +83,9 @@ function batchStaticMeshes(root: THREE.Group, isSoftwareGl: boolean): void {
 }
 
 /**
- * Modular orchestrator for Piazza Europa and the complete Lungomare di Catania:
- * 1. Piazza Europa, Borghetto Europa & Belvedere Leonardo Sciascia (`piazzaEuropaModule.ts`)
- * 2. Borgo Marinaro di San Giovanni Li Cuti (`sanGiovanniLiCutiModule.ts`)
+ * Modular orchestrator for Piazza Europa and the complete 1:1 Lungomare di Catania:
+ * 1. Piazza Europa, Borghetto Europa & Belvedere Leonardo Sciascia (`piazzaEuropaModule.ts`, world-space Corso frame)
+ * 2. Borgo Marinaro di San Giovanni Li Cuti (`sanGiovanniLiCutiModule.ts`, coastal LUNGOMARE_FRAME)
  * 3. Viale Ruggero di Lauria, Monumento ai Caduti, Piazza Nettuno, Solarium & Chioschi (`vialeRuggeroLauriaModule.ts`)
  * 4. Piazza Mancini Battaglia, Santuario & Porticciolo di Ognina, Scogliera Nord (`ogninaScoglieraModule.ts`)
  */
@@ -93,12 +99,35 @@ export function buildCataniaLungomareEnsemble(
 
   const mats = createLungomareMaterials();
 
+  // Piazza Europa builds directly in world coordinates via corsoPoint(s, u)
   const europa = buildPiazzaEuropaModule(mats, colliders, circles, isSoftwareGl);
-  const liCuti = buildSanGiovanniLiCutiModule(mats, colliders, circles, isSoftwareGl);
-  const lauria = buildVialeRuggeroLauriaModule(mats, colliders, circles, isSoftwareGl);
-  const ognina = buildOgninaScoglieraModule(mats, colliders, circles, isSoftwareGl);
+  group.add(europa.group);
 
-  group.add(europa.group, liCuti.group, lauria.group, ognina.group);
+  // Coastal strip modules build in local Lungomare space and mount inside LUNGOMARE_FRAME
+  const coastalGroup = new THREE.Group();
+  coastalGroup.name = 'catania-lungomare-coastal-frame';
+  const fPos = frameGroupPosition(LUNGOMARE_FRAME);
+  coastalGroup.position.set(fPos.x, 0, fPos.z);
+  coastalGroup.rotation.y = LUNGOMARE_FRAME.yaw;
+
+  const localColliders: AABB[] = [];
+  const localCircles: CircleCollider[] = [];
+
+  const liCuti = buildSanGiovanniLiCutiModule(mats, localColliders, localCircles, isSoftwareGl);
+  const lauria = buildVialeRuggeroLauriaModule(mats, localColliders, localCircles, isSoftwareGl);
+  const ognina = buildOgninaScoglieraModule(mats, localColliders, localCircles, isSoftwareGl);
+
+  coastalGroup.add(liCuti.group, lauria.group, ognina.group);
+  group.add(coastalGroup);
+
+  for (const box of localColliders) {
+    colliders.push(transformLocalCollider(box, LUNGOMARE_FRAME));
+  }
+  for (const c of localCircles) {
+    const w = localToWorld(c.x, c.z, LUNGOMARE_FRAME);
+    circles.push({ x: w.x, z: w.z, r: c.r });
+  }
+
   batchStaticMeshes(group, isSoftwareGl);
 
   return {
