@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  PIAZZA_ROMA_CENTER,
+  PIAZZA_ROMA_PARTERRES,
   VILLA_BELLINI_POLYGON,
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
@@ -65,7 +67,13 @@ function classifyStructureKind(spec: StandaloneStructureSpec): MapStructureShape
   if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
     return 'plaza';
   }
-  if (spec.id === 'giardino_floretta' || spec.roadMaskMode === 'park') {
+  if (
+    spec.id === 'giardino_floretta' ||
+    spec.id === 'campo_cibalino' ||
+    spec.id === 'campi_nw_soccer' ||
+    spec.id === 'campi_nw_futsal' ||
+    spec.roadMaskMode === 'park'
+  ) {
     return 'park';
   }
   if (spec.id === 'fontana_elefante' || spec.id === 'fontana_amenano') {
@@ -501,6 +509,23 @@ export function CataniaFullMapModal() {
       ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
       ctx.stroke();
     }
+
+    // 2E. Piazza Roma 4 garden parterres & central octagonal fountain
+    for (let pi = 0; pi < PIAZZA_ROMA_PARTERRES.length; pi++) {
+      drawPoly(PIAZZA_ROMA_PARTERRES[pi]);
+      ctx.fillStyle = '#255b3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#38a2c8';
+    ctx.beginPath();
+    ctx.arc(PIAZZA_ROMA_CENTER.x, PIAZZA_ROMA_CENTER.z, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
+    ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
+    ctx.stroke();
 
     // 3. Single authoritative full-city 1:1 OSM road network in visible AABB
     if (cityData?.forEachOsmRoadInAABB) {

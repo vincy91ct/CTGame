@@ -122,8 +122,11 @@ import {
 import { buildCorsoItaliaCorridor } from './corsoItalia';
 import {
   buildStadioMassiminoModule,
+  buildCibaliDistrictModules,
   stadioGroundHeight,
   stadioLocationName,
+  cibaliDistrictGroundHeight,
+  cibaliDistrictLocationName,
 } from './stadio/index';
 import {
   buildBenedettiniModule,
@@ -1413,9 +1416,11 @@ export function buildCity(isSoftwareGl = false): City {
   const landmarksHandle = buildCataniaLandmarks(colliders, circles, isSoftwareGl);
   group.add(landmarksHandle.group);
 
-  // —— Dedicated Modular Stadio Angelo Massimino (Cibali) ——
+  // —— Dedicated Modular Stadio Angelo Massimino & Surrounding Cibali Modules (1:1) ——
   const stadioGroup = buildStadioMassiminoModule(colliders, circles, isSoftwareGl);
   group.add(stadioGroup);
+  const cibaliDistrictGroup = buildCibaliDistrictModules(colliders, circles, isSoftwareGl);
+  group.add(cibaliDistrictGroup);
 
   // —— Dedicated Modular Piazza Dante & Monastero dei Benedettini ——
   const benedettiniGroup = buildBenedettiniModule(colliders, circles, isSoftwareGl);
@@ -1460,6 +1465,7 @@ export function buildCity(isSoftwareGl = false): City {
       lungomareHandle.group,
       landmarksHandle.group,
       stadioGroup,
+      cibaliDistrictGroup,
       benedettiniGroup,
       monumentPlazasHandle.group,
     ],
@@ -1830,6 +1836,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (lmName) return lmName;
   const stadioName = stadioLocationName(x, z);
   if (stadioName) return stadioName;
+  const cibaliModName = cibaliDistrictLocationName(x, z);
+  if (cibaliModName) return cibaliModName;
   const benedettiniName = benedettiniLocationName(x, z);
   if (benedettiniName) return benedettiniName;
   const monumentName = monumentsLocationName(x, z);
@@ -1938,6 +1946,8 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (lmY !== null) return lmY;
   const stadioY = stadioGroundHeight(x, z, sidewalk);
   if (stadioY !== null) return stadioY;
+  const cibaliModY = cibaliDistrictGroundHeight(x, z, sidewalk);
+  if (cibaliModY !== null) return cibaliModY;
   const benedettiniY = benedettiniGroundHeight(x, z, sidewalk);
   if (benedettiniY !== null) return benedettiniY;
   const monumentY = monumentsGroundHeight(x, z, sidewalk);

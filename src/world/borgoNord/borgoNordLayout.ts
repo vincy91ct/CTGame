@@ -3,7 +3,7 @@ import type { RoadJunctionSpec } from '../roadRibbonBuilder';
 import { legacyWorldToGeoWorld } from '../geoProjection';
 import { CATANIA_Z, etneaLocalToWorld } from '../duomoEtneaLayout';
 import { CORSO_METRICS, corsoPoint } from '../corsoItaliaLayout';
-import { CIBALI_POLYLINES } from '../cibali/cibaliLayout';
+import { STADIO_ORIGIN } from '../stadio/stadioLayout';
 
 /**
  * Pure Three.js-free 1:1 Pure Geographic North geospatial road-network layout for Northern Catania:
@@ -31,9 +31,11 @@ function cp(s: number, u = 0): [number, number] {
   return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
 }
 
-const cibaliBolano = CIBALI_POLYLINES.find((p) => p.id === 'cibali_viale_bolano')!;
-const PT_CIBALI_CIRCONV_W = cibaliBolano.points[0];
-const PT_CIBALI_BOLANO_MID = cibaliBolano.points[2];
+const PT_CIBALI_CIRCONV_W = etneaPt(-98.0, CATANIA_Z.circonvallazione);
+const PT_CIBALI_BOLANO_MID: [number, number] = [
+  Math.round((STADIO_ORIGIN.x - 80) * 10) / 10,
+  Math.round((STADIO_ORIGIN.z - 560) * 10) / 10,
+];
 
 const PT_TONDO_GIOENI = etneaPt(0, CATANIA_Z.circonvallazione);
 const PT_TONDO_GIOENI_N = etneaPt(0, CATANIA_Z.circonvallazione - 16);

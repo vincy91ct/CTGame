@@ -119,7 +119,7 @@ export const CATANIA_GEO_ANCHORS = {
   quattroCanti: { lat: 37.505230, lon: 15.086596 },
   stesicoro: { lat: 37.507425, lon: 15.085898 },
   villaBellini: { lat: 37.511011, lon: 15.083502 },
-  roma: { lat: 37.513250, lon: 15.082890 },
+  roma: { lat: 37.513300, lon: 15.082802 },
   borgo: { lat: 37.517410, lon: 15.083522 },
   tondoGioeni: { lat: 37.526543, lon: 15.081560 },
   trento: { lat: 37.514055, lon: 15.089599 },

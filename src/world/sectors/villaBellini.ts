@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
+import { pointInPolygon2D } from '../orientedFrame';
 import {
   VILLA_BELLINI_FRAME,
   VILLA_BELLINI_LAYOUT,
@@ -9,8 +10,15 @@ import {
   VILLA_BELLINI_EW_STREETS,
   VILLA_BELLINI_LANDMARKS,
   VILLA_BELLINI_POLYGON,
+  PIAZZA_ROMA_POLYGON,
+  PIAZZA_ROMA_CENTER,
+  PIAZZA_ROMA_PARTERRES,
+  PIAZZA_ROMA_KIOSKS,
+  VILLA_SANT_EUPLIO_POLYLINE,
+  VILLA_SANT_EUPLIO_TUNNEL,
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
   VILLA_BELLINI_WORLD_CENTER,
+  VILLA_BELLINI_MONUMENTS,
   villaLocalToWorld,
   villaWorldToLocal,
   isPointInExpandedVillaBellini,
@@ -19,6 +27,8 @@ import {
   villaBelliniGroundHeight,
   villaBelliniGroundHeightLocal,
   villaBelliniLocationName,
+  distanceToPolygonEdge2D,
+  distanceToPolyline2D,
 } from './villaBelliniLayout';
 
 export {
@@ -29,8 +39,11 @@ export {
   VILLA_BELLINI_EW_STREETS,
   VILLA_BELLINI_LANDMARKS,
   VILLA_BELLINI_POLYGON,
+  PIAZZA_ROMA_POLYGON,
+  PIAZZA_ROMA_CENTER,
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
   VILLA_BELLINI_WORLD_CENTER,
+  VILLA_BELLINI_MONUMENTS,
   villaLocalToWorld,
   villaWorldToLocal,
   isPointInExpandedVillaBellini,
@@ -55,10 +68,8 @@ export interface StreetEW {
   xs?: [number, number][];
 }
 
-/**
- * Procedural canvas texture for the iconic Orologio Floreale & "CATANIA · GIARDINO BELLINI" floral dial.
- */
-function makeFloralClockTexture(): THREE.CanvasTexture {
+/** Procedural canvas texture for the iconic Orologio Floreale & "CATANIA · GIARDINO BELLINI" dial. */
+function makeFloralClockTexture(isCalendar = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
@@ -66,74 +77,80 @@ function makeFloralClockTexture(): THREE.CanvasTexture {
   const cx = 256;
   const cy = 256;
 
-  // Lush botanical lawn ring
   ctx.fillStyle = '#336b32';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Outer flowerbed border (terracotta marigold & Sicilian red geraniums)
   ctx.beginPath();
   ctx.arc(cx, cy, 242, 0, Math.PI * 2);
-  ctx.fillStyle = '#c94c2c';
+  ctx.fillStyle = isCalendar ? '#b94429' : '#c94c2c';
   ctx.fill();
 
   ctx.beginPath();
-  ctx.arc(cx, cy, 220, 0, Math.PI * 2);
-  ctx.fillStyle = '#e8c456';
+  ctx.arc(cx, cy, 218, 0, Math.PI * 2);
+  ctx.fillStyle = isCalendar ? '#e0b84b' : '#e8c456';
   ctx.fill();
 
   ctx.beginPath();
-  ctx.arc(cx, cy, 200, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 196, 0, Math.PI * 2);
   ctx.fillStyle = '#3f7c3c';
   ctx.fill();
 
-  // Inner cream floral clock dial
   ctx.beginPath();
-  ctx.arc(cx, cy, 162, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 158, 0, Math.PI * 2);
   ctx.fillStyle = '#eae3cf';
   ctx.fill();
   ctx.lineWidth = 6;
   ctx.strokeStyle = '#2d5a2b';
   ctx.stroke();
 
-  // Roman numerals
-  const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
-  ctx.fillStyle = '#253924';
-  ctx.font = 'bold 26px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
-    const rx = cx + Math.cos(a) * 130;
-    const ry = cy + Math.sin(a) * 130;
-    ctx.fillText(numerals[i], rx, ry);
+  if (isCalendar) {
+    ctx.fillStyle = '#8b2f1c';
+    ctx.font = 'bold 34px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CATANIA', cx, cy - 64);
+    ctx.fillStyle = '#253924';
+    ctx.font = 'bold 26px Georgia, serif';
+    ctx.fillText('VILLA BELLINI', cx, cy);
+    ctx.fillStyle = '#2c5b2d';
+    ctx.font = 'bold 22px Georgia, serif';
+    ctx.fillText('1883', cx, cy + 56);
+  } else {
+    const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+    ctx.fillStyle = '#253924';
+    ctx.font = 'bold 26px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      ctx.fillText(numerals[i], cx + Math.cos(a) * 128, cy + Math.sin(a) * 128);
+    }
+
+    ctx.fillStyle = '#8b2f1c';
+    ctx.font = 'bold 22px Georgia, serif';
+    ctx.fillText('CATANIA', cx, cy - 50);
+    ctx.fillStyle = '#2c5b2d';
+    ctx.font = 'bold 16px Georgia, serif';
+    ctx.fillText('GIARDINO BELLINI', cx, cy + 54);
+
+    ctx.strokeStyle = '#1f2326';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx - 56, cy - 42);
+    ctx.stroke();
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + 82, cy - 52);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#a33622';
+    ctx.fill();
   }
-
-  // Botanical lettering
-  ctx.fillStyle = '#8b2f1c';
-  ctx.font = 'bold 22px Georgia, serif';
-  ctx.fillText('CATANIA', cx, cy - 52);
-  ctx.fillStyle = '#2c5b2d';
-  ctx.font = 'bold 16px Georgia, serif';
-  ctx.fillText('GIARDINO BELLINI', cx, cy + 58);
-
-  // Clock hands (10:10)
-  ctx.strokeStyle = '#1f2326';
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 9;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx - 56, cy - 42);
-  ctx.stroke();
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + 82, cy - 52);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, 12, 0, Math.PI * 2);
-  ctx.fillStyle = '#a33622';
-  ctx.fill();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -164,82 +181,174 @@ function makePortalSignTexture(title: string, subtitle: string): THREE.CanvasTex
   return tex;
 }
 
-/**
- * Build a sculpted terrain patch in Villa Bellini local coordinates using the exact
- * `villaBelliniGroundHeightLocal` function so 3D terrain and player ground physics match 1:1.
- */
-function buildTerrainPatch(
-  x0: number,
-  x1: number,
-  z0: number,
-  z1: number,
-  segX: number,
-  segZ: number,
-  sidewalkY: number,
+/** Build a flat ground polygon mesh (lying cleanly on XZ at height `y`). */
+function makeGroundShapeMesh(
+  poly: readonly (readonly [number, number])[],
+  y: number,
+  mat: THREE.Material,
+  extrudeDepth = 0,
 ): THREE.Mesh {
-  const L = VILLA_BELLINI_LAYOUT;
+  const shape = new THREE.Shape();
+  shape.moveTo(poly[0][0], -poly[0][1]);
+  for (let i = 1; i < poly.length; i++) {
+    shape.lineTo(poly[i][0], -poly[i][1]);
+  }
+  shape.closePath();
+
+  const geo =
+    extrudeDepth > 0
+      ? new THREE.ExtrudeGeometry(shape, { depth: extrudeDepth, bevelEnabled: false })
+      : new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = y;
+  mesh.receiveShadow = true;
+  if (extrudeDepth > 0) mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Build the sculpted 1:1 terrain mesh strictly clipped inside `VILLA_BELLINI_POLYGON`
+ * with a clean roadway cutout along `VILLA_SANT_EUPLIO_POLYLINE` so zero triangles
+ * leak onto surrounding city streets or block the Via Sant'Euplio underpass.
+ */
+function buildClippedVillaTerrain(sidewalkY: number, isSoftwareGl: boolean): THREE.Mesh {
+  const m = VILLA_BELLINI_MONUMENTS;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [px, pz] of VILLA_BELLINI_POLYGON) {
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (pz < minZ) minZ = pz;
+    if (pz > maxZ) maxZ = pz;
+  }
+  minX -= 2;
+  maxX += 2;
+  minZ -= 2;
+  maxZ += 2;
+
+  const segX = isSoftwareGl ? 68 : 108;
+  const segZ = isSoftwareGl ? 108 : 172;
   const rows = segZ + 1;
   const cols = segX + 1;
+
   const positions = new Float32Array(rows * cols * 3);
   const colors = new Float32Array(rows * cols * 3);
 
   const grassLow = new THREE.Color(0x3a6e34);
   const grassHill = new THREE.Color(0x4a823c);
   const gravelPath = new THREE.Color(0xd5c9ad);
+  const sandArena = new THREE.Color(0xd8c39b);
   const limestone = new THREE.Color(0xded5be);
   const tmpColor = new THREE.Color();
 
+  const pm = m.parcoMaestranze;
+  const cosPm = Math.cos(-pm.yaw);
+  const sinPm = Math.sin(-pm.yaw);
+
+  // Staircase / Cavalcavia corridor axis
+  const stairAx = m.scaloneBottom.x;
+  const stairAz = m.scaloneBottom.z;
+  const stairDx = m.vascaCigni.x - stairAx;
+  const stairDz = m.vascaCigni.z - stairAz;
+  const stairLen = Math.hypot(stairDx, stairDz);
+  const stairUx = stairDx / stairLen;
+  const stairUz = stairDz / stairLen;
+
+  // Main N-S central spine connecting Collina Sud -> Criptoportico -> Maestranze -> Collina Nord -> North Gate
+  const spinePath: readonly [number, number][] = [
+    [m.southGate.x, m.southGate.z],
+    [m.collinaSud.x, m.collinaSud.z],
+    [m.criptoportico.x, m.criptoportico.z],
+    [pm.x, pm.z],
+    [m.collinaNord.x, m.collinaNord.z],
+    [m.nwRing.x, m.nwRing.z],
+    [m.northGate.x, m.northGate.z],
+  ];
+
+  // Radial walkway from Vasca dei Cigni -> Chiosco Bellini -> Maestranze -> Criptoportico
+  const eastBranchPath: readonly [number, number][] = [
+    [m.vascaCigni.x, m.vascaCigni.z],
+    [m.chioscoBellini.x, m.chioscoBellini.z],
+    [-248.0, -1012.0],
+    [pm.x, pm.z],
+  ];
+  const vascaCriptoPath: readonly [number, number][] = [
+    [m.vascaCigni.x, m.vascaCigni.z],
+    [-250.0, -952.0],
+    [m.criptoportico.x, m.criptoportico.z],
+  ];
+
   let vi = 0;
   for (let rz = 0; rz < rows; rz++) {
-    const tz = rz / segZ;
-    const lz = z0 + (z1 - z0) * tz;
+    const wz = minZ + ((maxZ - minZ) * rz) / segZ;
     for (let cx = 0; cx < cols; cx++) {
-      const tx = cx / segX;
-      const lx = x0 + (x1 - x0) * tx;
-      const y = villaBelliniGroundHeightLocal(lx, lz, sidewalkY, 5.0) ?? sidewalkY;
+      const wx = minX + ((maxX - minX) * cx) / segX;
+      const dEuplio = distanceToPolyline2D(wx, wz, VILLA_SANT_EUPLIO_POLYLINE);
+      let y = villaBelliniGroundHeight(wx, wz, sidewalkY, 5.0);
+      if (y === null || dEuplio < VILLA_SANT_EUPLIO_TUNNEL.roadHalfW + 0.35) {
+        y = sidewalkY - 0.1;
+      }
 
-      positions[vi * 3] = lx;
+      positions[vi * 3] = wx;
       positions[vi * 3 + 1] = y;
-      positions[vi * 3 + 2] = lz;
+      positions[vi * 3 + 2] = wz;
 
-      // Determine surface color: gravel promenades, Piazzale Centrale, staircases & hilltops vs Mediterranean turf
-      let isPath = false;
+      // Surface vertex coloring
       let isPlaza = false;
+      let isArena = false;
+      let isPath = false;
 
-      // Main East-West ceremonial axis from Via Etnea staircase -> Cavalcavia -> Vasca -> Viale Uomini Illustri
-      if (Math.abs(lz - L.etneaEntrance.cz) <= 13.5 && lx >= L.vialeUominiIllustri.x - 10) {
+      // Parco Maestranze / Piazzale delle Carrozze sand oval
+      const dxPm = wx - pm.x;
+      const dzPm = wz - pm.z;
+      const lxPm = dxPm * cosPm - dzPm * sinPm;
+      const lzPm = dxPm * sinPm + dzPm * cosPm;
+      if (Math.hypot(lxPm / pm.rx, lzPm / pm.rz) <= 1.0) {
+        isArena = true;
+      }
+
+      // Collina Nord 23.5 m Belvedere ring & Collina Sud pavilion crown & Vasca dei Cigni & NW Ring
+      const dNord = Math.hypot(wx - m.collinaNord.x, wz - m.collinaNord.z);
+      const dSud = Math.hypot(wx - m.collinaSud.x, wz - m.collinaSud.z);
+      const dVasca = Math.hypot(wx - m.vascaCigni.x, wz - m.vascaCigni.z);
+      const dNw = Math.hypot(wx - m.nwRing.x, wz - m.nwRing.z);
+      const dCripto = Math.hypot(wx - m.criptoportico.x, wz - m.criptoportico.z);
+
+      if (dNord <= m.collinaNord.belvedereR + 1.5 || dSud <= 14.0 || dVasca <= 15.5 || dNw <= 12.0 || dCripto <= 12.0) {
+        isPlaza = true;
+      }
+
+      // Promenades & stair axis
+      const sAlong = (wx - stairAx) * stairUx + (wz - stairAz) * stairUz;
+      const sPerp = Math.abs((wx - stairAx) * -stairUz + (wz - stairAz) * stairUx);
+      if (sAlong >= -2 && sAlong <= stairLen + 8 && sPerp <= 11.0) {
         isPath = true;
       }
-      // Viale degli Uomini Illustri (long N-S shaded western boulevard)
-      if (Math.abs(lx - L.vialeUominiIllustri.x) <= L.vialeUominiIllustri.halfW && lz >= L.vialeUominiIllustri.minZ && lz <= L.vialeUominiIllustri.maxZ) {
+      if (
+        distanceToPolyline2D(wx, wz, m.vialeUominiPath) <= 6.2 ||
+        distanceToPolyline2D(wx, wz, spinePath) <= 5.4 ||
+        distanceToPolyline2D(wx, wz, eastBranchPath) <= 4.8 ||
+        distanceToPolyline2D(wx, wz, vascaCriptoPath) <= 4.6
+      ) {
         isPath = true;
       }
-      // Central N-S promenade linking Collina Sud -> Piazzale Centrale -> Collina Nord -> Piazza Roma North Gate
-      if (Math.abs(lx - 8) <= 8.5 && lz >= L.minZ && lz <= L.collinaSud.z) {
+      // Hilltop ring paths
+      if (Math.abs(dNord - 31.0) <= 3.6 || Math.abs(dSud - 24.0) <= 3.2) {
         isPath = true;
       }
-      // Piazzale Centrale elliptical limestone court
-      const pcD = Math.hypot((lx - L.piazzaleCentrale.x) / L.piazzaleCentrale.rx, (lz - L.piazzaleCentrale.z) / L.piazzaleCentrale.rz);
-      if (pcD <= 1.0) isPlaza = true;
-
-      // Hilltop crowns (Chiosco della Musica & Belvedere del Salvatore)
-      const csD = Math.hypot((lx - L.collinaSud.x) / 17.5, (lz - L.collinaSud.z) / 17.5);
-      const cnD = Math.hypot((lx - L.collinaNord.x) / 18.5, (lz - L.collinaNord.z) / 18.5);
-      if (csD <= 1.0 || cnD <= 1.0) isPlaza = true;
-
-      // Winding hill ascent walkways
-      const csPathD = Math.hypot((lx - L.collinaSud.x) / 42, (lz - L.collinaSud.z) / 34);
-      if (Math.abs(csPathD - 0.72) < 0.09) isPath = true;
-      const cnPathD = Math.hypot((lx - L.collinaNord.x) / 40, (lz - L.collinaNord.z) / 34);
-      if (Math.abs(cnPathD - 0.72) < 0.09) isPath = true;
 
       if (isPlaza) {
         tmpColor.copy(limestone);
+      } else if (isArena) {
+        tmpColor.copy(sandArena);
       } else if (isPath) {
         tmpColor.copy(gravelPath);
       } else {
-        const elevT = Math.max(0, Math.min(1, (y - 1.5) / 6.5));
-        const patchNoise = Math.sin(lx * 0.08) * Math.cos(lz * 0.07) * 0.06;
+        const elevT = Math.max(0, Math.min(1, (y - 2.0) / 7.0));
+        const patchNoise = Math.sin(wx * 0.08) * Math.cos(wz * 0.07) * 0.06;
         tmpColor.copy(grassLow).lerp(grassHill, elevT);
         tmpColor.offsetHSL(0, 0, patchNoise);
       }
@@ -251,44 +360,103 @@ function buildTerrainPatch(
     }
   }
 
-  const indices = new Uint32Array(segX * segZ * 6);
-  let ii = 0;
+  // Emit ONLY triangles strictly inside VILLA_BELLINI_POLYGON and OUTSIDE the open Via Sant'Euplio roadway
+  const indicesList: number[] = [];
+  const keepTri = (i0: number, i1: number, i2: number): boolean => {
+    const cx = (positions[i0 * 3] + positions[i1 * 3] + positions[i2 * 3]) / 3;
+    const cz = (positions[i0 * 3 + 2] + positions[i1 * 3 + 2] + positions[i2 * 3 + 2]) / 3;
+    if (!pointInPolygon2D(cx, cz, VILLA_BELLINI_POLYGON)) return false;
+    if (distanceToPolyline2D(cx, cz, VILLA_SANT_EUPLIO_POLYLINE) < VILLA_SANT_EUPLIO_TUNNEL.roadHalfW + 0.15) {
+      return false;
+    }
+    return true;
+  };
+
   for (let rz = 0; rz < segZ; rz++) {
     for (let cx = 0; cx < segX; cx++) {
       const a = rz * cols + cx;
       const b = a + 1;
       const c = (rz + 1) * cols + cx;
       const d = c + 1;
-      // Upward-facing (+Y) CCW winding (z increases with rz, x increases with cx -> (c-a) x (b-a) = (+Z)x(+X) = +Y)
-      indices[ii++] = a;
-      indices[ii++] = c;
-      indices[ii++] = b;
-      indices[ii++] = b;
-      indices[ii++] = c;
-      indices[ii++] = d;
+      if (keepTri(a, c, b)) {
+        indicesList.push(a, c, b);
+      }
+      if (keepTri(b, c, d)) {
+        indicesList.push(b, c, d);
+      }
     }
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.setIndex(indicesList);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
 
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.02,
-  });
-
-  const mesh = new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02,
+    }),
+  );
   mesh.receiveShadow = true;
   return mesh;
 }
 
+/** Helper to build a traditional Catania octagonal Liberty kiosk (Chiosco Euplio, Chiosco Bellini, etc.). */
+function buildSicilianKiosk(
+  wx: number,
+  wz: number,
+  baseY: number,
+  radius: number,
+  warmStoneMat: THREE.Material,
+  ironMat: THREE.Material,
+  copperMat: THREE.Material,
+  glassMat: THREE.Material,
+): THREE.Group {
+  const g = new THREE.Group();
+  g.position.set(wx, baseY, wz);
+
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.08, 1.05, 8), warmStoneMat);
+  plinth.position.y = 0.52;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  g.add(plinth);
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius * 0.88, 2.25, 8), glassMat);
+  body.position.y = 2.15;
+  g.add(body);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.35, 6), ironMat);
+    col.position.set(Math.cos(a) * radius * 0.92, 2.2, Math.sin(a) * radius * 0.92);
+    g.add(col);
+  }
+
+  const eave = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.15, radius * 1.02, 0.42, 8), ironMat);
+  eave.position.y = 3.45;
+  eave.castShadow = true;
+  g.add(eave);
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.88, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), copperMat);
+  dome.position.y = 3.6;
+  dome.castShadow = true;
+  g.add(dome);
+
+  const finial = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.9, 6), ironMat);
+  finial.position.y = 3.6 + radius * 0.88 + 0.4;
+  g.add(finial);
+
+  return g;
+}
+
 /**
- * Build the complete 1:1 Expanded Giardino / Villa Bellini mounted directly in world space.
+ * Build the complete 1:1 Giardino / Villa Bellini, Via Sant'Euplio Underpass & Piazza Roma
+ * directly in Pure Geographic North world space.
  */
 export function buildVillaBelliniLandmark(
   worldStaticGroup: THREE.Group,
@@ -298,42 +466,16 @@ export function buildVillaBelliniLandmark(
   sidewalkY: number,
   isSoftwareGl: boolean,
 ): void {
-  const L = VILLA_BELLINI_LAYOUT;
-  const se = L.santEuplio;
-  const rng = mulberry32(18830106); // Inauguration of Giardino Bellini (6 Jan 1883)
+  const m = VILLA_BELLINI_MONUMENTS;
+  const tun = VILLA_SANT_EUPLIO_TUNNEL;
+  const rng = mulberry32(18830106);
 
   const root = new THREE.Group();
   root.name = 'VillaBelliniExpanded';
-  root.position.set(VILLA_BELLINI_FRAME.originX, 0, VILLA_BELLINI_FRAME.originZ);
-  root.rotation.y = VILLA_BELLINI_FRAME.yaw;
   worldStaticGroup.add(root);
 
-  // Helper to push a world-space circle collider from Villa Bellini local coordinates
-  const addLocalCircle = (lx: number, lz: number, r: number) => {
-    const w = villaLocalToWorld(lx, lz);
-    circles.push({ x: w.x, z: w.z, r });
-  };
-
-  // Helper to push an approximate world-space AABB for a small local obstacle
-  const addLocalObstacleBox = (lx: number, lz: number, halfW: number, halfD: number, maxY = 5) => {
-    const corners = [
-      villaLocalToWorld(lx - halfW, lz - halfD),
-      villaLocalToWorld(lx + halfW, lz - halfD),
-      villaLocalToWorld(lx + halfW, lz + halfD),
-      villaLocalToWorld(lx - halfW, lz + halfD),
-    ];
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const c of corners) {
-      if (c.x < minX) minX = c.x;
-      if (c.x > maxX) maxX = c.x;
-      if (c.z < minZ) minZ = c.z;
-      if (c.z > maxZ) maxZ = c.z;
-    }
-    void maxY;
-    boxes.push({ minX, maxX, minZ, maxZ });
+  const addWorldBox = (wx: number, wz: number, halfW: number, halfD: number) => {
+    boxes.push({ minX: wx - halfW, maxX: wx + halfW, minZ: wz - halfD, maxZ: wz + halfD });
   };
 
   // Shared PBR Materials
@@ -343,17 +485,14 @@ export function buildVillaBelliniLandmark(
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.45, metalness: 0.75 });
   const copperMat = new THREE.MeshStandardMaterial({ color: 0x4b8773, roughness: 0.42, metalness: 0.55 });
   const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.52 });
+  const terracottaMat = new THREE.MeshStandardMaterial({ color: 0x9e5942, roughness: 0.78 });
+  const glassKioskMat = new THREE.MeshStandardMaterial({ color: 0x3b4d54, roughness: 0.35, metalness: 0.25 });
+  const turfMat = new THREE.MeshStandardMaterial({ color: 0x396c34, roughness: 0.92 });
+  const piazzaStoneMat = new THREE.MeshStandardMaterial({ color: 0x625d55, roughness: 0.86 });
   const waterMat = new THREE.MeshStandardMaterial({
     color: 0x2a889e,
     roughness: 0.16,
     metalness: 0.18,
-  });
-  const asphaltMat = new THREE.MeshStandardMaterial({
-    color: 0x2a2d32,
-    roughness: 0.86,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.92 });
   const palmCanopyMat = new THREE.MeshStandardMaterial({ color: 0x2e6c32, roughness: 0.82 });
@@ -369,157 +508,162 @@ export function buildVillaBelliniLandmark(
   });
   lampMats.push(lampGlowMat);
 
-  // ── 1. Sculpted Continuous Terrain (West Main Park + East Via Etnea Terrace) ──
-  const westTerrain = buildTerrainPatch(
-    L.minX,
-    se.minX,
-    L.minZ,
-    L.maxZ,
-    isSoftwareGl ? 32 : 52,
-    isSoftwareGl ? 56 : 92,
-    sidewalkY,
-  );
-  root.add(westTerrain);
+  // ── 1. Exact Clipped Multi-Level Terrain Mesh ──
+  const terrain = buildClippedVillaTerrain(sidewalkY, isSoftwareGl);
+  root.add(terrain);
 
-  const eastTerrain = buildTerrainPatch(
-    se.maxX,
-    L.maxX,
-    L.minZ,
-    L.maxZ,
-    isSoftwareGl ? 10 : 18,
-    isSoftwareGl ? 48 : 80,
-    sidewalkY,
-  );
-  root.add(eastTerrain);
+  // ── 2. True-Azimuth Via Sant'Euplio Underpass & Cavalcavia Monumentale Bridge ──
+  const tunnelGroup = new THREE.Group();
+  tunnelGroup.position.set(tun.centerX, 0, tun.centerZ);
+  tunnelGroup.rotation.y = tun.roadYaw;
+  root.add(tunnelGroup);
 
-  // ── 2. Via Sant'Euplio Depressed Roadway & Cavalcavia Monumentale Bridge ──
-  const euplioRoad = new THREE.Mesh(
-    new THREE.PlaneGeometry(se.w + 1.2, se.spanMaxZ - se.spanMinZ),
-    asphaltMat,
-  );
-  euplioRoad.rotation.x = -Math.PI / 2;
-  euplioRoad.position.set(se.x, 0.04, (se.spanMinZ + se.spanMaxZ) * 0.5);
-  euplioRoad.receiveShadow = true;
-  root.add(euplioRoad);
-
-  // Retaining walls lining Via Sant'Euplio cut on both sides (west & east)
-  const wallSpanZ = L.maxZ - L.minZ;
-  const retWallGeo = new THREE.BoxGeometry(1.4, 3.6, wallSpanZ);
-  const retWallW = new THREE.Mesh(retWallGeo, warmStoneMat);
-  retWallW.position.set(se.minX - 0.65, 1.75, L.cz);
-  retWallW.receiveShadow = true;
-  root.add(retWallW);
-
-  const retWallE = new THREE.Mesh(retWallGeo, warmStoneMat);
-  retWallE.position.set(se.maxX + 0.65, 1.75, L.cz);
-  retWallE.receiveShadow = true;
-  root.add(retWallE);
-
-  // Cavalcavia Monumentale Bridge spanning over Via Sant'Euplio (y = 4.5 m, 4.1 m clearance)
-  const bridgeW = se.bridgeMaxX - se.bridgeMinX;
-  const bridgeD = se.tunnelMaxZ - se.tunnelMinZ;
-  const bridgeCx = (se.bridgeMinX + se.bridgeMaxX) * 0.5;
-  const bridgeCz = (se.tunnelMinZ + se.tunnelMaxZ) * 0.5;
-
+  const bridgeDeckW = 24.5; // spans across Via Sant'Euplio from East stair landing to West Vasca terrace
+  const bridgeDeckD = 22.0; // pedestrian width over the 35m tunnel segment
   const bridgeDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(bridgeW, 0.65, bridgeD),
+    new THREE.BoxGeometry(bridgeDeckW, 0.42, bridgeDeckD),
     limestoneMat,
   );
-  bridgeDeck.position.set(bridgeCx, se.deckY - 0.32, bridgeCz);
+  bridgeDeck.position.set(0, tun.deckY - 0.21, 0);
   bridgeDeck.castShadow = true;
   bridgeDeck.receiveShadow = true;
-  root.add(bridgeDeck);
+  tunnelGroup.add(bridgeDeck);
 
-  // Decorative arched stone bridge parapets on North & South faces of the Cavalcavia
-  for (const side of [-1, 1]) {
-    const pz = bridgeCz + side * (bridgeD * 0.5 - 0.55);
-    const parapet = new THREE.Mesh(
-      new THREE.BoxGeometry(bridgeW, 1.15, 0.85),
-      limestoneMat,
-    );
-    parapet.position.set(bridgeCx, se.deckY + 0.58, pz);
-    parapet.castShadow = true;
-    root.add(parapet);
+  // Basalt & travertine retaining walls lining the Via Sant'Euplio tunnel portals
+  for (const xSide of [-1, 1]) {
+    const wallX = xSide * (tun.roadHalfW + 0.75);
+    const retWall = new THREE.Mesh(new THREE.BoxGeometry(1.5, tun.deckY + 0.3, tun.length + 14.0), warmStoneMat);
+    retWall.position.set(wallX, (tun.deckY + 0.3) * 0.5, 0);
+    retWall.castShadow = true;
+    retWall.receiveShadow = true;
+    tunnelGroup.add(retWall);
 
-    // Bridge abutment pillars flanking Via Sant'Euplio road
-    for (const ax of [se.minX - 0.8, se.maxX + 0.8]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.2, se.deckY + 1.4, 2.2), warmStoneMat);
-      pier.position.set(ax, (se.deckY + 1.4) * 0.5, pz);
-      pier.castShadow = true;
-      root.add(pier);
-      addLocalCircle(ax, pz, 1.35);
+    // Compact abutment colliders along retaining walls (keeping 13.6 m roadway completely clear!)
+    for (const zOff of [-15, -5, 5, 15]) {
+      const wp = new THREE.Vector3(wallX, 0, zOff).applyAxisAngle(new THREE.Vector3(0, 1, 0), tun.roadYaw);
+      circles.push({ x: tun.centerX + wp.x, z: tun.centerZ + wp.z, r: 1.25 });
     }
   }
 
+  // Decorative arched stone bridge parapets on North & South faces of the Cavalcavia
+  for (const zSide of [-1, 1]) {
+    const pz = zSide * (bridgeDeckD * 0.5 - 0.45);
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(bridgeDeckW, 1.12, 0.82), limestoneMat);
+    parapet.position.set(0, tun.deckY + 0.56, pz);
+    parapet.castShadow = true;
+    tunnelGroup.add(parapet);
+
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(tun.roadHalfW * 2 + 1.8, 0.55, 0.35), basaltMat);
+    fascia.position.set(0, tun.deckY - 0.18, pz + zSide * 0.35);
+    tunnelGroup.add(fascia);
+
+    // Abutment piers flanking Via Sant'Euplio road
+    for (const xSide of [-1, 1]) {
+      const ax = xSide * (tun.roadHalfW + 0.85);
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.1, tun.deckY + 1.35, 2.1), warmStoneMat);
+      pier.position.set(ax, (tun.deckY + 1.35) * 0.5, pz);
+      pier.castShadow = true;
+      tunnelGroup.add(pier);
+    }
+  }
+
+  // Warm recessed ceiling strip under Cavalcavia for underpass visibility
+  const ceilingStripMat = new THREE.MeshStandardMaterial({
+    color: 0xffe4ad,
+    emissive: 0xffc66e,
+    emissiveIntensity: 0.75,
+    roughness: 0.4,
+  });
+  const ceilingStrip = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, bridgeDeckD - 2.0), ceilingStripMat);
+  ceilingStrip.position.set(0, tun.deckY - 0.46, 0);
+  tunnelGroup.add(ceilingStrip);
+
   // ── 3. Via Etnea 1932 Monumental Entrance Portal & Grand Ceremonial Staircase ──
-  const ent = L.etneaEntrance;
+  const stairAx = m.scaloneBottom.x;
+  const stairAz = m.scaloneBottom.z;
+  const stairDx = m.scaloneTop.x - stairAx;
+  const stairDz = m.scaloneTop.z - stairAz;
+  const stairLen = Math.hypot(stairDx, stairDz);
+  const stairYaw = Math.atan2(stairDz, -stairDx); // aligns local -X onto stair climbing direction
+
+  const stairGroup = new THREE.Group();
+  stairGroup.position.set(stairAx, 0, stairAz);
+  stairGroup.rotation.y = stairYaw;
+  root.add(stairGroup);
+
+  const stairHalfW = 10.5;
   const stairSteps = 18;
-  const stairLen = ent.stairStartX - ent.stairEndX;
   const stepDx = stairLen / stairSteps;
   for (let i = 0; i < stairSteps; i++) {
     const t = (i + 0.5) / stairSteps;
-    const sx = ent.stairStartX - t * stairLen;
-    const sy = sidewalkY + t * (ent.bridgeDeckY - sidewalkY);
+    const sx = -t * stairLen;
+    const sy = sidewalkY + t * (tun.deckY - sidewalkY);
     const stepH = Math.max(0.45, sy - sidewalkY + 0.35);
     const step = new THREE.Mesh(
-      new THREE.BoxGeometry(stepDx + 0.28, stepH, ent.halfW * 2 - 0.6),
+      new THREE.BoxGeometry(stepDx + 0.28, stepH, stairHalfW * 2 - 0.4),
       i % 4 === 0 ? basaltMat : limestoneMat,
     );
-    step.position.set(sx, sy - stepH * 0.5, ent.cz);
+    step.position.set(sx, sy - stepH * 0.5, 0);
     step.castShadow = true;
     step.receiveShadow = true;
-    root.add(step);
+    stairGroup.add(step);
   }
 
-  // Staircase flanking stone balustrades (climbing UP westward from Via Etnea to Cavalcavia: -slope around +Z)
-  const slope = Math.atan2(ent.bridgeDeckY - sidewalkY, stairLen);
-  const balLen = Math.hypot(stairLen, ent.bridgeDeckY - sidewalkY) + 1.4;
+  // Balustrades climbing UP westward along local -X
+  const slope = Math.atan2(tun.deckY - sidewalkY, stairLen);
+  const balLen = Math.hypot(stairLen, tun.deckY - sidewalkY) + 1.2;
   for (const side of [-1, 1]) {
-    const bz = ent.cz + side * (ent.halfW + 0.4);
-    const bal = new THREE.Mesh(new THREE.BoxGeometry(balLen, 1.15, 0.95), limestoneMat);
-    bal.position.set((ent.stairStartX + ent.stairEndX) * 0.5, (sidewalkY + ent.bridgeDeckY) * 0.5 + 0.45, bz);
+    const bz = side * (stairHalfW + 0.45);
+    const bal = new THREE.Mesh(new THREE.BoxGeometry(balLen, 1.1, 0.9), limestoneMat);
+    bal.position.set(-stairLen * 0.5, (sidewalkY + tun.deckY) * 0.5 + 0.45, bz);
     bal.rotation.z = -slope;
     bal.castShadow = true;
     bal.receiveShadow = true;
-    root.add(bal);
+    stairGroup.add(bal);
 
-    // Solid stepped stone cheek wall supporting each balustrade cleanly down to sidewalk level
     for (let k = 0; k < 6; k++) {
       const kt = (k + 0.5) / 6;
-      const kx = ent.stairStartX - kt * stairLen;
-      const ky = sidewalkY + kt * (ent.bridgeDeckY - sidewalkY);
+      const kx = -kt * stairLen;
+      const ky = sidewalkY + kt * (tun.deckY - sidewalkY);
       const cheekH = Math.max(0.5, ky - sidewalkY + 0.3);
-      const cheek = new THREE.Mesh(new THREE.BoxGeometry(stairLen / 6 + 0.25, cheekH, 0.92), warmStoneMat);
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(stairLen / 6 + 0.25, cheekH, 0.88), warmStoneMat);
       cheek.position.set(kx, ky - cheekH * 0.5, bz);
       cheek.receiveShadow = true;
-      root.add(cheek);
+      stairGroup.add(cheek);
     }
   }
 
-  // 1932 Monumental Entrance Pylons & Archway facing real Via Etnea
+  // 1932 Monumental Entrance Pylons & Sign Lintel facing Via Etnea
+  const portalW = 10.5;
+  const portalH = 5.6;
+  const portalGroup = new THREE.Group();
+  portalGroup.position.set(m.etneaGate.x, 0, m.etneaGate.z);
+  portalGroup.rotation.y = stairYaw;
+  root.add(portalGroup);
+
   for (const side of [-1, 1]) {
-    const pz = ent.cz + side * (ent.portalW * 0.5 + 1.4);
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(2.6, ent.portalH, 2.6), limestoneMat);
-    pylon.position.set(ent.gateX, sidewalkY + ent.portalH * 0.5, pz);
+    const pz = side * (portalW * 0.5 + 1.4);
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(2.4, portalH, 2.4), limestoneMat);
+    pylon.position.set(0, sidewalkY + portalH * 0.5, pz);
     pylon.castShadow = true;
     pylon.receiveShadow = true;
-    root.add(pylon);
+    portalGroup.add(pylon);
 
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.65, 3.2), warmStoneMat);
-    cap.position.set(ent.gateX, sidewalkY + ent.portalH + 0.3, pz);
-    root.add(cap);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.6, 3.0), warmStoneMat);
+    cap.position.set(0, sidewalkY + portalH + 0.3, pz);
+    portalGroup.add(cap);
 
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8), marbleMat);
-    finial.position.set(ent.gateX, sidewalkY + ent.portalH + 1.05, pz);
-    root.add(finial);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), marbleMat);
+    finial.position.set(0, sidewalkY + portalH + 1.0, pz);
+    portalGroup.add(finial);
 
-    addLocalCircle(ent.gateX, pz, 1.6);
+    const wp = new THREE.Vector3(0, 0, pz).applyAxisAngle(new THREE.Vector3(0, 1, 0), stairYaw);
+    circles.push({ x: m.etneaGate.x + wp.x, z: m.etneaGate.z + wp.z, r: 1.5 });
   }
 
-  // Overhead entablature sign plaque ("GIARDINO BELLINI · 1932")
   const signTex = makePortalSignTexture('GIARDINO BELLINI', 'CATANIA · 1932');
   const signMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 1.55, ent.portalW + 2.6),
+    new THREE.BoxGeometry(0.85, 1.45, portalW + 2.4),
     [
       new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 }),
       new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 }),
@@ -529,88 +673,117 @@ export function buildVillaBelliniLandmark(
       limestoneMat,
     ],
   );
-  signMesh.position.set(ent.gateX, sidewalkY + ent.portalH - 0.55, ent.cz);
+  signMesh.position.set(0, sidewalkY + portalH - 0.5, 0);
   signMesh.castShadow = true;
-  root.add(signMesh);
+  portalGroup.add(signMesh);
 
-  // ── 4. Orologio Floreale & Botanical Calendar (facing Via Etnea) ──
-  const clock = L.orologioFloreale;
-  const clockY = villaBelliniGroundHeightLocal(clock.x, clock.z, sidewalkY, 5.0) ?? clock.baseY;
-  const clockGroup = new THREE.Group();
-  clockGroup.position.set(clock.x, clockY + 0.35, clock.z);
-  // Tilt slightly east toward Via Etnea so passersby clearly read the floral clock
-  clockGroup.rotation.z = -0.24;
-  root.add(clockGroup);
+  // ── 4. Orologio Floreale (North Bank) & Calendario Botanico (South Bank) flanking Scalone ──
+  const buildFloralDial = (cx: number, cz: number, radius: number, isCalendar: boolean) => {
+    const y = villaBelliniGroundHeight(cx, cz, sidewalkY, 5.0) ?? 2.2;
+    const g = new THREE.Group();
+    g.position.set(cx, y + 0.3, cz);
+    g.rotation.z = -0.22; // tilt gently east toward Via Etnea
+    root.add(g);
 
-  const clockRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(clock.radius + 0.8, clock.radius + 1.3, 0.9, 32),
-    warmStoneMat,
-  );
-  clockRim.receiveShadow = true;
-  clockGroup.add(clockRim);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius + 0.75, radius + 1.2, 0.85, 28), warmStoneMat);
+    rim.receiveShadow = true;
+    g.add(rim);
 
-  const clockFace = new THREE.Mesh(
-    new THREE.CircleGeometry(clock.radius, 32),
-    new THREE.MeshStandardMaterial({ map: makeFloralClockTexture(), roughness: 0.85 }),
-  );
-  clockFace.rotation.x = -Math.PI / 2;
-  clockFace.rotation.z = Math.PI / 2; // Orient XII uphill toward park interior, readable from Via Etnea
-  clockFace.position.y = 0.48;
-  clockGroup.add(clockFace);
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(radius, 28),
+      new THREE.MeshStandardMaterial({ map: makeFloralClockTexture(isCalendar), roughness: 0.85 }),
+    );
+    face.rotation.x = -Math.PI / 2;
+    face.rotation.z = Math.PI / 2;
+    face.position.y = 0.45;
+    g.add(face);
+  };
+  buildFloralDial(m.orologioFloreale.x, m.orologioFloreale.z, m.orologioFloreale.radius, false);
+  buildFloralDial(m.calendarioFloreale.x, m.calendarioFloreale.z, m.calendarioFloreale.radius, true);
 
-  // ── 5. Vasca dei Cigni (Swan Pond) & Busto di Vincenzo Bellini ──
-  const vc = L.vascaCigni;
-  const vcY = villaBelliniGroundHeightLocal(vc.x, vc.z, sidewalkY, 5.0) ?? vc.baseY;
+  // Historic Kiosks in the eastern terrace wing (Boutique del Gelato & Chiosco Bellini)
+  const bgY = villaBelliniGroundHeight(m.boutiqueGelato.x, m.boutiqueGelato.z, sidewalkY, 5.0) ?? sidewalkY;
+  root.add(buildSicilianKiosk(m.boutiqueGelato.x, m.boutiqueGelato.z, bgY, 2.2, warmStoneMat, ironMat, copperMat, glassKioskMat));
+  circles.push({ x: m.boutiqueGelato.x, z: m.boutiqueGelato.z, r: 2.3 });
+
+  const cbY = villaBelliniGroundHeight(m.chioscoBellini.x, m.chioscoBellini.z, sidewalkY, 5.0) ?? 2.8;
+  root.add(buildSicilianKiosk(m.chioscoBellini.x, m.chioscoBellini.z, cbY, 2.1, warmStoneMat, ironMat, copperMat, glassKioskMat));
+  circles.push({ x: m.chioscoBellini.x, z: m.chioscoBellini.z, r: 2.2 });
+
+  // ── 5. Vasca dei Cigni, Criptoportico Colonade & Busto di Vincenzo Bellini ──
+  const vc = m.vascaCigni;
+  const vcY = villaBelliniGroundHeight(vc.x, vc.z, sidewalkY, 5.0) ?? 4.0;
   const pondGroup = new THREE.Group();
   pondGroup.position.set(vc.x, vcY, vc.z);
   root.add(pondGroup);
 
-  // Elliptical stone rim scaled cleanly
-  const pondRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1.06, vc.rimH, 28),
-    limestoneMat,
-  );
-  pondRim.scale.set(vc.rx, 1, vc.rz);
-  pondRim.position.y = vc.rimH * 0.5;
+  const pondRim = new THREE.Mesh(new THREE.CylinderGeometry(vc.rx, vc.rx + 0.65, 0.72, 28), limestoneMat);
+  pondRim.position.y = 0.36;
   pondRim.receiveShadow = true;
   pondGroup.add(pondRim);
 
-  const pondWater = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.92, 0.92, 0.15, 28),
-    waterMat,
-  );
-  pondWater.scale.set(vc.rx, 1, vc.rz);
-  pondWater.position.y = vc.rimH - 0.14;
+  const pondWater = new THREE.Mesh(new THREE.CylinderGeometry(vc.rx * 0.92, vc.rx * 0.92, 0.14, 28), waterMat);
+  pondWater.position.y = 0.58;
   pondGroup.add(pondWater);
 
-  // Central volcanic grotto & cascading water pillar
-  const grotto = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), basaltMat);
-  grotto.scale.set(1.2, 0.85, 1.3);
-  grotto.position.y = vc.rimH + 0.9;
+  const grotto = new THREE.Mesh(new THREE.DodecahedronGeometry(2.4, 1), basaltMat);
+  grotto.scale.set(1.2, 0.85, 1.2);
+  grotto.position.y = 1.55;
   grotto.castShadow = true;
   pondGroup.add(grotto);
 
   const jet = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.72, 2.8, 10),
+    new THREE.CylinderGeometry(0.24, 0.65, 2.6, 10),
     new THREE.MeshStandardMaterial({ color: 0xbceaf5, transparent: true, opacity: 0.72, roughness: 0.15 }),
   );
-  jet.position.y = vc.rimH + 2.2;
+  jet.position.y = 2.75;
   pondGroup.add(jet);
 
-  // 4 sculptural white swans gliding on the pond
   for (let s = 0; s < 4; s++) {
     const a = (s / 4) * Math.PI * 2 + 0.5;
-    const swan = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), marbleMat);
-    swan.scale.set(1.5, 0.85, 0.9);
-    swan.position.set(Math.cos(a) * vc.rx * 0.52, vc.rimH + 0.12, Math.sin(a) * vc.rz * 0.52);
+    const swan = new THREE.Mesh(new THREE.SphereGeometry(0.52, 8, 6), marbleMat);
+    swan.scale.set(1.45, 0.85, 0.9);
+    swan.position.set(Math.cos(a) * vc.rx * 0.54, 0.8, Math.sin(a) * vc.rz * 0.54);
     swan.rotation.y = a;
     pondGroup.add(swan);
   }
-  addLocalCircle(vc.x, vc.z, Math.min(vc.rx, vc.rz) * 0.92);
+  circles.push({ x: vc.x, z: vc.z, r: vc.rx * 0.95 });
+
+  // Criptoportico Semi-Circular Classical Colonnade
+  const cr = m.criptoportico;
+  const crY = villaBelliniGroundHeight(cr.x, cr.z, sidewalkY, 5.0) ?? 3.0;
+  const crGroup = new THREE.Group();
+  crGroup.position.set(cr.x, crY, cr.z);
+  root.add(crGroup);
+
+  const crFloor = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 0.4, 18), limestoneMat);
+  crFloor.position.y = 0.2;
+  crFloor.receiveShadow = true;
+  crGroup.add(crFloor);
+
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI * 0.65 + (i / 8) * Math.PI * 0.7;
+    const cx = Math.cos(a) * 7.6;
+    const cz = Math.sin(a) * 7.6;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.2, 10), warmStoneMat);
+    col.position.set(cx, 2.3, cz);
+    col.castShadow = true;
+    crGroup.add(col);
+    circles.push({ x: cr.x + cx, z: cr.z + cz, r: 0.5 });
+  }
+  const crCornice = new THREE.Mesh(
+    new THREE.TorusGeometry(7.6, 0.45, 8, 18, Math.PI * 0.75),
+    warmStoneMat,
+  );
+  crCornice.rotation.x = Math.PI / 2;
+  crCornice.rotation.z = Math.PI * 0.62;
+  crCornice.position.y = 4.45;
+  crCornice.castShadow = true;
+  crGroup.add(crCornice);
 
   // Busto di Vincenzo Bellini on carved Sicilian pedestal
-  const bb = L.bustoBellini;
-  const bbY = villaBelliniGroundHeightLocal(bb.x, bb.z, sidewalkY, 5.0) ?? bb.baseY;
+  const bb = m.bustoBellini;
+  const bbY = villaBelliniGroundHeight(bb.x, bb.z, sidewalkY, 5.0) ?? 3.0;
   const belliniPed = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.3, 1.7), limestoneMat);
   belliniPed.position.set(bb.x, bbY + 1.15, bb.z);
   belliniPed.castShadow = true;
@@ -620,32 +793,30 @@ export function buildVillaBelliniLandmark(
   belliniBust.position.set(bb.x, bbY + 2.85, bb.z);
   belliniBust.castShadow = true;
   root.add(belliniBust);
-  addLocalCircle(bb.x, bb.z, 1.3);
+  circles.push({ x: bb.x, z: bb.z, r: 1.3 });
 
-  // ── 6. Collina Sud — 1879 Neo-Moorish / Liberty Chiosco della Musica ──
-  const cs = L.collinaSud;
+  // ── 6. Collina Sud — 1879 Liberty-Moorish Chiosco della Musica (OSM 79939152) ──
+  const cs = m.collinaSud;
   const chioscoGroup = new THREE.Group();
   chioscoGroup.position.set(cs.x, cs.topY, cs.z);
   root.add(chioscoGroup);
 
-  const podium = new THREE.Mesh(new THREE.CylinderGeometry(cs.pavilionR, cs.pavilionR + 0.9, 1.25, 8), limestoneMat);
+  const podium = new THREE.Mesh(new THREE.CylinderGeometry(cs.pavilionR, cs.pavilionR + 0.85, 1.25, 8), limestoneMat);
   podium.position.y = 0.62;
   podium.castShadow = true;
   podium.receiveShadow = true;
   chioscoGroup.add(podium);
 
-  // 8 slender Liberty wrought-iron columns around octagonal edge
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 5.2, 8), ironMat);
-    col.position.set(Math.cos(a) * (cs.pavilionR - 0.95), 1.25 + 2.6, Math.sin(a) * (cs.pavilionR - 0.95));
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 4.8, 8), ironMat);
+    col.position.set(Math.cos(a) * (cs.pavilionR - 0.85), 1.25 + 2.4, Math.sin(a) * (cs.pavilionR - 0.85));
     col.castShadow = true;
     chioscoGroup.add(col);
   }
 
-  // Moorish cornice ring & oxidized copper-patina dome
-  const frieze = new THREE.Mesh(new THREE.CylinderGeometry(cs.pavilionR + 0.3, cs.pavilionR, 1.1, 8), warmStoneMat);
-  frieze.position.y = 6.75;
+  const frieze = new THREE.Mesh(new THREE.CylinderGeometry(cs.pavilionR + 0.25, cs.pavilionR, 0.95, 8), warmStoneMat);
+  frieze.position.y = 6.3;
   frieze.castShadow = true;
   chioscoGroup.add(frieze);
 
@@ -653,185 +824,279 @@ export function buildVillaBelliniLandmark(
     new THREE.SphereGeometry(cs.pavilionR * 0.92, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
     copperMat,
   );
-  dome.position.y = 7.2;
+  dome.position.y = 6.75;
   dome.castShadow = true;
   chioscoGroup.add(dome);
 
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.4, 8), ironMat);
-  spire.position.y = 7.2 + cs.pavilionR * 0.92 + 0.9;
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.2, 8), ironMat);
+  spire.position.y = 6.75 + cs.pavilionR * 0.92 + 0.85;
   chioscoGroup.add(spire);
-  addLocalCircle(cs.x, cs.z, cs.pavilionR * 0.65);
+  circles.push({ x: cs.x, z: cs.z, r: cs.pavilionR * 0.72 });
 
-  // ── 7. Collina Nord — Collina del Salvatore Belvedere Terrace ──
-  const cn = L.collinaNord;
+  // ── 7. Collina Nord — Collina del Salvatore Belvedere Ring (OSM 466755520) ──
+  const cn = m.collinaNord;
   const belvGroup = new THREE.Group();
   belvGroup.position.set(cn.x, cn.topY, cn.z);
   root.add(belvGroup);
 
-  const belvFloor = new THREE.Mesh(new THREE.CylinderGeometry(cn.belvedereR, cn.belvedereR + 0.8, 0.55, 24), limestoneMat);
+  const belvFloor = new THREE.Mesh(
+    new THREE.CylinderGeometry(cn.belvedereR, cn.belvedereR + 0.9, 0.55, 32),
+    limestoneMat,
+  );
   belvFloor.position.y = 0.25;
   belvFloor.receiveShadow = true;
   belvGroup.add(belvFloor);
 
-  // Stone balustrade segments with open entrance gaps facing South & North
-  const balSegs = 20;
+  // Outer balustrade ring matching the giant circular summit ring visible in Google Maps
+  const balSegs = 28;
   for (let i = 0; i < balSegs; i++) {
     const a = (i / balSegs) * Math.PI * 2;
-    // Leave wide pedestrian openings at South (+Z, a ≈ PI/2) and North (-Z, a ≈ 3PI/2)
-    if (Math.abs(Math.cos(a)) < 0.35) continue;
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 0.55), warmStoneMat);
-    seg.position.set(Math.cos(a) * (cn.belvedereR - 0.45), 0.95, Math.sin(a) * (cn.belvedereR - 0.45));
+    if (Math.abs(Math.cos(a)) < 0.28 || Math.abs(Math.sin(a)) < 0.22) continue; // N/S/E/W promenade gaps
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.0, 0.52), warmStoneMat);
+    seg.position.set(Math.cos(a) * (cn.belvedereR - 0.5), 0.9, Math.sin(a) * (cn.belvedereR - 0.5));
     seg.rotation.y = -a + Math.PI / 2;
     seg.castShadow = true;
     belvGroup.add(seg);
   }
 
-  // Central decorative stone obelisk / compass rose at Belvedere del Salvatore
-  const obBase = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.4, 2.4), limestoneMat);
-  obBase.position.y = 1.1;
+  // Central summit fountain / marble compass rose at Belvedere del Salvatore
+  const belvBasin = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.0, 0.7, 20), warmStoneMat);
+  belvBasin.position.y = 0.65;
+  belvGroup.add(belvBasin);
+  const belvWater = new THREE.Mesh(new THREE.CylinderGeometry(4.9, 4.9, 0.14, 20), waterMat);
+  belvWater.position.y = 0.95;
+  belvGroup.add(belvWater);
+  const obBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.3, 2.2), limestoneMat);
+  obBase.position.y = 1.4;
   belvGroup.add(obBase);
-  const obShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.68, 4.6, 4), warmStoneMat);
-  obShaft.position.y = 4.0;
+  const obShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.65, 4.2, 4), warmStoneMat);
+  obShaft.position.y = 4.1;
   obShaft.castShadow = true;
   belvGroup.add(obShaft);
-  addLocalCircle(cn.x, cn.z, 1.7);
+  circles.push({ x: cn.x, z: cn.z, r: 5.8 });
 
-  // ── 8. Perimeter Retaining Walls, Railings & Secondary Gates (Tomaselli & Piazza Roma) ──
-  const addFenceSpan = (x0: number, z0: number, x1: number, z1: number, collide = true) => {
-    const dx = x1 - x0;
-    const dz = z1 - z0;
-    const len = Math.hypot(dx, dz);
-    if (len < 2) return;
-    const mx = (x0 + x1) * 0.5;
-    const mz = (z0 + z1) * 0.5;
-    const yaw = Math.atan2(dx, dz);
+  // ── 8. Exact Perimeter Walls, Iron Railings & Historic Gates along VILLA_BELLINI_POLYGON ──
+  const gateOpenings = [
+    { x: m.etneaGate.x, z: m.etneaGate.z, r: 12.0 },
+    { x: m.northGate.x, z: m.northGate.z, r: m.northGate.halfW + 1.5 },
+    { x: m.westGate.x, z: m.westGate.z, r: m.westGate.halfW + 1.5 },
+    { x: m.southGate.x, z: m.southGate.z, r: m.southGate.halfW + 1.5 },
+  ];
 
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.45, len), warmStoneMat);
-    wall.position.set(mx, sidewalkY + 0.72, mz);
-    wall.rotation.y = yaw;
-    wall.receiveShadow = true;
-    root.add(wall);
-
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, len), ironMat);
-    rail.position.set(mx, sidewalkY + 1.95, mz);
-    rail.rotation.y = yaw;
-    root.add(rail);
-
-    if (collide) {
-      // Split long perimeter walls into compact collision segments so world AABBs stay tight
-      const segs = Math.max(1, Math.ceil(len / 28));
-      for (let s = 0; s < segs; s++) {
-        const t = (s + 0.5) / segs;
-        const sx = x0 + dx * t;
-        const sz = z0 + dz * t;
-        const segLen = len / segs;
-        if (Math.abs(dx) > Math.abs(dz)) {
-          addLocalObstacleBox(sx, sz, segLen * 0.5, 0.65, 3.2);
-        } else {
-          addLocalObstacleBox(sx, sz, 0.65, segLen * 0.5, 3.2);
-        }
-      }
+  const isWallGap = (wx: number, wz: number): boolean => {
+    if (distanceToPolyline2D(wx, wz, VILLA_SANT_EUPLIO_POLYLINE) < tun.roadHalfW + 3.0) return true;
+    for (const g of gateOpenings) {
+      if (Math.hypot(wx - g.x, wz - g.z) < g.r) return true;
     }
+    return false;
   };
 
-  // East Via Etnea frontage (leave wide gap at 1932 Entrance Portal)
-  addFenceSpan(L.maxX, L.minZ, L.maxX, ent.cz - ent.halfW - 1.5);
-  addFenceSpan(L.maxX, ent.cz + ent.halfW + 1.5, L.maxX, L.maxZ);
+  for (let i = 0; i < VILLA_BELLINI_POLYGON.length; i++) {
+    const p0 = VILLA_BELLINI_POLYGON[i];
+    const p1 = VILLA_BELLINI_POLYGON[(i + 1) % VILLA_BELLINI_POLYGON.length];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 1.5) continue;
 
-  // West Via Tomaselli frontage (leave gap at West Gate)
-  addFenceSpan(L.minX, L.minZ, L.minX, L.tomaselliGate.z - L.tomaselliGate.halfW);
-  addFenceSpan(L.minX, L.tomaselliGate.z + L.tomaselliGate.halfW, L.minX, L.maxZ);
+    const steps = Math.max(1, Math.ceil(segLen / 10));
+    const subLen = segLen / steps;
+    const yaw = Math.atan2(dx, dz);
 
-  // North Viale Regina Margherita / Piazza Roma frontage (leave gaps at North Gate & Via Sant'Euplio)
-  addFenceSpan(L.minX, L.minZ, L.northGate.x - L.northGate.halfW, L.minZ);
-  addFenceSpan(L.northGate.x + L.northGate.halfW, L.minZ, se.minX - 1.2, L.minZ);
-  addFenceSpan(se.maxX + 1.2, L.minZ, L.maxX, L.minZ);
+    for (let s = 0; s < steps; s++) {
+      const t = (s + 0.5) / steps;
+      const mx = p0[0] + dx * t;
+      const mz = p0[1] + dz * t;
+      if (isWallGap(mx, mz)) continue;
 
-  // South Via Pacini frontage (leave gap at Via Sant'Euplio)
-  addFenceSpan(L.minX, L.maxZ, se.minX - 1.2, L.maxZ);
-  addFenceSpan(se.maxX + 1.2, L.maxZ, L.maxX, L.maxZ);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.4, subLen + 0.1), warmStoneMat);
+      wall.position.set(mx, sidewalkY + 0.7, mz);
+      wall.rotation.y = yaw;
+      wall.receiveShadow = true;
+      root.add(wall);
 
-  // North Gate (Piazza Roma) & West Gate (Via Tomaselli) stone pillars
-  for (const gx of [L.northGate.x - L.northGate.halfW, L.northGate.x + L.northGate.halfW]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(2.1, 4.4, 2.1), limestoneMat);
-    p.position.set(gx, sidewalkY + 2.2, L.minZ);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, subLen + 0.1), ironMat);
+      rail.position.set(mx, sidewalkY + 1.9, mz);
+      rail.rotation.y = yaw;
+      root.add(rail);
+
+      const radius = Math.min(2.2, subLen * 0.4);
+      addWorldBox(mx, mz, Math.max(0.65, Math.abs(dx / steps) * 0.45), Math.max(0.65, Math.abs(dz / steps) * 0.45));
+      void radius;
+    }
+  }
+
+  // North Gate Pillars & Twin Stone Gatehouses (OSM 559509912 & 559509913) facing Piazza Roma
+  for (const gh of [m.northGatehouseWest, m.northGatehouseEast]) {
+    const house = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.6, 3.6), warmStoneMat);
+    house.position.set(gh.x, sidewalkY + 1.8, gh.z);
+    house.rotation.y = 0.2;
+    house.castShadow = true;
+    house.receiveShadow = true;
+    root.add(house);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.8, 1.2, 4), terracottaMat);
+    roof.position.set(gh.x, sidewalkY + 4.2, gh.z);
+    roof.rotation.y = Math.PI / 4 + 0.2;
+    root.add(roof);
+    circles.push({ x: gh.x, z: gh.z, r: 2.2 });
+  }
+
+  // West Gate (Via Tomaselli) & South Gate (Largo Paisiello) Stone Pillars
+  for (const [gx, gz, rx, rz] of [
+    [m.westGate.x + 0.8, m.westGate.z - 6.0, 1.9, 1.9],
+    [m.westGate.x - 0.8, m.westGate.z + 6.0, 1.9, 1.9],
+    [m.southGate.x - 7.5, m.southGate.z + 1.5, 1.9, 1.9],
+    [m.southGate.x + 7.5, m.southGate.z - 1.5, 1.9, 1.9],
+  ] as const) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(rx, 4.0, rz), limestoneMat);
+    p.position.set(gx, sidewalkY + 2.0, gz);
     p.castShadow = true;
     root.add(p);
-    addLocalCircle(gx, L.minZ, 1.3);
-  }
-  for (const gz of [L.tomaselliGate.z - L.tomaselliGate.halfW, L.tomaselliGate.z + L.tomaselliGate.halfW]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(1.9, 4.0, 1.9), limestoneMat);
-    p.position.set(L.minX, sidewalkY + 2.0, gz);
-    p.castShadow = true;
-    root.add(p);
-    addLocalCircle(L.minX, gz, 1.2);
+    circles.push({ x: gx, z: gz, r: 1.25 });
   }
 
-  // Piazza Roma central fountain just north of the North Gate
-  const pr = L.piazzaRoma;
-  const prBasin = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 0.85, 22), limestoneMat);
-  prBasin.position.set(pr.fountainX, sidewalkY + 0.42, pr.fountainZ);
+  // ── 9. Piazza Roma Complete Reconstruction (Trapezoid Apron, Octagonal Fountain, 4 Ficus Parterres & Kiosks) ──
+  const romaPlazaMesh = makeGroundShapeMesh(PIAZZA_ROMA_POLYGON, sidewalkY + 0.04, piazzaStoneMat);
+  root.add(romaPlazaMesh);
+
+  // Central Octagonal Plaza Fountain & Island (OSM 527205140 / 52434467 at (-374.6, -1238.4))
+  const prc = PIAZZA_ROMA_CENTER;
+  const prRing = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 11.2, 0.35, 8), limestoneMat);
+  prRing.position.set(prc.x, sidewalkY + 0.18, prc.z);
+  prRing.rotation.y = Math.PI / 8 + 0.2;
+  prRing.receiveShadow = true;
+  root.add(prRing);
+
+  const prBasin = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.4, 0.78, 16), warmStoneMat);
+  prBasin.position.set(prc.x, sidewalkY + 0.52, prc.z);
   prBasin.castShadow = true;
-  prBasin.receiveShadow = true;
   root.add(prBasin);
-  const prWater = new THREE.Mesh(new THREE.CylinderGeometry(5.0, 5.0, 0.14, 22), waterMat);
-  prWater.position.set(pr.fountainX, sidewalkY + 0.78, pr.fountainZ);
-  root.add(prWater);
-  const prColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.25, 3.6, 12), warmStoneMat);
-  prColumn.position.set(pr.fountainX, sidewalkY + 2.1, pr.fountainZ);
-  prColumn.castShadow = true;
-  root.add(prColumn);
-  addLocalCircle(pr.fountainX, pr.fountainZ, 6.1);
 
-  // ── 9. Viale degli Uomini Illustri (Instanced Marble Busts on Carved Pedestals) ──
-  const vi = L.vialeUominiIllustri;
+  const prWater = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.14, 16), waterMat);
+  prWater.position.set(prc.x, sidewalkY + 0.86, prc.z);
+  root.add(prWater);
+
+  const prObelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.98, 3.2, 8), limestoneMat);
+  prObelisk.position.set(prc.x, sidewalkY + 2.2, prc.z);
+  prObelisk.castShadow = true;
+  root.add(prObelisk);
+  circles.push({ x: prc.x, z: prc.z, r: 5.2 });
+
+  // 4 Symmetric Raised Geometric Turf & Ficus Parterres (OSM 52434465/66/68/69)
+  const ficusCanopyPositions: { x: number; z: number; r: number }[] = [];
+  for (const parterrePoly of PIAZZA_ROMA_PARTERRES) {
+    root.add(makeGroundShapeMesh(parterrePoly, sidewalkY + 0.06, turfMat, 0.32));
+    // Place 2-3 iconic Ficus macrophylla shade trees inside each parterre centroid & inner arms
+    let sx = 0;
+    let sz = 0;
+    for (const [px, pz] of parterrePoly) {
+      sx += px;
+      sz += pz;
+    }
+    const cx = sx / parterrePoly.length;
+    const cz = sz / parterrePoly.length;
+    ficusCanopyPositions.push({ x: cx, z: cz, r: 6.2 });
+  }
+
+  // Chiosco Euplio (SE corner) & Chiosco Lino's (SW corner)
+  root.add(buildSicilianKiosk(PIAZZA_ROMA_KIOSKS.euplio.x, PIAZZA_ROMA_KIOSKS.euplio.z, sidewalkY, 2.3, warmStoneMat, ironMat, copperMat, glassKioskMat));
+  circles.push({ x: PIAZZA_ROMA_KIOSKS.euplio.x, z: PIAZZA_ROMA_KIOSKS.euplio.z, r: 2.5 });
+
+  root.add(buildSicilianKiosk(PIAZZA_ROMA_KIOSKS.linos.x, PIAZZA_ROMA_KIOSKS.linos.z, sidewalkY, 2.3, warmStoneMat, ironMat, copperMat, glassKioskMat));
+  circles.push({ x: PIAZZA_ROMA_KIOSKS.linos.x, z: PIAZZA_ROMA_KIOSKS.linos.z, r: 2.5 });
+
+  // Piazza Roma Ficus macrophylla trees (umbrella canopies + thick trunks)
+  for (const f of ficusCanopyPositions) {
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, 4.6, 8), trunkMat);
+    tr.position.set(f.x, sidewalkY + 2.3, f.z);
+    tr.castShadow = true;
+    root.add(tr);
+
+    const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(f.r, 1), pineCanopyMat);
+    canopy.scale.set(1.15, 0.56, 1.15);
+    canopy.position.set(f.x, sidewalkY + 5.8, f.z);
+    canopy.castShadow = true;
+    root.add(canopy);
+    circles.push({ x: f.x, z: f.z, r: 1.0 });
+  }
+
+  // ── 10. Viale degli Uomini Illustri (Instanced Marble Busts along Real Curved Avenue) ──
   const bustPositions: { x: number; y: number; z: number }[] = [];
-  for (let side of [-1, 1]) {
-    for (let i = 0; i < vi.bustCountPerSide; i++) {
-      const t = (i + 0.5) / vi.bustCountPerSide;
-      const bz = vi.minZ + 12 + t * (vi.maxZ - vi.minZ - 24);
-      const bx = vi.x + side * (vi.halfW + 1.8);
-      const by = villaBelliniGroundHeightLocal(bx, bz, sidewalkY, 5.0) ?? vi.baseY;
-      bustPositions.push({ x: bx, y: by, z: bz });
+  const vp = m.vialeUominiPath;
+  for (let seg = 0; seg < vp.length - 1; seg++) {
+    const p0 = vp[seg];
+    const p1 = vp[seg + 1];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const len = Math.hypot(dx, dz);
+    const nx = -dz / len;
+    const nz = dx / len;
+    const count = Math.max(2, Math.round(len / 20));
+    for (let k = 0; k < count; k++) {
+      const t = (k + 0.5) / count;
+      const mx = p0[0] + dx * t;
+      const mz = p0[1] + dz * t;
+      for (const side of [-1, 1]) {
+        const bx = mx + nx * side * 6.8;
+        const bz = mz + nz * side * 6.8;
+        if (!isPointInExpandedVillaBellini(bx, bz, -2.5)) continue;
+        const by = villaBelliniGroundHeight(bx, bz, sidewalkY, 5.0) ?? 2.6;
+        bustPositions.push({ x: bx, y: by, z: bz });
+      }
     }
   }
 
   const dummy = new THREE.Object3D();
-  const pedInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 1.85, 0.95), limestoneMat, bustPositions.length);
-  const bustInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 6), marbleMat, bustPositions.length);
-  for (let i = 0; i < bustPositions.length; i++) {
-    const b = bustPositions[i];
-    dummy.position.set(b.x, b.y + 0.92, b.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    pedInst.setMatrixAt(i, dummy.matrix);
+  if (bustPositions.length > 0) {
+    const pedInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.92, 1.85, 0.92), limestoneMat, bustPositions.length);
+    const bustInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.4, 8, 6), marbleMat, bustPositions.length);
+    for (let i = 0; i < bustPositions.length; i++) {
+      const b = bustPositions[i];
+      dummy.position.set(b.x, b.y + 0.92, b.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pedInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(b.x, b.y + 2.22, b.z);
-    dummy.scale.set(0.9, 1.25, 0.85);
-    dummy.updateMatrix();
-    bustInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(b.x, b.y + 2.2, b.z);
+      dummy.scale.set(0.9, 1.25, 0.85);
+      dummy.updateMatrix();
+      bustInst.setMatrixAt(i, dummy.matrix);
+    }
+    pedInst.instanceMatrix.needsUpdate = true;
+    pedInst.computeBoundingSphere();
+    bustInst.instanceMatrix.needsUpdate = true;
+    bustInst.computeBoundingSphere();
+    root.add(pedInst, bustInst);
   }
-  pedInst.instanceMatrix.needsUpdate = true;
-  pedInst.computeBoundingSphere();
-  bustInst.instanceMatrix.needsUpdate = true;
-  bustInst.computeBoundingSphere();
-  root.add(pedInst, bustInst);
 
-  // ── 10. Instanced Mediterranean Flora (Palms, Stone Pines, Tuscan Cypresses) ──
-  const isClearForTree = (lx: number, lz: number): boolean => {
-    if (lx < L.minX + 6 || lx > L.maxX - 6 || lz < L.minZ + 6 || lz > L.maxZ - 6) return false;
-    // Keep Via Sant'Euplio & Cavalcavia staircase completely clear
-    if (lx >= se.minX - 6 && lx <= se.maxX + 6) return false;
-    if (Math.abs(lz - ent.cz) <= ent.halfW + 4 && lx >= 26) return false;
-    // Keep Orologio Floreale, Vasca dei Cigni, Piazzale Centrale, Chiosco, Belvedere & main avenues clear
-    if (Math.hypot(lx - clock.x, lz - clock.z) < clock.radius + 5) return false;
-    if (Math.hypot((lx - vc.x) / (vc.rx + 5), (lz - vc.z) / (vc.rz + 5)) < 1) return false;
-    if (Math.hypot((lx - L.piazzaleCentrale.x) / (L.piazzaleCentrale.rx - 2), (lz - L.piazzaleCentrale.z) / (L.piazzaleCentrale.rz - 2)) < 1) return false;
-    if (Math.hypot(lx - cs.x, lz - cs.z) < cs.pavilionR + 7) return false;
-    if (Math.hypot(lx - cn.x, lz - cn.z) < cn.belvedereR + 6) return false;
-    if (Math.abs(lx - vi.x) < vi.halfW - 1) return false;
-    if (Math.abs(lx - 8) < 9.5) return false;
+  // ── 11. Instanced Mediterranean Flora Strictly Inside Real Perimeter Polygon ──
+  const isClearForTree = (wx: number, wz: number): boolean => {
+    if (!pointInPolygon2D(wx, wz, VILLA_BELLINI_POLYGON)) return false;
+    if (distanceToPolygonEdge2D(wx, wz, VILLA_BELLINI_POLYGON) < 5.5) return false;
+    if (distanceToPolyline2D(wx, wz, VILLA_SANT_EUPLIO_POLYLINE) < tun.roadHalfW + 5.0) return false;
+    if (distanceToPolyline2D(wx, wz, vp) < 8.5) return false;
+
+    // Keep staircases, Orologio/Calendario floral beds, Vasca, Criptoportico, Parco Maestranze & Hilltop rings clear
+    if (Math.hypot(wx - m.orologioFloreale.x, wz - m.orologioFloreale.z) < m.orologioFloreale.radius + 4) return false;
+    if (Math.hypot(wx - m.calendarioFloreale.x, wz - m.calendarioFloreale.z) < m.calendarioFloreale.radius + 4) return false;
+    if (Math.hypot(wx - vc.x, wz - vc.z) < vc.rx + 5.5) return false;
+    if (Math.hypot(wx - cr.x, wz - cr.z) < 12.0) return false;
+    if (Math.hypot(wx - cs.x, wz - cs.z) < cs.pavilionR + 6.0) return false;
+    if (Math.hypot(wx - cn.x, wz - cn.z) < cn.belvedereR + 3.5) return false;
+    if (Math.hypot(wx - m.nwRing.x, wz - m.nwRing.z) < m.nwRing.radius + 3.5) return false;
+    if (Math.hypot(wx - m.scaloneBottom.x, wz - m.scaloneBottom.z) < 16) return false;
+    if (Math.hypot(wx - m.scaloneTop.x, wz - m.scaloneTop.z) < 15) return false;
+
+    const dxPm = wx - m.parcoMaestranze.x;
+    const dzPm = wz - m.parcoMaestranze.z;
+    const cosPm = Math.cos(-m.parcoMaestranze.yaw);
+    const sinPm = Math.sin(-m.parcoMaestranze.yaw);
+    const lxPm = dxPm * cosPm - dzPm * sinPm;
+    const lzPm = dxPm * sinPm + dzPm * cosPm;
+    if (Math.hypot(lxPm / m.parcoMaestranze.rx, lzPm / m.parcoMaestranze.rz) < 0.98) return false;
+
     return true;
   };
 
@@ -839,52 +1104,39 @@ export function buildVillaBelliniLandmark(
   const pines: { x: number; y: number; z: number; h: number }[] = [];
   const cypresses: { x: number; y: number; z: number; h: number }[] = [];
 
-  // Formal rows of Canary palms flanking Piazzale Centrale, Viale degli Uomini Illustri & Via Etnea terrace
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
-    const px = L.piazzaleCentrale.x + Math.cos(a) * (L.piazzaleCentrale.rx + 3.5);
-    const pz = L.piazzaleCentrale.z + Math.sin(a) * (L.piazzaleCentrale.rz + 3.5);
-    if (px < se.minX - 4 && px > L.minX + 5) {
-      const py = villaBelliniGroundHeightLocal(px, pz, sidewalkY, 5.0) ?? 2.0;
-      palms.push({ x: px, y: py, z: pz, h: 9.0 + rng() * 3.5 });
-    }
-  }
-  for (let z = L.minZ + 18; z <= L.maxZ - 18; z += 22) {
-    // Palms along east Via Etnea lawn terrace
-    if (Math.abs(z - ent.cz) > ent.halfW + 5 && Math.abs(z - clock.z) > clock.radius + 5) {
-      const px = L.maxX - 11;
-      const py = villaBelliniGroundHeightLocal(px, z, sidewalkY, 5.0) ?? 1.5;
-      palms.push({ x: px, y: py, z, h: 8.5 + rng() * 3.0 });
-    }
-    // Cypresses lining outer side of Viale degli Uomini Illustri
-    const cx = L.minX + 7;
-    if (Math.abs(z - L.tomaselliGate.z) > 10) {
-      const cy = villaBelliniGroundHeightLocal(cx, z, sidewalkY, 5.0) ?? 2.0;
-      cypresses.push({ x: cx, y: cy, z, h: 9.5 + rng() * 3.5 });
+  // Formal Canary palms ringing Parco Maestranze
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const lx = Math.cos(a) * (m.parcoMaestranze.rx + 3.2);
+    const lz = Math.sin(a) * (m.parcoMaestranze.rz + 3.2);
+    const wx = m.parcoMaestranze.x + lx * Math.cos(m.parcoMaestranze.yaw) + lz * Math.sin(m.parcoMaestranze.yaw);
+    const wz = m.parcoMaestranze.z - lx * Math.sin(m.parcoMaestranze.yaw) + lz * Math.cos(m.parcoMaestranze.yaw);
+    if (isPointInExpandedVillaBellini(wx, wz, -4.0) && !isInViaSantEuplioRoadway(wx, wz)) {
+      const py = villaBelliniGroundHeight(wx, wz, sidewalkY, 5.0) ?? 3.0;
+      palms.push({ x: wx, y: py, z: wz, h: 9.0 + rng() * 3.0 });
     }
   }
 
-  // Lush botanical groves distributed across Collina Sud, Collina Nord & garden slopes
-  const targetRandomTrees = isSoftwareGl ? 130 : 230;
+  // Lush Mediterranean groves sampled inside polygon bounding box
+  const targetTrees = isSoftwareGl ? 135 : 235;
   let attempts = 0;
-  while (palms.length + pines.length + cypresses.length < targetRandomTrees && attempts < 1400) {
+  while (palms.length + pines.length + cypresses.length < targetTrees && attempts < 2200) {
     attempts++;
-    const lx = L.minX + 8 + rng() * (L.w - 16);
-    const lz = L.minZ + 8 + rng() * (L.d - 16);
-    if (!isClearForTree(lx, lz)) continue;
-    const ly = villaBelliniGroundHeightLocal(lx, lz, sidewalkY, 5.0);
-    if (ly === null) continue;
+    const wx = -420.0 + rng() * 270.0;
+    const wz = -1200.0 + rng() * 440.0;
+    if (!isClearForTree(wx, wz)) continue;
+    const wy = villaBelliniGroundHeight(wx, wz, sidewalkY, 5.0);
+    if (wy === null || wy < 1.0) continue;
     const r = rng();
     if (r < 0.34) {
-      palms.push({ x: lx, y: ly, z: lz, h: 7.5 + rng() * 4.5 });
-    } else if (r < 0.72) {
-      pines.push({ x: lx, y: ly, z: lz, h: 8.5 + rng() * 5.0 });
+      palms.push({ x: wx, y: wy, z: wz, h: 7.5 + rng() * 4.2 });
+    } else if (r < 0.74) {
+      pines.push({ x: wx, y: wy, z: wz, h: 8.5 + rng() * 4.8 });
     } else {
-      cypresses.push({ x: lx, y: ly, z: lz, h: 8.0 + rng() * 4.5 });
+      cypresses.push({ x: wx, y: wy, z: wz, h: 8.0 + rng() * 4.4 });
     }
   }
 
-  // Instanced Canary Palms (trunk + radial crown)
   if (palms.length > 0) {
     const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.44, 1, 7), trunkMat, palms.length);
     const crownInst = new THREE.InstancedMesh(new THREE.ConeGeometry(3.4, 2.2, 7), palmCanopyMat, palms.length);
@@ -908,7 +1160,6 @@ export function buildVillaBelliniLandmark(
     root.add(trunkInst, crownInst);
   }
 
-  // Instanced Mediterranean Stone Pines (Pinus pinea umbrella canopy)
   if (pines.length > 0) {
     const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.48, 1, 7), trunkMat, pines.length);
     const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(3.8, 1), pineCanopyMat, pines.length);
@@ -932,7 +1183,6 @@ export function buildVillaBelliniLandmark(
     root.add(trunkInst, crownInst);
   }
 
-  // Instanced Tuscan Cypresses
   if (cypresses.length > 0) {
     const cInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.35, 1, 7), cypressMat, cypresses.length);
     for (let i = 0; i < cypresses.length; i++) {
@@ -948,32 +1198,41 @@ export function buildVillaBelliniLandmark(
     root.add(cInst);
   }
 
-  // ── 11. Instanced Liberty Lamp Posts & Park Benches along Promenades ──
+  // ── 12. Liberty Lamp Posts & Benches along Real Park Avenues & Piazza Roma ──
   const lamps: { x: number; y: number; z: number }[] = [];
   const benches: { x: number; y: number; z: number; ry: number }[] = [];
 
-  for (let z = L.minZ + 22; z <= L.maxZ - 22; z += 26) {
-    // Along Viale degli Uomini Illustri
-    const lxW = vi.x - vi.halfW + 0.8;
-    const lyW = villaBelliniGroundHeightLocal(lxW, z, sidewalkY, 5.0) ?? 2.0;
-    lamps.push({ x: lxW, y: lyW, z });
-    benches.push({ x: vi.x + vi.halfW - 0.8, y: lyW, z, ry: -Math.PI / 2 });
-
-    // Along central N-S promenade
-    const lxC = 17.5;
-    const lyC = villaBelliniGroundHeightLocal(lxC, z, sidewalkY, 5.0) ?? 1.8;
-    if (Math.hypot((lxC - vc.x) / (vc.rx + 2), (z - vc.z) / (vc.rz + 2)) > 1) {
-      lamps.push({ x: lxC, y: lyC, z });
+  for (let seg = 0; seg < vp.length - 1; seg++) {
+    const p0 = vp[seg];
+    const p1 = vp[seg + 1];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const len = Math.hypot(dx, dz);
+    const nx = -dz / len;
+    const nz = dx / len;
+    const steps = Math.max(1, Math.round(len / 28));
+    for (let k = 0; k < steps; k++) {
+      const t = (k + 0.5) / steps;
+      const bx = p0[0] + dx * t - nx * 5.2;
+      const bz = p0[1] + dz * t - nz * 5.2;
+      const by = villaBelliniGroundHeight(bx, bz, sidewalkY, 5.0) ?? 2.6;
+      lamps.push({ x: bx, y: by, z: bz });
+      benches.push({ x: bx + nx * 1.1, y: by, z: bz + nz * 1.1, ry: Math.atan2(dx, dz) });
     }
   }
-  // Ring of lamps & benches around Piazzale Centrale
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const bx = L.piazzaleCentrale.x + Math.cos(a) * (L.piazzaleCentrale.rx - 2.2);
-    const bz = L.piazzaleCentrale.z + Math.sin(a) * (L.piazzaleCentrale.rz - 2.2);
-    const by = villaBelliniGroundHeightLocal(bx, bz, sidewalkY, 5.0) ?? L.piazzaleCentrale.baseY;
-    benches.push({ x: bx, y: by, z: bz, ry: -a + Math.PI / 2 });
-    if (i % 2 === 0) lamps.push({ x: bx, y: by, z: bz });
+
+  // Ring of lamps & benches around Collina Nord Belvedere & Piazza Roma Fountain
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const bx = cn.x + Math.cos(a) * (cn.belvedereR - 2.2);
+    const bz = cn.z + Math.sin(a) * (cn.belvedereR - 2.2);
+    lamps.push({ x: bx, y: cn.topY + 0.3, z: bz });
+    benches.push({ x: bx, y: cn.topY + 0.3, z: bz, ry: -a + Math.PI / 2 });
+
+    const rx = prc.x + Math.cos(a) * 12.0;
+    const rz = prc.z + Math.sin(a) * 12.0;
+    if (i % 2 === 0) lamps.push({ x: rx, y: sidewalkY, z: rz });
+    benches.push({ x: rx, y: sidewalkY, z: rz, ry: -a + Math.PI / 2 });
   }
 
   if (lamps.length > 0) {

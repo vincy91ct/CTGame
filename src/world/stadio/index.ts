@@ -9,6 +9,9 @@ export {
   isPointInStadioEntrance,
   stadioGroundHeight,
   stadioLocationName,
+  cibaliDistrictGroundHeight,
+  cibaliDistrictLocationName,
   type StadioCameraPreset,
 } from './stadioLayout';
 export { buildStadioMassiminoModule } from './stadioModule';
+export { buildCibaliDistrictModules } from './cibaliDistrictModules';

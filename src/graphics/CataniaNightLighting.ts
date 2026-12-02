@@ -13,6 +13,11 @@ import {
 } from '../world/cataniaRegistry';
 import { pointInPolygon2D } from '../world/orientedFrame';
 import { GIARDINO_PACINI_POLYGON } from '../world/sectors/giardinoPaciniLayout';
+import {
+  isInViaSantEuplioRoadway,
+  VILLA_BELLINI_MONUMENTS,
+  VILLA_BELLINI_POLYGON,
+} from '../world/sectors/villaBelliniLayout';
 
 export interface StreetlampAnchor {
   x: number;
@@ -101,7 +106,16 @@ export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
   structFlood('stesicoro_bellini', 'monumento_bellini_stesicoro', 0, 0, 11.5, 62, 74, 0xffd188),
 
   // Villa Bellini monumental Via Etnea entrance staircase ONLY (inner park stays naturally dark)
-  etneaFlood('villa_bellini_gate', 'Ingresso Monumentale Villa Bellini', -6, CATANIA_Z.villaBelliniCenter, 10.0, 50, 64, 0xffcc80),
+  {
+    id: 'villa_bellini_gate',
+    name: 'Ingresso Monumentale Villa Bellini',
+    x: VILLA_BELLINI_MONUMENTS.etneaGate.x,
+    y: 10.0,
+    z: VILLA_BELLINI_MONUMENTS.etneaGate.z,
+    color: 0xffcc80,
+    intensity: 50,
+    distance: 64,
+  },
   structFlood('piazza_roma', 'piazza_roma', 0, 0, 11.0, 54, 70, 0xffd698),
   etneaFlood('piazza_cavour', 'Piazza Cavour (Il Borgo)', 0, CATANIA_Z.piazzaCavourBorgo, 11.5, 58, 74, 0xffce82),
 
@@ -157,10 +171,13 @@ export function computeUrbanNightFactor(
 
   // 2. Large Green Parks without buildings (naturally dark green areas at night!)
   const et = etneaWorldToLocal(x, z);
-  // Inner Giardino Bellini park lawns (west of the lit Via Etnea entrance terrace)
-  if (et.x < -30 && et.x > -106 && et.z < -975 && et.z > -1330) {
-    const intoPark = clamp((-30 - et.x) / 26, 0, 1);
-    return clamp(0.45 * (1 - intoPark) + 0.12, 0.12, 0.45);
+  // Inner Giardino Bellini park lawns (exact 1:1 OSM polygon west of Via Sant'Euplio)
+  if (
+    pointInPolygon2D(x, z, VILLA_BELLINI_POLYGON) &&
+    !isInViaSantEuplioRoadway(x, z) &&
+    x < -215
+  ) {
+    return 0.14;
   }
   // Parco Gioeni (northwestern hillside green park at Circonvallazione)
   if (et.x < -8 && et.x > -72 && et.z < -2520 && et.z > -2768) {

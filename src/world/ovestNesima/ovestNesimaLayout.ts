@@ -1,13 +1,13 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
-import { legacyWorldToGeoWorld } from '../geoProjection';
+import { legacyWorldToGeoWorld, latLonToWorld } from '../geoProjection';
 import { MONUMENT_ORIGINS } from '../monuments/monumentsLayout';
-import { CIBALI_POLYLINES } from '../cibali/cibaliLayout';
+import { STADIO_ORIGIN } from '../stadio/stadioLayout';
 
 /**
  * Pure Three.js-free 1:1 Pure Geographic North geospatial layout for Western Catania &
  * Nesima / Rapisardi / Monte Po / San Nullo / Trappeto / San Giovanni Galermo.
- * Stitched cleanly onto 1:1 Quartiere Cibali (`cibaliLayout.ts`) and Piazza Palestro.
+ * Stitched cleanly onto 1:1 Quartiere Cibali (`STADIO_ORIGIN`) and Piazza Palestro.
  */
 
 export interface OvestNesimaLandmark {
@@ -21,14 +21,13 @@ function l2g(oldX: number, oldZ: number): [number, number] {
   return legacyWorldToGeoWorld(oldX, oldZ);
 }
 
-// Pull exact 1:1 stitch endpoints from Cibali & Piazza Palestro
-const cibaliRapisardi = CIBALI_POLYLINES.find((p) => p.id === 'cibali_viale_rapisardi')!;
-const cibaliViaCifali = CIBALI_POLYLINES.find((p) => p.id === 'cibali_via_cifali')!;
-const cibaliBolano = CIBALI_POLYLINES.find((p) => p.id === 'cibali_viale_bolano')!;
-
-const PT_CIBALI_RAPISARDI_W = cibaliRapisardi.points[cibaliRapisardi.points.length - 1];
-const PT_CIBALI_CIFALI_W = cibaliViaCifali.points[cibaliViaCifali.points.length - 1];
-const PT_CIBALI_BOLANO_W = cibaliBolano.points[cibaliBolano.points.length - 1];
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const rapisardiEastWorld = latLonToWorld(37.5082, 15.0762);
+const PT_CIBALI_RAPISARDI_E: [number, number] = [r1(rapisardiEastWorld.x), r1(rapisardiEastWorld.z)];
+const PT_CIBALI_RAPISARDI_S: [number, number] = [r1(STADIO_ORIGIN.x), r1(STADIO_ORIGIN.z + 245)];
+const PT_CIBALI_RAPISARDI_W: [number, number] = [r1(STADIO_ORIGIN.x - 360), r1(STADIO_ORIGIN.z + 75)];
+const PT_CIBALI_CIFALI_W: [number, number] = [r1(STADIO_ORIGIN.x - 340), r1(STADIO_ORIGIN.z - 106)];
+const PT_CIBALI_BOLANO_W: [number, number] = [r1(STADIO_ORIGIN.x - 340), r1(STADIO_ORIGIN.z - 560)];
 const PT_PALESTRO: [number, number] = [
   MONUMENT_ORIGINS.piazzaPalestro.x,
   MONUMENT_ORIGINS.piazzaPalestro.z,
@@ -418,7 +417,7 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
       l2g(-424, -320),
       l2g(-420, -445),
       l2g(-418, -500),
-      cibaliRapisardi.points[2],
+      PT_CIBALI_RAPISARDI_S,
     ],
   },
   {
@@ -433,7 +432,7 @@ export const OVEST_NESIMA_POLYLINES: readonly StreetPolyline[] = [
       l2g(-746.6, -411.5),
       l2g(-580, -430),
       l2g(-420, -445),
-      cibaliRapisardi.points[0],
+      PT_CIBALI_RAPISARDI_E,
     ],
   },
 ] as const;

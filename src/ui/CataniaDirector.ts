@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
 import { CATANIA_Z, etneaLocalToWorld } from '../world/duomoEtneaLayout';
+import { VILLA_BELLINI_MONUMENTS } from '../world/sectors/villaBelliniLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import {
@@ -11,7 +12,7 @@ import {
 } from '../world/lungomare/lungomareLayout';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
 import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
-import { CIBALI_CAMERA_PRESETS, CIBALI_POLYLINES } from '../world/cibali/cibaliLayout';
+import { CIBALI_CAMERA_PRESETS } from '../world/cibali/cibaliLayout';
 import { MONUMENT_CAMERA_PRESETS } from '../world/monuments/monumentsLayout';
 import { STREET_POLYLINES } from '../world/streetPolylines';
 import type {
@@ -81,9 +82,9 @@ function buildBuiltInPresets(): CameraPreset[] {
   };
   const duomoTp = specLocalToWorld(-12, 10, STRUCTURE_BY_ID.piazza_duomo_plaza);
 
-  const vbCam = etneaLocalToWorld(28, CATANIA_Z.villaBelliniCenter + 75);
-  const vbTgt = etneaLocalToWorld(-40, CATANIA_Z.villaBelliniCenter);
-  const vbTp = etneaLocalToWorld(0, CATANIA_Z.villaBelliniCenter + 20);
+  const vbCam = { x: -118.0, z: -932.0 };
+  const vbTgt = { x: -245.0, z: -968.0 };
+  const vbTp = VILLA_BELLINI_MONUMENTS.scaloneBottom;
 
   const etnaTp = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo);
 
@@ -163,7 +164,14 @@ function buildBuiltInPresets(): CameraPreset[] {
     ...STADIO_CAMERA_PRESETS.map((p) => ({
       id: p.id,
       name: p.name,
-      shortName: p.id === 'stadio_massimino' ? 'Stadio' : p.id === 'stadio_campo' ? 'Campo' : '50 Volti',
+      shortName:
+        p.id === 'stadio_massimino'
+          ? 'Stadio'
+          : p.id === 'stadio_campo'
+            ? 'Campo'
+            : p.id === 'stadio_piazza_spedini'
+              ? 'P. Spedini'
+              : '50 Volti',
       category: 'Stadio & Nord' as const,
       pos: [...p.pos] as [number, number, number],
       target: [...p.target] as [number, number, number],
@@ -1036,10 +1044,6 @@ export class CataniaDirector {
     const lmS = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd);
     const lmN = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zNorthEnd);
     drawArtery([[lmS.x, lmS.z], [lmN.x, lmN.z]], 'rgba(76, 201, 240, 0.62)', 2.0);
-    // Real Google Maps Quartiere Cibali road network linking Stadio Angelo Massimino to Catania
-    for (const poly of CIBALI_POLYLINES) {
-      drawArtery(poly.points as [number, number][], 'rgba(239, 71, 111, 0.52)', 1.5);
-    }
 
     // 2B. Street Scanner Coverage Layer (rendered when "Copertura Vie" mode is active)
     if (this.mapViewMode === 'coverage' && this.coverageData) {

@@ -20,7 +20,11 @@ import {
   verifyNoStandaloneOverlaps,
   type StandaloneStructureSpec,
 } from './cataniaRegistry';
-import { isInViaSantEuplioRoadway } from './sectors/villaBelliniLayout';
+import {
+  distanceToPolygonEdge2D,
+  isInViaSantEuplioRoadway,
+  VILLA_BELLINI_POLYGON,
+} from './sectors/villaBelliniLayout';
 import { GIARDINO_PACINI_POLYGON } from './sectors/giardinoPaciniLayout';
 
 /**
@@ -81,8 +85,6 @@ export const STESICORO_WORLD_ANCHOR = latLonToWorld(
   CATANIA_GEO_ANCHORS.stesicoro.lon,
 );
 
-const VILLA_BELLINI_OBB: OBBData = STRUCTURE_BY_ID.villa_bellini.obb;
-
 /** All tight per-structure Hero OBBs (exported for diagnostics & compatibility). */
 export const HERO_CORRIDOR_OBBS: readonly OBBData[] = STANDALONE_HERO_SPECS.map((s) => s.obb);
 
@@ -103,6 +105,14 @@ export const LANDMARK_ZONES: readonly LandmarkZone[] = STANDALONE_LANDMARK_SPECS
 export const LANDMARK_BY_ID: Readonly<Record<string, LandmarkZone>> = Object.fromEntries(
   LANDMARK_ZONES.map((z) => [z.id, z]),
 );
+
+const LANDMARK_RECT_OBBS: readonly OBBData[] = STANDALONE_LANDMARK_SPECS
+  .filter((s) => !s.worldPolygon)
+  .map((s) => s.obb);
+
+const LANDMARK_POLYGONS: readonly (readonly Point2D[])[] = STANDALONE_LANDMARK_SPECS
+  .filter((s) => s.worldPolygon != null)
+  .map((s) => s.worldPolygon!);
 
 // ── 3. Surgical Per-Structure Road Masks (real OSM through-roads stay 100% open!) ──
 
@@ -141,8 +151,11 @@ export function isPointInHeroZone(x: number, z: number, margin = 0): boolean {
 
 /** Returns true if world point (x, z) falls inside any of the Iconic Landmark precincts. */
 export function isPointInLandmarkZone(x: number, z: number, margin = 0): boolean {
-  for (let i = 0; i < LANDMARK_ZONES.length; i++) {
-    if (pointInOBB(x, z, LANDMARK_ZONES[i].obb, margin)) return true;
+  for (let i = 0; i < LANDMARK_RECT_OBBS.length; i++) {
+    if (pointInOBB(x, z, LANDMARK_RECT_OBBS[i], margin)) return true;
+  }
+  for (let i = 0; i < LANDMARK_POLYGONS.length; i++) {
+    if (pointInPolygon2D(x, z, LANDMARK_POLYGONS[i])) return true;
   }
   return false;
 }
@@ -164,7 +177,7 @@ export function isBoxInHeroZone(
   return false;
 }
 
-/** Returns true if an axis-aligned box overlaps any Landmark precinct OBB. */
+/** Returns true if an axis-aligned box overlaps any Landmark precinct OBB/polygon. */
 export function isBoxInLandmarkZone(
   minX: number,
   maxX: number,
@@ -172,8 +185,11 @@ export function isBoxInLandmarkZone(
   maxZ: number,
   margin = 0,
 ): boolean {
-  for (let i = 0; i < LANDMARK_ZONES.length; i++) {
-    if (aabbIntersectsOBB(minX, maxX, minZ, maxZ, LANDMARK_ZONES[i].obb, margin)) return true;
+  for (let i = 0; i < LANDMARK_RECT_OBBS.length; i++) {
+    if (aabbIntersectsOBB(minX, maxX, minZ, maxZ, LANDMARK_RECT_OBBS[i], margin)) return true;
+  }
+  for (let i = 0; i < LANDMARK_POLYGONS.length; i++) {
+    if (aabbIntersectsPolygon2D(minX, maxX, minZ, maxZ, LANDMARK_POLYGONS[i])) return true;
   }
   return false;
 }
@@ -229,8 +245,17 @@ export function isPolygonExcludedFromOSM(
       return true;
     }
   }
-  if (isPointInLandmarkZone(cx, cz, margin)) return true;
-  if (isBoxInLandmarkZone(minX, maxX, minZ, maxZ, margin * 0.5)) return true;
+  for (let i = 0; i < LANDMARK_ZONES.length; i++) {
+    const lz = LANDMARK_ZONES[i];
+    const spec = STRUCTURE_BY_ID[lz.id];
+    if (spec?.worldPolygon) {
+      if (pointInPolygon2D(cx, cz, spec.worldPolygon) || polygonsIntersect2D(insetPts, spec.worldPolygon)) {
+        return true;
+      }
+    } else if (pointInOBB(cx, cz, lz.obb, margin) || aabbIntersectsOBB(minX, maxX, minZ, maxZ, lz.obb, margin * 0.5)) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -246,7 +271,10 @@ export function isPointInMonumentalRoadMask(x: number, z: number): boolean {
   if (isPointInSea(x, z)) return true;
 
   // Villa Bellini interior gardens are pedestrian-only, EXCEPT Via Sant'Euplio passing beneath the bridge!
-  if (pointInOBB(x, z, VILLA_BELLINI_OBB, -3)) {
+  if (
+    pointInPolygon2D(x, z, VILLA_BELLINI_POLYGON) &&
+    distanceToPolygonEdge2D(x, z, VILLA_BELLINI_POLYGON) >= 2.5
+  ) {
     if (!isInViaSantEuplioRoadway(x, z)) return true;
   }
 

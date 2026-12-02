@@ -3,7 +3,7 @@ import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import { coastXAtZ, isPointInSea } from '../world/cataniaCoastline';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
-import { villaLocalToWorld } from '../world/sectors/villaBelliniLayout';
+import { PIAZZA_ROMA_CENTER, VILLA_BELLINI_MONUMENTS } from '../world/sectors/villaBelliniLayout';
 import {
   GIARDINO_PACINI_SPAWN,
   PIAZZA_BORSELLINO_SPAWN,
@@ -144,8 +144,8 @@ export function buildCataniaPlaceCatalog(
     z: STRUCTURE_BY_ID.piazza_universita_plaza.z,
   };
   const stesicoroTp = { x: STESICORO_WORLD_ANCHOR.x + 12, z: STESICORO_WORLD_ANCHOR.z + 6 };
-  const vbTp = villaLocalToWorld(108, 36); // Piazzale Ingresso Via Etnea (expanded real-perimeter Villa Bellini)
-  const romaTp = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
+  const vbTp = VILLA_BELLINI_MONUMENTS.scaloneBottom; // Piazzale Scalone Monumentale Via Etnea
+  const romaTp = { x: -370.0, z: PIAZZA_ROMA_CENTER.z + 16.4 }; // Viale centrale Piazza Roma (a sud della fontana)
   const borgoTp = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
   const gioeniTp = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
   const trentoTp = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter - 4.5);
@@ -213,20 +213,20 @@ export function buildCataniaPlaceCatalog(
     name: 'Villa Bellini',
     shortName: 'Villa Bellini',
     category: 'Centro',
-    subtitle: 'Giardino Bellini · Via Etnea',
+    subtitle: 'Giardino Bellini · Scalone Via Etnea · Cavalcavia',
     x: vbTp.x,
     z: vbTp.z,
-    keywords: ['parco', 'giardino', 'sant euplio', 'cavalcavia'],
+    keywords: ['parco', 'giardino', 'sant euplio', 'cavalcavia', 'orologio floreale', 'parco maestranze', 'largo paisiello'],
   });
   add({
     id: 'piazza_roma',
     name: 'Piazza Roma',
     shortName: 'Piazza Roma',
     category: 'Centro',
-    subtitle: 'Viale Regina Margherita',
+    subtitle: 'Fontana Ottagonale · Viale Regina Margherita',
     x: romaTp.x,
     z: romaTp.z,
-    keywords: ['regina margherita', 'villa bellini'],
+    keywords: ['regina margherita', 'villa bellini', 'fontana', 'tomaselli'],
   });
   add({
     id: 'piazza_trento',

@@ -204,29 +204,29 @@ function createCibalinoPitchTexture(): THREE.CanvasTexture {
 }
 
 /**
- * True stadion (capsule) 8-lane red-terracotta Mondo athletics track texture.
+ * True stadion (capsule) 8-lane sky-blue Mondo athletics track texture (2023-2024 renovation).
  * Mapped planarly onto [-trackRx..+trackRx] x [-trackRz..+trackRz].
  */
 function createTrackTexture(): THREE.CanvasTexture {
   return makeCanvasTex(1024, 512, (ctx, w, h) => {
-    // Rich terracotta Mondo rubberized base
-    ctx.fillStyle = '#a5402e';
+    // Vibrant sky-blue Mondo rubberized base (matches 2024 aerial reference)
+    ctx.fillStyle = '#2587cc';
     ctx.fillRect(0, 0, w, h);
 
     // Subtle rubberized granule speckle
-    for (let i = 0; i < 4500; i++) {
+    for (let i = 0; i < 4800; i++) {
       const x = (i * 89) % w;
       const y = (i * 149 + Math.floor(i / 5) * 23) % h;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(115, 36, 24, 0.22)' : 'rgba(220, 128, 102, 0.12)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 84, 146, 0.20)' : 'rgba(128, 206, 255, 0.14)';
       ctx.fillRect(x, y, 2, 2);
     }
 
-    // World-to-canvas proportional mapping: straightHalf=21.5, trackOuterR=25.8 -> halfW=47.3, halfH=25.8
-    const halfW = 47.3;
-    const halfH = 25.8;
-    const straightHalf = 21.5;
-    const rIn = 20.4;
-    const rOut = 25.8;
+    // World-to-canvas proportional mapping: straightHalf=45.0, trackOuterR=48.5 -> halfW=93.5, halfH=48.5
+    const halfW = 93.5;
+    const halfH = 48.5;
+    const straightHalf = 45.0;
+    const rIn = 36.5;
+    const rOut = 48.5;
 
     const toX = (wx: number) => ((wx + halfW) / (2 * halfW)) * w;
     const toY = (wz: number) => ((wz + halfH) / (2 * halfH)) * h;
@@ -251,18 +251,18 @@ function createTrackTexture(): THREE.CanvasTexture {
       ctx.stroke();
     };
 
-    // Slightly darker outer apron band
-    strokeCapsule(rOut - 0.15, 'rgba(60, 26, 20, 0.35)', 4);
+    // Slightly deeper sky-blue outer apron border
+    strokeCapsule(rOut - 0.3, 'rgba(14, 58, 108, 0.32)', 5);
 
     // 8 crisp white concentric stadion running lanes
     const lanes = 8;
     for (let l = 0; l <= lanes; l++) {
       const r = rIn + ((rOut - rIn) * l) / lanes;
-      strokeCapsule(r, l === 0 ? 'rgba(252, 253, 255, 0.98)' : 'rgba(244, 246, 248, 0.85)', l === 0 ? 3.5 : 1.7);
+      strokeCapsule(r, l === 0 ? 'rgba(252, 253, 255, 0.98)' : 'rgba(244, 248, 255, 0.88)', l === 0 ? 3.5 : 1.7);
     }
 
-    // White finish line on North (Tribuna A) straightaway
-    const finX = toX(16.5);
+    // White finish line on Tribuna A (-Z) straightaway
+    const finX = toX(36.0);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -271,7 +271,7 @@ function createTrackTexture(): THREE.CanvasTexture {
     ctx.stroke();
 
     // Subtle start-line tick marks on opposite straightaway
-    const startX = toX(-16.5);
+    const startX = toX(-36.0);
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(startX, toY(rIn));

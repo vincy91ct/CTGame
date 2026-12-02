@@ -1,8 +1,9 @@
 import {
+  PIAZZA_ROMA_CENTER,
+  PIAZZA_ROMA_PARTERRES,
   VILLA_BELLINI_POLYGON,
   VILLA_BELLINI_WORLD_CENTER,
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
-  villaLocalToWorld,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
@@ -88,7 +89,13 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
   if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
     return 'plaza';
   }
-  if (spec.id === 'giardino_floretta' || spec.roadMaskMode === 'park') {
+  if (
+    spec.id === 'giardino_floretta' ||
+    spec.id === 'campo_cibalino' ||
+    spec.id === 'campi_nw_soccer' ||
+    spec.id === 'campi_nw_futsal' ||
+    spec.roadMaskMode === 'park'
+  ) {
     return 'park';
   }
   if (spec.id === 'fontana_elefante' || spec.id === 'fontana_amenano') {
@@ -149,7 +156,7 @@ const MINIMAP_SEA_POLY = getCataniaSeaPolygon(5200);
 const MINIMAP_ROMA_PT = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
 const MINIMAP_BORGO_PT = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
 const MINIMAP_GIOENI_PT = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
-const MINIMAP_SANT_EUPLIO_PT = villaLocalToWorld(67, 132);
+const MINIMAP_SANT_EUPLIO_PT = { x: -198.0, z: -895.0 };
 const MINIMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
 const MINIMAP_CORSO_LABEL_PTS = [
   { pt: corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter), text: 'P. Trento', color: '#ffe3a8' },
@@ -728,6 +735,23 @@ export class HUD {
       ctx.fill();
       ctx.strokeStyle = 'rgba(132, 206, 152, 0.55)';
       ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Piazza Roma 4 lush green garden parterres & iconic octagonal fountain
+      for (let pi = 0; pi < PIAZZA_ROMA_PARTERRES.length; pi++) {
+        drawRadarPoly(PIAZZA_ROMA_PARTERRES[pi]);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.45)';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(PIAZZA_ROMA_CENTER.x, PIAZZA_ROMA_CENTER.z, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
+      ctx.lineWidth = 1.1;
       ctx.stroke();
     }
 

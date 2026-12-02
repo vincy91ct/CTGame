@@ -36,6 +36,7 @@ import {
   isPointInHeroZone,
   isPointInLandmarkZone,
   isPointInMonumentalRoadMask,
+  isPolygonExcludedFromOSM,
 } from '../src/world/cataniaMasks';
 import { isPointInSea } from '../src/world/cataniaCoastline';
 import {
@@ -629,10 +630,7 @@ async function main() {
           const cz = (minZ + maxZ) * 0.5;
 
           if (
-            isBoxInHeroZone(minX, maxX, minZ, maxZ, 1.5) ||
-            isBoxInLandmarkZone(minX, maxX, minZ, maxZ, 1.5) ||
-            isPointInHeroZone(cx, cz, 1.5) ||
-            isPointInLandmarkZone(cx, cz, 1.5) ||
+            isPolygonExcludedFromOSM(fp, 1.5) ||
             isInIonianSea(cx, cz) ||
             fp.some(([vx, vz]) => isPointInSea(vx, vz)) ||
             isInIonianSea(minX, minZ) ||

@@ -72,11 +72,7 @@ function buildNorthGridBlocks(): CityBlock[] {
       let style: CityBlock['style'] | undefined = undefined;
       let name = `${col.label} · ${row.label}`;
 
-      if (rIdx === 0 && cIdx === 1) {
-        type = 'plaza';
-        style = 'bare';
-        name = 'Piazza Roma (Ingresso Nord Villa Bellini)';
-      } else if ((rIdx === 5 || rIdx === 6) && (cIdx === 1 || cIdx === 2)) {
+      if ((rIdx === 5 || rIdx === 6) && (cIdx === 1 || cIdx === 2)) {
         type = 'plaza';
         name = cIdx === 1 ? 'Piazza Cavour (Il Borgo)' : 'Piazza Cavour Est (Borgo)';
       } else if (rIdx === 9 && cIdx === 1) {
@@ -108,7 +104,6 @@ function buildNorthGridBlocks(): CityBlock[] {
 export const CATANIA_NORTH_BLOCKS: CityBlock[] = buildNorthGridBlocks();
 
 const CATANIA_NORTH_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
-  { name: 'Piazza Roma', x: -31.5, z: CATANIA_Z.piazzaRomaCenter },
   { name: 'Piazza Cavour (Il Borgo)', x: 0, z: CATANIA_Z.piazzaCavourBorgo },
   { name: 'Via Caronda', x: -53.0, z: -1500.0 },
   { name: 'Tondo Gioeni · Circonvallazione', x: 0, z: CATANIA_Z.circonvallazione },

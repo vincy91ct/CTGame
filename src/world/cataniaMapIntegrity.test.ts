@@ -32,13 +32,17 @@ import { STESICORO_FRAME, STESICORO_LANDMARKS, STESICORO_Z, stesicoroLocalToWorl
 import { frameGroupPosition } from './orientedFrame';
 import { buildCataniaPlaceCatalog } from '../fps/cataniaMapStore';
 import {
+  PIAZZA_ROMA_CENTER,
+  PIAZZA_ROMA_POLYGON,
   VILLA_BELLINI_LAYOUT,
+  VILLA_BELLINI_MONUMENTS,
   VILLA_BELLINI_POLYGON,
   VILLA_BELLINI_WORLD_CENTER,
+  VILLA_SANT_EUPLIO_TUNNEL,
   isInViaSantEuplioRoadway,
   isPointInExpandedVillaBellini,
   villaBelliniGroundHeight,
-  villaLocalToWorld,
+  villaBelliniLocationName,
 } from './sectors/villaBelliniLayout';
 import {
   ARCHI_MARINA_SPLINE_POINTS,
@@ -57,6 +61,16 @@ import {
   duomoEtneaGroundHeight,
   duomoEtneaLocationName,
 } from './duomoEtneaLayout';
+import {
+  STADIO_PITCH_TELEPORT_POS,
+  STADIO_TELEPORT_POS,
+  cibaliDistrictGroundHeight,
+  cibaliDistrictLocationName,
+  stadioGroundHeight,
+  stadioLocationName,
+} from './stadio/stadioLayout';
+import { CIBALI_POLYLINES } from './cibali/cibaliLayout';
+import { specLocalToWorld } from './cataniaRegistry';
 import { pointInOBB, pointInPolygon2D } from './orientedFrame';
 
 interface RawOsmNetworkRoad {
@@ -210,24 +224,42 @@ test('Standalone Hero Structures & Iconic Landmarks have ZERO overlaps and match
   );
 });
 
-test('Expanded Villa Bellini matches real ~8.5 ha Catania perimeter, masks OSM buildings, and preserves Via Sant\'Euplio underpass', () => {
-  // Perimeter area sanity check (~218 m × 390 m ≈ 85,020 m²)
-  assert.ok(VILLA_BELLINI_LAYOUT.w >= 210 && VILLA_BELLINI_LAYOUT.w <= 230);
-  assert.ok(VILLA_BELLINI_LAYOUT.d >= 380 && VILLA_BELLINI_LAYOUT.d <= 405);
-  assert.equal(VILLA_BELLINI_POLYGON.length, 4);
+test('Real 1:1 OSM Villa Bellini (28-vertex) & Piazza Roma align to Catania streets, keep Via Sant\'Euplio tunnel open, and restore eastern palazzi', () => {
+  // Real 28-vertex OSM perimeter & Piazza Roma trapezoid
+  assert.equal(VILLA_BELLINI_POLYGON.length, 28, 'Villa Bellini must use its exact 28-vertex OSM perimeter');
+  assert.equal(PIAZZA_ROMA_POLYGON.length, 8, 'Piazza Roma must use its 8-vertex OSM trapezoid');
+  assert.ok(VILLA_BELLINI_LAYOUT.w >= 210 && VILLA_BELLINI_LAYOUT.w <= 270);
+  assert.ok(VILLA_BELLINI_LAYOUT.d >= 380 && VILLA_BELLINI_LAYOUT.d <= 460);
 
-  // Real Villa Bellini geographic anchor falls squarely inside the expanded park
+  // Real Villa Bellini & Piazza Roma geographic anchors fall squarely inside their polygons
   const vbGeo = latLonToWorld(CATANIA_GEO_ANCHORS.villaBellini.lat, CATANIA_GEO_ANCHORS.villaBellini.lon);
-  assert.equal(isPointInExpandedVillaBellini(vbGeo.x, vbGeo.z), true, 'Real Villa Bellini anchor must be inside expanded park');
+  assert.equal(isPointInExpandedVillaBellini(vbGeo.x, vbGeo.z), true, 'Real Villa Bellini anchor must be inside real park polygon');
   assert.ok(
     Math.hypot(VILLA_BELLINI_WORLD_CENTER.x - vbGeo.x, VILLA_BELLINI_WORLD_CENTER.z - vbGeo.z) < 90,
-    'Expanded Villa Bellini center should encompass real Catania anchor',
+    'Villa Bellini center should align closely with real Catania anchor',
   );
 
-  // Every OSM chunk building whose centroid is inside Villa Bellini must be excluded
+  const romaGeo = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
+  assert.ok(
+    Math.hypot(romaGeo.x - PIAZZA_ROMA_CENTER.x, romaGeo.z - PIAZZA_ROMA_CENTER.z) < 1.5,
+    'CATANIA_GEO_ANCHORS.roma must project directly onto Piazza Roma octagonal fountain center',
+  );
+  assert.equal(
+    pointInPolygon2D(PIAZZA_ROMA_CENTER.x, PIAZZA_ROMA_CENTER.z, PIAZZA_ROMA_POLYGON),
+    true,
+    'Piazza Roma center must lie inside PIAZZA_ROMA_POLYGON',
+  );
+
+  // Restored palazzi & streets east of Via Sant'Euplio and around Largo Paisiello remain outside Villa Bellini!
+  assert.equal(isPointInExpandedVillaBellini(-180.0, -1060.0), false, 'Palazzi east of Via Sant\'Euplio (P. Roma / V. Caronda block) must NOT be inside Villa Bellini');
+  assert.equal(isPointInExpandedVillaBellini(-200.0, -885.0), false, 'Bingo Bellini / Via Sant\'Euplio South palazzi must NOT be inside Villa Bellini');
+  assert.equal(isPointInExpandedVillaBellini(-295.0, -805.0), false, 'Largo Paisiello / Via Cimarosa arc must NOT be inside Villa Bellini');
+
+  // Every OSM chunk building whose centroid is inside Villa Bellini must be excluded, while liberated eastern palazzi exist
   const chunksDir = path.join(DATA_ROOT, 'chunks');
   const files = fs.readdirSync(chunksDir).filter((f) => f.endsWith('.json'));
   let leakedBuildings = 0;
+  let eastSantEuplioBuildings = 0;
   for (const f of files) {
     const chunk = JSON.parse(fs.readFileSync(path.join(chunksDir, f), 'utf8')) as RawChunkFile;
     if (!chunk.b) continue;
@@ -244,35 +276,54 @@ test('Expanded Villa Bellini matches real ~8.5 ha Catania perimeter, masks OSM b
       if (isPointInExpandedVillaBellini(cx, cz) && !isPolygonExcludedFromOSM(b.fp, 3)) {
         leakedBuildings++;
       }
+      if (cx >= -240 && cx <= -140 && cz >= -1180 && cz <= -990) {
+        eastSantEuplioBuildings++;
+      }
     }
   }
-  assert.equal(leakedBuildings, 0, 'Zero OSM buildings may leak inside expanded Villa Bellini');
+  assert.equal(leakedBuildings, 0, 'Zero OSM buildings may leak inside real-perimeter Villa Bellini');
+  assert.ok(
+    eastSantEuplioBuildings >= 10,
+    `Expected restored palazzi east of Via Sant'Euplio between Piazza Roma & Via Umberto, got ${eastSantEuplioBuildings}`,
+  );
 
   // Walkable terrain continuity & two-level Via Sant'Euplio separation
-  const entrance = villaLocalToWorld(VILLA_BELLINI_LAYOUT.etneaEntrance.stairStartX, VILLA_BELLINI_LAYOUT.etneaEntrance.cz);
-  const bridge = villaLocalToWorld(VILLA_BELLINI_LAYOUT.santEuplio.x, VILLA_BELLINI_LAYOUT.etneaEntrance.cz);
-  const vasca = villaLocalToWorld(VILLA_BELLINI_LAYOUT.vascaCigni.x, VILLA_BELLINI_LAYOUT.vascaCigni.z);
-  const collinaSud = villaLocalToWorld(VILLA_BELLINI_LAYOUT.collinaSud.x, VILLA_BELLINI_LAYOUT.collinaSud.z);
-  const collinaNord = villaLocalToWorld(VILLA_BELLINI_LAYOUT.collinaNord.x, VILLA_BELLINI_LAYOUT.collinaNord.z);
+  const entrance = VILLA_BELLINI_MONUMENTS.scaloneBottom;
+  const bridge = { x: VILLA_SANT_EUPLIO_TUNNEL.centerX, z: VILLA_SANT_EUPLIO_TUNNEL.centerZ };
+  const vasca = VILLA_BELLINI_MONUMENTS.vascaCigni;
+  const collinaSud = VILLA_BELLINI_MONUMENTS.collinaSud;
+  const collinaNord = VILLA_BELLINI_MONUMENTS.collinaNord;
 
   const yEntrance = villaBelliniGroundHeight(entrance.x, entrance.z, 0.2, 0.2);
   const yBridgeTop = villaBelliniGroundHeight(bridge.x, bridge.z, 0.2, 4.5);
   const yUnderpass = villaBelliniGroundHeight(bridge.x, bridge.z, 0.2, 0.4);
-  const yVasca = villaBelliniGroundHeight(vasca.x, vasca.z, 0.2, 1.8);
-  const ySud = villaBelliniGroundHeight(collinaSud.x, collinaSud.z, 0.2, 7.4);
-  const yNord = villaBelliniGroundHeight(collinaNord.x, collinaNord.z, 0.2, 8.2);
+  const yVasca = villaBelliniGroundHeight(vasca.x, vasca.z, 0.2, 3.8);
+  const ySud = villaBelliniGroundHeight(collinaSud.x, collinaSud.z, 0.2, 7.8);
+  const yNord = villaBelliniGroundHeight(collinaNord.x, collinaNord.z, 0.2, 8.6);
 
-  assert.ok(yEntrance !== null && yEntrance >= 0.2 && yEntrance <= 1.5, `entrance height invalid: ${yEntrance}`);
+  assert.ok(yEntrance !== null && yEntrance >= 0.2 && yEntrance <= 1.2, `entrance height invalid: ${yEntrance}`);
   assert.ok(yBridgeTop !== null && yBridgeTop >= 4.2 && yBridgeTop <= 4.8, `Cavalcavia top height invalid: ${yBridgeTop}`);
   assert.ok(yUnderpass !== null && yUnderpass <= 0.15, `Via Sant'Euplio underpass height invalid: ${yUnderpass}`);
-  assert.ok(yVasca !== null && yVasca >= 1.2 && yVasca <= 2.2, `Vasca dei Cigni terrace height invalid: ${yVasca}`);
-  assert.ok(ySud !== null && ySud >= 6.8 && ySud <= 7.8, `Collina Sud height invalid: ${ySud}`);
-  assert.ok(yNord !== null && yNord >= 7.6 && yNord <= 8.6, `Collina Nord height invalid: ${yNord}`);
+  assert.ok(yVasca !== null && yVasca >= 3.6 && yVasca <= 4.2, `Vasca dei Cigni terrace height invalid: ${yVasca}`);
+  assert.ok(ySud !== null && ySud >= 7.5 && ySud <= 8.2, `Collina Sud height invalid: ${ySud}`);
+  assert.ok(yNord !== null && yNord >= 8.5 && yNord <= 9.2, `Collina Nord height invalid: ${yNord}`);
 
   // Road mask excludes Villa Bellini interior gardens while keeping Via Sant'Euplio roadway open
   assert.equal(isInViaSantEuplioRoadway(bridge.x, bridge.z), true, 'Bridge axis should sit over Via Sant\'Euplio');
   assert.equal(isPointInMonumentalRoadMask(bridge.x, bridge.z), false, 'Via Sant\'Euplio underpass must NOT be masked');
   assert.equal(isPointInMonumentalRoadMask(collinaSud.x, collinaSud.z), true, 'Villa Bellini interior gardens MUST be masked');
+  assert.equal(
+    villaBelliniLocationName(bridge.x, bridge.z, 4.5),
+    "Cavalcavia Monumentale · Villa Bellini (su Via Sant'Euplio)",
+  );
+  assert.equal(
+    villaBelliniLocationName(bridge.x, bridge.z, 0.4),
+    "Via Sant'Euplio · Sottopasso Villa Bellini",
+  );
+  assert.equal(
+    villaBelliniLocationName(PIAZZA_ROMA_CENTER.x, PIAZZA_ROMA_CENTER.z, 0.2),
+    'Piazza Roma (Ingresso Nord Villa Bellini)',
+  );
 
   // Polyline clipping removes segments crossing solid Cattedrale di Sant'Agata while keeping outer segments
   const cathedralCrossLine: [number, number][] = [
@@ -423,4 +474,113 @@ test('All standalone structures maintain 1:1 native proportions, keep real OSM V
     'piazza_universita teleport must lie inside real piazza_universita_plaza OBB',
   );
 });
+
+test('Stadio Angelo Massimino 1:1 scale, orientation, 15 Cibali modules, retired grid & OSM street integrity', () => {
+  const stadio = STRUCTURE_BY_ID.stadio_massimino;
+  assert.ok(Math.abs(stadio.yaw - 2.2895) < 1e-4, `stadio_massimino yaw must be 2.2895, got ${stadio.yaw}`);
+  assert.equal(stadio.targetW, 244, 'stadio_massimino native/target width must match 1:1 244m');
+  assert.equal(stadio.targetD, 176, 'stadio_massimino native/target depth must match 1:1 176m');
+  const stPoly = getStructureWorldPolygon(stadio);
+  assert.equal(stPoly.length, 20, 'stadio_massimino must expose its 20-vertex oval+facade polygon');
+
+  // Legacy fake Cibali street grid must be retired
+  assert.equal(CIBALI_POLYLINES.length, 0, 'CIBALI_POLYLINES synthetic street grid must be retired');
+
+  // Orientation sanity: local -Z faces SW Piazza Spedini, local +Z faces NE Via Cifali Mural, local +X faces NW Curva Nord
+  const spediniSide = specLocalToWorld(20, -80, stadio);
+  const cifaliMural = specLocalToWorld(20, 78, stadio);
+  const trackCurve = specLocalToWorld(90, 0, stadio);
+  const curvaNord = specLocalToWorld(105, 0, stadio);
+  const curvaSud = specLocalToWorld(-105, 0, stadio);
+  assert.equal(stadioLocationName(STADIO_TELEPORT_POS[0], STADIO_TELEPORT_POS[1]), 'Tunnel Ingresso Campo · Stadio Angelo Massimino');
+  assert.equal(stadioLocationName(STADIO_PITCH_TELEPORT_POS[0], STADIO_PITCH_TELEPORT_POS[1]), 'Stadio Angelo Massimino · Campo di Gioco');
+  assert.equal(stadioLocationName(spediniSide.x, spediniSide.z), 'Piazza Vincenzo Spedini · Stadio Angelo Massimino');
+  assert.equal(stadioLocationName(cifaliMural.x, cifaliMural.z), 'Via Cifali · Murales "50 Volti per il Cibali"');
+  assert.equal(stadioLocationName(trackCurve.x, trackCurve.z), 'Stadio Angelo Massimino · Pista di Atletica');
+  assert.equal(stadioLocationName(curvaNord.x, curvaNord.z), 'Stadio Angelo Massimino · Curva Nord');
+  assert.equal(stadioLocationName(curvaSud.x, curvaSud.z), 'Stadio Angelo Massimino · Curva Sud');
+
+  // All 15 Cibali surrounding modular complexes resolve walkable elevation and exact location name
+  const districtIds = [
+    'piazza_spedini_forecourt',
+    'palaspedini_complesso',
+    'campo_cibalino',
+    'cibalino_south_wing',
+    'campi_nw_soccer',
+    'campi_nw_futsal',
+    'polizia_municipale',
+    'scuola_corridoni',
+    'scuola_de_roberto',
+    'isolato_maratona',
+    'liceo_principe_umberto',
+    'via_chisari_nord',
+    'via_chisari_terrace',
+    'scuola_superiore_catania',
+    'caserma_62_reggimento',
+  ] as const;
+
+  for (const id of districtIds) {
+    const spec = STRUCTURE_BY_ID[id];
+    const h = cibaliDistrictGroundHeight(spec.x, spec.z, 0.24);
+    assert.ok(h !== null && h >= 0.2 && h <= 0.3, `Expected valid ground height inside ${id}, got ${h}`);
+    assert.equal(cibaliDistrictLocationName(spec.x, spec.z), spec.name, `Location name mismatch for ${id}`);
+  }
+  assert.ok(stadioGroundHeight(STADIO_PITCH_TELEPORT_POS[0], STADIO_PITCH_TELEPORT_POS[1], 0.24) === 0.36);
+
+  // Real public OSM roads around Stadio & Cibali remain 100% unmasked
+  const publicStreets: [string, number, number][] = [
+    ['Via Cifali', -1437.5, -1657.8],
+    ['Via Cristaldi', -1525.2, -1632.0],
+    ["Via Gaetano D'Emanuele", -1467.9, -1610.7],
+    ['Via Maratona', -1522.6, -1330.0],
+    ['Via Valdisavoia', -1279.3, -1750.9],
+  ];
+  for (const [label, rx, rz] of publicStreets) {
+    assert.equal(
+      isPointInMonumentalRoadMask(rx, rz),
+      false,
+      `Public street "${label}" (${rx}, ${rz}) must stay unmasked`,
+    );
+  }
+  const networkPath = path.join(DATA_ROOT, 'roads_network.json');
+  const rawNet = JSON.parse(fs.readFileSync(networkPath, 'utf8')) as
+    | { roads?: RawOsmNetworkRoad[] }
+    | RawOsmNetworkRoad[];
+  const roads = Array.isArray(rawNet) ? rawNet : (rawNet.roads ?? []);
+  let nearbyRoads = 0;
+  for (const road of roads) {
+    if (road.pts.length < 2) continue;
+    const mid = road.pts[Math.floor(road.pts.length / 2)];
+    if (Math.hypot(mid[0] - stadio.x, mid[1] - stadio.z) <= 320) {
+      nearbyRoads++;
+    }
+  }
+  assert.ok(nearbyRoads >= 20, `Expected at least 20 real OSM road segments around Stadio in roads_network.json, got ${nearbyRoads}`);
+
+  // Zero OSM chunk buildings leak inside Stadio or key adjacent sports/school/caserma footprints
+  const chunksDir = path.join(DATA_ROOT, 'chunks');
+  const checkPolys = [
+    getStructureWorldPolygon(STRUCTURE_BY_ID.stadio_massimino),
+    getStructureWorldPolygon(STRUCTURE_BY_ID.campo_cibalino),
+    getStructureWorldPolygon(STRUCTURE_BY_ID.palaspedini_complesso),
+    getStructureWorldPolygon(STRUCTURE_BY_ID.liceo_principe_umberto),
+    getStructureWorldPolygon(STRUCTURE_BY_ID.caserma_62_reggimento),
+  ];
+  let leakedBuildings = 0;
+  for (const fname of fs.readdirSync(chunksDir)) {
+    if (!fname.endsWith('.json')) continue;
+    const chunk = JSON.parse(fs.readFileSync(path.join(chunksDir, fname), 'utf8')) as RawChunkFile;
+    for (const b of chunk.b ?? []) {
+      if (b.fp.length < 3) continue;
+      const cx = b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length;
+      const cz = b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length;
+      if (Math.hypot(cx - stadio.x, cz - stadio.z) > 650) continue;
+      if (checkPolys.some((poly) => pointInPolygon2D(cx, cz, poly)) && !isPolygonExcludedFromOSM(b.fp, 4)) {
+        leakedBuildings++;
+      }
+    }
+  }
+  assert.equal(leakedBuildings, 0, 'Zero OSM chunk buildings may leak inside rebuilt Stadio/Cibali modular precincts');
+});
+
 
