@@ -88,8 +88,8 @@ export interface CityBlock {
 export const CATANIA_Z = {
   duomoCenter: -31.125,
   viaVittorioEmanuele: -63.0,
-  viaRoccaforte: -100.5,
-  viaRosario: -121.25,
+  viaRoccaforte: -135.5,
+  viaRosario: -135.5,
   piazzaUniversita: -165.0,
   viaCollegiata: -194.0,
   viaManzoni: -238.0,
@@ -190,8 +190,8 @@ export const DUOMO_PLACEMENTS = {
   elephantFountain: { x: -7.0, z: -33.0, r: 5.5 },
   amenanoFountain: { x: -8.8, z: -4.1 },
   cathedral: { x: 31.5, z: -30.5 },
-  floretta: { minX: 28.0, maxX: 90.5, minZ: -59.1, maxZ: -45.2, gateZ: -52.2 },
-  palazzoElefanti: { x: -24.75, z: -82.0, w: 38.5, d: 31.0 },
+  floretta: { minX: 28.0, maxX: 90.5, minZ: -59.1, maxZ: -42.2, gateZ: -50.6 },
+  palazzoElefanti: { x: -24.75, z: -99.5, w: 38.5, d: 66.0 },
   palazzoDuomoOvest: { x: -57.5, z: -33.5, w: 27.0, d: 51.0 },
   palazzoChierici: { x: 6.5, z: -7.6, w: 19.6, d: 9.2 },
   portaUzeda: { x: 22.7, z: -3.6, archHalfW: 2.6, pierW: 3.6, depth: 3.8 },
@@ -239,7 +239,7 @@ export const DUOMO_PLACEMENTS = {
   badiaSantAgata: { x: 56.5, z: -82.0, w: 37.0, d: 31.0 },
   palazzoUniversita: { x: -43.0, z: CATANIA_Z.piazzaUniversita, w: 38.0, d: 52.0 },
   palazzoSanGiuliano: { x: 42.0, z: CATANIA_Z.piazzaUniversita, w: 36.0, d: 52.0 },
-  palazzoSammartino: { x: 19.25, z: -82.0, w: 27.5, d: 31.0 },
+  palazzoSammartino: { x: 19.25, z: -99.5, w: 27.5, d: 66.0 },
   palazzoGioeni: { x: -14.75, z: CATANIA_Z.viaCollegiata - 13.0, w: 18.5, d: 20.0 },
   palazzoLaPiana: { x: 14.75, z: CATANIA_Z.viaCollegiata - 22.0, w: 18.5, d: 38.0 },
   collegiataBlock: { x: -14.75, z: CATANIA_Z.viaCollegiata - 32.0, w: 18.5, d: 18.0 },
@@ -247,15 +247,14 @@ export const DUOMO_PLACEMENTS = {
 
 export const DUOMO_ETNEA_NS_STREETS: StreetNS[] = [
   { x: -76.0, w: 5.0, name: 'Via San Giuseppe al Duomo', spans: [[CATANIA_Z.quattroCanti + 3.5, -2.75]] },
-  { x: 35.5, w: 5.0, name: "Via della Loggetta / Via Sant'Agata", spans: [[-97.5, -66.5]] },
-  { x: 62.5, w: 5.0, name: 'Via Antonino Longo / Piazza Scammacca', spans: [[CATANIA_Z.quattroCanti + 3.5, -103.5]] },
-  { x: 96.5, w: 7.0, name: 'Via Ventimiglia / Via Raddusa', spans: [[-97.5, -2.75]] },
+  { x: 35.5, w: 5.0, name: "Via della Loggetta / Via Sant'Agata", spans: [[-132.5, -66.5]] },
+  { x: 62.5, w: 5.0, name: 'Via Antonino Longo / Piazza Scammacca', spans: [[CATANIA_Z.quattroCanti + 3.5, -138.5]] },
+  { x: 96.5, w: 7.0, name: 'Via Ventimiglia / Via Raddusa', spans: [[-132.5, -2.75]] },
 ];
 
 export const DUOMO_ETNEA_EW_STREETS: StreetEW[] = [
   { z: VE_STREET.z, w: VE_STREET.w, name: 'Via Vittorio Emanuele II (nord del Duomo)', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaRoccaforte, w: 6.0, name: 'Via Roccaforte / Via Santa Maria del Rosario', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaRosario, w: 5.0, name: 'Via Santa Maria del Rosario / Via Bicocca', xs: [[-100, 100]] },
+  { z: CATANIA_Z.viaRoccaforte, w: 6.0, name: 'Via Bicocca / Via Santa Maria del Rosario / Via Roccaforte', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaCollegiata, w: 6.0, name: 'Via Collegiata / Via Euplio Reina', xs: [[-73.5, 100]] },
   { z: CATANIA_Z.viaManzoni, w: 6.0, name: 'Via Alessandro Manzoni / Via San Michele', xs: [[-100, 100]] },
   { z: CATANIA_Z.viaSantaBarbara, w: 6.0, name: 'Via Santa Barbara / Via Spampinato', xs: [[-100, 100]] },
@@ -276,25 +275,15 @@ export const DUOMO_ETNEA_BLOCKS: CityBlock[] = [
   { x: -58.75, z: -31.125, w: 29.5, d: 56.75, type: 'plaza', style: 'bare', name: 'Palazzo del Duomo Ovest / Via Garibaldi' },
   { x: 61.5, z: -31.125, w: 63.0, d: 56.75, type: 'plaza', style: 'bare', name: 'Cattedrale e Giardino della Floretta' },
 
-  // ——— Fascia Palazzo degli Elefanti & Badia di Sant'Agata (z: -97.5 .. -66.5, d = 31.0, cz = -82.0) ———
-  { x: -89.25, z: -82.0, w: 21.5, d: 31.0, type: 'buildings', name: 'Borgo Sanzio Sud' },
-  { x: -58.75, z: -82.0, w: 29.5, d: 31.0, type: 'historic-buildings', style: 'lots', name: 'Via Stadio Grassi' },
-  { x: -24.75, z: -82.0, w: 38.5, d: 31.0, type: 'plaza', style: 'bare', name: 'Palazzo degli Elefanti' },
-  { x: 19.25, z: -82.0, w: 27.5, d: 31.0, type: 'plaza', style: 'bare', name: 'Palazzo Sammartino (Via Etnea)' },
+  // ——— Fascia Palazzo degli Elefanti, Palazzo Sammartino & Badia di Sant'Agata (z: -132.5 .. -66.5, d = 66.0, cz = -99.5) ———
+  // Connessa direttamente a Piazza Università attraverso la sola Via Bicocca / Via Santa Maria del Rosario (nessun isolato fittizio intermedio!)
+  { x: -89.25, z: -99.5, w: 21.5, d: 66.0, type: 'historic-buildings', style: 'lots', name: 'Via San Giuseppe al Duomo · Via Crociferi Sud' },
+  { x: -58.75, z: -99.5, w: 29.5, d: 66.0, type: 'historic-buildings', style: 'lots', name: 'Via Stadio Grassi / Retro Municipio' },
+  { x: -24.75, z: -99.5, w: 38.5, d: 66.0, type: 'plaza', style: 'bare', name: 'Palazzo degli Elefanti' },
+  { x: 19.25, z: -99.5, w: 27.5, d: 66.0, type: 'plaza', style: 'bare', name: 'Palazzo Sammartino (Via Etnea)' },
   { x: 56.5, z: -82.0, w: 37.0, d: 31.0, type: 'plaza', style: 'bare', name: "Badia di Sant'Agata" },
   { x: 84.0, z: -82.0, w: 18.0, d: 31.0, type: 'historic-buildings', style: 'lots', name: 'Palazzo Marletta / Centro Est' },
-
-  // ——— Fascia Intermedia 1: Roccaforte -> Via Rosario (z: -118.75 .. -103.5, d = 15.25, cz = -111.125) ———
-  { x: -89.25, z: -111.125, w: 21.5, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Via San Giuseppe al Duomo Centro' },
-  { x: -39.5, z: -111.125, w: 68.0, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Roccaforte Ovest' },
-  { x: 32.75, z: -111.125, w: 54.5, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Roccaforte Est' },
-  { x: 82.5, z: -111.125, w: 35.0, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Via Landolina / Centro Storico Est' },
-
-  // ——— Fascia Intermedia 2: Via Rosario -> Piazza Università Sud (z: -139.0 .. -123.75, d = 15.25, cz = -131.375) ———
-  { x: -89.25, z: -131.375, w: 21.5, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Via Crociferi Sud' },
-  { x: -39.5, z: -131.375, w: 68.0, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Università Sud-Ovest' },
-  { x: 32.75, z: -131.375, w: 54.5, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Palazzi Via Etnea · Università Sud-Est' },
-  { x: 82.5, z: -131.375, w: 35.0, d: 15.25, type: 'historic-buildings', style: 'lots', name: 'Via Bicocca / Scammacca Sud' },
+  { x: 65.5, z: -115.0, w: 55.0, d: 35.0, type: 'historic-buildings', style: 'lots', name: 'Via Landolina / Badia Nord' },
 
   // ——— Fascia Piazza Università (z: -191.0 .. -139.0, d = 52.0, cz = -165.0) ———
   { x: -89.25, z: CATANIA_Z.piazzaUniversita, w: 21.5, d: 52.0, type: 'buildings', name: 'Borgo Sanzio' },
@@ -506,7 +495,7 @@ export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: num
 
   // Inner courtyards of Palazzo degli Elefanti, Palazzo dell'Università, Palazzo San Giuliano
   const pe = DUOMO_PLACEMENTS.palazzoElefanti;
-  if (Math.abs(x - pe.x) <= 8.5 && Math.abs(z - pe.z) <= 5.5) return PAVE_Y;
+  if (Math.abs(x - pe.x) <= 9.5 && Math.abs(z - pe.z) <= pe.d / 2 - 9.5) return PAVE_Y;
   const pu = DUOMO_PLACEMENTS.palazzoUniversita;
   if (Math.abs(x - pu.x) <= 9.0 && Math.abs(z - pu.z) <= 13.0) return PAVE_Y;
   const ps = DUOMO_PLACEMENTS.palazzoSanGiuliano;

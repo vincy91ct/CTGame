@@ -65,8 +65,10 @@ const MAP_BOUNDS = {
 };
 
 function buildBuiltInPresets(): CameraPreset[] {
-  const trento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 12);
+  const trento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
+  const trentoTp = corsoPoint(CORSO_PLAZAS.trento.sCenter, -4.5);
   const verga = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
+  const vergaTp = corsoPoint(CORSO_PLAZAS.verga.sCenter, 12);
   const metroItalia = corsoPoint(1500, 0);
   const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
   const porto = LANDMARK_BY_ID.porto_catania;
@@ -125,7 +127,7 @@ function buildBuiltInPresets(): CameraPreset[] {
       category: 'Centro',
       pos: [trento.x - 42, 24, trento.z + 38],
       target: [trento.x, 4, trento.z],
-      teleportPos: [trento.x - 6, trento.z + 6],
+      teleportPos: [trentoTp.x, trentoTp.z],
     },
     {
       id: 'piazza_verga',
@@ -134,7 +136,7 @@ function buildBuiltInPresets(): CameraPreset[] {
       category: 'Centro',
       pos: [verga.x - 54, 28, verga.z + 46],
       target: [verga.x, 6, verga.z],
-      teleportPos: [verga.x, verga.z + 12],
+      teleportPos: [vergaTp.x, vergaTp.z],
     },
     {
       id: 'corso_italia_metro',

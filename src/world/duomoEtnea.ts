@@ -1694,11 +1694,14 @@ function makePalazzoDegliElefanti(): THREE.Group {
     sf.add(el);
   }
 
-  // East Facade (flanking Via Etnea!)
+  // East Facade (flanking Via Etnea — dynamically spaced bays across full N-S depth D)
   const ef = onWall(g, W / 2, 0, 0, Math.PI / 2);
-  for (const zBay of [-11.5, -6.9, -2.3, 2.3, 6.9, 11.5]) {
+  const bayHalfSpan = D / 2 - 4.2;
+  const bayCount = Math.max(6, Math.round((bayHalfSpan * 2) / 4.6) + 1);
+  for (let i = 0; i < bayCount; i++) {
+    const zBay = -bayHalfSpan + (i / (bayCount - 1)) * (bayHalfSpan * 2);
     addWindow(ef, zBay, 1.4, 0, 1.35, 2.8, { ped: 'none' });
-    addWindow(ef, zBay, H1 + 0.95, 0, 1.35, 3.0, { ped: Math.abs(zBay) < 4 ? 'tri' : 'seg', sill: false });
+    addWindow(ef, zBay, H1 + 0.95, 0, 1.35, 3.0, { ped: Math.abs(zBay) < 8 ? 'tri' : 'seg', sill: false });
     addBalcony(ef, zBay, H1 + 0.65, 0, 2.2, 0.72);
     addWindow(ef, zBay, H1 + H2 + 0.75, 0, 1.1, 2.1, { ped: 'none' });
   }
@@ -2628,17 +2631,17 @@ function buildPortaUzedaDescentAndSouthWings(
     pBox(g, M.lime, 0.24, 0.16, 11.5, cx, 0.06, 8.5).castShadow = false;
   }
 
-  // 3. Historic South Wing of Palazzo dei Chierici / Mura di Carlo V (matches L-wing on Google Maps between Pescheria & Porta Uzeda!)
-  const chiericiSouth = makeViaEtneaPalazzoBlock(13.0, 11.2, 707, M.plasterWarm, false);
-  chiericiSouth.position.set(11.1, 0.08, 6.4);
+  // 3. Historic South Wing of Palazzo dei Chierici / Mura di Carlo V (flush against Palazzo dei Chierici & Porta Uzeda west pier)
+  const chiericiSouth = makeViaEtneaPalazzoBlock(13.0, 15.0, 707, M.plasterWarm, false);
+  chiericiSouth.position.set(11.1, 0.08, 4.5);
   g.add(chiericiSouth);
-  colliders.push({ minX: 4.6, maxX: 17.6, minZ: 0.8, maxZ: 12.0 });
+  colliders.push({ minX: 4.6, maxX: 17.6, minZ: -3.0, maxZ: 12.0 });
 
-  // 4. Historic South Wing of Palazzo Arcivescovile / Seminario (east of Discesa di Porta Uzeda, lining Via Cardinale Dusmet)
-  const arcivSouth = makeViaEtneaPalazzoBlock(8.4, 11.2, 719, M.plasterOchre, false);
-  arcivSouth.position.set(31.6, 0.08, 6.4);
+  // 4. Historic South Wing of Palazzo Arcivescovile / Seminario (flush against Porta Uzeda east pier & Diocesan wing)
+  const arcivSouth = makeViaEtneaPalazzoBlock(8.8, 15.0, 719, M.plasterOchre, false);
+  arcivSouth.position.set(31.6, 0.08, 4.5);
   g.add(arcivSouth);
-  colliders.push({ minX: 27.4, maxX: 35.8, minZ: 0.8, maxZ: 12.0 });
+  colliders.push({ minX: 27.2, maxX: 36.0, minZ: -3.0, maxZ: 12.0 });
 
   // 5. Streetlamps framing Discesa di Porta Uzeda
   for (const [lx, lz] of [[19.2, 6.0], [26.6, 6.0], [19.2, 13.4], [26.6, 13.4]] as [number, number][]) {
@@ -3613,11 +3616,11 @@ export function buildDuomoAndEtneaEnsemble(
   colliders.push({ minX: fl.maxX - 0.35, maxX: fl.maxX + 0.35, minZ: fl.minZ, maxZ: fl.maxZ });
   circles.push({ x: fl.minX + 10.0, z: fl.gateZ, r: 1.4 }); // garden statue
 
-  // South Diocesan Museum / Archiepiscopal Palace wing (south flank of Cathedral near Porta Uzeda)
-  const diocesan = makeViaEtneaPalazzoBlock(60.0, 7.0, 910, M.plasterWarm, false);
-  diocesan.position.set(59.0, PAVE_Y, -6.8);
+  // South Diocesan Museum / Archiepiscopal Palace wing (flush from Cathedral south flank z=-18.8 down to Porta Uzeda z=-3.2)
+  const diocesan = makeViaEtneaPalazzoBlock(60.4, 15.6, 910, M.plasterWarm, false);
+  diocesan.position.set(59.0, PAVE_Y, -11.0);
   staticGroup.add(diocesan);
-  colliders.push({ minX: 29.0, maxX: 89.0, minZ: -10.3, maxZ: -3.3 });
+  colliders.push({ minX: 28.8, maxX: 89.2, minZ: -18.8, maxZ: -3.2 });
 
   // 6. Palazzo dei Chierici (Seminario) — monumental bugnato pilasters, weathered volcanic stucco & café terraces
   const ch = DUOMO_PLACEMENTS.palazzoChierici;

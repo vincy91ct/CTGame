@@ -347,6 +347,8 @@ export class Pedestrian {
   private bodyMat!: THREE.MeshStandardMaterial;
   private headMat!: THREE.MeshStandardMaterial;
   private bloodPool!: THREE.Mesh;
+  private shadowCasters: THREE.Mesh[] = [];
+  private shadowsEnabled = true;
 
   // Parametri di andatura (variano per tipologia)
   private stepRate = 1;
@@ -443,6 +445,20 @@ export class Pedestrian {
 
     this.group.position.set(this.x, initialGroundY, this.z);
     this.group.rotation.y = this.heading;
+    this.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.castShadow) {
+        this.shadowCasters.push(obj);
+      }
+    });
+  }
+
+  /** Dynamically toggle shadow casting by distance so distant pedestrians skip CSM shadow passes. */
+  setShadowsEnabled(enabled: boolean) {
+    if (this.shadowsEnabled === enabled) return;
+    this.shadowsEnabled = enabled;
+    for (let i = 0; i < this.shadowCasters.length; i++) {
+      this.shadowCasters[i].castShadow = enabled;
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -909,17 +925,17 @@ export class Pedestrian {
       this.pelvisPivot.add(hip);
 
       if (lower === 'shorts') {
-        addMesh(hip, thighSkinGeo, headMat, 0, -0.3, 0, true);
-        addMesh(hip, thighGeo, pantsMat, 0, -0.16, 0, true).scale.set(1.05, 0.62, 1.05);
+        addMesh(hip, thighSkinGeo, headMat, 0, -0.3, 0, false);
+        addMesh(hip, thighGeo, pantsMat, 0, -0.16, 0, false).scale.set(1.05, 0.62, 1.05);
       } else {
-        addMesh(hip, thighGeo, legMat, 0, -0.2, 0, true);
+        addMesh(hip, thighGeo, legMat, 0, -0.2, 0, false);
       }
 
       knee.position.set(0, -0.42, 0);
       hip.add(knee);
 
       addMesh(knee, kneeGeo, legMat);
-      addMesh(knee, calfGeo, legMat, 0, -0.19, 0, true);
+      addMesh(knee, calfGeo, legMat, 0, -0.19, 0, false);
       addMesh(knee, shoeGeo, shoeMat, 0, -0.4, 0.035);
       addMesh(knee, soleGeo, soleMat, 0, -0.445, 0.04);
     };

@@ -126,7 +126,7 @@ export const CATANIA_GEO_ANCHORS = {
   verga: { lat: 37.514169, lon: 15.092868 },
   europa: { lat: 37.516953, lon: 15.106179 },
   castelloUrsino: { lat: 37.498925, lon: 15.084468 },
-  benedettini: { lat: 37.504270, lon: 15.079390 },
+  benedettini: { lat: 37.504290, lon: 15.080450 },
   portaGaribaldi: { lat: 37.49968, lon: 15.07392 },
   teatroMassimo: { lat: 37.504160, lon: 15.089830 },
   stazioneCentrale: { lat: 37.506713, lon: 15.099929 },

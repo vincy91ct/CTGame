@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { VehicleType } from '../config';
 
 export type CarType = VehicleType;
@@ -65,6 +66,7 @@ export interface BuiltCar {
   wheels: { group: THREE.Group; spinner: THREE.Group; isFront: boolean; lx: number; lz: number }[];
   lightBar: { left: THREE.Mesh; right: THREE.Mesh } | null;
   taillightMats: THREE.MeshStandardMaterial[];
+  taillightMeshes?: THREE.Mesh[];
   bodyMat: THREE.MeshStandardMaterial;
   cabinMat: THREE.MeshStandardMaterial;
   name: CarType;
@@ -697,16 +699,64 @@ function headlightMat(): THREE.MeshStandardMaterial {
   });
 }
 
-function taillightMat(): THREE.MeshStandardMaterial {
-  const lens = getLightLensMap('tail');
-  return new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: lens,
-    emissive: 0xff2820,
-    emissiveMap: lens,
-    emissiveIntensity: 1.85,
-    roughness: 0.22,
+export function getTaillightMaterial(state: 'normal' | 'brake' | 'off'): THREE.MeshStandardMaterial {
+  if (state === 'brake') {
+    return cachedMat('car_taillight_brake', () => {
+      const lens = getLightLensMap('tail');
+      return new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: lens,
+        emissive: 0xff2820,
+        emissiveMap: lens,
+        emissiveIntensity: 2.6,
+        roughness: 0.22,
+      });
+    });
+  }
+  if (state === 'off') {
+    return cachedMat('car_taillight_off', () => {
+      const lens = getLightLensMap('tail');
+      return new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: lens,
+        emissive: 0xff2820,
+        emissiveMap: lens,
+        emissiveIntensity: 0.08,
+        roughness: 0.22,
+      });
+    });
+  }
+  return cachedMat('car_taillight_normal', () => {
+    const lens = getLightLensMap('tail');
+    return new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: lens,
+      emissive: 0xff2820,
+      emissiveMap: lens,
+      emissiveIntensity: 1.3,
+      roughness: 0.22,
+    });
   });
+}
+
+function taillightMat(): THREE.MeshStandardMaterial {
+  return getTaillightMaterial('normal');
+}
+
+export function getSharedRiderMaterials(isPlayer: boolean): {
+  jacketMat: THREE.MeshStandardMaterial;
+  helmetMat: THREE.MeshStandardMaterial;
+} {
+  if (isPlayer) {
+    return {
+      jacketMat: cachedMat('rider_jacket_player', () => new THREE.MeshStandardMaterial({ color: 0x2b5fb8, roughness: 0.70, metalness: 0.05 })),
+      helmetMat: cachedMat('rider_helmet_player', () => new THREE.MeshStandardMaterial({ color: 0xcf3e3e, roughness: 0.20, metalness: 0.35 })),
+    };
+  }
+  return {
+    jacketMat: cachedMat('rider_jacket_ai', () => new THREE.MeshStandardMaterial({ color: 0x2e3540, roughness: 0.72, metalness: 0.05 })),
+    helmetMat: cachedMat('rider_helmet_ai', () => new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.22, metalness: 0.28 })),
+  };
 }
 
 /** Soft radial ground contact shadow texture (lazily created & cached) */
@@ -781,28 +831,21 @@ function makeWheel(x: number, z: number, radius = 0.42, width = 0.34) {
     bumpScale: 0.04,
     roughness: 0.9,
   }));
-  const sidewallMat = cachedMat('wheel_sidewall', () => new THREE.MeshStandardMaterial({
-    map: getTireSidewallMap(),
-    roughness: 0.82,
-  }));
-  const tireMats = [treadMat, sidewallMat, sidewallMat];
 
-  // CylinderGeometry usa 3 gruppi materiale: [lato, faccia top, faccia bottom]
-  const tireGeo = cachedGeo(`tire_cyl|${radius}|${width}`, () => new THREE.CylinderGeometry(radius, radius, width, 16));
-  const tire = new THREE.Mesh(tireGeo, tireMats);
+  // Single material per mesh (1 draw call instead of 3 CylinderGeometry material groups)
+  const tireGeo = cachedGeo(`tire_cyl|${radius}|${width}`, () => new THREE.CylinderGeometry(radius, radius, width, 14));
+  const tire = new THREE.Mesh(tireGeo, treadMat);
   tire.rotation.z = Math.PI / 2;
-  tire.castShadow = true;
+  tire.castShadow = false;
 
-  const hubSideMat = cachedMat('wheel_hub_side', () => new THREE.MeshStandardMaterial({ color: 0xb0b6be, roughness: 0.35, metalness: 0.6 }));
   const rimFaceMat = cachedMat('wheel_rim_face', () => new THREE.MeshStandardMaterial({
     map: getRimMap(),
     roughness: 0.26,
     metalness: 0.72,
   }));
-  const hubMats = [hubSideMat, rimFaceMat, rimFaceMat];
 
-  const hubGeo = cachedGeo(`hub_cyl|${radius}|${width}`, () => new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width + 0.03, 14));
-  const hub = new THREE.Mesh(hubGeo, hubMats);
+  const hubGeo = cachedGeo(`hub_cyl|${radius}|${width}`, () => new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width + 0.03, 12));
+  const hub = new THREE.Mesh(hubGeo, rimFaceMat);
   hub.rotation.z = Math.PI / 2;
 
   spinner.add(tire);
@@ -2078,12 +2121,12 @@ function buildMotorcycle(): BuiltCar {
   group.add(leanGroup);
 
   const bodyMat = makeCarPaintMat(0x282d34, { roughness: 0.32, metalness: 0.56 });
-  const cabinMat = new THREE.MeshStandardMaterial({
+  const cabinMat = cachedMat('moto_seat_leather', () => new THREE.MeshStandardMaterial({
     color: 0x16181d,
     bumpMap: getLeatherBumpMap(),
     bumpScale: 0.025,
     roughness: 0.72,
-  });
+  }));
   const chromeMat = cachedMat('moto_chrome', () => new THREE.MeshStandardMaterial({ color: 0xdce2e8, roughness: 0.16, metalness: 0.90 }));
   const engineMat = cachedMat('moto_engine', () => new THREE.MeshStandardMaterial({ color: 0x3a404a, roughness: 0.45, metalness: 0.72 }));
   const carbonMat = cachedMat('moto_carbon', () => new THREE.MeshStandardMaterial({ map: getCarbonFiberMap(), roughness: 0.34, metalness: 0.35 }));
@@ -2381,8 +2424,7 @@ function buildMotorcycle(): BuiltCar {
   riderRoot.position.set(0, 0.99, -0.32);
   riderRoot.visible = false;
 
-  const riderJacketMat = new THREE.MeshStandardMaterial({ color: 0x2b5fb8, roughness: 0.70, metalness: 0.05 });
-  const riderHelmetMat = new THREE.MeshStandardMaterial({ color: 0xcf3e3e, roughness: 0.20, metalness: 0.35 });
+  const { jacketMat: riderJacketMat, helmetMat: riderHelmetMat } = getSharedRiderMaterials(false);
   const riderDenimMat = cachedMat('rider_denim_mat', () => new THREE.MeshStandardMaterial({ color: 0x2c3d55, roughness: 0.82 }));
   const riderShirtMat = cachedMat('rider_shirt_mat', () => new THREE.MeshStandardMaterial({ color: 0xe6e9ef, roughness: 0.78 }));
   const riderBootMat = cachedMat('rider_boot_mat', () => new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.62 }));
@@ -2591,12 +2633,12 @@ function buildScooter(): BuiltCar {
   const paintHex = SCOOTER_PALETTE[_scooterColorIdx++ % SCOOTER_PALETTE.length];
   const bodyMat = makeCarPaintMat(paintHex, { roughness: 0.24, metalness: 0.28 });
   const trimMat = cachedMat('scooter_trim', () => new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.78 }));
-  const cabinMat = new THREE.MeshStandardMaterial({
+  const cabinMat = cachedMat('scooter_seat_leather', () => new THREE.MeshStandardMaterial({
     color: 0x3b2a22,
     bumpMap: getLeatherBumpMap(),
     bumpScale: 0.02,
     roughness: 0.74,
-  });
+  }));
   const chromeMat = cachedMat('moto_chrome', () => new THREE.MeshStandardMaterial({ color: 0xdce2e8, roughness: 0.16, metalness: 0.90 }));
   const screenMat = cachedMat('scooter_windscreen', () => new THREE.MeshStandardMaterial({
     color: 0xcfe4f5,
@@ -2811,8 +2853,7 @@ function buildScooter(): BuiltCar {
   riderRoot.position.set(0, 0.94, -0.26);
   riderRoot.visible = false;
 
-  const riderJacketMat = new THREE.MeshStandardMaterial({ color: 0x2c4e74, roughness: 0.72, metalness: 0.05 });
-  const riderHelmetMat = new THREE.MeshStandardMaterial({ color: 0xf0f2f5, roughness: 0.22, metalness: 0.28 });
+  const { jacketMat: riderJacketMat, helmetMat: riderHelmetMat } = getSharedRiderMaterials(false);
   const riderDenimMat = cachedMat('rider_denim_mat', () => new THREE.MeshStandardMaterial({ color: 0x2c3d55, roughness: 0.82 }));
   const riderBootMat = cachedMat('rider_boot_mat', () => new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.62 }));
   const riderVisorMat = cachedMat('rider_visor_mat', () => new THREE.MeshStandardMaterial({ color: 0x10141c, roughness: 0.08, metalness: 0.85 }));
@@ -2935,6 +2976,72 @@ function buildScooter(): BuiltCar {
   };
 }
 
+function mergeStaticChassisMeshes(
+  root: THREE.Group,
+  excludeSet: Set<THREE.Object3D>,
+): void {
+  root.updateMatrixWorld(true);
+  const invRoot = root.matrixWorld.clone().invert();
+  const buckets = new Map<string, { mat: THREE.Material; castShadow: boolean; receiveShadow: boolean; meshes: THREE.Mesh[] }>();
+  const toCheck: THREE.Mesh[] = [];
+
+  for (let i = 0; i < root.children.length; i++) {
+    const child = root.children[i];
+    if (excludeSet.has(child)) continue;
+    if (child instanceof THREE.Mesh && !Array.isArray(child.material) && child.children.length === 0) {
+      toCheck.push(child);
+    }
+  }
+
+  for (let i = 0; i < toCheck.length; i++) {
+    const m = toCheck[i];
+    const mat = m.material as THREE.Material;
+    const key = `${mat.uuid}|${m.castShadow ? 1 : 0}|${m.receiveShadow ? 1 : 0}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = { mat, castShadow: m.castShadow, receiveShadow: m.receiveShadow, meshes: [] };
+      buckets.set(key, b);
+    }
+    b.meshes.push(m);
+  }
+
+  for (const b of buckets.values()) {
+    if (b.meshes.length < 2) continue;
+    const geos: THREE.BufferGeometry[] = [];
+    let ok = true;
+    for (let i = 0; i < b.meshes.length; i++) {
+      const m = b.meshes[i];
+      const baseGeo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      // Keep only position, normal, uv so attributes match cleanly across Box/RoundedBox/Cylinder
+      for (const attrName of Object.keys(baseGeo.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+          baseGeo.deleteAttribute(attrName);
+        }
+      }
+      if (!baseGeo.attributes.uv) {
+        const count = baseGeo.attributes.position.count;
+        baseGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      }
+      if (!baseGeo.attributes.normal) {
+        baseGeo.computeVertexNormals();
+      }
+      const rel = invRoot.clone().multiply(m.matrixWorld);
+      baseGeo.applyMatrix4(rel);
+      geos.push(baseGeo);
+    }
+    const merged = ok ? mergeGeometries(geos, false) : null;
+    for (let i = 0; i < geos.length; i++) geos[i].dispose();
+    if (!merged) continue;
+    for (let i = 0; i < b.meshes.length; i++) {
+      root.remove(b.meshes[i]);
+    }
+    const mergedMesh = new THREE.Mesh(merged, b.mat);
+    mergedMesh.castShadow = b.castShadow;
+    mergedMesh.receiveShadow = b.receiveShadow;
+    root.add(mergedMesh);
+  }
+}
+
 export function buildCar(type: CarType): BuiltCar {
   const car =
     type === 'bus' ? buildBus()
@@ -2959,6 +3066,38 @@ export function buildCar(type: CarType): BuiltCar {
     }
     car.group.add(chassisGroup);
     car.chassisGroup = chassisGroup;
+  }
+
+  // Collect taillight meshes so ArcadeCar swaps shared normal/brake/off materials instead of cloning per-car materials
+  const normalTailMat = getTaillightMaterial('normal');
+  const taillightMeshes: THREE.Mesh[] = [];
+  car.group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.material === normalTailMat) {
+      taillightMeshes.push(obj);
+    }
+  });
+  car.taillightMeshes = taillightMeshes;
+
+  // Merge static exterior chassis meshes by material (cuts per-car draw calls by ~60%)
+  const mergeTarget = car.chassisGroup ?? car.leanGroup;
+  if (mergeTarget) {
+    const exclude = new Set<THREE.Object3D>();
+    for (const o of car.cockpit.exteriorHide) exclude.add(o);
+    if (car.cockpit.interiorGroup) exclude.add(car.cockpit.interiorGroup);
+    if (car.lightBar) {
+      exclude.add(car.lightBar.left);
+      exclude.add(car.lightBar.right);
+    }
+    for (const tm of taillightMeshes) exclude.add(tm);
+    for (const w of car.wheels) exclude.add(w.group);
+    if (car.motoRider) exclude.add(car.motoRider.root);
+    mergeStaticChassisMeshes(mergeTarget, exclude);
+  }
+
+  // Detach hidden 1st-person cockpit interior from the live scene graph until the player actually enters 1st-person mode
+  if (car.cockpit?.interiorGroup && car.cockpit.interiorGroup.parent) {
+    car.cockpit.interiorGroup.userData.attachParent = car.cockpit.interiorGroup.parent;
+    car.cockpit.interiorGroup.parent.remove(car.cockpit.interiorGroup);
   }
 
   car.group.add(makeBlobShadow(car.dims.width, car.dims.length));

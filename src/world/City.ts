@@ -1923,6 +1923,22 @@ export function buildCity(isSoftwareGl = false): City {
   const etnaHandle = buildCataniaEtnaBackdrop(isSoftwareGl);
   group.add(etnaHandle.group);
 
+  // Freeze static city module transforms (skip animated lungomare/landmarks/monuments/etna & streaming chunks)
+  const animatedSet = new Set<THREE.Object3D>([
+    lungomareHandle.group,
+    landmarksHandle.group,
+    monumentPlazasHandle.group,
+    etnaHandle.group,
+  ]);
+  for (let i = 0; i < group.children.length; i++) {
+    const child = group.children[i];
+    if (animatedSet.has(child)) continue;
+    child.updateMatrixWorld(true);
+    child.traverse((obj) => {
+      obj.matrixAutoUpdate = false;
+    });
+  }
+
   // —— Phase 5: 60 FPS Spatial LOD Chunk Streamer for Full-City 1:1 Catania Buildings ——
   const runtimeBounds = {
     xMin: Math.min(
@@ -2055,6 +2071,7 @@ export function buildCity(isSoftwareGl = false): City {
     if (isPointOnCorsoItaliaRoad(x, z, 0.5)) return true;
     if (isPointOnLungomareRoad(x, z, 0.5)) return true;
     if (isPointOnPolylineRoad(x, z, 0.5)) return true;
+    if (streamer.isPointOnNetworkRoad(x, z, 0.5)) return true;
     const et = etneaWorldToLocal(x, z);
     const gx = Math.floor((et.x - ETNEA_LOCAL_BOUNDS.xMin) / GRID_CELL);
     const gz = Math.floor((et.z - ETNEA_LOCAL_BOUNDS.zMin) / GRID_CELL);

@@ -172,6 +172,16 @@ function cachedGeo<T extends THREE.BufferGeometry>(key: string, create: () => T)
 }
 
 // ============================================================================
+const _gmMatCache = new Map<string, THREE.Material>();
+function cachedGmMat<T extends THREE.Material>(key: string, create: () => T): T {
+  let m = _gmMatCache.get(key) as T | undefined;
+  if (!m) {
+    m = create();
+    _gmMatCache.set(key, m);
+  }
+  return m;
+}
+
 // GANG MEMBER CLASS
 // ============================================================================
 
@@ -305,30 +315,32 @@ export class GangMember {
       roughness: 0.54,
     }));
 
-    const stripeMat = trackMat(new THREE.MeshStandardMaterial({
+    const stripeMat = cachedGmMat('gm_stripe', () => new THREE.MeshStandardMaterial({
       color: 0x1e2127,
       bumpMap: fabricBump,
       bumpScale: 0.01,
       roughness: 0.62,
     }));
-    const pantsMat = trackMat(new THREE.MeshStandardMaterial({
+    const pantsMat = cachedGmMat('gm_pants', () => new THREE.MeshStandardMaterial({
       map: getCargoPantsTex(),
       bumpMap: fabricBump,
       bumpScale: 0.015,
       roughness: 0.82,
     }));
-    const hairMat = trackMat(new THREE.MeshStandardMaterial({
-      color: pick(rng, [0x1c1816, 0x2b2019, 0x131316]),
+    const hairCol = pick(rng, [0x1c1816, 0x2b2019, 0x131316]);
+    const hairMat = cachedGmMat(`gm_hair_${hairCol}`, () => new THREE.MeshStandardMaterial({
+      color: hairCol,
       roughness: 0.85,
     }));
-    const bootMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.72 }));
-    const soleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x353942, roughness: 0.78 }));
-    const chainMat = trackMat(new THREE.MeshStandardMaterial({
-      color: rng() < 0.55 ? 0xe5be52 : 0xd4dae2,
+    const bootMat = cachedGmMat('gm_boot', () => new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.72 }));
+    const soleMat = cachedGmMat('gm_sole', () => new THREE.MeshStandardMaterial({ color: 0x353942, roughness: 0.78 }));
+    const chainCol = rng() < 0.55 ? 0xe5be52 : 0xd4dae2;
+    const chainMat = cachedGmMat(`gm_chain_${chainCol}`, () => new THREE.MeshStandardMaterial({
+      color: chainCol,
       roughness: 0.22,
       metalness: 0.88,
     }));
-    const leatherMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c1918, roughness: 0.5 }));
+    const leatherMat = cachedGmMat('gm_leather', () => new THREE.MeshStandardMaterial({ color: 0x1c1918, roughness: 0.5 }));
 
     const hasShades = rng() < 0.45;
     const hasBeard = rng() < 0.5;
@@ -423,7 +435,7 @@ export class GangMember {
 
     // Occhi o occhiali da sole
     if (hasShades) {
-      const shadesMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.12, metalness: 0.75 }));
+      const shadesMat = cachedGmMat('gm_shades', () => new THREE.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.12, metalness: 0.75 }));
       const frame = new THREE.Mesh(cachedGeo('gm_shades_frame', () => new RoundedBoxGeometry(0.35, 0.088, 0.045, 1, 0.02)), shadesMat);
       frame.position.set(0, 0.215, 0.23);
       this.headPivot.add(frame);
@@ -432,8 +444,8 @@ export class GangMember {
       bridge.position.set(0, 0.22, 0.12);
       this.headPivot.add(bridge);
     } else {
-      const scleraMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f5f7, roughness: 0.25 }));
-      const pupilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.15 }));
+      const scleraMat = cachedGmMat('gm_sclera', () => new THREE.MeshStandardMaterial({ color: 0xf4f5f7, roughness: 0.25 }));
+      const pupilMat = cachedGmMat('gm_pupil', () => new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.15 }));
       const ewGeo = cachedGeo('gm_ew', () => new THREE.SphereGeometry(0.033, 8, 6));
       const pupGeo = cachedGeo('gm_pup', () => new THREE.SphereGeometry(0.017, 6, 6));
       const lidGeo = cachedGeo('gm_lid', () => new RoundedBoxGeometry(0.082, 0.06, 0.03, 1, 0.01));
@@ -471,7 +483,7 @@ export class GangMember {
 
     // Bocca / pizzetto
     if (headgear !== 'mask') {
-      const mouthMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8f5348, roughness: 0.65 }));
+      const mouthMat = cachedGmMat('gm_mouth', () => new THREE.MeshStandardMaterial({ color: 0x8f5348, roughness: 0.65 }));
       const mouth = new THREE.Mesh(cachedGeo('gm_mouth', () => new RoundedBoxGeometry(0.105, 0.022, 0.025, 1, 0.01)), mouthMat);
       mouth.position.set(0, 0.085, 0.224);
       this.headPivot.add(mouth);
@@ -624,7 +636,7 @@ export class GangMember {
     buildLeg(this.rightHip, this.rightKnee, -1);
 
     // Compact street handgun held in right hand
-    const gunMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.35, metalness: 0.75 }));
+    const gunMat = cachedGmMat('gm_gun', () => new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.35, metalness: 0.75 }));
     const pistol = new THREE.Group();
     pistol.position.set(0, -0.34, 0.08);
     const slide = new THREE.Mesh(cachedGeo('gm_gun_slide', () => new RoundedBoxGeometry(0.06, 0.085, 0.30, 1, 0.015)), gunMat);
@@ -636,12 +648,12 @@ export class GangMember {
     this.rightElbow.add(pistol);
 
     // Subtle dark crimson decal revealed upon death
-    const bloodMat = new THREE.MeshBasicMaterial({
+    const bloodMat = cachedGmMat('gm_blood_mat', () => new THREE.MeshBasicMaterial({
       color: 0x6f1116,
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
-    });
+    }));
     this.bloodPool = new THREE.Mesh(
       cachedGeo('gm_blood_geo', () => new THREE.CircleGeometry(0.68, 14).rotateX(-Math.PI / 2)),
       bloodMat

@@ -273,6 +273,8 @@ export class AtmosphereManager {
   private lastIblCloud = -1;
   private lastIblStorm = -1;
   private lastIblUpdateTime = -999;
+  private lastAppliedLampVal = -1;
+  private lastAppliedWinVal = -1;
 
   readonly currentState: AtmosphereState;
   readonly seaLighting: AtmosphereSeaLighting;
@@ -838,15 +840,21 @@ export class AtmosphereManager {
     const stormLampBoost = this.curStorm * 0.65 + this.curRain * 0.3;
     if (cityMaterials.lampMats) {
       const lampVal = Math.max(this.currentState.lampEmissive, stormLampBoost);
-      for (let i = 0; i < cityMaterials.lampMats.length; i++) {
-        cityMaterials.lampMats[i].emissiveIntensity = lampVal;
+      if (Math.abs(lampVal - this.lastAppliedLampVal) > 0.002) {
+        this.lastAppliedLampVal = lampVal;
+        for (let i = 0; i < cityMaterials.lampMats.length; i++) {
+          cityMaterials.lampMats[i].emissiveIntensity = lampVal;
+        }
       }
     }
 
     if (cityMaterials.facadeMats) {
       const winVal = Math.max(this.currentState.windowEmissive, this.curStorm * 0.45);
-      for (let i = 0; i < cityMaterials.facadeMats.length; i++) {
-        cityMaterials.facadeMats[i].emissiveIntensity = winVal;
+      if (Math.abs(winVal - this.lastAppliedWinVal) > 0.002) {
+        this.lastAppliedWinVal = winVal;
+        for (let i = 0; i < cityMaterials.facadeMats.length; i++) {
+          cityMaterials.facadeMats[i].emissiveIntensity = winVal;
+        }
       }
     }
 

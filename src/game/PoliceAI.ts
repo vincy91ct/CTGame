@@ -216,8 +216,8 @@ export class PoliceOfficer {
     buildLeg(this.leftHip, this.leftKnee, 1);
     buildLeg(this.rightHip, this.rightKnee, -1);
 
-    // Crimson decal revealed on permanent death
-    const bloodMat = new THREE.MeshBasicMaterial({ color: 0x6f1116, transparent: true, opacity: 0.72, depthWrite: false });
+    // Crimson decal revealed on permanent death (shared across all officers)
+    const bloodMat = poMat('po_blood_mat', () => new THREE.MeshBasicMaterial({ color: 0x6f1116, transparent: true, opacity: 0.72, depthWrite: false }) as unknown as THREE.MeshStandardMaterial);
     this.bloodPool = new THREE.Mesh(poGeo('po_blood', () => new THREE.CircleGeometry(0.65, 14).rotateX(-Math.PI / 2)), bloodMat);
     this.bloodPool.position.set(0, 0.035, 0.40);
     this.bloodPool.visible = false;
@@ -512,6 +512,7 @@ export class PoliceAI {
   fallenOfficers: PoliceOfficer[] = [];
   private slots: PoliceSlot[] = [];
   private slotByCar = new Map<ArcadeCar, PoliceSlot>();
+  private sirenLight: THREE.PointLight | null = null;
   private scene: THREE.Scene | null = null;
   private city: City;
   private rng = mulberry32(47);
@@ -538,16 +539,21 @@ export class PoliceAI {
   attach(scene: THREE.Scene) {
     if (this.scene === scene) return;
     this.scene = scene;
+    // Single shared permanently-visible PointLight tracking the closest active police cruiser
+    // (cuts PointLight shader loop count & guarantees zero WebGL shader recompiles on spawn/despawn).
+    const sharedLight = new THREE.PointLight(0x3a7bd5, 0, 22, 1.8);
+    sharedLight.position.set(0, -100, 0);
+    sharedLight.visible = true;
+    scene.add(sharedLight);
+    this.sirenLight = sharedLight;
+
     for (let i = 0; i < CONFIG.police.maxCars; i++) {
       const car = new ArcadeCar('police', 0, -420 - i * 12, 0);
       car.group.visible = false;
       car.forceSiren = false;
-      const light = new THREE.PointLight(0x3a7bd5, 0, 18, 1.8);
-      light.position.set(0, 2.4, -0.2);
-      car.group.add(light);
       scene.add(car.group);
       const slot: PoliceSlot = {
-        car, light, stuckT: 0, ramCd: 0,
+        car, light: sharedLight, stuckT: 0, ramCd: 0,
         role: 'chaser', mode: 'chase', modeT: 0,
         unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
         officers: [], dismountCd: 0, crewDeployed: false, abandonedT: 0,
@@ -760,6 +766,9 @@ export class PoliceAI {
       }
     }
 
+    let nearestActiveCar: ArcadeCar | null = null;
+    let nearestActiveDist = Infinity;
+
     for (let i = 0; i < this.active.length; i++) {
       const car = this.active[i];
       if (car.exploded) continue;
@@ -769,11 +778,10 @@ export class PoliceAI {
       const dx = target.x - car.x, dz = target.z - car.z;
       const dist = Math.hypot(dx, dz);
       const speed = car.speedAbs;
-
-      // siren flash phase + light
-      const phase = Math.sin(car.time * 14);
-      slot.light.intensity = 6 + Math.abs(phase) * 5;
-      slot.light.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+      if (dist < nearestActiveDist) {
+        nearestActiveDist = dist;
+        nearestActiveCar = car;
+      }
 
       // timers
       slot.ramCd = Math.max(0, slot.ramCd - dt);
@@ -970,6 +978,22 @@ export class PoliceAI {
         const push = 6 + relSp * 0.4;
         car.vx = -car.forwardX * push * 0.35;
         car.vz = -car.forwardZ * push * 0.35;
+      }
+    }
+
+    // Sync single shared siren PointLight to closest active cruiser
+    if (this.sirenLight) {
+      if (nearestActiveCar) {
+        const phase = Math.sin(nearestActiveCar.time * 14);
+        this.sirenLight.position.set(
+          nearestActiveCar.x - nearestActiveCar.forwardX * 0.2,
+          nearestActiveCar.y + 2.4,
+          nearestActiveCar.z - nearestActiveCar.forwardZ * 0.2,
+        );
+        this.sirenLight.intensity = 6 + Math.abs(phase) * 5;
+        this.sirenLight.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+      } else {
+        this.sirenLight.intensity = 0;
       }
     }
 

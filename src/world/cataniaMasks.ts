@@ -98,7 +98,7 @@ export const LANDMARK_ZONES: readonly LandmarkZoneSpec[] = [
   makeLandmarkZone('castello_ursino', 'Castello Ursino', CATANIA_GEO_ANCHORS.castelloUrsino.lat, CATANIA_GEO_ANCHORS.castelloUrsino.lon, 34, 34),
   makeLandmarkZone('porto_catania', 'Porto di Catania', CATANIA_GEO_ANCHORS.portoCatania.lat, CATANIA_GEO_ANCHORS.portoCatania.lon, 170, 125),
   makeLandmarkZone('teatro_massimo', 'Teatro Massimo Bellini', CATANIA_GEO_ANCHORS.teatroMassimo.lat, CATANIA_GEO_ANCHORS.teatroMassimo.lon, 38, 34),
-  makeLandmarkZone('benedettini', "Monastero dei Benedettini · San Nicolò l'Arena", CATANIA_GEO_ANCHORS.benedettini.lat, CATANIA_GEO_ANCHORS.benedettini.lon, 72, 70),
+  makeLandmarkZone('benedettini', "Monastero dei Benedettini · San Nicolò l'Arena", CATANIA_GEO_ANCHORS.benedettini.lat, CATANIA_GEO_ANCHORS.benedettini.lon, 82, 72),
   makeLandmarkZone('porta_garibaldi', 'Porta Garibaldi (Il Fortino) · Piazza Palestro', CATANIA_GEO_ANCHORS.portaGaribaldi.lat, CATANIA_GEO_ANCHORS.portaGaribaldi.lon, 48, 32),
   makeLandmarkZone('stazione_centrale', 'Stazione Centrale di Catania', CATANIA_GEO_ANCHORS.stazioneCentrale.lat, CATANIA_GEO_ANCHORS.stazioneCentrale.lon, 58, 40),
   makeLandmarkZone('le_ciminiere', 'Le Ciminiere · Viale Africa', CATANIA_GEO_ANCHORS.leCiminiere.lat, CATANIA_GEO_ANCHORS.leCiminiere.lon, 50, 38),

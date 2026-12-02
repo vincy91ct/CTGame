@@ -1,0 +1,254 @@
+# This file was created by OSM2World 0.5.0-SNAPSHOT - https://osm2world.org
+
+
+newmtl ASPHALT_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Asphalt010\Asphalt010_Color.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Asphalt010\Asphalt010_Color.png
+Ni 1
+illum 2
+
+newmtl SETT_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones033\PavingStones033_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones033\PavingStones033_Color.jpg
+Ni 1
+illum 2
+
+newmtl MAT_0_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones033\PavingStones033_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones033\PavingStones033_Color.jpg
+Ni 1
+illum 2
+
+newmtl MAT_0_1
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_dash.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_dash.png
+Ni 1
+illum 2
+
+newmtl PAVING_STONE_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones072\PavingStones072_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones072\PavingStones072_Color.jpg
+Ni 1
+illum 2
+
+newmtl ROAD_MARKING_DASHED_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Asphalt010\Asphalt010_Color.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Asphalt010\Asphalt010_Color.png
+Ni 1
+illum 2
+
+newmtl ROAD_MARKING_DASHED_1
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_dash.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_dash.png
+Ni 1
+illum 2
+
+newmtl MAT_1_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Asphalt010\Asphalt010_Color.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Asphalt010\Asphalt010_Color.png
+Ni 1
+illum 2
+
+newmtl MAT_1_1
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_crossing.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_crossing.png
+Ni 1
+illum 2
+
+newmtl CONCRETE_0
+Ns 92.156863
+Ka 0.27450982 0.27450982 0.27450982
+Kd 0.27450982 0.27450982 0.27450982
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Concrete034\Concrete034_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Concrete034\Concrete034_Color.jpg
+Ni 1
+illum 2
+
+newmtl MAT_2_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones033\PavingStones033_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\PavingStones033\PavingStones033_Color.jpg
+Ni 1
+illum 2
+
+newmtl MAT_2_1
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_crossing.png
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\road_marking_crossing.png
+Ni 1
+illum 2
+
+newmtl EARTH_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Ground042\Ground042_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Ground042\Ground042_Color.jpg
+Ni 1
+illum 2
+
+newmtl BUILDING_DEFAULT_0
+Ns 92.156863
+Ka 0.5019608 0.4509804 0.27450982
+Kd 0.5019608 0.4509804 0.27450982
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Plaster002\Plaster002_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Plaster002\Plaster002_Color.jpg
+Ni 1
+illum 2
+
+newmtl ROOF_DEFAULT_0
+Ns 92.156863
+Ka 0.4 0.0 0.0
+Kd 0.4 0.0 0.0
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\RoofingTiles010\RoofingTiles010_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\RoofingTiles010\RoofingTiles010_Color.jpg
+Ni 1
+illum 2
+
+newmtl SCRUB_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\Grass-2048.JPG
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\Grass-2048.JPG
+Ni 1
+illum 2
+
+newmtl GRASS_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Ground003\Ground003_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Ground003\Ground003_Color.jpg
+Ni 1
+illum 2
+
+newmtl MAT_3_0
+Ns 92.156863
+Ka 0.4 0.0 0.0
+Kd 0.4 0.0 0.0
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\RoofingTiles010\RoofingTiles010_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\RoofingTiles010\RoofingTiles010_Color.jpg
+Ni 1
+illum 2
+
+newmtl MAT_4_0
+Ns 92.156863
+Ka 0.5019608 0.44313726 0.29411766
+Kd 0.5019608 0.44313726 0.29411766
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Plaster002\Plaster002_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Plaster002\Plaster002_Color.jpg
+Ni 1
+illum 2
+
+newmtl BRICK_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Bricks029\Bricks029_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\Bricks029\Bricks029_Color.jpg
+Ni 1
+illum 2
+
+newmtl VOID_0
+Ns 92.156863
+Ka 0.0 0.0 0.0
+Kd 0.0 0.0 0.0
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+Ni 1
+illum 2
+
+newmtl GARAGE_DOOR_0
+Ns 92.156863
+Ka 0.5019608 0.5019608 0.5019608
+Kd 0.5019608 0.5019608 0.5019608
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\DE20F1GarageDoor00001.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\DE20F1GarageDoor00001.jpg
+Ni 1
+illum 2
+
+newmtl MAT_5_0
+Ns 92.156863
+Ka 0.4 0.0 0.0
+Kd 0.4 0.0 0.0
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+map_Ka C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\RoofingTiles010\RoofingTiles010_Color.jpg
+map_Kd C:\Users\vincy\Desktop\OSM2World-latest-bin\textures\cc0textures\RoofingTiles010\RoofingTiles010_Color.jpg
+Ni 1
+illum 2
+

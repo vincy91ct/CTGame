@@ -47,6 +47,13 @@ export interface MinimapCityData {
   streetsEW: MinimapStreetEW[];
   streetPolylines?: MinimapStreetPolyline[];
   landmarks: { name: string; x: number; z: number }[];
+  forEachOsmRoadInAABB?: (
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    visitor: (road: { c: string; w: number; pts: [number, number][] }) => void,
+  ) => void;
 }
 
 export interface MinimapState {
@@ -62,6 +69,63 @@ export interface MinimapState {
   enemies?: { x: number; z: number; combat: boolean }[];
   objective: { x: number; z: number } | null;
 }
+
+const MINIMAP_MAJOR_ROAD_KEYS = [
+  'Via Etnea',
+  "Sant'Euplio",
+  'Circonvallazione',
+  'Corso Sicilia',
+  'Corso Italia',
+  'Dusmet',
+  'Umberto',
+  'Regina Margherita',
+  'XX Settembre',
+  'Lungomare',
+  'Ruggero di Lauria',
+  'Vittorio Veneto',
+  'Caronda',
+  'Passo Gravina',
+  'Giuffrida',
+  'Vittorio Emanuele',
+  'Sangiuliano',
+] as const;
+
+function isMinimapMajorRoad(name: string): boolean {
+  for (let i = 0; i < MINIMAP_MAJOR_ROAD_KEYS.length; i++) {
+    if (name.includes(MINIMAP_MAJOR_ROAD_KEYS[i])) return true;
+  }
+  return false;
+}
+
+const MINIMAP_CORSO_PLAZAS = [
+  CORSO_PLAZAS.trento,
+  CORSO_PLAZAS.verga,
+  CORSO_PLAZAS.europa,
+] as const;
+
+const MINIMAP_LANDMARK_IDS = [
+  'castello_ursino',
+  'teatro_massimo',
+  'benedettini',
+  'porta_garibaldi',
+  'stazione_centrale',
+  'le_ciminiere',
+  'stadio_massimino',
+  'ognina',
+  'porto_catania',
+] as const;
+
+const MINIMAP_COAST_N = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zNorthEnd - 400);
+const MINIMAP_COAST_MID = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, 0);
+const MINIMAP_COAST_S = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zSouthEnd + 220);
+const MINIMAP_CORSO_LABEL_PTS = [
+  { pt: corsoPoint(320, 0), text: 'V.le XX Settembre', color: '#f2d98b' },
+  { pt: corsoPoint(CORSO_PLAZAS.trento.sCenter, 0), text: 'P. Trento', color: '#ffe3a8' },
+  { pt: corsoPoint(CORSO_PLAZAS.verga.sCenter, -20), text: 'P. Giovanni Verga', color: '#ffe3a8' },
+  { pt: corsoPoint(1500, 0), text: 'Corso Italia', color: '#f2d98b' },
+  { pt: corsoPoint(CORSO_PLAZAS.europa.sCenter, 0), text: 'Piazza Europa', color: '#ffe3a8' },
+  { pt: lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, 0), text: 'Lungomare', color: '#9cd4f5' },
+] as const;
 
 /** Flat / vector HUD (GTA2-inspired, modernized) */
 export class HUD {
@@ -87,6 +151,12 @@ export class HUD {
   private minimapData: MinimapCityData | null = null;
   private lastMinimapStreet = '';
   private minimapFrame = 0;
+  private minimapRingRadius = 88;
+  private lastNorthTransform = '';
+  private lastRadarX = Number.NaN;
+  private lastRadarZ = Number.NaN;
+  private lastRadarYaw = Number.NaN;
+  private lastRadarHeading = Number.NaN;
   private ammoReserveEl: HTMLSpanElement | null = null;
   private reloadPill: HTMLDivElement;
   private reloadFill: HTMLDivElement;
@@ -239,6 +309,8 @@ export class HUD {
     this.minimapNorthEl = this.root.querySelector('#minimapNorth')!;
     this.minimapStreetEl = this.root.querySelector('#minimapStreet')!;
     this.minimapRingEl = this.root.querySelector('#minimapRing')!;
+    this.syncMinimapRingRadius();
+    window.addEventListener('resize', () => this.syncMinimapRingRadius(), { passive: true });
     this.crosshairEl = this.root.querySelector('#crosshair')!;
     this.ammoReserveEl = this.root.querySelector('#ammoReserve');
     this.reloadPill = this.root.querySelector('#reload')!;
@@ -520,8 +592,13 @@ export class HUD {
     }
   }
 
+  private syncMinimapRingRadius() {
+    this.minimapRingRadius = (this.minimapRingEl.clientWidth || 176) * 0.5;
+  }
+
   initMinimap(data: MinimapCityData) {
     this.minimapData = data;
+    this.syncMinimapRingRadius();
   }
 
   updateMinimap(state: MinimapState) {
@@ -532,15 +609,34 @@ export class HUD {
       this.minimapStreetEl.textContent = state.streetName;
     }
 
-    // Orbit North 'N' badge smoothly around the circular radar border
-    const ringRadius = (this.minimapRingEl.clientWidth || 176) * 0.5;
+    // Orbit North 'N' badge smoothly around the circular radar border (cached radius avoids per-frame layout reflow)
+    const ringRadius = this.minimapRingRadius;
     const nx = Math.sin(state.camYaw) * ringRadius;
     const ny = ringRadius - Math.cos(state.camYaw) * ringRadius;
-    this.minimapNorthEl.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+    const nextTransform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+    if (nextTransform !== this.lastNorthTransform) {
+      this.lastNorthTransform = nextTransform;
+      this.minimapNorthEl.style.transform = nextTransform;
+    }
 
-    // Render radar at ~30Hz on 60fps screens while keeping zero lag
+    // Render radar at ~20Hz on 60fps screens and skip redundant redraws when stationary with no pulsing alerts
     this.minimapFrame++;
-    if (this.minimapFrame % 2 === 1 && this.minimapFrame > 2) return;
+    if (this.minimapFrame > 2 && this.minimapFrame % 3 !== 0) return;
+    const hasPulsing = state.wantedLevel > 0 || (state.ambulances !== undefined && state.ambulances.length > 0);
+    if (
+      !hasPulsing &&
+      this.minimapFrame > 4 &&
+      Math.abs(state.x - this.lastRadarX) < 0.25 &&
+      Math.abs(state.z - this.lastRadarZ) < 0.25 &&
+      Math.abs(state.camYaw - this.lastRadarYaw) < 0.015 &&
+      Math.abs(state.heading - this.lastRadarHeading) < 0.02
+    ) {
+      return;
+    }
+    this.lastRadarX = state.x;
+    this.lastRadarZ = state.z;
+    this.lastRadarYaw = state.camYaw;
+    this.lastRadarHeading = state.heading;
 
     const ctx = this.minimapCtx;
     const W = this.minimapCanvas.width;
@@ -565,15 +661,12 @@ export class HUD {
     ctx.scale(pxPerMeter, pxPerMeter);
     ctx.translate(-state.x, -state.z);
 
-    // Ionian Sea & Porto di Catania water polygon (exact 1:1 angled Lungomare coastline)
-    const coastN = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zNorthEnd - 400);
-    const coastMid = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, 0);
-    const coastS = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zSouthEnd + 220);
+    // Ionian Sea & Porto di Catania water polygon (precomputed 1:1 angled Lungomare coastline)
     ctx.fillStyle = '#1b3e57';
     ctx.beginPath();
-    ctx.moveTo(coastN.x, coastN.z);
-    ctx.lineTo(coastMid.x, coastMid.z);
-    ctx.lineTo(coastS.x, coastS.z);
+    ctx.moveTo(MINIMAP_COAST_N.x, MINIMAP_COAST_N.z);
+    ctx.lineTo(MINIMAP_COAST_MID.x, MINIMAP_COAST_MID.z);
+    ctx.lineTo(MINIMAP_COAST_S.x, MINIMAP_COAST_S.z);
     ctx.lineTo(680, 740);
     ctx.lineTo(240, 760);
     ctx.lineTo(240, 2200);
@@ -584,24 +677,6 @@ export class HUD {
 
     // Etnea Hero Corridor local coordinates for rotated blocks, streets & Villa Bellini Cavalcavia
     const etLocal = etneaWorldToLocal(state.x, state.z);
-    const isMajorRoad = (name: string) =>
-      name.includes('Via Etnea') ||
-      name.includes("Sant'Euplio") ||
-      name.includes('Circonvallazione') ||
-      name.includes('Corso Sicilia') ||
-      name.includes('Corso Italia') ||
-      name.includes('Dusmet') ||
-      name.includes('Umberto') ||
-      name.includes('Regina Margherita') ||
-      name.includes('XX Settembre') ||
-      name.includes('Lungomare') ||
-      name.includes('Ruggero di Lauria') ||
-      name.includes('Vittorio Veneto') ||
-      name.includes('Caronda') ||
-      name.includes('Passo Gravina') ||
-      name.includes('Giuffrida') ||
-      name.includes('Vittorio Emanuele') ||
-      name.includes('Sangiuliano');
 
     ctx.save();
     ctx.translate(ETNEA_CORRIDOR_FRAME.originX, ETNEA_CORRIDOR_FRAME.originZ);
@@ -625,7 +700,7 @@ export class HUD {
     for (let i = 0; i < data.streetsEW.length; i++) {
       const s = data.streetsEW[i];
       if (Math.abs(s.z - etLocal.z) > visRadiusM + s.w) continue;
-      const major = isMajorRoad(s.name);
+      const major = isMinimapMajorRoad(s.name);
       ctx.fillStyle = major ? '#bfa05a' : '#656e7d';
       const spans = s.xs ?? [[-100, 100]];
       for (let j = 0; j < spans.length; j++) {
@@ -640,7 +715,7 @@ export class HUD {
     for (let i = 0; i < data.streetsNS.length; i++) {
       const s = data.streetsNS[i];
       if (Math.abs(s.x - etLocal.x) > visRadiusM + s.w) continue;
-      const major = isMajorRoad(s.name);
+      const major = isMinimapMajorRoad(s.name);
       ctx.fillStyle = major ? '#c9a85c' : '#656e7d';
       const spans = s.spans ?? [[CATANIA_Z.circonvallazione - 30, 92]];
       for (let j = 0; j < spans.length; j++) {
@@ -670,6 +745,31 @@ export class HUD {
     }
     ctx.restore();
 
+    // Full-city OSM2World street network in visible radar AABB
+    if (data.forEachOsmRoadInAABB) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const minVisX = state.x - visRadiusM;
+      const maxVisX = state.x + visRadiusM;
+      const minVisZ = state.z - visRadiusM;
+      const maxVisZ = state.z + visRadiusM;
+      data.forEachOsmRoadInAABB(minVisX, maxVisX, minVisZ, maxVisZ, (rd) => {
+        const pts = rd.pts;
+        if (pts.length < 2) return;
+        const major = rd.c === 'primary' || rd.c === 'secondary' || rd.c === 'trunk' || rd.c === 'motorway';
+        ctx.strokeStyle = major ? '#b89b58' : '#535b68';
+        ctx.lineWidth = Math.max(2.5, rd.w * 0.75);
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let p = 1; p < pts.length; p++) {
+          ctx.lineTo(pts[p][0], pts[p][1]);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
     // World-space 1:1 Catania street polylines (Corso Italia, Lungomare, Circonvallazione, Plebiscito, Cibali, Borgo, Picanello, Porto)
     if (data.streetPolylines && data.streetPolylines.length > 0) {
       ctx.save();
@@ -698,7 +798,8 @@ export class HUD {
     }
 
     // Oriented plaza footprints for Piazza Trento, Piazza Giovanni Verga & Piazza Europa on the minimap
-    for (const pz of [CORSO_PLAZAS.trento, CORSO_PLAZAS.verga, CORSO_PLAZAS.europa]) {
+    for (let pi = 0; pi < MINIMAP_CORSO_PLAZAS.length; pi++) {
+      const pz = MINIMAP_CORSO_PLAZAS[pi];
       const center = corsoPoint(pz.sCenter, (pz.uMin + pz.uMax) * 0.5);
       if (Math.hypot(center.x - state.x, center.z - state.z) > visRadiusM + 90) continue;
       ctx.save();
@@ -745,34 +846,16 @@ export class HUD {
     drawEtneaLabel(22, 22, 'Via Dusmet');
 
     // Major 1:1 Iconic Landmarks
-    for (const id of [
-      'castello_ursino',
-      'teatro_massimo',
-      'benedettini',
-      'porta_garibaldi',
-      'stazione_centrale',
-      'le_ciminiere',
-      'stadio_massimino',
-      'ognina',
-      'porto_catania',
-    ]) {
-      const lm = LANDMARK_BY_ID[id];
+    for (let li = 0; li < MINIMAP_LANDMARK_IDS.length; li++) {
+      const lm = LANDMARK_BY_ID[MINIMAP_LANDMARK_IDS[li]];
       if (lm) drawUprightLabel(lm.x, lm.z, lm.name.split('·')[0].trim(), '#ffe3a8');
     }
 
     // Viale XX Settembre -> Piazza Trento -> Corso Italia -> Piazza Giovanni Verga -> Piazza Europa -> Lungomare
-    const pXX = corsoPoint(320, 0);
-    const pTrento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
-    const pVerga = corsoPoint(CORSO_PLAZAS.verga.sCenter, -20);
-    const pCorsoMid = corsoPoint(1500, 0);
-    const pEuropa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
-    const pLungo = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, 0);
-    drawUprightLabel(pXX.x, pXX.z, 'V.le XX Settembre', '#f2d98b');
-    drawUprightLabel(pTrento.x, pTrento.z, 'P. Trento', '#ffe3a8');
-    drawUprightLabel(pVerga.x, pVerga.z, 'P. Giovanni Verga', '#ffe3a8');
-    drawUprightLabel(pCorsoMid.x, pCorsoMid.z, 'Corso Italia', '#f2d98b');
-    drawUprightLabel(pEuropa.x, pEuropa.z, 'Piazza Europa', '#ffe3a8');
-    drawUprightLabel(pLungo.x, pLungo.z, 'Lungomare', '#9cd4f5');
+    for (let ci = 0; ci < MINIMAP_CORSO_LABEL_PTS.length; ci++) {
+      const item = MINIMAP_CORSO_LABEL_PTS[ci];
+      drawUprightLabel(item.pt.x, item.pt.z, item.text, item.color);
+    }
 
     // Nearby hostile / alerted gang members (subtle crimson indicators)
     if (state.enemies && state.enemies.length > 0) {

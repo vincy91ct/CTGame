@@ -208,7 +208,7 @@ export class PostFXPipeline {
     this.syncNightWeights();
   }
 
-  /** Resize composer buffers, full-res passes, and half-res GTAO pass. */
+  /** Resize composer buffers, full-res passes, and half-res GTAO/Bloom passes. */
   setSize(width: number, height: number, pixelRatio: number): void {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
@@ -216,7 +216,11 @@ export class PostFXPipeline {
 
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
-    this.gtaoPass.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+    const halfW = Math.max(1, Math.floor(w / 2));
+    const halfH = Math.max(1, Math.floor(h / 2));
+    this.gtaoPass.setSize(halfW, halfH);
+    // Keep UnrealBloomPass at half resolution so 5-level Gaussian blur costs 4x less fill-rate
+    this.bloomPass.setSize(halfW, halfH);
   }
 
   /** Render the current frame via EffectComposer or direct renderer bypass. */

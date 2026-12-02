@@ -174,8 +174,8 @@ export function computeUrbanNightFactor(
 }
 
 const LAMP_CELL_SIZE = 32;
-const LAMP_POOL_COUNT = 6;
-const MONUMENT_POOL_COUNT = 4;
+const LAMP_POOL_COUNT = 4;
+const MONUMENT_POOL_COUNT = 3;
 
 interface LampSlot {
   light: THREE.PointLight;
@@ -207,10 +207,15 @@ export class CataniaNightLighting {
 
   // Reusable zero-GC scratch buffers for per-frame closest selection
   private readonly nearLampCandidates: { anchor: StreetlampAnchor; d2: number }[] = [];
+  private nearLampCount = 0;
   private readonly pickedLamps: StreetlampAnchor[] = [];
   private readonly pickedMonuments: { spec: MonumentFloodlightSpec; dist: number }[] = [];
+  private pickedMonumentCount = 0;
 
   private curUrbanFactor = 0.85;
+  private lastScanX = Number.NaN;
+  private lastScanZ = Number.NaN;
+  private lastTargetUrban = 0.85;
 
   constructor(streetlamps: readonly StreetlampAnchor[]) {
     this.group.name = 'catania-night-lighting-rig';
@@ -228,18 +233,20 @@ export class CataniaNightLighting {
       list.push(l);
     }
 
-    // 6 pooled real streetlamp PointLights (zero shadow-map passes -> 60 FPS)
+    // 6 pooled real streetlamp PointLights (always visible=true with intensity=0 when idle to avoid Three.js shader recompiles)
     for (let i = 0; i < LAMP_POOL_COUNT; i++) {
       const light = new THREE.PointLight(0xffc676, 0, 48, 1.32);
       light.castShadow = false;
+      light.visible = true;
       this.group.add(light);
       this.lampSlots.push({ light, anchor: null, targetIntensity: 0 });
     }
 
-    // 4 pooled architectural monument floodlight PointLights
+    // 4 pooled architectural monument floodlight PointLights (always visible=true to prevent shader recompilations)
     for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
       const light = new THREE.PointLight(0xffd088, 0, 84, 1.22);
       light.castShadow = false;
+      light.visible = true;
       this.group.add(light);
       this.monumentSlots.push({ light, spec: null, targetIntensity: 0 });
     }
@@ -263,75 +270,146 @@ export class CataniaNightLighting {
   ): number {
     const activeNight = clamp(nightWeight, 0, 1);
 
-    // 1. Gather streetlamp candidates from 5x5 spatial hash cells (~160m x 160m)
-    this.nearLampCandidates.length = 0;
-    const cgx = Math.floor(focusX / LAMP_CELL_SIZE);
-    const cgz = Math.floor(focusZ / LAMP_CELL_SIZE);
-    let nearbyLampCount = 0;
-    const maxLampR2 = 66 * 66;
-    const densityR2 = 44 * 44;
+    // Fast path during full daylight: skip spatial grid scan & sorting; just decay any remaining light intensity to 0
+    if (activeNight <= 0.01 && !immediate) {
+      let anyLit = false;
+      const lightAlpha = damp(7.0, Math.min(Math.max(dt, 0), 0.1));
+      for (let i = 0; i < LAMP_POOL_COUNT; i++) {
+        const slot = this.lampSlots[i];
+        slot.anchor = null;
+        slot.targetIntensity = 0;
+        if (slot.light.intensity > 0.001) {
+          slot.light.intensity = THREE.MathUtils.lerp(slot.light.intensity, 0, lightAlpha);
+          if (slot.light.intensity <= 0.005) slot.light.intensity = 0;
+          else anyLit = true;
+        }
+      }
+      for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
+        const slot = this.monumentSlots[i];
+        slot.spec = null;
+        slot.targetIntensity = 0;
+        if (slot.light.intensity > 0.001) {
+          slot.light.intensity = THREE.MathUtils.lerp(slot.light.intensity, 0, lightAlpha);
+          if (slot.light.intensity <= 0.005) slot.light.intensity = 0;
+          else anyLit = true;
+        }
+      }
+      if (!anyLit) return this.curUrbanFactor;
+    }
 
-    for (let gx = cgx - 2; gx <= cgx + 2; gx++) {
-      for (let gz = cgz - 2; gz <= cgz + 2; gz++) {
-        const list = this.lampGrid.get(`${gx},${gz}`);
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const l = list[i];
-          const dx = l.x - focusX;
-          const dz = l.z - focusZ;
-          const d2 = dx * dx + dz * dz;
-          if (d2 <= densityR2) nearbyLampCount++;
-          if (d2 <= maxLampR2) {
-            this.nearLampCandidates.push({ anchor: l, d2 });
+    // Re-scan spatial lamp grid & monuments only when focus moves >= 1.5m (or immediate)
+    const movedSq = Number.isNaN(this.lastScanX)
+      ? Infinity
+      : (focusX - this.lastScanX) * (focusX - this.lastScanX) + (focusZ - this.lastScanZ) * (focusZ - this.lastScanZ);
+
+    if (immediate || movedSq >= 2.25) {
+      this.lastScanX = focusX;
+      this.lastScanZ = focusZ;
+
+      // 1. Gather streetlamp candidates from 5x5 spatial hash cells (~160m x 160m) with zero object allocations
+      this.nearLampCount = 0;
+      const cgx = Math.floor(focusX / LAMP_CELL_SIZE);
+      const cgz = Math.floor(focusZ / LAMP_CELL_SIZE);
+      let nearbyLampCount = 0;
+      const maxLampR2 = 66 * 66;
+      const densityR2 = 44 * 44;
+
+      for (let gx = cgx - 2; gx <= cgx + 2; gx++) {
+        for (let gz = cgz - 2; gz <= cgz + 2; gz++) {
+          const list = this.lampGrid.get(`${gx},${gz}`);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const l = list[i];
+            const dx = l.x - focusX;
+            const dz = l.z - focusZ;
+            const d2 = dx * dx + dz * dz;
+            if (d2 <= densityR2) nearbyLampCount++;
+            if (d2 <= maxLampR2) {
+              const idx = this.nearLampCount++;
+              if (idx < this.nearLampCandidates.length) {
+                this.nearLampCandidates[idx].anchor = l;
+                this.nearLampCandidates[idx].d2 = d2;
+              } else {
+                this.nearLampCandidates.push({ anchor: l, d2 });
+              }
+            }
           }
         }
       }
-    }
 
-    // Sort candidates by distance ascending & pick up to LAMP_POOL_COUNT well-spaced lamps (>= 11m apart)
-    this.nearLampCandidates.sort((a, b) => a.d2 - b.d2);
-    this.pickedLamps.length = 0;
-    const minSep2 = 11.0 * 11.0;
-
-    for (let i = 0; i < this.nearLampCandidates.length && this.pickedLamps.length < LAMP_POOL_COUNT; i++) {
-      const cand = this.nearLampCandidates[i].anchor;
-      let tooClose = false;
-      for (let j = 0; j < this.pickedLamps.length; j++) {
-        const prev = this.pickedLamps[j];
-        const sdx = cand.x - prev.x;
-        const sdz = cand.z - prev.z;
-        if (sdx * sdx + sdz * sdz < minSep2) {
-          tooClose = true;
-          break;
+      // Partial selection sort for up to LAMP_POOL_COUNT well-spaced closest lamps (>= 11m apart)
+      this.pickedLamps.length = 0;
+      const minSep2 = 11.0 * 11.0;
+      const nCand = this.nearLampCount;
+      for (let pick = 0; pick < nCand && this.pickedLamps.length < LAMP_POOL_COUNT; pick++) {
+        let bestIdx = pick;
+        let bestD2 = this.nearLampCandidates[pick].d2;
+        for (let k = pick + 1; k < nCand; k++) {
+          if (this.nearLampCandidates[k].d2 < bestD2) {
+            bestD2 = this.nearLampCandidates[k].d2;
+            bestIdx = k;
+          }
+        }
+        if (bestIdx !== pick) {
+          const tmp = this.nearLampCandidates[pick];
+          this.nearLampCandidates[pick] = this.nearLampCandidates[bestIdx];
+          this.nearLampCandidates[bestIdx] = tmp;
+        }
+        const cand = this.nearLampCandidates[pick].anchor;
+        let tooClose = false;
+        for (let j = 0; j < this.pickedLamps.length; j++) {
+          const prev = this.pickedLamps[j];
+          const sdx = cand.x - prev.x;
+          const sdz = cand.z - prev.z;
+          if (sdx * sdx + sdz * sdz < minSep2) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (!tooClose) {
+          this.pickedLamps.push(cand);
         }
       }
-      if (!tooClose) {
-        this.pickedLamps.push(cand);
+
+      // 2. Find nearest monuments within 138m (zero object allocations)
+      this.pickedMonumentCount = 0;
+      let nearestMonumentDist = 9999;
+      for (let i = 0; i < CATANIA_MONUMENT_FLOODLIGHTS.length; i++) {
+        const m = CATANIA_MONUMENT_FLOODLIGHTS[i];
+        const dist = Math.hypot(m.x - focusX, m.z - focusZ);
+        if (dist < nearestMonumentDist) nearestMonumentDist = dist;
+        if (dist < 138) {
+          const idx = this.pickedMonumentCount++;
+          if (idx < this.pickedMonuments.length) {
+            this.pickedMonuments[idx].spec = m;
+            this.pickedMonuments[idx].dist = dist;
+          } else {
+            this.pickedMonuments.push({ spec: m, dist });
+          }
+        }
       }
+      // Small insertion sort on active monuments (usually 0..6 entries)
+      for (let i = 1; i < this.pickedMonumentCount; i++) {
+        const keyItem = this.pickedMonuments[i];
+        let j = i - 1;
+        while (j >= 0 && this.pickedMonuments[j].dist > keyItem.dist) {
+          this.pickedMonuments[j + 1] = this.pickedMonuments[j];
+          j--;
+        }
+        this.pickedMonuments[j + 1] = keyItem;
+      }
+      if (this.pickedMonumentCount > MONUMENT_POOL_COUNT) {
+        this.pickedMonumentCount = MONUMENT_POOL_COUNT;
+      }
+
+      this.lastTargetUrban = computeUrbanNightFactor(focusX, focusZ, nearbyLampCount, nearestMonumentDist);
     }
 
-    // 2. Find nearest monuments within 138m
-    this.pickedMonuments.length = 0;
-    let nearestMonumentDist = 9999;
-    for (let i = 0; i < CATANIA_MONUMENT_FLOODLIGHTS.length; i++) {
-      const m = CATANIA_MONUMENT_FLOODLIGHTS[i];
-      const dist = Math.hypot(m.x - focusX, m.z - focusZ);
-      if (dist < nearestMonumentDist) nearestMonumentDist = dist;
-      if (dist < 138) {
-        this.pickedMonuments.push({ spec: m, dist });
-      }
-    }
-    this.pickedMonuments.sort((a, b) => a.dist - b.dist);
-    if (this.pickedMonuments.length > MONUMENT_POOL_COUNT) {
-      this.pickedMonuments.length = MONUMENT_POOL_COUNT;
-    }
-
-    // 3. Compute & smoothly damp urban vs. dark-zone factor
-    const targetUrban = computeUrbanNightFactor(focusX, focusZ, nearbyLampCount, nearestMonumentDist);
+    // 3. Smoothly damp urban vs. dark-zone factor
     const alpha = immediate ? 1 : damp(3.0, Math.min(Math.max(dt, 0), 0.1));
-    this.curUrbanFactor = THREE.MathUtils.lerp(this.curUrbanFactor, targetUrban, alpha);
+    this.curUrbanFactor = THREE.MathUtils.lerp(this.curUrbanFactor, this.lastTargetUrban, alpha);
 
-    // 4. Update pooled streetlamp PointLights (zero shadows, smooth intensity fade)
+    // 4. Update pooled streetlamp PointLights (NEVER toggle .visible — keeps shader NUM_POINT_LIGHTS constant!)
     const lightAlpha = immediate ? 1 : damp(7.0, Math.min(Math.max(dt, 0), 0.1));
     for (let i = 0; i < LAMP_POOL_COUNT; i++) {
       const slot = this.lampSlots[i];
@@ -352,23 +430,25 @@ export class CataniaNightLighting {
             slot.light.intensity = slot.targetIntensity;
           }
         }
-        slot.light.intensity = THREE.MathUtils.lerp(slot.light.intensity, slot.targetIntensity, lightAlpha);
-        slot.light.visible = slot.light.intensity > 0.05;
+        slot.light.intensity = immediate
+          ? slot.targetIntensity
+          : THREE.MathUtils.lerp(slot.light.intensity, slot.targetIntensity, lightAlpha);
       } else {
         slot.anchor = null;
         slot.targetIntensity = 0;
         slot.light.intensity = immediate ? 0 : THREE.MathUtils.lerp(slot.light.intensity, 0, lightAlpha);
-        slot.light.visible = slot.light.intensity > 0.05;
+        if (slot.light.intensity <= 0.005) slot.light.intensity = 0;
       }
     }
 
-    // 5. Update pooled monument architectural floodlights
+    // 5. Update pooled monument architectural floodlights (NEVER toggle .visible!)
     for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
       const slot = this.monumentSlots[i];
-      const hit = i < this.pickedMonuments.length && activeNight > 0.02 ? this.pickedMonuments[i] : null;
+      const hit = i < this.pickedMonumentCount && activeNight > 0.02 ? this.pickedMonuments[i] : null;
 
       if (hit) {
-        const distFade = clamp(1 - (hit.dist - 62) / 76, 0, 1);
+        const dist = Math.hypot(hit.spec.x - focusX, hit.spec.z - focusZ);
+        const distFade = clamp(1 - (dist - 62) / 76, 0, 1);
         slot.targetIntensity = activeNight * hit.spec.intensity * distFade;
         if (slot.spec !== hit.spec) {
           slot.spec = hit.spec;
@@ -379,13 +459,14 @@ export class CataniaNightLighting {
             slot.light.intensity = slot.targetIntensity;
           }
         }
-        slot.light.intensity = THREE.MathUtils.lerp(slot.light.intensity, slot.targetIntensity, lightAlpha);
-        slot.light.visible = slot.light.intensity > 0.05;
+        slot.light.intensity = immediate
+          ? slot.targetIntensity
+          : THREE.MathUtils.lerp(slot.light.intensity, slot.targetIntensity, lightAlpha);
       } else {
         slot.spec = null;
         slot.targetIntensity = 0;
         slot.light.intensity = immediate ? 0 : THREE.MathUtils.lerp(slot.light.intensity, 0, lightAlpha);
-        slot.light.visible = slot.light.intensity > 0.05;
+        if (slot.light.intensity <= 0.005) slot.light.intensity = 0;
       }
     }
 

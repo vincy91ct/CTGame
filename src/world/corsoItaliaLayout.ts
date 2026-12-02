@@ -174,30 +174,22 @@ export const CORSO_CROSS_STREETS: CorsoCrossStreet[] = [
   crossStreet(45.0, 5.5, 5.5, "Via Caronda / Via Sant'Euplio"),
   crossStreet(175.0, 6.5, 6.5, 'Via Luigi Capuana / Via Conte Ruggero'),
   crossStreet(335.0, 6.5, 6.5, 'Via Guglielmo Oberdan / Via Enrico Pantano'),
-  crossStreet(500.0, 6.5, 6.5, 'Via Giacomo Leopardi Sud / Via Umberto'),
-  crossStreet(CORSO_METRICS.trentoS, 26.5, 7.5, 'Piazza Trento / Via Vincenzo Giuffrida', true),
-  crossStreet(870.0, 7.0, 7.0, 'Via Nicola Fabrizi / Via Monfalcone'),
-  crossStreet(CORSO_METRICS.vergaS, 34.5, 8.0, 'Piazza Giovanni Verga / Via Francesco Crispi', true),
+  crossStreet(CORSO_METRICS.trentoS, 27.5, 7.5, 'Piazza Trento / Via Vincenzo Giuffrida', true),
+  crossStreet(588.0, 6.5, 6.5, 'Via Aloi / Via Umberto / Via Giacomo Leopardi Sud'),
+  crossStreet(CORSO_METRICS.vergaS, 36.0, 8.0, 'Piazza Giovanni Verga / Via Francesco Crispi', true),
+  crossStreet(900.0, 7.0, 7.0, 'Via Gabriello Carnazza / Via Nicola Fabrizi'),
   crossStreet(1320.0, 7.5, 8.0, 'Viale della Libertà'),
   crossStreet(1560.0, 8.0, 8.0, 'Viale Vittorio Veneto / Metro Italia'),
   crossStreet(1810.0, 8.0, 7.5, 'Via Giacomo Leopardi / Via Messina'),
-  crossStreet(CORSO_METRICS.europaS, 40.0, 9.0, 'Piazza Europa / Viale Africa · Lungomare', true),
+  crossStreet(CORSO_METRICS.europaS, 40.5, 9.0, 'Piazza Europa / Viale Africa · Lungomare', true),
 ];
 
-/** Single source of truth for continuous sidewalk & building block spans between cross-streets and plazas. */
-export const CORSO_ROAD_SPANS: readonly [number, number][] = [
-  [12.0, 38.5],
-  [51.5, 167.5],
-  [182.5, 327.5],
-  [342.5, 492.5],
-  [507.5, CORSO_METRICS.trentoS - 27.5],
-  [CORSO_METRICS.trentoS + 27.5, 862.0],
-  [878.0, CORSO_METRICS.vergaS - 35.5],
-  [CORSO_METRICS.vergaS + 35.5, 1311.5],
-  [1328.5, 1551.0],
-  [1569.0, 1801.0],
-  [1819.0, CORSO_METRICS.europaS - 40.5],
-];
+/** Single source of truth for continuous sidewalk & building block spans between cross-streets and plazas (never overlapping squares). */
+export const CORSO_ROAD_SPANS: readonly [number, number][] = CORSO_CROSS_STREETS.map((cs, idx) => {
+  const start = idx === 0 ? 12.0 : CORSO_CROSS_STREETS[idx - 1].s + CORSO_CROSS_STREETS[idx - 1].halfGap + 1.0;
+  const end = cs.s - cs.halfGap - 1.0;
+  return [start, end] as [number, number];
+}).filter(([a, b]) => b - a >= 10.0);
 
 export interface CorsoCrossSection {
   hasControviali: boolean;
@@ -642,12 +634,12 @@ export const VIALE_XX_SETTEMBRE_POINTS: [number, number][] = [
   [CORSO_ORIGIN.x, CORSO_ORIGIN.z],
   [corsoPoint(175, 0).x, corsoPoint(175, 0).z],
   [corsoPoint(335, 0).x, corsoPoint(335, 0).z],
-  [corsoPoint(500, 0).x, corsoPoint(500, 0).z],
   [corsoPoint(CORSO_METRICS.trentoS, 0).x, corsoPoint(CORSO_METRICS.trentoS, 0).z],
 ];
 
 export const CORSO_ITALIA_POINTS: [number, number][] = [
   [corsoPoint(CORSO_METRICS.trentoS, 0).x, corsoPoint(CORSO_METRICS.trentoS, 0).z],
+  [corsoPoint(588, 0).x, corsoPoint(588, 0).z],
   [corsoPoint(CORSO_METRICS.vergaS, 0).x, corsoPoint(CORSO_METRICS.vergaS, 0).z],
   [corsoPoint(1320, 0).x, corsoPoint(1320, 0).z],
   [corsoPoint(1560, 0).x, corsoPoint(1560, 0).z],

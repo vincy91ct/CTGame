@@ -30,7 +30,7 @@ import {
   resolveCircleAgainstCollider,
   type OrientedAABB,
 } from '../world/orientedFrame';
-import { getColliderGrid } from '../world/colliderGrid';
+import { getCircleGrid, getColliderGrid } from '../world/colliderGrid';
 import {
   buildFallbackCataniaWeather,
   fetchCataniaLiveWeather,
@@ -41,6 +41,7 @@ import {
 import { CataniaAtmosphere } from '../world/CataniaAtmosphere';
 import { IonianSea, PORTO_COASTLINE_Z } from '../world/IonianSea';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
+import { getSharedRiderMaterials, getTaillightMaterial } from '../world/CarFactory';
 import { Player } from '../player/Player';
 import { CameraRig } from '../player/CameraRig';
 import { SkidMarks } from '../fx/SkidMarks';
@@ -157,6 +158,11 @@ export class Game {
   private director!: CataniaDirector;
   private isSoftwareGl = false;
   private knownSceneCars = new WeakSet<object>();
+  private lastKnownCarTotal = -1;
+  private cachedLocationName = 'Piazza del Duomo';
+  private lastLocX = Number.NaN;
+  private lastLocZ = Number.NaN;
+  private lastLocAt = 0;
   private lastCsmFov: number = CONFIG.camera.fov;
   private qaCameraHold: { pos: [number, number, number]; target: [number, number, number] } | null = null;
   private readonly _legacyAtmosScene = new THREE.Scene();
@@ -449,18 +455,11 @@ export class Game {
 
     // pedestrians — populate Piazza del Duomo, sidewalks along major blocks, avenues & piazzas
     const rng = mulberry32(99);
+    const colGridInit = getColliderGrid(this.city.colliders);
+    const circGridInit = getCircleGrid(this.city.circles);
     const isSpotClear = (x: number, z: number, pad = 0.65) => {
-      const cols = this.city.colliders;
-      for (let i = 0; i < cols.length; i++) {
-        if (circleIntersectsCollider(x, z, pad, cols[i])) return false;
-      }
-      const circs = this.city.circles;
-      for (let i = 0; i < circs.length; i++) {
-        const c = circs[i];
-        const rr = c.r + pad;
-        const dx = x - c.x, dz = z - c.z;
-        if (dx * dx + dz * dz < rr * rr) return false;
-      }
+      if (colGridInit.intersectsCircle(x, z, pad)) return false;
+      if (circGridInit.intersectsCircle(x, z, pad)) return false;
       return true;
     };
     const addPed = (homeX: number, homeZ: number, ring: number, waypoints?: Array<{ x: number; z: number }>, seedOffset = 0) => {
@@ -755,6 +754,9 @@ export class Game {
       streetsEW: this.city.streetsEW,
       streetPolylines: this.city.streetPolylines,
       landmarks: this.city.landmarks,
+      forEachOsmRoadInAABB: this.city.streamer
+        ? (minX, maxX, minZ, maxZ, visitor) => this.city.streamer!.forEachNetworkRoadInAABB(minX, maxX, minZ, maxZ, visitor)
+        : undefined,
     });
 
     // Cascaded Shadow Maps & Post-Processing Pipeline
@@ -766,7 +768,18 @@ export class Game {
       shadowsEnabled: this.settings.shadows,
       isSoftwareGl: this.isSoftwareGl,
     });
+    ArcadeCar.onMaterialCloned = (mat) => this.csmManager.setupMaterial(mat);
     this.csmManager.applyToObject(this.scene);
+    // Pre-register shared dynamic vehicle state materials with CSM before initial shader compilation
+    this.csmManager.setupMaterial(getTaillightMaterial('normal'));
+    this.csmManager.setupMaterial(getTaillightMaterial('brake'));
+    this.csmManager.setupMaterial(getTaillightMaterial('off'));
+    const pRider = getSharedRiderMaterials(true);
+    const aRider = getSharedRiderMaterials(false);
+    this.csmManager.setupMaterial(pRider.jacketMat);
+    this.csmManager.setupMaterial(pRider.helmetMat);
+    this.csmManager.setupMaterial(aRider.jacketMat);
+    this.csmManager.setupMaterial(aRider.helmetMat);
     this.city.streamer?.getAllMaterials().forEach((m) => this.csmManager.setupMaterial(m));
     this.registerNewCarsForCsm();
 
@@ -914,6 +927,13 @@ export class Game {
 
   private registerNewCarsForCsm() {
     if (!this.csmManager) return;
+    const total =
+      this.cars.length +
+      (this.traffic ? this.traffic.cars.length : 0) +
+      (this.police ? this.police.live.length : 0) +
+      (this.emergency ? this.emergency.activeCars.length : 0);
+    if (total === this.lastKnownCarTotal) return;
+    this.lastKnownCarTotal = total;
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
       if (!this.knownSceneCars.has(c)) {
@@ -1052,6 +1072,15 @@ export class Game {
 
     this.csmManager.setQuality(s.graphicsPreset, s.shadows, this.scene);
     this.city.streamer?.getAllMaterials().forEach((m) => this.csmManager.setupMaterial(m));
+    this.csmManager.setupMaterial(getTaillightMaterial('normal'));
+    this.csmManager.setupMaterial(getTaillightMaterial('brake'));
+    this.csmManager.setupMaterial(getTaillightMaterial('off'));
+    const pRider = getSharedRiderMaterials(true);
+    const aRider = getSharedRiderMaterials(false);
+    this.csmManager.setupMaterial(pRider.jacketMat);
+    this.csmManager.setupMaterial(pRider.helmetMat);
+    this.csmManager.setupMaterial(aRider.jacketMat);
+    this.csmManager.setupMaterial(aRider.helmetMat);
     this.ionianSea.setQuality(s.graphicsPreset);
     this.postFX.applyPreset(s.graphicsPreset, {
       ambientOcclusion: s.ambientOcclusion,
@@ -1139,12 +1168,12 @@ export class Game {
       this.renderer.toneMappingExposure += urbanNight * 0.12;
     }
 
-    // Broad warm Sicilian urban street canopy bounce (automatically fades to ~0 on coast/parks)
+    // Broad warm Sicilian urban street canopy bounce (permanently visible=true; intensity=0 when off to prevent shader recompiles)
     this.cityNightGlow.position.set(focusX, focusY + 14.0, focusZ);
-    this.cityNightGlow.intensity = nightWeight * urbanFactor * 24.0;
-    this.cityNightGlow.visible = this.cityNightGlow.intensity > 0.08;
+    const nightGlowIntensity = nightWeight * urbanFactor * 24.0;
+    this.cityNightGlow.intensity = nightGlowIntensity > 0.08 ? nightGlowIntensity : 0;
 
-    // Real forward headlights when driving a vehicle at dusk or night
+    // Real forward headlights when driving a vehicle at dusk or night (permanently visible=true to prevent shader recompiles)
     if (this.held && !this.held.exploded && nightWeight > 0.08) {
       const fx = this.held.forwardX;
       const fz = this.held.forwardZ;
@@ -1152,10 +1181,8 @@ export class Game {
       this.headlightTarget.position.set(this.held.x + fx * 28, this.held.y - 0.4, this.held.z + fz * 28);
       this.headlightTarget.updateMatrixWorld();
       this.headlightSpot.intensity = nightWeight * 28.0;
-      this.headlightSpot.visible = true;
     } else {
       this.headlightSpot.intensity = 0;
-      this.headlightSpot.visible = false;
     }
   }
 
@@ -1566,10 +1593,18 @@ export class Game {
     scanAimCarList(this.traffic.cars);
     scanAimCarList(this.cars);
     scanAimCarList(this.emergency.activeCars);
-    for (let i = 0; i < this.city.colliders.length; i++) {
-      const t = this.rayColliderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, this.city.colliders[i], minT, bestT);
-      if (t !== null && t < bestT) { bestT = t; hostile = false; }
-    }
+    getColliderGrid(this.city.colliders).forEachAlongRayXZ(
+      ro.x,
+      ro.z,
+      rd.x,
+      rd.z,
+      minT,
+      bestT,
+      (col) => {
+        const t = this.rayColliderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, col, minT, bestT);
+        if (t !== null && t < bestT) { bestT = t; hostile = false; }
+      },
+    );
     this.groundPlane.constant = -playerGroundY;
     if (this.raycaster.ray.intersectPlane(this.groundPlane, this._aimHit)) {
       const tPlane = ro.distanceTo(this._aimHit);
@@ -1583,16 +1618,27 @@ export class Game {
     this.aimHasTarget = hostile;
   }
 
-  /** city collision circles + every car as a solid circle pair (explosion wrecks too) */
+  /** local city collision circles + nearby cars as solid circle pairs (O(1) spatial query) */
   private playerBlockingCircles() {
     const out = this._blockingCircles;
     out.length = 0;
-    const cityCircles = this.city.circles;
-    for (let i = 0; i < cityCircles.length; i++) out.push(cityCircles[i]);
+    const px = this.player.x;
+    const pz = this.player.z;
+    const queryR = 10;
+    getCircleGrid(this.city.circles).forEachInAABB(
+      px - queryR,
+      px + queryR,
+      pz - queryR,
+      pz + queryR,
+      (c) => { out.push(c); },
+    );
+    const carRangeSq = 18 * 18;
     const pushCars = (list: ArcadeCar[]) => {
       for (let i = 0; i < list.length; i++) {
         const car = list[i];
         if (car === this.held) continue;
+        const dx = car.x - px, dz = car.z - pz;
+        if (dx * dx + dz * dz > carRangeSq) continue;
         const cc = car.collisionCircles;
         for (let j = 0; j < cc.length; j++) out.push(cc[j]);
       }
@@ -2030,6 +2076,7 @@ export class Game {
       const d2 = dx * dx + dz * dz;
       const near = d2 < 115 * 115;
       p.group.visible = near || p.isDead || p.isInjured;
+      p.setShadowsEnabled(d2 < 58 * 58);
       const gy = (p.isDead || !near) ? p.pos3.y : this.city.getGroundHeight(p.x, p.z, p.pos3.y);
       p.update(dt, gy, d2 < 90 * 90);
     }
@@ -2051,7 +2098,24 @@ export class Game {
     this.checkVehicleHits();
     this.updateEngineSmoke(dt);
     this.fireLight.intensity = Math.max(0, this.fireLight.intensity - dt * 22);
-    this.hud.setHint(this.currentLocationHint());
+
+    // Distance-cull parked cars & tick idle animation only for visible nearby parked cars
+    const parkedVisSq = 250 * 250;
+    const parkedShadowSq = 72 * 72;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c === this.held) {
+        c.group.visible = true;
+        c.setShadowsEnabled(true);
+        continue;
+      }
+      const cdx = c.x - focusX, cdz = c.z - focusZ;
+      const d2 = cdx * cdx + cdz * cdz;
+      const vis = d2 < parkedVisSq || c.onFire;
+      c.group.visible = vis;
+      c.setShadowsEnabled(vis && d2 < parkedShadowSq);
+      if (vis) c.tickIdle(dt);
+    }
 
     // camera
     const camFocusX = this.held ? this.held.x : this.player.x;
@@ -2085,12 +2149,24 @@ export class Game {
       enemiesRadar.push({ x: g.x, z: g.z, combat: g.combatState === 'combat' || g.combatState === 'alert' });
     }
 
+    // Cache location name so full multi-district toponymy only runs on movement >= 2.5m or every 250ms
+    const locNow = performance.now();
+    const locMovedSq = Number.isNaN(this.lastLocX)
+      ? Infinity
+      : (camFocusX - this.lastLocX) * (camFocusX - this.lastLocX) + (camFocusZ - this.lastLocZ) * (camFocusZ - this.lastLocZ);
+    if (locMovedSq >= 6.25 || locNow - this.lastLocAt >= 250) {
+      this.lastLocX = camFocusX;
+      this.lastLocZ = camFocusZ;
+      this.lastLocAt = locNow;
+      this.cachedLocationName = this.city.getLocationName(camFocusX, camFocusZ, focusGroundY);
+    }
+
     this.hud.updateMinimap({
       x: camFocusX,
       z: camFocusZ,
       heading: this.held ? this.held.heading : this.player.heading,
       camYaw: this.rig.getCompassYaw(onFoot, this.held),
-      streetName: this.city.getLocationName(camFocusX, camFocusZ, focusGroundY),
+      streetName: this.cachedLocationName,
       wantedLevel: this.wanted.level,
       police: this.police.live,
       officers: this.police.officers,
@@ -2235,17 +2311,25 @@ export class Game {
     const min = this.settings.cameraMode === 'top' ? 0.8 : 0.45;
     const max: number = CONFIG.combat.maxRange;
     let bestT: number = max;
-    let bestKind: 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null = null;
+    let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null;
     let bestGang: GangMember | null = null;
     let bestPed: Pedestrian | null = null;
     let bestOfficer: PoliceOfficer | null = null;
     let bestCar: ArcadeCar | null = null;
 
-    // 1. Building walls (exact OBB raycast)
-    for (let i = 0; i < this.city.colliders.length; i++) {
-      const t = this.rayColliderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, this.city.colliders[i], min, bestT);
-      if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
-    }
+    // 1. Building walls (spatial-grid OBB raycast)
+    getColliderGrid(this.city.colliders).forEachAlongRayXZ(
+      muzzle.x,
+      muzzle.z,
+      dir.x,
+      dir.z,
+      min,
+      bestT,
+      (col) => {
+        const t = this.rayColliderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, col, min, bestT);
+        if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
+      },
+    );
 
     // 2. Living gang members
     const figR = CONFIG.combat.figureHitR;
@@ -2774,9 +2858,7 @@ export class Game {
       }
     });
 
-    const circs = this.city.circles;
-    for (let i = 0; i < circs.length; i++) {
-      const c = circs[i];
+    getCircleGrid(this.city.circles).forEachInAABB(cx - r - 4, cx + r + 4, cz - r - 4, cz + r + 4, (c) => {
       const min = r + c.r;
       const dx = cx - c.x, dz = cz - c.z;
       const d2 = dx * dx + dz * dz;
@@ -2791,7 +2873,7 @@ export class Game {
           cx += min;
         }
       }
-    }
+    });
 
     if (includeCars) {
       const checkCarList = (list: ArcadeCar[]) => {
@@ -3094,24 +3176,42 @@ export class Game {
     if (dist < 0.2) return true;
     const inv = 1 / dist;
     const rdx = dx * inv, rdy = dy * inv, rdz = dz * inv;
-    const cols = this.city.colliders;
-    for (let i = 0; i < cols.length; i++) {
-      const t = this.rayColliderT(x1, y1, z1, rdx, rdy, rdz, cols[i], 0.25, dist - 0.25);
-      if (t !== null) return false;
-    }
-    return true;
+    let blocked = false;
+    getColliderGrid(this.city.colliders).forEachAlongRayXZ(
+      x1,
+      z1,
+      rdx,
+      rdz,
+      0.25,
+      dist - 0.25,
+      (col) => {
+        const t = this.rayColliderT(x1, y1, z1, rdx, rdy, rdz, col, 0.25, dist - 0.25);
+        if (t !== null) {
+          blocked = true;
+          return true;
+        }
+      },
+    );
+    return !blocked;
   }
 
   private handleNpcShot(shot: NpcShotEvent) {
     const maxDist = 36;
     let bestT = maxDist;
 
-    // Occlude against building walls (exact OBB raycast)
-    const cols = this.city.colliders;
-    for (let i = 0; i < cols.length; i++) {
-      const t = this.rayColliderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, cols[i], 0.2, bestT);
-      if (t !== null && t < bestT) bestT = t;
-    }
+    // Occlude against building walls (spatial-grid OBB raycast)
+    getColliderGrid(this.city.colliders).forEachAlongRayXZ(
+      shot.fromX,
+      shot.fromZ,
+      shot.dirX,
+      shot.dirZ,
+      0.2,
+      bestT,
+      (col) => {
+        const t = this.rayColliderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, col, 0.2, bestT);
+        if (t !== null && t < bestT) bestT = t;
+      },
+    );
 
     // Check hit on player (or player's current vehicle)
     let hitPlayer = false;
@@ -3186,17 +3286,8 @@ export class Game {
     if (x < bnd.xMin + 10 || x > bnd.xMax - 10) return false;
     if (z < bnd.zMin + 10 || z > Math.min(bnd.zMax - 10, PORTO_COASTLINE_Z - 14)) return false;
     if (lungomareWorldToLocal(x, z).x > LUNGOMARE_METRICS.coastX - 18) return false;
-    const cols = this.city.colliders;
-    for (let i = 0; i < cols.length; i++) {
-      if (circleIntersectsCollider(x, z, pad, cols[i])) return false;
-    }
-    const circs = this.city.circles;
-    for (let i = 0; i < circs.length; i++) {
-      const c = circs[i];
-      const rr = c.r + pad;
-      const dx = x - c.x, dz = z - c.z;
-      if (dx * dx + dz * dz < rr * rr) return false;
-    }
+    if (getColliderGrid(this.city.colliders).intersectsCircle(x, z, pad)) return false;
+    if (getCircleGrid(this.city.circles).intersectsCircle(x, z, pad)) return false;
     return true;
   }
 
@@ -3492,9 +3583,6 @@ export class Game {
     }
 
     this._elapsed += dt;
-
-    // animate police light bar periodically (even when parked)
-    for (let i = 0; i < this.cars.length; i++) this.cars[i].tickIdle(dt);
 
     this.tick(dt, realDt);
     if (this.isSoftwareGl) this.scheduleNextFrame();

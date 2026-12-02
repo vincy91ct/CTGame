@@ -88,6 +88,17 @@ export interface CataniaDistrictEntry {
   r: number;
 }
 
+export interface OsmNetworkRoad {
+  name: string;
+  c: string;
+  w: number;
+  pts: [number, number][];
+  minX?: number;
+  maxX?: number;
+  minZ?: number;
+  maxZ?: number;
+}
+
 export interface StreamerTelemetry {
   ready: boolean;
   lod0Chunks: number;
@@ -265,16 +276,10 @@ function appendBuildingGeometry(
     );
   }
 
-  // Roof: triangulate footprint with ShapeUtils (handles L-shapes & courtyard footprints)
-  const contour = fp.map(([x, z]) => new THREE.Vector2(x, z));
-  const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+  // Roof: fast-path zero-alloc triangulation for 3- and 4-vertex footprints (80%+ of OSM buildings);
+  // fall back to ShapeUtils.triangulateShape only for concave/complex L-shapes & courtyards.
   const rCol = roofCol ?? col;
-  for (let f = 0; f < faces.length; f++) {
-    const [ia, ib, ic] = faces[f];
-    const a = fp[ia];
-    const bPt = fp[ib];
-    const c = fp[ic];
-    // Ensure upward-facing CCW winding in XZ (cross product Y > 0)
+  const pushRoofTri = (a: [number, number], bPt: [number, number], c: [number, number]) => {
     const crossY = (bPt[0] - a[0]) * (c[1] - a[1]) - (bPt[1] - a[1]) * (c[0] - a[0]);
     if (crossY < 0) {
       pushTri(
@@ -296,6 +301,33 @@ function appendBuildingGeometry(
         a[0] / 14, a[1] / 14, c[0] / 14, c[1] / 14, bPt[0] / 14, bPt[1] / 14,
         rCol,
       );
+    }
+  };
+  if (n === 3) {
+    pushRoofTri(fp[0], fp[1], fp[2]);
+  } else if (n === 4) {
+    // Verify convexity before 2-triangle quad split
+    const c0 = (fp[1][0] - fp[0][0]) * (fp[2][1] - fp[1][1]) - (fp[1][1] - fp[0][1]) * (fp[2][0] - fp[1][0]);
+    const c1 = (fp[2][0] - fp[1][0]) * (fp[3][1] - fp[2][1]) - (fp[2][1] - fp[1][1]) * (fp[3][0] - fp[2][0]);
+    const c2 = (fp[3][0] - fp[2][0]) * (fp[0][1] - fp[3][1]) - (fp[3][1] - fp[2][1]) * (fp[0][0] - fp[3][0]);
+    const c3 = (fp[0][0] - fp[3][0]) * (fp[1][1] - fp[0][1]) - (fp[0][1] - fp[3][1]) * (fp[1][0] - fp[0][0]);
+    if ((c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0) || (c0 <= 0 && c1 <= 0 && c2 <= 0 && c3 <= 0)) {
+      pushRoofTri(fp[0], fp[1], fp[2]);
+      pushRoofTri(fp[0], fp[2], fp[3]);
+    } else {
+      const contour = fp.map(([x, z]) => new THREE.Vector2(x, z));
+      const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+      for (let f = 0; f < faces.length; f++) {
+        const [ia, ib, ic] = faces[f];
+        pushRoofTri(fp[ia], fp[ib], fp[ic]);
+      }
+    }
+  } else {
+    const contour = fp.map(([x, z]) => new THREE.Vector2(x, z));
+    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+    for (let f = 0; f < faces.length; f++) {
+      const [ia, ib, ic] = faces[f];
+      pushRoofTri(fp[ia], fp[ib], fp[ic]);
     }
   }
 }
@@ -400,6 +432,11 @@ export class OsmCataniaStreamer {
   readonly group = new THREE.Group();
   private manifest: OsmManifest | null = null;
   private districts: CataniaDistrictEntry[] = [];
+  private networkRoads: OsmNetworkRoad[] = [];
+  private networkRoadGrid = new Map<number, OsmNetworkRoad[]>();
+  private networkStamp = 0;
+  private networkStamps = new Uint32Array(0);
+  private networkIndexMap = new WeakMap<OsmNetworkRoad, number>();
   private chunks = new Map<string, ManagedChunk>();
   private buildQueue: ManagedChunk[] = [];
   private activeFetches = 0;
@@ -529,9 +566,10 @@ export class OsmCataniaStreamer {
 
   private async initAsync(): Promise<void> {
     try {
-      const [manRes, distRes] = await Promise.all([
+      const [manRes, distRes, netRes] = await Promise.all([
         fetch('./data/catania/manifest.json'),
         fetch('./data/catania/districts.json').catch(() => null),
+        fetch('./data/catania/roads_network.json').catch(() => null),
       ]);
       const ct = manRes.headers.get('content-type') ?? '';
       if (!manRes.ok || !ct.includes('application/json')) {
@@ -563,11 +601,125 @@ export class OsmCataniaStreamer {
         }
       }
 
+      if (netRes && netRes.ok) {
+        const nJson = (await netRes.json()) as { roads?: OsmNetworkRoad[] };
+        if (Array.isArray(nJson.roads)) {
+          this.indexNetworkRoads(nJson.roads);
+        }
+      }
+
       this.colliderDirty = true;
       this.onManifestReady?.(manifest);
     } catch (err) {
       console.warn('[OsmCataniaStreamer] Failed to load OSM Catania dataset:', err);
     }
+  }
+
+  private indexNetworkRoads(roads: OsmNetworkRoad[]): void {
+    this.networkRoads = roads;
+    this.networkRoadGrid.clear();
+    this.networkStamps = new Uint32Array(roads.length);
+    this.networkStamp = 0;
+    const cell = 64;
+    const inv = 1 / cell;
+    for (let i = 0; i < roads.length; i++) {
+      const r = roads[i];
+      this.networkIndexMap.set(r, i);
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      const hw = r.w * 0.5 + 2;
+      for (let j = 0; j < r.pts.length; j++) {
+        const x = r.pts[j][0];
+        const z = r.pts[j][1];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      r.minX = minX - hw;
+      r.maxX = maxX + hw;
+      r.minZ = minZ - hw;
+      r.maxZ = maxZ + hw;
+      const minCx = Math.floor(r.minX * inv);
+      const maxCx = Math.floor(r.maxX * inv);
+      const minCz = Math.floor(r.minZ * inv);
+      const maxCz = Math.floor(r.maxZ * inv);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const k = (cx + 4096) * 8192 + (cz + 4096);
+          let arr = this.networkRoadGrid.get(k);
+          if (!arr) {
+            arr = [];
+            this.networkRoadGrid.set(k, arr);
+          }
+          arr.push(r);
+        }
+      }
+    }
+  }
+
+  forEachNetworkRoadInAABB(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    visitor: (road: OsmNetworkRoad) => void,
+  ): void {
+    if (this.networkRoads.length === 0) return;
+    const inv = 1 / 64;
+    const minCx = Math.floor(minX * inv);
+    const maxCx = Math.floor(maxX * inv);
+    const minCz = Math.floor(minZ * inv);
+    const maxCz = Math.floor(maxZ * inv);
+    this.networkStamp++;
+    if (this.networkStamp >= 0xfffffff0) {
+      this.networkStamps.fill(0);
+      this.networkStamp = 1;
+    }
+    const s = this.networkStamp;
+    const stamps = this.networkStamps;
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const arr = this.networkRoadGrid.get((cx + 4096) * 8192 + (cz + 4096));
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          const r = arr[i];
+          const idx = this.networkIndexMap.get(r)!;
+          if (stamps[idx] === s) continue;
+          stamps[idx] = s;
+          if (r.maxX! < minX || r.minX! > maxX || r.maxZ! < minZ || r.minZ! > maxZ) continue;
+          visitor(r);
+        }
+      }
+    }
+  }
+
+  isPointOnNetworkRoad(x: number, z: number, extraMargin = 0.5): boolean {
+    if (this.networkRoads.length === 0) return false;
+    const inv = 1 / 64;
+    const cx = Math.floor(x * inv);
+    const cz = Math.floor(z * inv);
+    const arr = this.networkRoadGrid.get((cx + 4096) * 8192 + (cz + 4096));
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      const r = arr[i];
+      if (x < r.minX! - extraMargin || x > r.maxX! + extraMargin || z < r.minZ! - extraMargin || z > r.maxZ! + extraMargin) continue;
+      const hw = r.w * 0.5 + extraMargin;
+      const hw2 = hw * hw;
+      const pts = r.pts;
+      for (let j = 0; j < pts.length - 1; j++) {
+        const a = pts[j];
+        const b = pts[j + 1];
+        const dx = b[0] - a[0];
+        const dz = b[1] - a[1];
+        const l2 = dx * dx + dz * dz;
+        if (l2 < 1e-4) continue;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+        const ex = x - (a[0] + t * dx);
+        const ez = z - (a[1] + t * dz);
+        if (ex * ex + ez * ez <= hw2) return true;
+      }
+    }
+    return false;
   }
 
   getManifest(): OsmManifest | null {
@@ -873,6 +1025,8 @@ export class OsmCataniaStreamer {
       g.add(parkMesh);
     }
 
+    g.updateMatrixWorld(true);
+    g.traverse((obj) => { obj.matrixAutoUpdate = false; });
     return g;
   }
 
@@ -895,6 +1049,8 @@ export class OsmCataniaStreamer {
     mesh.name = `osm-lod1-${data.cx}_${data.cz}`;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
+    mesh.updateMatrixWorld(true);
+    mesh.matrixAutoUpdate = false;
     return mesh;
   }
 

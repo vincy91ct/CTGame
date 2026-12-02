@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, VEHICLE_PROFILES, type VehicleProfile } from '../config';
 import { clamp, damp } from '../utils';
-import { buildCar, type CarType, type BuiltCar } from '../world/CarFactory';
+import { buildCar, getSharedRiderMaterials, getTaillightMaterial, type CarType, type BuiltCar } from '../world/CarFactory';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
 import { getColliderGrid } from '../world/colliderGrid';
 
@@ -94,6 +94,15 @@ export class ArcadeCar {
   private cabinColor = new THREE.Color();
   private fireEmissive = new THREE.Color(0xff4a10);
   private hasUniqueDamageMats = false;
+  private taillightState: 'normal' | 'brake' | 'off' = 'normal';
+  private shadowCasters: THREE.Mesh[] = [];
+  private shadowsEnabled = true;
+  private riderJacketMeshes: THREE.Mesh[] = [];
+  private riderHelmetMeshes: THREE.Mesh[] = [];
+  private riderIsPlayerMat = false;
+
+  /** Optional global hook registered by Game so cloned damage materials share the active CSM shader cache */
+  static onMaterialCloned: ((mat: THREE.Material) => void) | null = null;
 
   /** Lazily clones shared paint/glass materials only when this car is damaged/burning/exploded */
   private ensureUniqueDamageMats() {
@@ -102,7 +111,15 @@ export class ArcadeCar {
     const oldBody = this.mesh.bodyMat;
     const oldCabin = this.mesh.cabinMat;
     const newBody = oldBody.clone();
+    delete newBody.userData.__preCsmOnBeforeCompile;
+    delete newBody.userData.__preCsmCacheKey;
+    ArcadeCar.onMaterialCloned?.(newBody);
     const newCabin = oldCabin === oldBody ? newBody : oldCabin.clone();
+    if (newCabin !== newBody) {
+      delete newCabin.userData.__preCsmOnBeforeCompile;
+      delete newCabin.userData.__preCsmCacheKey;
+      ArcadeCar.onMaterialCloned?.(newCabin);
+    }
     this.group.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       if (obj.material === oldBody) obj.material = newBody;
@@ -128,7 +145,41 @@ export class ArcadeCar {
       this.leanAngle = PARKED_KICKSTAND_LEAN;
       this.mesh.leanGroup.rotation.z = this.leanAngle;
     }
+    this.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.castShadow) {
+        this.shadowCasters.push(obj);
+      }
+    });
+    if (this.mesh.motoRider) {
+      const r = this.mesh.motoRider;
+      r.root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        if (obj.material === r.jacketMat) this.riderJacketMeshes.push(obj);
+        else if (obj.material === r.helmetMat) this.riderHelmetMeshes.push(obj);
+      });
+    }
     this.syncMotoRiderVisibility();
+  }
+
+  /** Dynamically toggle shadow casting by distance to avoid rendering distant vehicle shadows into CSM cascades. */
+  setShadowsEnabled(enabled: boolean) {
+    if (this.shadowsEnabled === enabled) return;
+    this.shadowsEnabled = enabled;
+    for (let i = 0; i < this.shadowCasters.length; i++) {
+      this.shadowCasters[i].castShadow = enabled;
+    }
+  }
+
+  private setTaillightState(next: 'normal' | 'brake' | 'off') {
+    if (this.taillightState === next) return;
+    this.taillightState = next;
+    const meshes = this.mesh.taillightMeshes;
+    if (!meshes || meshes.length === 0) return;
+    const mat = getTaillightMaterial(next);
+    ArcadeCar.onMaterialCloned?.(mat);
+    for (let i = 0; i < meshes.length; i++) {
+      meshes[i].material = mat;
+    }
   }
 
   get damageRatio(): number { return 1 - this.health / 100; }
@@ -214,14 +265,19 @@ export class ArcadeCar {
     const showRider = (this.controlled || this.aiDriven) && !this.firstPersonView && !this.exploded;
     rider.root.visible = showRider;
     rider.handlebarHands.visible = showRider;
-    if (showRider) {
-      if (this.controlled) {
-        rider.jacketMat.color.setHex(PLAYER_JACKET_HEX);
-        rider.helmetMat.color.setHex(PLAYER_HELMET_HEX);
-      } else {
-        rider.jacketMat.color.setHex(AI_JACKET_HEX);
-        rider.helmetMat.color.setHex(AI_HELMET_HEX);
+    if (showRider && this.riderIsPlayerMat !== this.controlled) {
+      this.riderIsPlayerMat = this.controlled;
+      const mats = getSharedRiderMaterials(this.controlled);
+      ArcadeCar.onMaterialCloned?.(mats.jacketMat);
+      ArcadeCar.onMaterialCloned?.(mats.helmetMat);
+      for (let i = 0; i < this.riderJacketMeshes.length; i++) {
+        this.riderJacketMeshes[i].material = mats.jacketMat;
       }
+      for (let i = 0; i < this.riderHelmetMeshes.length; i++) {
+        this.riderHelmetMeshes[i].material = mats.helmetMat;
+      }
+      rider.jacketMat = mats.jacketMat;
+      rider.helmetMat = mats.helmetMat;
     }
   }
 
@@ -233,10 +289,30 @@ export class ArcadeCar {
       for (let i = 0; i < cp.exteriorHide.length; i++) {
         cp.exteriorHide[i].visible = !firstPerson;
       }
-      cp.interiorGroup.visible = firstPerson && !this.exploded;
+      const showInterior = firstPerson && !this.exploded;
+      const attachParent = cp.interiorGroup.userData.attachParent as THREE.Object3D | undefined;
+      if (showInterior) {
+        if (attachParent && cp.interiorGroup.parent !== attachParent) {
+          attachParent.add(cp.interiorGroup);
+          cp.interiorGroup.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (let m = 0; m < mats.length; m++) ArcadeCar.onMaterialCloned?.(mats[m]);
+            }
+          });
+        }
+        cp.interiorGroup.visible = true;
+        cp.interiorGroup.matrixAutoUpdate = true;
+        cp.interiorGroup.updateMatrixWorld(true);
+      } else {
+        cp.interiorGroup.visible = false;
+        if (attachParent && cp.interiorGroup.parent === attachParent) {
+          attachParent.remove(cp.interiorGroup);
+        }
+      }
       const fpGripHands = cp.interiorGroup.userData.fpGripHands as THREE.Object3D | undefined;
       if (fpGripHands) {
-        fpGripHands.visible = firstPerson && !this.exploded;
+        fpGripHands.visible = showInterior;
       }
     }
     this.syncMotoRiderVisibility();
@@ -288,7 +364,7 @@ export class ArcadeCar {
       this.mesh.bodyMat.color.copy(this.bodyColor);
       this.mesh.cabinMat.color.copy(this.cabinColor);
     }
-    for (const m of this.mesh.taillightMats) m.emissiveIntensity = 1.3;
+    this.setTaillightState('normal');
     if (this.mesh.lightBar) {
       this.mesh.lightBar.left.visible = true;
       this.mesh.lightBar.right.visible = true;
@@ -477,6 +553,8 @@ export class ArcadeCar {
 
     this.group.position.set(this.x, groundY, this.z);
     this.group.rotation.y = this.heading;
+    // Skip visual-only suspension, wheel spinning, cockpit & rider IK when distance-culled off-screen
+    if (!this.group.visible && !this.controlled) return;
     if (!this.mesh.leanGroup) {
       this.group.rotation.x = this.terrainPitch;
       this.group.rotation.z = this.terrainRoll;
@@ -557,9 +635,9 @@ export class ArcadeCar {
       w.spinner.rotation.x += spin;
     }
 
-    // taillight intensity
-    const tailTarget = (input && (input.throttle < 0 || this.braking)) || this.braking ? 2.6 : 1.3;
-    for (const m of this.mesh.taillightMats) m.emissiveIntensity = tailTarget;
+    // taillight state (shared normal/brake materials — zero unique per-car materials)
+    const brakingVis = (input && (input.throttle < 0 || this.braking)) || this.braking;
+    this.setTaillightState(brakingVis ? 'brake' : 'normal');
 
     // emergency light bar flash (police red/blue or 118 ambulance double-strobe blue)
     if (this.mesh.lightBar) {
@@ -599,6 +677,7 @@ export class ArcadeCar {
 
   /** Lock 1st-person driver forearms & 3rd-person motorcycle rider limbs smoothly onto moving controls */
   private updateDriverArmsAndRider(dt: number, speedAbs: number) {
+    if (!this.group.visible && !this.controlled) return;
     const cp = this.mesh.cockpit;
     const arms = cp?.driverArms;
     const rider = this.mesh.motoRider;
@@ -809,7 +888,7 @@ export class ArcadeCar {
     this.mesh.bodyMat.emissiveIntensity = 0;
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(0.32);
     this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(0.24);
-    for (const m of this.mesh.taillightMats) m.emissiveIntensity = 0.08;
+    this.setTaillightState('off');
     if (this.mesh.lightBar) {
       this.mesh.lightBar.left.visible = false;
       this.mesh.lightBar.right.visible = false;

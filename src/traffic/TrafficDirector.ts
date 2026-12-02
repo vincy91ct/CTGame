@@ -78,6 +78,8 @@ export class TrafficDirector {
   private nearbyBuf: ArcadeCar[] = [];
   private pairVisited = new Set<number>();
   private rushHourScale: number;
+  private frameIdx = 0;
+  private _aiInput = { throttle: 0, steer: 0, handbrake: false };
 
   private onExplode: (car: ArcadeCar) => void;
 
@@ -422,7 +424,9 @@ export class TrafficDirector {
     const now = performance.now();
     const margin = 12;
     const visDistSq = 290 * 290;
+    const shadowDistSq = 72 * 72;
     const slopeDistSq = 135 * 135;
+    this.frameIdx++;
 
     for (let ci = 0; ci < this.cars.length; ci++) {
       const car = this.cars[ci];
@@ -431,17 +435,29 @@ export class TrafficDirector {
       const fdx = car.x - focusX;
       const fdz = car.z - focusZ;
       const focusDistSq = fdx * fdx + fdz * fdz;
-      car.group.visible = focusDistSq < visDistSq || car.onFire;
+      const visible = focusDistSq < visDistSq || car.onFire;
+      car.group.visible = visible;
+      car.setShadowsEnabled(visible && focusDistSq < shadowDistSq);
+
+      // Throttle physics/AI for off-screen distant traffic (> 290m): step 1/4 of distant vehicles per frame
+      let stepDt = dt;
+      if (!visible) {
+        if (((ci + this.frameIdx) & 3) !== 0) continue;
+        stepDt = Math.min(dt * 4, 0.12);
+      }
 
       // Burning civilian car: AI slams the brakes and abandons the vehicle
       if (car.onFire) {
         const gy = getGroundY ? getGroundY(car.x, car.z) : 0;
         const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
-        car.update(dt, { throttle: car.speed > 0.8 ? -1 : 0, steer: 0, handbrake: true }, info, gy, slopeCb);
+        this._aiInput.throttle = car.speed > 0.8 ? -1 : 0;
+        this._aiInput.steer = 0;
+        this._aiInput.handbrake = true;
+        car.update(stepDt, this._aiInput, info, gy, slopeCb);
         continue;
       }
 
-      (car as any).honkCooldown = Math.max(0, ((car as any).honkCooldown ?? 0) - dt);
+      (car as any).honkCooldown = Math.max(0, ((car as any).honkCooldown ?? 0) - stepDt);
 
       const route = (car as any)._route as Route;
       const base =
@@ -534,8 +550,11 @@ export class TrafficDirector {
         }
 
         const steer = clamp(angleDiff(desiredHeading, car.heading) * 3.1, -1, 1);
-        const gy = getGroundY ? getGroundY(car.x, car.z) : 0;
-        car.update(dt, { throttle, steer, handbrake: false }, info, gy, slopeCb);
+        const gy = visible && getGroundY ? getGroundY(car.x, car.z) : car.y;
+        this._aiInput.throttle = throttle;
+        this._aiInput.steer = steer;
+        this._aiInput.handbrake = false;
+        car.update(stepDt, this._aiInput, info, gy, slopeCb);
         continue;
       }
 
@@ -598,8 +617,11 @@ export class TrafficDirector {
       const err = route.axis === 'x' ? laneZ - car.z : laneX - car.x;
       const steer = clamp(angleDiff(route.angle, car.heading) * 3.4 + err * 0.25, -1, 1);
 
-      const gy = getGroundY ? getGroundY(car.x, car.z) : 0;
-      car.update(dt, { throttle, steer, handbrake: false }, info, gy, slopeCb);
+      const gy = visible && getGroundY ? getGroundY(car.x, car.z) : car.y;
+      this._aiInput.throttle = throttle;
+      this._aiInput.steer = steer;
+      this._aiInput.handbrake = false;
+      car.update(stepDt, this._aiInput, info, gy, slopeCb);
 
       const jitter = Math.floor(this.rng() * 12);
       if (route.axis === 'x') {
@@ -611,11 +633,11 @@ export class TrafficDirector {
       }
     }
 
-    // ---- Spatial-hashed car-vs-car collision (O(N) even with 125+ rush-hour cars) ----
+    // ---- Spatial-hashed car-vs-car collision (skip invisible off-screen cars > 290m away) ----
     this.pairVisited.clear();
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i];
-      if (a.exploded) continue;
+      if (a.exploded || !a.group.visible) continue;
       const nearby = this.queryNearby(a.x, a.z, this.nearbyBuf);
       for (let j = 0; j < nearby.length; j++) {
         const b = nearby[j];

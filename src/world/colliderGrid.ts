@@ -146,6 +146,148 @@ export class ColliderSpatialGrid {
     });
     return found ? best : null;
   }
+
+  /**
+   * Visit every unique collider intersecting the XZ bounding box of a ray segment [minT, maxT].
+   */
+  forEachAlongRayXZ(
+    ox: number,
+    oz: number,
+    dx: number,
+    dz: number,
+    minT: number,
+    maxT: number,
+    visitor: (collider: OrientedAABB) => boolean | void,
+  ): void {
+    const x0 = ox + dx * minT;
+    const z0 = oz + dz * minT;
+    const x1 = ox + dx * maxT;
+    const z1 = oz + dz * maxT;
+    const minX = Math.min(x0, x1) - 1;
+    const maxX = Math.max(x0, x1) + 1;
+    const minZ = Math.min(z0, z1) - 1;
+    const maxZ = Math.max(z0, z1) + 1;
+    this.forEachInAABB(minX, maxX, minZ, maxZ, visitor);
+  }
+}
+
+export interface SpatialCircle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+/**
+ * Zero-allocation 2D spatial hash grid for circular prop/tree/pole colliders.
+ * Turns O(N) scans over 3,900+ city circles into O(1) local cell lookups.
+ */
+export class CircleSpatialGrid {
+  private cells = new Map<number, number[]>();
+  private source: readonly SpatialCircle[] = [];
+  private stamps = new Uint32Array(0);
+  private stamp = 0;
+  private indexedCount = -1;
+
+  ensureSynced(circles: readonly SpatialCircle[]): void {
+    if (this.source === circles && this.indexedCount === circles.length) {
+      return;
+    }
+    this.rebuild(circles);
+  }
+
+  rebuild(circles: readonly SpatialCircle[]): void {
+    this.source = circles;
+    this.indexedCount = circles.length;
+    for (const bucket of this.cells.values()) {
+      bucket.length = 0;
+    }
+    if (this.stamps.length < circles.length) {
+      this.stamps = new Uint32Array(Math.max(256, circles.length + 128));
+      this.stamp = 0;
+    }
+    for (let i = 0; i < circles.length; i++) {
+      const c = circles[i];
+      const minCx = Math.floor((c.x - c.r) * INV_CELL);
+      const maxCx = Math.floor((c.x + c.r) * INV_CELL);
+      const minCz = Math.floor((c.z - c.r) * INV_CELL);
+      const maxCz = Math.floor((c.z + c.r) * INV_CELL);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const k = cellKey(cx, cz);
+          let bucket = this.cells.get(k);
+          if (!bucket) {
+            bucket = [];
+            this.cells.set(k, bucket);
+          }
+          bucket.push(i);
+        }
+      }
+    }
+  }
+
+  private nextStamp(): number {
+    this.stamp++;
+    if (this.stamp >= 0xfffffff0) {
+      this.stamps.fill(0);
+      this.stamp = 1;
+    }
+    return this.stamp;
+  }
+
+  forEachInAABB(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    visitor: (circle: SpatialCircle) => boolean | void,
+  ): void {
+    const src = this.source;
+    if (src.length === 0) return;
+    const minCx = Math.floor(minX * INV_CELL);
+    const maxCx = Math.floor(maxX * INV_CELL);
+    const minCz = Math.floor(minZ * INV_CELL);
+    const maxCz = Math.floor(maxZ * INV_CELL);
+    const s = this.nextStamp();
+    const stamps = this.stamps;
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const bucket = this.cells.get(cellKey(cx, cz));
+        if (!bucket || bucket.length === 0) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const idx = bucket[i];
+          if (stamps[idx] === s) continue;
+          stamps[idx] = s;
+          if (visitor(src[idx]) === true) return;
+        }
+      }
+    }
+  }
+
+  intersectsCircle(x: number, z: number, pad: number): boolean {
+    let hit = false;
+    this.forEachInAABB(x - pad, x + pad, z - pad, z + pad, (c) => {
+      const rr = c.r + pad;
+      const dx = x - c.x;
+      const dz = z - c.z;
+      if (dx * dx + dz * dz < rr * rr) {
+        hit = true;
+        return true;
+      }
+    });
+    return hit;
+  }
+}
+
+const _circleGridCache = new WeakMap<readonly SpatialCircle[], CircleSpatialGrid>();
+
+export function getCircleGrid(circles: readonly SpatialCircle[]): CircleSpatialGrid {
+  let grid = _circleGridCache.get(circles);
+  if (!grid) {
+    grid = new CircleSpatialGrid();
+    _circleGridCache.set(circles, grid);
+  }
+  grid.ensureSynced(circles);
+  return grid;
 }
 
 const _gridCache = new WeakMap<readonly OrientedAABB[], ColliderSpatialGrid>();

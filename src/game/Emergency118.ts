@@ -301,13 +301,17 @@ export class Emergency118 {
     if (this.scene === scene) return;
     this.scene = scene;
 
+    // Single shared permanently-visible PointLight tracking the active 118 ambulance
+    // (cuts PointLight shader loop count & guarantees zero shader recompiles on dispatch/standby).
+    const sharedLight = new THREE.PointLight(0x2ea4ff, 0, 22, 1.8);
+    sharedLight.position.set(0, -100, 0);
+    sharedLight.visible = true;
+    scene.add(sharedLight);
+
     for (let i = 0; i < CONFIG.emergency.maxAmbulances; i++) {
       const car = new ArcadeCar('ambulance', -20, -480 - i * 16, 0);
       car.group.visible = false;
       car.forceSiren = false;
-      const light = new THREE.PointLight(0x2ea4ff, 0, 18, 1.8);
-      light.position.set(0, 3.0, 0.8);
-      car.group.add(light);
       scene.add(car.group);
 
       const p0 = new Paramedic118(0);
@@ -316,7 +320,7 @@ export class Emergency118 {
 
       this.units.push({
         car,
-        light,
+        light: sharedLight,
         paramedics: [p0, p1],
         state: 'standby',
         target: null,
@@ -396,8 +400,9 @@ export class Emergency118 {
         continue;
       }
 
-      // Flashing blue roof PointLight
+      // Flashing blue roof PointLight (world-space synced at scene root)
       const strobe = Math.sin(car.time * 22) > 0;
+      u.light.position.set(car.x + car.forwardX * 0.8, car.y + 3.0, car.z + car.forwardZ * 0.8);
       u.light.intensity = u.state === 'departing' ? 0 : (strobe ? 16 : 6);
       u.light.color.setHex(strobe ? 0x29a3ff : 0xa8e4ff);
       car.forceSiren = u.state === 'dispatching' || u.state === 'treating';

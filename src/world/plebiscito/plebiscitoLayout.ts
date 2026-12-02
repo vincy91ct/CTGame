@@ -50,16 +50,16 @@ const PT_VIA_PALERMO_START = l2g(-577.1, -88.7);
 const BX = BENEDETTINI_ORIGIN.x;
 const BZ = BENEDETTINI_ORIGIN.z;
 const PT_PIAZZA_DANTE: [number, number] = [
-  Math.round((BX + 78.0) * 10) / 10,
+  Math.round((BX + 90.0) * 10) / 10,
   Math.round((BZ + 8.0) * 10) / 10,
 ];
 const PT_DANTE_SOUTH: [number, number] = [
-  Math.round((BX + 76.0) * 10) / 10,
+  Math.round((BX + 88.0) * 10) / 10,
   Math.round((BZ + 56.0) * 10) / 10,
 ];
 const PT_DANTE_NORTH: [number, number] = [
-  Math.round((BX + 76.0) * 10) / 10,
-  Math.round((BZ - 56.0) * 10) / 10,
+  Math.round((BX + 88.0) * 10) / 10,
+  Math.round((BZ - 68.0) * 10) / 10,
 ];
 const PT_BENEDETTINI_SW: [number, number] = [
   Math.round((BX - 78.0) * 10) / 10,
@@ -67,7 +67,7 @@ const PT_BENEDETTINI_SW: [number, number] = [
 ];
 const PT_BENEDETTINI_NW: [number, number] = [
   Math.round((BX - 78.0) * 10) / 10,
-  Math.round((BZ - 56.0) * 10) / 10,
+  Math.round((BZ - 68.0) * 10) / 10,
 ];
 
 const PT_IDRIA = l2g(-423.3, -279.0);
