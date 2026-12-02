@@ -16,6 +16,17 @@ export interface RigUpdateOptions {
   aiming?: boolean;
   vehicle?: ArcadeCar | null;
   unscaledDt?: number;
+  /** First-person eye height above groundY (includes jump arc + crouch drop + land dip) */
+  eyeOffsetY?: number;
+  /** Third-person pivot height above groundY (includes jump arc + crouch drop) */
+  thirdPivotOffsetY?: number;
+  /** Smooth 0..1 crouch alpha */
+  crouchAlpha?: number;
+  /** True while airborne (dampens head-bob in mid-air) */
+  airborne?: boolean;
+  /** Per-weapon ADS FOV targets (e.g., 2x zoom on Magnum) */
+  adsFovFirst?: number;
+  adsFovThird?: number;
 }
 
 const VEHICLE_THIRD_FRAME: Record<VehicleType, { dist: number; height: number; lookAheadY: number }> = {
@@ -64,6 +75,8 @@ export class CameraRig {
   private followPos = new THREE.Vector3();
   private smoothGroundY = 0;
   private adsBlend = 0;
+  private recoilPitch = 0;
+  private recoilYaw = 0;
   private wasShooter = false;
   private wasVehicleThird = false;
   private _desired = new THREE.Vector3();
@@ -71,8 +84,17 @@ export class CameraRig {
   private _pulled = new THREE.Vector3();
   private _eyePos = new THREE.Vector3();
 
-  constructor(fov: number, aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.065, 15000);
+  constructor(fov: number, aspect: number, externalCamera?: THREE.PerspectiveCamera) {
+    if (externalCamera) {
+      this.camera = externalCamera;
+      this.camera.fov = fov;
+      this.camera.aspect = aspect;
+      this.camera.near = 0.065;
+      this.camera.far = 15000;
+      this.camera.updateProjectionMatrix();
+    } else {
+      this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.065, 15000);
+    }
     this.camera.rotation.order = 'YXZ';
   }
 
@@ -121,6 +143,14 @@ export class CameraRig {
   addShake(impulse: number) {
     if (!this.shakeEnabled || impulse <= 0) return;
     this.trauma = clamp(this.trauma + impulse * 0.65, 0, 1);
+  }
+
+  /** Weapon firing recoil impulse (pitch kicks upward, yaw jitters slightly, recovers smoothly) */
+  addRecoilKick(pitchRad: number, yawRad: number) {
+    this.recoilPitch = clamp(this.recoilPitch + pitchRad, -0.06, 0.16);
+    this.recoilYaw = clamp(this.recoilYaw + yawRad, -0.07, 0.07);
+    this.pitch = clamp(this.pitch + pitchRad * 0.32, CONFIG.shooter.minPitch, CONFIG.shooter.maxPitch);
+    this.yaw -= yawRad * 0.25;
   }
 
   /** whether the camera should render in shooter/cockpit/chase mode right now */
@@ -362,28 +392,37 @@ export class CameraRig {
     const first = mode === 'first';
     const speed = Math.hypot(velX, velZ);
     const speedNorm = clamp(speed / 10, 0, 1);
-    const sprint = !!opts.sprint && !opts.aiming;
+    const crouchA = clamp(opts.crouchAlpha ?? 0, 0, 1);
+    const airborne = !!opts.airborne;
+    const sprint = !!opts.sprint && !opts.aiming && crouchA < 0.35;
     const targetGround = opts.groundY ?? 0;
 
     if (!this.wasShooter) {
       this.smoothGroundY = targetGround;
     } else {
-      this.smoothGroundY = lerp(this.smoothGroundY, targetGround, damp(12, dt));
+      this.smoothGroundY = lerp(this.smoothGroundY, targetGround, damp(16, dt));
     }
 
-    this.adsBlend = lerp(this.adsBlend, opts.aiming ? 1 : 0, damp(12, dt));
+    this.adsBlend = lerp(this.adsBlend, opts.aiming ? 1 : 0, damp(15, dt));
+    // Smooth spring recovery of weapon recoil kick
+    const recDecay = damp(13, dt);
+    this.recoilPitch = lerp(this.recoilPitch, 0, recDecay);
+    this.recoilYaw = lerp(this.recoilYaw, 0, recDecay);
 
-    // head-bob phase advances with speed (walking / sprinting)
+    // head-bob phase advances with grounded speed (quiets in air and while crouched)
     this.bobT += dt * (4.4 + speed * 0.62);
-    const bobAmp = (sprint ? S.headBobAmpSprint : S.headBobAmp) * speedNorm * (1 - this.adsBlend * 0.6);
+    const groundBobMul = airborne ? 0.08 : (1 - crouchA * 0.42);
+    const bobAmp = (sprint ? S.headBobAmpSprint : S.headBobAmp) * speedNorm * groundBobMul * (1 - this.adsBlend * 0.72);
 
     // camera horizontal basis — forward = (-sin yaw, -cos yaw), right = (-fwZ, fwX)
-    const fwX = -Math.sin(this.yaw), fwZ = -Math.cos(this.yaw);
+    const effYaw = this.yaw + this.recoilYaw;
+    const effPitch = clamp(this.pitch + this.recoilPitch, S.minPitch, S.maxPitch);
+    const fwX = -Math.sin(effYaw), fwZ = -Math.cos(effYaw);
     const rightX = -fwZ, rightZ = fwX;
 
     // 3D view ray direction (pitch > 0 looks upward)
-    const cosP = Math.cos(this.pitch);
-    const sinP = Math.sin(this.pitch);
+    const cosP = Math.cos(effPitch);
+    const sinP = Math.sin(effPitch);
     const camFwdX = fwX * cosP;
     const camFwdY = sinP;
     const camFwdZ = fwZ * cosP;
@@ -395,22 +434,23 @@ export class CameraRig {
 
     if (first) {
       const bobY = Math.sin(this.bobT * 2) * bobAmp;
-      const swayX = rightX * Math.cos(this.bobT) * bobAmp * 0.75;
-      const swayZ = rightZ * Math.cos(this.bobT) * bobAmp * 0.75;
-      const bobPitch = sprint ? -0.025 * speedNorm : 0;
-      this.camera.position.set(focusX + swayX, this.smoothGroundY + S.firstHeight + bobY, focusZ + swayZ);
-      this.camera.rotation.set(this.pitch + shPitch + bobPitch, this.yaw + shYaw, shRoll);
+      const swayX = rightX * Math.cos(this.bobT) * bobAmp * 0.72;
+      const swayZ = rightZ * Math.cos(this.bobT) * bobAmp * 0.72;
+      const bobPitch = sprint ? -0.022 * speedNorm : 0;
+      const eyeOffset = opts.eyeOffsetY ?? S.firstHeight;
+      this.camera.position.set(focusX + swayX, this.smoothGroundY + eyeOffset + bobY, focusZ + swayZ);
+      this.camera.rotation.set(effPitch + shPitch + bobPitch, effYaw + shYaw, shRoll);
     } else {
       const shoulderOff = lerp(S.shoulderOffset, S.adsShoulderOffset, this.adsBlend);
-      const dist = lerp(S.thirdDist, S.thirdAdsDist, this.adsBlend);
+      const baseDist = lerp(S.thirdDist, S.thirdAdsDist, this.adsBlend) - crouchA * 0.35;
       const pivotX = focusX + rightX * shoulderOff;
-      const pivotY = this.smoothGroundY + S.thirdHeight;
+      const pivotY = this.smoothGroundY + (opts.thirdPivotOffsetY ?? S.thirdHeight);
       const pivotZ = focusZ + rightZ * shoulderOff;
 
       this._desired.set(
-        pivotX - camFwdX * dist,
-        Math.max(this.smoothGroundY + 0.52, pivotY - camFwdY * dist),
-        pivotZ - camFwdZ * dist
+        pivotX - camFwdX * baseDist,
+        Math.max(this.smoothGroundY + 0.48, pivotY - camFwdY * baseDist),
+        pivotZ - camFwdZ * baseDist
       );
       // pull the camera in when a building blocks the view from player center
       const pulled = this.pullIn(focusX, pivotY, focusZ, this._desired);
@@ -418,7 +458,7 @@ export class CameraRig {
       if (!this.wasShooter) {
         this.camera.position.copy(pulled);
       }
-      const posDamp = damp(22, dt);
+      const posDamp = damp(24, dt);
       this.camera.position.x = lerp(this.camera.position.x, this.followPos.x, posDamp);
       this.camera.position.y = lerp(this.camera.position.y, this.followPos.y, posDamp);
       this.camera.position.z = lerp(this.camera.position.z, this.followPos.z, posDamp);
@@ -434,10 +474,12 @@ export class CameraRig {
 
     this.wasShooter = true;
 
-    // fov — per-mode base + ADS zoom + sprint kick
+    // fov — per-mode base + per-weapon ADS zoom (e.g. Halo Magnum 2x) + sprint kick
+    const adsFov1 = opts.adsFovFirst ?? S.firstAdsFov;
+    const adsFov3 = opts.adsFovThird ?? S.thirdAdsFov;
     const baseFov = first
-      ? lerp(S.firstFov, S.firstAdsFov, this.adsBlend)
-      : lerp(S.thirdFov, S.thirdAdsFov, this.adsBlend);
+      ? lerp(S.firstFov, adsFov1, this.adsBlend)
+      : lerp(S.thirdFov, adsFov3, this.adsBlend);
     const fovTarget = baseFov + (sprint ? (first ? S.sprintFovKick : S.sprintFovKick * 0.65) : 0);
     this.setFov(fovTarget, dt);
   }

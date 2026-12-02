@@ -463,11 +463,16 @@ export class Player {
   private bodyRoot!: THREE.Group;
   private blobShadow!: THREE.Mesh;
 
-  /** pistol — a view-model; points along +z of the gun group */
+  /** weapon root (third-person / top-down) — switches between Assault Rifle & Magnum */
   private gunGroup = new THREE.Group();
+  private pistolSubGroup = new THREE.Group();
+  private rifleSubGroup = new THREE.Group();
   private gunSlide: THREE.Mesh | null = null;
   private gunMuzzle = new THREE.Object3D();
   private gunAttachedToBody = true;
+  private activeWeaponId: 'assault_rifle' | 'magnum' = 'assault_rifle';
+  /** When true, React Three Fiber renders the first-person weapon viewmodel */
+  useExternalFpViewmodel = false;
 
   /** first-person articulated two-handed viewmodel rig (parented to camera in 1st-person) */
   private fpRig = new THREE.Group();
@@ -513,6 +518,12 @@ export class Player {
   private headingOverride: number | null = null;
   private aimPitch = 0;
   groundY = 0;
+  /** Vertical jump height above groundY (>= 0) */
+  jumpY = 0;
+  /** Smooth 0..1 crouch alpha */
+  crouchAlpha = 0;
+  /** True while player is airborne */
+  airborne = false;
   private _pos3 = new THREE.Vector3();
 
   constructor() {
@@ -1033,46 +1044,49 @@ export class Player {
       roughness: 0.15,
     });
 
-    // Impugnatura sagomata con guancette zigrinate
+    this.gunGroup.add(this.pistolSubGroup);
+    this.gunGroup.add(this.rifleSubGroup);
+
+    // Impugnatura sagomata con guancette zigrinate (Magnum / Pistola)
     const grip = new THREE.Mesh(new RoundedBoxGeometry(0.135, 0.30, 0.19, 2, 0.03), frameMat);
     grip.position.set(0, -0.095, -0.05);
     grip.rotation.x = 0.28;
-    this.gunGroup.add(grip);
+    this.pistolSubGroup.add(grip);
 
     const gripPanel = new THREE.Mesh(new RoundedBoxGeometry(0.148, 0.22, 0.145, 2, 0.022), gripPanelMat);
     gripPanel.position.set(0, -0.105, -0.055);
     gripPanel.rotation.x = 0.28;
-    this.gunGroup.add(gripPanel);
+    this.pistolSubGroup.add(gripPanel);
 
     // Base caricatore
     const magPlate = new THREE.Mesh(new RoundedBoxGeometry(0.125, 0.035, 0.17, 1, 0.01), slideMat);
     magPlate.position.set(0, -0.255, -0.095);
     magPlate.rotation.x = 0.28;
-    this.gunGroup.add(magPlate);
+    this.pistolSubGroup.add(magPlate);
 
     // Fusto inferiore con guida picatinny (tacche)
     const lowerFrame = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.09, 0.65, 2, 0.02), frameMat);
     lowerFrame.position.set(0, 0.01, 0.295);
-    this.gunGroup.add(lowerFrame);
+    this.pistolSubGroup.add(lowerFrame);
     for (let i = 0; i < 4; i++) {
       const slot = new THREE.Mesh(new THREE.BoxGeometry(0.134, 0.012, 0.018), serrMat);
       slot.position.set(0, -0.03, 0.34 + i * 0.045);
-      this.gunGroup.add(slot);
+      this.pistolSubGroup.add(slot);
     }
 
     // Torcia tattica sotto la canna
     const light = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.06, 0.11, 2, 0.015), frameMat);
     light.position.set(0, -0.058, 0.55);
-    this.gunGroup.add(light);
+    this.pistolSubGroup.add(light);
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.01, 12), lensMat);
     lens.rotation.x = Math.PI / 2;
     lens.position.set(0, -0.058, 0.607);
-    this.gunGroup.add(lens);
+    this.pistolSubGroup.add(lens);
 
     // Carrello superiore metallico (animato in scarrellamento allo sparo)
     const slide = new THREE.Mesh(new RoundedBoxGeometry(0.146, 0.132, 0.72, 2, 0.025), slideMat);
     slide.position.set(0, 0.086, 0.34);
-    this.gunGroup.add(slide);
+    this.pistolSubGroup.add(slide);
     this.gunSlide = slide;
 
     // Zigrinature posteriori del carrello
@@ -1090,28 +1104,28 @@ export class Player {
     const hammer = new THREE.Mesh(new RoundedBoxGeometry(0.042, 0.06, 0.06, 1, 0.015), barrelMat);
     hammer.position.set(0, 0.078, -0.035);
     hammer.rotation.x = -0.45;
-    this.gunGroup.add(hammer);
+    this.pistolSubGroup.add(hammer);
 
     // Canna interna sporgente
     const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.11, 12), barrelMat);
     barrelTip.rotation.x = Math.PI / 2;
     barrelTip.position.set(0, 0.075, 0.725);
-    this.gunGroup.add(barrelTip);
+    this.pistolSubGroup.add(barrelTip);
 
     const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 10), serrMat);
     bore.rotation.x = Math.PI / 2;
     bore.position.set(0, 0.075, 0.778);
-    this.gunGroup.add(bore);
+    this.pistolSubGroup.add(bore);
 
     // Ponticello grilletto + grilletto ricurvo
     const guard = new THREE.Mesh(new RoundedBoxGeometry(0.052, 0.095, 0.185, 1, 0.015), frameMat);
     guard.position.set(0, -0.06, 0.16);
-    this.gunGroup.add(guard);
+    this.pistolSubGroup.add(guard);
 
     const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.07, 0.026), barrelMat);
     trigger.position.set(0, -0.048, 0.13);
     trigger.rotation.x = -0.35;
-    this.gunGroup.add(trigger);
+    this.pistolSubGroup.add(trigger);
 
     // Mirino luminoso anteriore e tacca di mira posteriore (due pilastri con punti bianchi)
     const sightMat = new THREE.MeshStandardMaterial({
@@ -1140,8 +1154,59 @@ export class Player {
       slide.add(dot);
     }
 
-    this.gunMuzzle.position.set(0, 0.075, 0.78);
+    // ---- Halo MA5-inspired Third-Person Assault Rifle ----
+    const rifleBodyMat = new THREE.MeshStandardMaterial({ color: 0x222832, roughness: 0.42, metalness: 0.55 });
+    const rifleCowlingMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.34, metalness: 0.65 });
+    const rifleAmmoGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+    });
+    const rBody = new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.22, 1.05, 2, 0.03), rifleBodyMat);
+    rBody.position.set(0, 0.05, 0.36);
+    this.rifleSubGroup.add(rBody);
+
+    const rCowling = new THREE.Mesh(new RoundedBoxGeometry(0.125, 0.14, 0.58, 2, 0.03), rifleCowlingMat);
+    rCowling.position.set(0, 0.18, 0.46);
+    rCowling.rotation.x = 0.08;
+    this.rifleSubGroup.add(rCowling);
+
+    const rCounter = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.048, 0.03), rifleAmmoGlowMat);
+    rCounter.position.set(0, 0.20, 0.16);
+    rCounter.rotation.x = -0.35;
+    this.rifleSubGroup.add(rCounter);
+
+    const rStock = new THREE.Mesh(new RoundedBoxGeometry(0.12, 0.21, 0.36, 2, 0.025), frameMat);
+    rStock.position.set(0, 0.02, -0.24);
+    this.rifleSubGroup.add(rStock);
+
+    const rGrip = new THREE.Mesh(new RoundedBoxGeometry(0.095, 0.26, 0.12, 2, 0.02), gripPanelMat);
+    rGrip.position.set(0, -0.11, 0.02);
+    rGrip.rotation.x = 0.28;
+    this.rifleSubGroup.add(rGrip);
+
+    const rMag = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.25, 0.14, 1, 0.015), frameMat);
+    rMag.position.set(0, -0.12, -0.14);
+    this.rifleSubGroup.add(rMag);
+
+    const rBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.38, 12), barrelMat);
+    rBarrel.rotation.x = Math.PI / 2;
+    rBarrel.position.set(0, 0.075, 0.98);
+    this.rifleSubGroup.add(rBarrel);
+
+    this.gunMuzzle.position.set(0, 0.075, 1.15);
     this.gunGroup.add(this.gunMuzzle);
+    this.setActiveWeapon('assault_rifle');
+  }
+
+  /** Switch third-person / world weapon mesh between Assault Rifle and Magnum */
+  setActiveWeapon(id: 'assault_rifle' | 'magnum') {
+    this.activeWeaponId = id;
+    const isRifle = id === 'assault_rifle';
+    this.rifleSubGroup.visible = isRifle;
+    this.pistolSubGroup.visible = !isRifle;
+    this.gunMuzzle.position.set(0, 0.075, isRifle ? 1.16 : 0.78);
   }
 
   /**
@@ -1331,7 +1396,7 @@ export class Player {
     this.gunGroup.rotation.set(0, 0, 0);
     this.fpRig.position.set(0.20, -0.19, -0.46);
     this.fpRig.rotation.set(0.02, 0.04, -0.02);
-    this.fpRig.visible = this.gunGroup.visible;
+    this.fpRig.visible = !this.useExternalFpViewmodel && this.gunGroup.visible;
   }
 
   /**
@@ -1353,6 +1418,10 @@ export class Player {
     },
   ) {
     if (this.gunAttachedToBody) return;
+    if (this.useExternalFpViewmodel) {
+      this.fpRig.visible = false;
+      return;
+    }
     this.fpRig.visible = this.gunGroup.visible;
     if (!this.fpRig.visible) return;
 
@@ -1423,7 +1492,7 @@ export class Player {
   setGunVisible(v: boolean) {
     this.gunGroup.visible = v;
     if (!this.gunAttachedToBody) {
-      this.fpRig.visible = v;
+      this.fpRig.visible = !this.useExternalFpViewmodel && v;
     }
   }
 
@@ -1478,7 +1547,19 @@ export class Player {
 
   update(
     dt: number,
-    input: { up: boolean; down: boolean; left: boolean; right: boolean; sprint: boolean; axisX?: number; axisY?: number },
+    input: {
+      up: boolean;
+      down: boolean;
+      left: boolean;
+      right: boolean;
+      sprint: boolean;
+      axisX?: number;
+      axisY?: number;
+      speedMultiplier?: number;
+      airborne?: boolean;
+      jumpY?: number;
+      crouchAlpha?: number;
+    },
     info: PlayerCollisionInfo,
     aimX: number,
     aimZ: number,
@@ -1486,6 +1567,9 @@ export class Player {
   ) {
     this.time += dt;
     this.groundY = groundY;
+    this.jumpY = input.jumpY ?? this.jumpY;
+    this.crouchAlpha = input.crouchAlpha ?? this.crouchAlpha;
+    this.airborne = input.airborne ?? false;
     this.aimX = aimX; this.aimZ = aimZ;
 
     // desired velocity from input (screen-aligned: up = -z, right = +x), merging digital keys + analog stick
@@ -1512,14 +1596,15 @@ export class Player {
       iz = wz;
     }
     this.moving = Math.hypot(ix, iz) > 0.02;
-    this.sprinting = this.moving && input.sprint;
+    this.sprinting = this.moving && input.sprint && this.crouchAlpha < 0.35;
 
-    const maxSpeed = CONFIG.player.speed * (this.sprinting ? CONFIG.player.sprintMultiplier : 1);
-    // grass slows the player
-    const grass = !info.onRoad(this.x, this.z);
+    const stanceMul = input.speedMultiplier ?? 1;
+    const maxSpeed = CONFIG.player.speed * (this.sprinting ? CONFIG.player.sprintMultiplier : 1) * stanceMul;
+    // grass slows the player when grounded
+    const grass = !this.airborne && !info.onRoad(this.x, this.z);
     const effMax = grass ? maxSpeed * 0.78 : maxSpeed;
 
-    const k = damp(10, dt);
+    const k = damp(this.airborne ? 3.8 : 11.2, dt);
     this.vX = lerp(this.vX, ix * effMax, k);
     this.vZ = lerp(this.vZ, iz * effMax, k);
 
@@ -1595,37 +1680,47 @@ export class Player {
       this.walkPhase += dt * (4.8 + this.speed * 0.72) * strideDir;
     }
 
-    const active = clamp(moveFactor, 0, 1);
+    const active = this.airborne ? 0 : clamp(moveFactor, 0, 1);
+    const crouchA = clamp(this.crouchAlpha, 0, 1);
+    const airFactor = this.airborne ? 1 : 0;
     const s = Math.sin(this.walkPhase);
     const c = Math.cos(this.walkPhase);
     const animK = damp(14, dt);
 
-    // 1. Posizione verticale del bacino (doppio rimbalzo del passo + respirazione da fermo)
+    // 1. Posizione verticale del bacino (passo + accovacciamento + salto)
     const breathe = Math.sin(this.time * 2.2) * 0.012;
-    const strideBounce = Math.abs(s) * (0.045 + sprintFactor * 0.035) * active;
-    this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.04 + strideBounce + Math.max(-0.004, breathe) * (1 - active), animK);
+    const strideBounce = Math.abs(s) * (0.045 + sprintFactor * 0.035) * active * (1 - crouchA * 0.5);
+    const crouchPelvisDrop = crouchA * 0.34;
+    this.pelvisPivot.position.y = lerp(
+      this.pelvisPivot.position.y,
+      1.04 - crouchPelvisDrop + strideBounce + Math.max(-0.004, breathe) * (1 - active),
+      animK
+    );
     this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * 0.14 * active, animK);
 
-    // 2. Gambe (flessione anca + piegamento naturale ginocchio in fase di slancio) + caviglie
-    const hipAmp = (0.58 + sprintFactor * 0.34) * active;
-    const leftHipTarget = -s * hipAmp;
-    const rightHipTarget = s * hipAmp;
-    const leftKneeTarget = (Math.max(0, c) * (0.78 + sprintFactor * 0.45) + 0.06) * active;
-    const rightKneeTarget = (Math.max(0, -c) * (0.78 + sprintFactor * 0.45) + 0.06) * active;
+    // 2. Gambe (flessione anca + ginocchio per camminata, accovacciamento e crouch-jump Halo)
+    const hipAmp = (0.58 + sprintFactor * 0.34) * active * (1 - crouchA * 0.35);
+    const crouchHipBend = -0.68 * crouchA;
+    const crouchKneeBend = 1.24 * crouchA;
+    const airHipBend = (-0.28 - 0.55 * crouchA) * airFactor;
+    const airKneeBend = (0.45 + 0.85 * crouchA) * airFactor;
+
+    const leftHipTarget = -s * hipAmp + crouchHipBend * (1 - airFactor) + airHipBend;
+    const rightHipTarget = s * hipAmp + crouchHipBend * (1 - airFactor) + airHipBend * 0.82;
+    const leftKneeTarget = (Math.max(0, c) * (0.78 + sprintFactor * 0.45) + 0.06) * active + crouchKneeBend * (1 - airFactor) + airKneeBend;
+    const rightKneeTarget = (Math.max(0, -c) * (0.78 + sprintFactor * 0.45) + 0.06) * active + crouchKneeBend * (1 - airFactor) + airKneeBend * 0.9;
 
     this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, leftHipTarget, animK);
     this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, rightHipTarget, animK);
     this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, leftKneeTarget, animK);
     this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, rightKneeTarget, animK);
 
-    // Il piede compensa l'inclinazione della gamba: atterra piatto sul tallone,
-    // si stacca da terra con la punta (spinta) quando la gamba è dietro
     const ankleFor = (th: number) => -th * (th < 0 ? 0.6 : 0.25);
     this.leftAnkle.rotation.x = lerp(this.leftAnkle.rotation.x, ankleFor(leftHipTarget + leftKneeTarget), animK);
     this.rightAnkle.rotation.x = lerp(this.rightAnkle.rotation.x, ankleFor(rightHipTarget + rightKneeTarget), animK);
 
-    // 3. Busto (inclinazione in avanti nella corsa + contro-torsione delle spalle + respiro)
-    const fwdLean = clamp(localFwd * 0.022, -0.1, 0.22);
+    // 3. Busto (inclinazione in avanti nella corsa + postura tattica accovacciata)
+    const fwdLean = clamp(localFwd * 0.022, -0.1, 0.22) + crouchA * 0.22;
     const torsoTwist = s * 0.18 * active;
     this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, fwdLean + breathe * 0.8, animK);
     this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, torsoTwist, animK);
@@ -1637,27 +1732,31 @@ export class Player {
     this.backpackPivot.rotation.x = lerp(this.backpackPivot.rotation.x, -fwdLean * 0.4 + packBounce, animK * 0.8);
     this.backpackPivot.rotation.y = lerp(this.backpackPivot.rotation.y, -torsoTwist * 0.45, animK * 0.8);
 
-    // 4. Braccia (contro-oscillazione naturale; il braccio destro mira quando la pistola è visibile)
+    // 4. Braccia (il braccio sinistro supporta il fucile d'assalto in terza persona!)
     const holdingGun = this.gunAttachedToBody && this.gunGroup.visible;
+    const isRifle = this.activeWeaponId === 'assault_rifle';
     this.aimBlend = lerp(this.aimBlend, holdingGun ? 1 : 0, damp(12, dt));
 
     const armAmp = (0.48 + sprintFactor * 0.36) * active;
     const idleArmBreath = Math.sin(this.time * 2.2 - 0.5) * 0.03;
 
-    // Braccio sinistro (+X)
-    const leftShX = s * armAmp + idleArmBreath * (1 - active);
-    const leftElX = -0.14 - Math.max(0, -s) * (0.45 + sprintFactor * 0.45) * active;
-    this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, leftShX, animK);
-    this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.07 + active * 0.05, animK);
-    this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, leftElX, animK);
+    const pitchArm = this.cameraRelativeYaw !== null ? -this.aimPitch * 0.78 : 0;
+    // Braccio sinistro (+X): se impugna il fucile d'assalto, sorregge il paramano
+    const walkLeftShX = s * armAmp + idleArmBreath * (1 - active);
+    const walkLeftElX = -0.14 - Math.max(0, -s) * (0.45 + sprintFactor * 0.45) * active;
+    const rifleLeftShX = -Math.PI / 2 + 0.32 + pitchArm * 0.85;
+    const rifleLeftElX = -0.58;
+    const leftAimWeight = isRifle ? this.aimBlend : this.aimBlend * 0.25;
+    this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, lerp(walkLeftShX, rifleLeftShX, leftAimWeight), animK);
+    this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, lerp(0.07 + active * 0.05, -0.34, isRifle ? this.aimBlend : 0), animK);
+    this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, lerp(walkLeftElX, rifleLeftElX, leftAimWeight), animK);
 
-    // Braccio destro (-X): mix tra camminata naturale e mira con pistola
+    // Braccio destro (-X): mix tra camminata naturale e mira
     const walkRightShX = -s * armAmp + idleArmBreath * (1 - active);
     const walkRightElX = -0.14 - Math.max(0, s) * (0.45 + sprintFactor * 0.45) * active;
     const aimSway = Math.sin(this.time * 2.4) * 0.02 + s * 0.04 * active;
-    const pitchArm = this.cameraRelativeYaw !== null ? -this.aimPitch * 0.78 : 0;
-    const aimRightShX = -Math.PI / 2 + 0.16 + aimSway + pitchArm;
-    const aimRightElX = -0.22;
+    const aimRightShX = -Math.PI / 2 + (isRifle ? 0.22 : 0.16) + aimSway + pitchArm;
+    const aimRightElX = isRifle ? -0.32 : -0.22;
 
     this.rightShoulder.rotation.x = lerp(
       this.rightShoulder.rotation.x,
@@ -1666,7 +1765,7 @@ export class Player {
     );
     this.rightShoulder.rotation.z = lerp(
       this.rightShoulder.rotation.z,
-      lerp(-0.07 - active * 0.05, -0.04, this.aimBlend),
+      lerp(-0.07 - active * 0.05, isRifle ? 0.08 : -0.04, this.aimBlend),
       animK
     );
     this.rightElbow.rotation.x = lerp(
@@ -1696,8 +1795,8 @@ export class Player {
       lid.scale.y = lidScale;
     }
 
-    // 7. Trasformazione radice (posizione + rotazione + banking laterale coerente con l'orientamento)
-    this.group.position.set(this.x, this.groundY, this.z);
+    // 7. Trasformazione radice (posizione include salto Halo jumpY + banking laterale)
+    this.group.position.set(this.x, this.groundY + this.jumpY, this.z);
     this.group.rotation.y = this.heading;
     this.group.rotation.z = lerp(
       this.group.rotation.z,
@@ -1705,8 +1804,9 @@ export class Player {
       damp(8, dt)
     );
 
-    // 8. L'ombra a terra si stringe leggermente quando il bacino sale nel passo
-    const shadowS = 1 - strideBounce * 1.2;
+    // 8. L'ombra a terra resta ancorata al terreno e si riduce durante il salto
+    const shadowS = clamp((1 - strideBounce * 1.2) * (1 - this.jumpY * 0.24), 0.35, 1.0);
+    this.blobShadow.position.y = 0.02 - this.jumpY / Math.max(0.1, this.group.scale.y);
     this.blobShadow.scale.set(shadowS, shadowS, 1);
   }
 

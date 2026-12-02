@@ -1,5 +1,6 @@
 import './style.css';
-import { Game } from './game/Game';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
 
 const container = document.getElementById('app');
 if (!container) throw new Error('missing #app container');
@@ -13,11 +14,11 @@ const veil = document.createElement('div');
 veil.id = 'veil';
 container.appendChild(veil);
 
-const game = new Game(container);
+const reactHost = document.createElement('div');
+reactHost.id = 'r3fRoot';
+container.appendChild(reactHost);
+
+const root = createRoot(reactHost);
+root.render(<App hostContainer={container} />);
 
 requestAnimationFrame(() => veil.classList.add('hidden'));
-
-// expose debug handles (harmless)
-import * as THREE from 'three';
-(window as unknown as { __game: Game }).__game = game;
-(window as unknown as { THREE: typeof THREE }).THREE = THREE;

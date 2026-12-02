@@ -14,6 +14,11 @@
     "verify:catania": "npx --yes tsx scripts/verifyCataniaMap.ts"
   },
   "dependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

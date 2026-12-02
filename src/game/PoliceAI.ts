@@ -40,19 +40,24 @@ function poMat(key: string, fn: () => THREE.MeshStandardMaterial): THREE.MeshSta
   return m;
 }
 
-/** Articulated Polizia di Stato foot officer — dismounts from cruiser, pursues & shoots, stays on ground permanently if killed. */
+export type OfficerRole = 'assault' | 'cover' | 'enforcer';
+
+/** Articulated Polizia di Stato foot officer — tactical roles (assault flanker, cover shooter, enforcer), pre-shot telegraph glow & tracers. */
 export class PoliceOfficer {
   group = new THREE.Group();
   x = 0;
   z = 0;
   heading = 0;
   baseGroundY = 0;
-  hp = 2;
+  hp = 2.4;
+  maxHp = 2.4;
+  role: OfficerRole = 'assault';
   alive = true;
   emsClaimed = false;
   emsAssessed = false;
   state: 'pursue' | 'reboard' | 'dead' = 'pursue';
   cruiser: ArcadeCar | null = null;
+  inCover = false;
 
   private poseSettled = false;
   private rng: () => number;
@@ -63,6 +68,14 @@ export class PoliceOfficer {
   private flinchVX = 0;
   private flinchVZ = 0;
   private fireCd = 0.7;
+  private burstLeft = 0;
+  private telegraphT = 0;
+  private coverX = 0;
+  private coverZ = 0;
+  private hasCoverSpot = false;
+  private coverSearchCd = 0;
+  private coverPeekPhase = 0;
+  private crouchAlpha = 0;
   private aimBlend = 0;
   private strafeDir = 1;
   private strafeT = 0;
@@ -82,16 +95,32 @@ export class PoliceOfficer {
   private rightHip = new THREE.Group();
   private rightKnee = new THREE.Group();
   private uniformMat: THREE.MeshStandardMaterial;
+  private telegraphMesh: THREE.Mesh;
+  private telegraphMat: THREE.MeshBasicMaterial;
   private bloodPool: THREE.Mesh;
 
-  constructor(x: number, z: number, groundY: number, heading: number, rng: () => number) {
+  constructor(x: number, z: number, groundY: number, heading: number, rng: () => number, role?: OfficerRole) {
     this.x = x;
     this.z = z;
     this.baseGroundY = groundY;
     this.heading = heading;
     this.rng = rng;
+    const roll = rng();
+    this.role = role ?? (roll < 0.38 ? 'cover' : roll < 0.74 ? 'assault' : 'enforcer');
+    if (this.role === 'cover') {
+      this.hp = 2.2;
+      this.speed = 4.4;
+    } else if (this.role === 'enforcer') {
+      this.hp = 3.0;
+      this.speed = 4.9;
+    } else {
+      this.hp = 2.4;
+      this.speed = 4.75;
+    }
+    this.maxHp = this.hp;
     this.strafeDir = rng() < 0.5 ? 1 : -1;
-    this.fireCd = 0.30 + rng() * 0.30;
+    this.fireCd = 0.55 + rng() * 0.45;
+    this.coverPeekPhase = rng() * 2.4;
     this.aimBlend = 0.85;
 
     // Polizia di Stato navy uniform (instance mat for hit-flash)
@@ -158,7 +187,7 @@ export class PoliceOfficer {
     capEmblem.position.set(0, 0.27, 0.20);
     this.headPivot.add(capEmblem);
 
-    // Arms + service handgun
+    // Arms + service weapon (pistol or tactical carbine for assault/enforcer)
     const upperArmGeo = poGeo('po_uarm', () => new THREE.CapsuleGeometry(0.085, 0.22, 4, 8));
     const foreArmGeo = poGeo('po_farm', () => new THREE.CapsuleGeometry(0.072, 0.20, 4, 8));
     const handGeo = poGeo('po_hand', () => new THREE.SphereGeometry(0.072, 8, 6));
@@ -182,15 +211,37 @@ export class PoliceOfficer {
     buildArm(this.leftShoulder, this.leftElbow, 1);
     buildArm(this.rightShoulder, this.rightElbow, -1);
 
-    const pistol = new THREE.Group();
-    pistol.position.set(0, -0.32, 0.07);
-    const slide = new THREE.Mesh(poGeo('po_slide', () => new RoundedBoxGeometry(0.055, 0.08, 0.28, 1, 0.012)), gunMat);
-    slide.position.set(0, 0.025, 0.08);
+    const weapon = new THREE.Group();
+    weapon.position.set(0, -0.32, 0.07);
+    const isCarbine = this.role === 'assault' || this.role === 'enforcer';
+    const slide = new THREE.Mesh(
+      isCarbine
+        ? poGeo('po_carbine', () => new RoundedBoxGeometry(0.065, 0.095, 0.46, 1, 0.015))
+        : poGeo('po_slide', () => new RoundedBoxGeometry(0.055, 0.08, 0.28, 1, 0.012)),
+      gunMat,
+    );
+    slide.position.set(0, 0.025, isCarbine ? 0.16 : 0.08);
     const grip = new THREE.Mesh(poGeo('po_grip', () => new RoundedBoxGeometry(0.048, 0.13, 0.07, 1, 0.01)), bootMat);
     grip.position.set(0, -0.04, -0.02);
     grip.rotation.x = 0.25;
-    pistol.add(slide, grip);
-    this.rightElbow.add(pistol);
+    weapon.add(slide, grip);
+
+    // Pre-shot muzzle telegraph sphere (warm orange-red flash right before firing)
+    this.telegraphMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b35,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.telegraphMesh = new THREE.Mesh(
+      poGeo('po_telegraph', () => new THREE.SphereGeometry(0.095, 8, 6)),
+      this.telegraphMat,
+    );
+    this.telegraphMesh.position.set(0, 0.03, isCarbine ? 0.42 : 0.25);
+    this.telegraphMesh.visible = false;
+    weapon.add(this.telegraphMesh);
+
+    this.rightElbow.add(weapon);
 
     // Legs
     const thighGeo = poGeo('po_thigh', () => new THREE.CapsuleGeometry(0.11, 0.28, 4, 8));
@@ -243,9 +294,12 @@ export class PoliceOfficer {
   hit(vx: number, vz: number, dmg = 1): 'flinch' | 'dead' {
     if (!this.alive) return 'dead';
     this.hp -= dmg;
-    this.flinchT = 0.28;
-    this.flinchVX = vx * 0.55;
-    this.flinchVZ = vz * 0.55;
+    this.flinchT = 0.26;
+    this.flinchVX = vx * 0.52;
+    this.flinchVZ = vz * 0.52;
+    // Taking fire interrupts telegraph briefly & pushes cover officers to seek shelter
+    this.telegraphT = 0;
+    this.telegraphMesh.visible = false;
     if (this.hp <= 0) {
       this.alive = false;
       this.state = 'dead';
@@ -259,14 +313,60 @@ export class PoliceOfficer {
       return 'dead';
     }
     this.uniformMat.emissive.setHex(0xffffff);
-    this.uniformMat.emissiveIntensity = 0.8;
+    this.uniformMat.emissiveIntensity = 0.85;
     return 'flinch';
   }
 
   killByImpact(vx: number, vz: number): boolean {
     if (!this.alive) return false;
     this.hp = 0;
-    return this.hit(vx, vz, 2) === 'dead';
+    return this.hit(vx, vz, 3) === 'dead';
+  }
+
+  /** Search nearby building/prop colliders for a flanking cover corner shielded from target */
+  private findNearbyCover(targetX: number, targetZ: number, colliders: OrientedAABB[]): boolean {
+    let bestScore = Infinity;
+    let bx = 0;
+    let bz = 0;
+    const maxSearchDist = 18;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      const cx = (c.minX + c.maxX) * 0.5;
+      const cz = (c.minZ + c.maxZ) * 0.5;
+      const dToMe = Math.hypot(cx - this.x, cz - this.z);
+      if (dToMe > maxSearchDist + 14) continue;
+      // Candidate corner just behind the collider edge facing away from player
+      const dx = cx - targetX;
+      const dz = cz - targetZ;
+      const dl = Math.hypot(dx, dz) || 1;
+      const hw = (c.maxX - c.minX) * 0.5;
+      const hd = (c.maxZ - c.minZ) * 0.5;
+      if (hw > 28 || hd > 28) continue;
+      const perpX = -dz / dl;
+      const perpZ = dx / dl;
+      const side = this.strafeDir;
+      const sx = cx + (dx / dl) * (Math.min(hw, hd) + 1.15) + perpX * side * 1.1;
+      const sz = cz + (dz / dl) * (Math.min(hw, hd) + 1.15) + perpZ * side * 1.1;
+      const distPlayer = Math.hypot(sx - targetX, sz - targetZ);
+      if (distPlayer < 9 || distPlayer > 32) continue;
+      const distMe = Math.hypot(sx - this.x, sz - this.z);
+      if (distMe > maxSearchDist) continue;
+      if (this.collidesWall(sx, sz, colliders)) continue;
+      const score = distMe + Math.abs(distPlayer - 17) * 0.55;
+      if (score < bestScore) {
+        bestScore = score;
+        bx = sx;
+        bz = sz;
+      }
+    }
+    if (bestScore < Infinity) {
+      this.coverX = bx;
+      this.coverZ = bz;
+      this.hasCoverSpot = true;
+      return true;
+    }
+    this.hasCoverSpot = false;
+    return false;
   }
 
   update(
@@ -280,6 +380,7 @@ export class PoliceOfficer {
     this.baseGroundY = getGroundY(this.x, this.z);
 
     if (!this.alive) {
+      this.telegraphMesh.visible = false;
       if (this.poseSettled) return false;
       this.deathT = Math.min(1, this.deathT + dt * 3.5);
       const ease = 1 - Math.pow(1 - this.deathT, 3);
@@ -314,12 +415,16 @@ export class PoliceOfficer {
     }
 
     this.fireCd = Math.max(0, this.fireCd - dt);
+    this.coverSearchCd = Math.max(0, this.coverSearchCd - dt);
     const pdx = target.x - this.x;
     const pdz = target.z - this.z;
     const pDist = Math.hypot(pdx, pdz);
 
     // Reboard cruiser if suspect escaped far away in a vehicle and cruiser is healthy
     if (this.state === 'reboard' && this.cruiser && !this.cruiser.exploded && !this.cruiser.onFire) {
+      this.inCover = false;
+      this.telegraphT = 0;
+      this.telegraphMesh.visible = false;
       const cdx = this.cruiser.x - this.x;
       const cdz = this.cruiser.z - this.z;
       const cd = Math.hypot(cdx, cdz);
@@ -336,6 +441,7 @@ export class PoliceOfficer {
       }
       this.bobT += dt * 11;
       this.aimBlend = lerp(this.aimBlend, 0, damp(8, dt));
+      this.crouchAlpha = lerp(this.crouchAlpha, 0, damp(9, dt));
       this.applyPose(dt, true);
       return false;
     }
@@ -352,14 +458,14 @@ export class PoliceOfficer {
       return false;
     }
 
-    // Pursue & engage suspect on foot
+    // Pursue & engage suspect on foot with tactical role behavior
     const ty = target.y ?? getGroundY(target.x, target.z);
-    const hasLos = target.alive !== false && pDist < CONFIG.police.officerRange + 12 &&
-      (!hooks || hooks.hasLineOfSight(this.x, this.baseGroundY + 1.35, this.z, target.x, ty + 1.15, target.z));
+    const eyeY = this.baseGroundY + (1.35 - this.crouchAlpha * 0.34);
+    const hasLos = target.alive !== false && pDist < CONFIG.police.officerRange + 14 &&
+      (!hooks || hooks.hasLineOfSight(this.x, eyeY, this.z, target.x, ty + 1.08, target.z));
 
     const aimHeading = Math.atan2(pdx, pdz);
-    this.heading += angleDiff(aimHeading, this.heading) * damp(9, dt);
-    this.aimBlend = lerp(this.aimBlend, hasLos && pDist < CONFIG.police.officerRange ? 1 : 0.25, damp(10, dt));
+    this.heading += angleDiff(aimHeading, this.heading) * damp(9.5, dt);
 
     this.strafeT -= dt;
     if (this.strafeT <= 0) {
@@ -367,23 +473,60 @@ export class PoliceOfficer {
       this.strafeDir = -this.strafeDir;
     }
 
+    // Cover-role officers periodically pick a collider corner to crouch & peek from
+    let wantCrouch = false;
     let mx = 0, mz = 0;
     const dSafe = pDist || 1;
-    if (!hasLos || pDist > 16) {
-      mx = pdx / dSafe;
-      mz = pdz / dSafe;
-    } else if (pDist < 8) {
-      mx = (-pdx / dSafe) * 0.7 + (-pdz / dSafe) * this.strafeDir * 0.6;
-      mz = (-pdz / dSafe) * 0.7 + (pdx / dSafe) * this.strafeDir * 0.6;
-    } else {
-      mx = (-pdz / dSafe) * this.strafeDir * 0.55;
-      mz = (pdx / dSafe) * this.strafeDir * 0.55;
+    this.inCover = false;
+
+    if (this.role === 'cover' && pDist < 34 && pDist > 7.5) {
+      if (!this.hasCoverSpot && this.coverSearchCd <= 0) {
+        this.findNearbyCover(target.x, target.z, colliders);
+        this.coverSearchCd = 3.2;
+      }
+      if (this.hasCoverSpot) {
+        const cdx = this.coverX - this.x;
+        const cdz = this.coverZ - this.z;
+        const cDist = Math.hypot(cdx, cdz);
+        if (cDist > 1.1) {
+          mx = cdx / cDist;
+          mz = cdz / cDist;
+        } else {
+          this.inCover = true;
+          this.coverPeekPhase += dt;
+          // Duck behind cover between volleys, pop up to shoot
+          const cycle = this.coverPeekPhase % 3.2;
+          wantCrouch = cycle > 1.65 && this.telegraphT <= 0;
+        }
+      }
     }
+
+    if (!this.inCover && mx === 0 && mz === 0) {
+      const idealClose = this.role === 'enforcer' ? 9.5 : 15.5;
+      const tooClose = this.role === 'enforcer' ? 5.5 : 9.0;
+      if (!hasLos || pDist > idealClose + 4) {
+        mx = (pdx / dSafe) * 0.85 + (-pdz / dSafe) * this.strafeDir * 0.35;
+        mz = (pdz / dSafe) * 0.85 + (pdx / dSafe) * this.strafeDir * 0.35;
+      } else if (pDist < tooClose) {
+        mx = (-pdx / dSafe) * 0.72 + (-pdz / dSafe) * this.strafeDir * 0.58;
+        mz = (-pdz / dSafe) * 0.72 + (pdx / dSafe) * this.strafeDir * 0.58;
+      } else {
+        mx = (-pdz / dSafe) * this.strafeDir * 0.65;
+        mz = (pdx / dSafe) * this.strafeDir * 0.65;
+      }
+    }
+
+    this.crouchAlpha = lerp(this.crouchAlpha, wantCrouch ? 1 : 0, damp(11, dt));
+    this.aimBlend = lerp(
+      this.aimBlend,
+      !wantCrouch && hasLos && pDist < CONFIG.police.officerRange ? 1 : 0.25,
+      damp(10, dt),
+    );
 
     const mLen = Math.hypot(mx, mz);
     let moving = false;
     if (mLen > 0.1) {
-      const spd = hasLos && pDist <= 16 ? this.speed * 0.62 : this.speed;
+      const spd = hasLos && pDist <= 18 ? this.speed * 0.66 : this.speed;
       const nx = this.x + (mx / mLen) * spd * dt;
       const nz = this.z + (mz / mLen) * spd * dt;
       if (!this.collidesWall(nx, nz, colliders)) {
@@ -393,32 +536,97 @@ export class PoliceOfficer {
         this.bobT += dt * (5.2 + spd * 1.4);
       } else {
         this.strafeDir = -this.strafeDir;
+        this.hasCoverSpot = false;
       }
     }
 
-    if (hooks && target.alive !== false && hasLos && pDist <= CONFIG.police.officerRange && this.fireCd <= 0 && Math.abs(angleDiff(aimHeading, this.heading)) < 0.42) {
-      this.fireCd = CONFIG.police.officerFireCd * (0.82 + this.rng() * 0.36);
-      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-      const fromX = this.x + fx * 0.55;
-      const fromY = this.baseGroundY + 1.32;
-      const fromZ = this.z + fz * 0.55;
-      const spread = 0.042 + (pDist / CONFIG.police.officerRange) * 0.044;
-      const dy = (ty + 1.05) - fromY;
-      const bl = Math.hypot(pdx, dy, pdz) || 1;
-      const dx = pdx / bl + (this.rng() - 0.5) * spread;
-      const dyy = dy / bl + (this.rng() - 0.5) * spread * 0.35;
-      const dz = pdz / bl + (this.rng() - 0.5) * spread;
-      const dl = Math.hypot(dx, dyy, dz) || 1;
-      hooks.onShot({
-        fromX, fromY, fromZ,
-        dirX: dx / dl, dirY: dyy / dl, dirZ: dz / dl,
-        damage: CONFIG.police.officerDamage,
-        source: 'police',
-      });
+    // Pre-shot muzzle telegraph + burst/single fire with accurate world origin & Halo-balanced 100HP damage
+    const canEngage =
+      !!hooks &&
+      target.alive !== false &&
+      hasLos &&
+      !wantCrouch &&
+      pDist <= CONFIG.police.officerRange + 4 &&
+      Math.abs(angleDiff(aimHeading, this.heading)) < 0.45;
+
+    if (canEngage && this.fireCd <= 0 && this.telegraphT <= 0 && this.burstLeft <= 0) {
+      // Telegraph for 0.26s before unleashing shot/burst
+      this.telegraphT = 0.26;
+      this.burstLeft = this.role === 'assault' ? 3 : 1;
+    }
+
+    if (this.telegraphT > 0) {
+      this.telegraphT = Math.max(0, this.telegraphT - dt);
+      this.telegraphMesh.visible = true;
+      const pulse = 0.55 + Math.sin(this.time * 42) * 0.45;
+      this.telegraphMat.opacity = clamp(0.45 + pulse * 0.55, 0, 1);
+      const sc = 0.75 + (1 - this.telegraphT / 0.26) * 0.65;
+      this.telegraphMesh.scale.setScalar(sc);
+      if (this.telegraphT <= 0) {
+        this.telegraphMesh.visible = false;
+        if (canEngage && hooks) {
+          this.emitShot(target, ty, pdx, pdz, pDist, hooks);
+          this.burstLeft = Math.max(0, this.burstLeft - 1);
+          this.fireCd = this.burstLeft > 0 ? 0.14 : this.nextVolleyCooldown();
+        } else {
+          this.burstLeft = 0;
+          this.fireCd = 0.5;
+        }
+      }
+    } else if (this.burstLeft > 0 && this.fireCd <= 0) {
+      if (canEngage && hooks) {
+        this.emitShot(target, ty, pdx, pdz, pDist, hooks);
+        this.burstLeft = Math.max(0, this.burstLeft - 1);
+        this.fireCd = this.burstLeft > 0 ? 0.14 : this.nextVolleyCooldown();
+      } else {
+        this.burstLeft = 0;
+        this.fireCd = 0.45;
+      }
+    } else {
+      this.telegraphMesh.visible = false;
     }
 
     this.applyPose(dt, moving);
     return false;
+  }
+
+  private nextVolleyCooldown(): number {
+    if (this.role === 'assault') return 1.35 + this.rng() * 0.45;
+    if (this.role === 'cover') return 1.15 + this.rng() * 0.40;
+    return 0.95 + this.rng() * 0.35;
+  }
+
+  private emitShot(
+    target: PoliceTarget,
+    ty: number,
+    pdx: number,
+    pdz: number,
+    pDist: number,
+    hooks: PoliceCombatHooks,
+  ) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const fromX = this.x + fx * 0.58;
+    const fromY = this.baseGroundY + (1.32 - this.crouchAlpha * 0.32);
+    const fromZ = this.z + fz * 0.58;
+    const baseSpread = this.role === 'cover' ? 0.036 : this.role === 'assault' ? 0.048 : 0.052;
+    const spread = baseSpread + (pDist / CONFIG.police.officerRange) * 0.042;
+    const dy = (ty + 1.02) - fromY;
+    const bl = Math.hypot(pdx, dy, pdz) || 1;
+    const dx = pdx / bl + (this.rng() - 0.5) * spread;
+    const dyy = dy / bl + (this.rng() - 0.5) * spread * 0.32;
+    const dz = pdz / bl + (this.rng() - 0.5) * spread;
+    const dl = Math.hypot(dx, dyy, dz) || 1;
+    const damage = this.role === 'enforcer' ? 16 : this.role === 'cover' ? 14 : 11;
+    hooks.onShot({
+      fromX,
+      fromY,
+      fromZ,
+      dirX: dx / dl,
+      dirY: dyy / dl,
+      dirZ: dz / dl,
+      damage,
+      source: 'police',
+    });
   }
 
   private collidesWall(x: number, z: number, colliders: OrientedAABB[]): boolean {
@@ -430,15 +638,16 @@ export class PoliceOfficer {
     const active = moving ? 1 : 0;
     const s = Math.sin(this.bobT);
     const c = Math.cos(this.bobT);
-    const flinch = clamp(this.flinchT / 0.28, 0, 1);
+    const flinch = clamp(this.flinchT / 0.26, 0, 1);
+    const cr = this.crouchAlpha;
 
-    this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.0 + Math.abs(s) * 0.04 * active, k);
-    this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * 0.52 * active, k);
-    this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * 0.52 * active, k);
-    this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, (Math.max(0, c) * 0.65 + 0.05) * active, k);
-    this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, (Math.max(0, -c) * 0.65 + 0.05) * active, k);
+    this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, 1.0 - cr * 0.32 + Math.abs(s) * 0.04 * active, k);
+    this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * 0.52 * active - cr * 0.72, k);
+    this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * 0.52 * active - cr * 0.52, k);
+    this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, (Math.max(0, c) * 0.65 + 0.05) * active + cr * 1.15, k);
+    this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, (Math.max(0, -c) * 0.65 + 0.05) * active + cr * 1.02, k);
 
-    this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, 0.05 * active - flinch * 0.35, k);
+    this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, 0.05 * active + cr * 0.24 - flinch * 0.35, k);
     this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, lerp(s * 0.14 * active, -0.16, this.aimBlend), k);
 
     const aimR = -1.48;
@@ -1052,7 +1261,8 @@ export class PoliceAI {
       const oz = clamp(candidates[chosenIdx][1], this.city.bounds.zMin + 6, this.city.bounds.zMax - 6);
       const gy = getGroundY ? getGroundY(ox, oz) : this.city.getGroundHeight(ox, oz);
       const heading = Math.atan2(target.x - ox, target.z - oz);
-      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng);
+      const role: OfficerRole = k === 0 ? 'assault' : (this.rng() < 0.6 ? 'cover' : 'enforcer');
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, role);
       officer.cruiser = car;
       this.scene.add(officer.group);
       this.officers.push(officer);
@@ -1137,6 +1347,47 @@ export class PoliceAI {
     this._spawnPos.x = clamp(target.x + (dirX / d) * dist, this.city.bounds.xMin + 8, this.city.bounds.xMax - 8);
     this._spawnPos.z = clamp(target.z + (dirZ / d) * dist, this.city.bounds.zMin + 8, this.city.bounds.zMax - 8);
     return this._spawnPos;
+  }
+
+  /** Spawn a balanced 3-officer tactical Polizia di Stato squad around a point (assault + cover + enforcer) */
+  spawnTacticalSquadNear(
+    x: number,
+    z: number,
+    colliders: OrientedAABB[],
+    getGroundY: (px: number, pz: number) => number,
+    distance = 17,
+  ): number {
+    if (!this.scene) return 0;
+    const roles: OfficerRole[] = ['assault', 'cover', 'enforcer'];
+    const angles = [0.25, 1.45, -1.25];
+    let spawned = 0;
+    for (let i = 0; i < roles.length; i++) {
+      if (this.officers.length >= CONFIG.police.maxOfficers) break;
+      const baseAng = angles[i];
+      let ox = x + Math.sin(baseAng) * distance;
+      let oz = z + Math.cos(baseAng) * distance;
+      let clear = false;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const ang = baseAng + attempt * 0.45;
+        const dist = distance + (attempt % 2) * 3.5;
+        const cx = clamp(x + Math.sin(ang) * dist, this.city.bounds.xMin + 8, this.city.bounds.xMax - 8);
+        const cz = clamp(z + Math.cos(ang) * dist, this.city.bounds.zMin + 8, this.city.bounds.zMax - 8);
+        if (this.isDoorSpotClear(cx, cz, colliders)) {
+          ox = cx;
+          oz = cz;
+          clear = true;
+          break;
+        }
+      }
+      if (!clear) continue;
+      const gy = getGroundY(ox, oz);
+      const heading = Math.atan2(x - ox, z - oz);
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, roles[i]);
+      this.scene.add(officer.group);
+      this.officers.push(officer);
+      spawned++;
+    }
+    return spawned;
   }
 
   /** live police cars (used by HUD / smoke) */

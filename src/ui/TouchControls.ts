@@ -25,6 +25,7 @@ export interface TouchFrame {
   interactPressed: boolean;
   reloadPressed: boolean;
   cameraPressed: boolean;
+  mapPressed: boolean;
   pausePressed: boolean;
 }
 
@@ -115,6 +116,7 @@ export class TouchControls {
   private qInteract = false;
   private qReload = false;
   private qCamera = false;
+  private qMap = false;
   private qPause = false;
   private hadActivityThisFrame = false;
 
@@ -132,6 +134,7 @@ export class TouchControls {
     interactPressed: false,
     reloadPressed: false,
     cameraPressed: false,
+    mapPressed: false,
     pausePressed: false,
   };
 
@@ -152,6 +155,10 @@ export class TouchControls {
         <button type="button" class="touch-mini-btn" data-tbtn="camera" aria-label="Cambia visuale">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           <span class="touch-mini-label" id="touchCamLabel">Alto</span>
+        </button>
+        <button type="button" class="touch-mini-btn" data-tbtn="map" aria-label="Apri mappa di Catania">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+          <span class="touch-mini-label">Mappa</span>
         </button>
         <button type="button" class="touch-mini-btn" data-tbtn="pause" aria-label="Pausa">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>
@@ -415,6 +422,7 @@ export class TouchControls {
         if (kind === 'interact') this.qInteract = true;
         else if (kind === 'reload') this.qReload = true;
         else if (kind === 'camera') this.qCamera = true;
+        else if (kind === 'map') this.qMap = true;
         else if (kind === 'pause') this.qPause = true;
         else if (kind === 'aim') {
           this.aimToggled = !this.aimToggled;
@@ -610,11 +618,13 @@ export class TouchControls {
     f.interactPressed = this.qInteract;
     f.reloadPressed = this.qReload;
     f.cameraPressed = this.qCamera;
+    f.mapPressed = this.qMap;
     f.pausePressed = this.qPause;
 
     this.qInteract = false;
     this.qReload = false;
     this.qCamera = false;
+    this.qMap = false;
     this.qPause = false;
     this.hadActivityThisFrame = false;
     return f;

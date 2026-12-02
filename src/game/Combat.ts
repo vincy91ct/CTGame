@@ -23,20 +23,22 @@ export class Combat {
   private cursor = 0;
 
   constructor(scene: THREE.Scene) {
-    // tracer pool (thin stretched boxes, additive)
-    for (let i = 0; i < 20; i++) {
+    // tracer pool (thin stretched boxes, additive) — 36 slots for full-auto AR + police squads
+    const sharedTracerGeo = new THREE.BoxGeometry(0.085, 0.085, 1);
+    for (let i = 0; i < 36; i++) {
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.09, 1),
+        sharedTracerGeo,
         new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
       );
       mesh.visible = false;
       scene.add(mesh);
-      this.tracers.push({ mesh, age: 0, life: 0.085, active: false });
+      this.tracers.push({ mesh, age: 0, life: 0.095, active: false });
     }
     // muzzle flash pool
-    for (let i = 0; i < 4; i++) {
+    const sharedFlashGeo = new THREE.SphereGeometry(0.32, 8, 6);
+    for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(
-        new THREE.SphereGeometry(0.34, 8, 6),
+        sharedFlashGeo,
         new THREE.MeshBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
       );
       m.visible = false;
@@ -108,23 +110,33 @@ export class Combat {
   }
 
   /** fires the visual: tracer from -> to + muzzle flash */
-  bullet(from: THREE.Vector3, to: THREE.Vector3) {
+  bullet(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    opts?: { color?: number; thickness?: number; life?: number; flashColor?: number },
+  ) {
     const tracer = this.tracers.find((t) => !t.active) ?? this.tracers[0];
     const dist = from.distanceTo(to);
+    const thick = opts?.thickness ?? 1.0;
     tracer.active = true;
     tracer.age = 0;
+    tracer.life = opts?.life ?? 0.095;
     tracer.mesh.visible = true;
     tracer.mesh.position.copy(from).lerp(to, 0.5);
     tracer.mesh.lookAt(to);
-    tracer.mesh.scale.set(1, 1, Math.max(0.001, dist));
-    (tracer.mesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    tracer.mesh.scale.set(thick, thick, Math.max(0.001, dist));
+    const mat = tracer.mesh.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(opts?.color ?? 0xffe9a8);
+    mat.opacity = 0.96;
 
     // muzzle flash chunk
     const flash = this.sparksPool[this.cursor];
     this.cursor = (this.cursor + 1) % this.sparksPool.length;
     flash.visible = true;
     flash.position.copy(from);
-    flash.scale.setScalar(1);
-    (flash.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    flash.scale.setScalar(thick * 0.95);
+    const fmat = flash.material as THREE.MeshBasicMaterial;
+    fmat.color.setHex(opts?.flashColor ?? opts?.color ?? 0xffe28a);
+    fmat.opacity = 0.95;
   }
 }

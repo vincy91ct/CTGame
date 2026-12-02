@@ -47,7 +47,7 @@ import { CameraRig } from '../player/CameraRig';
 import { SkidMarks } from '../fx/SkidMarks';
 import { Smoke } from '../fx/Smoke';
 import { Input } from './Input';
-import { HUD } from '../ui/HUD';
+import { HUD, type MinimapCityData } from '../ui/HUD';
 import { Sfx } from './Audio';
 import { Fire } from '../fx/Fire';
 import { Scorch } from '../fx/Scorch';
@@ -68,12 +68,68 @@ import { applyGraphicsPresetDefaults, DEFAULT_SETTINGS, loadSettings, presetToQu
 import { PauseMenu } from '../ui/PauseMenu';
 import { GamepadManager, createEmptyGamepadFrame, type GamepadFrame } from './GamepadManager';
 import { TouchControls, type TouchFrame } from '../ui/TouchControls';
-import { CataniaDirector } from '../ui/CataniaDirector';
+import {
+  buildCataniaPlaceCatalog,
+  cataniaMapGamepadBridge,
+  updateCataniaMapSnapshot,
+} from '../fps/cataniaMapStore';
+import type { MapPlace } from '../fps/cataniaMapLogic';
+import {
+  createFpsMovementState,
+  getFirstPersonEyeOffset,
+  getMovementSpeedMultiplier,
+  getPlayerHitboxHeight,
+  getThirdPersonPivotOffset,
+  stepFpsMovement,
+  type FpsMovementState,
+} from '../fps/fpsMovement';
+import {
+  computeWeaponSpreadRad,
+  createWeaponLoadout,
+  getActiveSlot,
+  getActiveSpec,
+  getReloadProgress,
+  getSwapProgress,
+  selectWeaponSlot,
+  startWeaponReload,
+  stepWeaponLoadout,
+  toggleWeaponSlot,
+  tryFireActiveWeapon,
+  type WeaponLoadoutState,
+} from '../fps/fpsWeapons';
+import {
+  applyHealthDamage,
+  createHealthRegenState,
+  getRegenCountdownSec,
+  healHealth,
+  stepHealthRegen,
+  type HealthRegenState,
+} from '../fps/fpsHealthRegen';
+import {
+  createDamageIndicatorState,
+  pushDirectionalHit,
+  stepDamageIndicators,
+  type DamageIndicatorState,
+} from '../fps/fpsDamageIndicator';
+import {
+  fpsWeaponViewState,
+  publishFpsHudSnapshot,
+  type FpsStance,
+} from '../fps/fpsHudStore';
+
+export interface GameExternalContext {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  externalLoop?: boolean;
+}
 
 export class Game {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
+  private scene: THREE.Scene;
+  private externalLoop = false;
+  private disposed = false;
   private atmosphereManager!: AtmosphereManager;
   private csmManager!: ShadowCSMManager;
   private postFX!: PostFXPipeline;
@@ -138,7 +194,7 @@ export class Game {
   private gangRng = mulberry32((Date.now() & 0xfffffff) ^ 0x51a7c3);
   private nextGangGroupId = 1;
   private gangRespawnT = 8;
-  private playerHp: number = CONFIG.combat.maxHp;
+  private playerHp: number = 100;
   private armor: number = 0; // 0..100
   private playerInvuln = 0;
   private gameOver = false;
@@ -151,11 +207,27 @@ export class Game {
   private aimPrev = new THREE.Vector3();
   private sirenLevel = 0;
 
-  // ————— settings & pause —————
+  // ————— Halo Classic FPS Gameplay State —————
+  private fpsMovement: FpsMovementState = createFpsMovementState();
+  private fpsWeapons: WeaponLoadoutState = createWeaponLoadout();
+  private fpsHealth: HealthRegenState = createHealthRegenState(100);
+  private fpsDamage: DamageIndicatorState = createDamageIndicatorState();
+  private hitmarkerAlpha = 0;
+  private hitmarkerKill = false;
+  private muzzleFlashT = 0;
+  private lastHudPushAt = 0;
+  private hudDirty = true;
+  private fpsSpreadVec = new THREE.Vector3();
+  private fpsRightVec = new THREE.Vector3();
+  private fpsUpVec = new THREE.Vector3();
+
+  // ————— settings, pause & full-screen map —————
   private settings: GameSettings = loadSettings();
   private paused = false;
+  private fullMapOpen = false;
   private pauseMenu!: PauseMenu;
-  private director!: CataniaDirector;
+  private minimapCityData: MinimapCityData | null = null;
+  private mapPlaces: MapPlace[] = [];
   private isSoftwareGl = false;
   private knownSceneCars = new WeakSet<object>();
   private lastKnownCarTotal = -1;
@@ -184,7 +256,19 @@ export class Game {
   private _objTarget = { x: 0, z: 0 };
   private _policeTarget: PoliceTarget = { x: 0, z: 0, y: 0, onFoot: true, speed: 0, alive: true };
   private _carInput = { throttle: 0, steer: 0, handbrake: false };
-  private _playerInput = { up: false, down: false, left: false, right: false, sprint: false, axisX: 0, axisY: 0 };
+  private _playerInput = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    sprint: false,
+    axisX: 0,
+    axisY: 0,
+    speedMultiplier: 1,
+    airborne: false,
+    jumpY: 0,
+    crouchAlpha: 0,
+  };
   private _worldInfo!: { onRoad: (x: number, z: number) => boolean; circles: any[]; colliders: any[]; bounds: any };
   private _colOut = { x: 0, z: 0, hit: false };
   private _pedActive: Pedestrian[] = [];
@@ -205,22 +289,28 @@ export class Game {
   private pointerLockBlocked = false;
   private lastPointerLockReqAt = 0;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, external?: GameExternalContext) {
     this.container = container;
+    this.scene = external?.scene ?? new THREE.Scene();
+    this.externalLoop = !!external?.externalLoop;
 
-    // renderer (EffectComposer renders into offscreen RT, so default-buffer MSAA isn't needed)
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    // renderer (reuse React Three Fiber WebGLRenderer when mounted inside <Canvas>)
+    this.renderer = external?.renderer ?? new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     const gl = this.renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     const glRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
     this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa|Apple Paravirtual/i.test(glRenderer);
 
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    if (!external) {
+      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    }
     this.atmosphereManager = new AtmosphereManager(this.isSoftwareGl);
     this.atmosphereManager.configureRenderer(this.renderer);
     this.renderer.toneMappingExposure = 1.05;
-    container.appendChild(this.renderer.domElement);
+    if (!external) {
+      container.appendChild(this.renderer.domElement);
+    }
 
     // Unifica il target di Pointer Lock tra Input e Game (evita lock spuri su documentElement)
     this.input.attach(this.renderer.domElement);
@@ -294,64 +384,49 @@ export class Game {
     this.scene.add(this.skids.group);
     this.scene.add(this.smoke.group);
 
-    // camera rig
-    this.rig = new CameraRig(CONFIG.camera.fov, window.innerWidth / window.innerHeight);
+    // camera rig (shares React Three Fiber PerspectiveCamera when mounted inside <Canvas>)
+    this.rig = new CameraRig(CONFIG.camera.fov, window.innerWidth / window.innerHeight, external?.camera);
+    if (this.isSoftwareGl) {
+      this.rig.camera.far = 420;
+      this.rig.camera.updateProjectionMatrix();
+      const swSky = this.atmosphereManager.getSkyMesh();
+      swSky.scale.setScalar(320);
+      const u = (swSky.material as THREE.ShaderMaterial).uniforms;
+      if (u?.cloudCoverage) u.cloudCoverage.value = 0;
+      if (u?.cloudDensity) u.cloudDensity.value = 0;
+    }
     this.rig.snapTo(spawnX, spawnZ, spawnY);
     this.rig.setColliders(this.city.colliders);
     this.rig.yaw = -0.50 + ETNEA_CORRIDOR_FRAME.yaw; this.rig.pitch = -0.02;
-    this.scene.add(this.rig.camera);
+    if (!this.rig.camera.parent) {
+      this.scene.add(this.rig.camera);
+    }
+    this.player.useExternalFpViewmodel = !!external;
+    this.player.setActiveWeapon(getActiveSlot(this.fpsWeapons).id);
 
-    // HUD
+    // HUD (fullscreen control is integrated exclusively inside PauseMenu)
     this.hud = new HUD(container);
     this.hud.setGameOverRestartHandler(() => this.locationRestart());
-    this.hud.setFullscreenHandler(() => this.toggleFullscreen());
-    this.hud.setFullscreen(!!document.fullscreenElement);
+    this.hud.setMinimapClickHandler(() => {
+      if (!this.gameOver) this.setFullMapOpen(true, false);
+    });
     this.hud.setCash(CONFIG.cash);
     this.hud.setWanted(0);
     this.hud.setAmmo(12);
     this.hud.setArmor(0);
 
-    // Phase 6: Collapsible Catania 3D Camera Director, Fast-Travel, Telemetry & Capture HUD
-    this.director = new CataniaDirector({
-      camera: this.rig.camera,
-      renderer: this.renderer,
-      onRenderFrame: () => this.renderFrame(),
-      getLocationName: (x, z) => this.city.getLocationName(x, z),
-      getPlayerPosition: () =>
-        this.held ? { x: this.held.x, z: this.held.z } : { x: this.player.x, z: this.player.z },
-      getTelemetry: () =>
-        this.city.streamer?.getTelemetry() ?? {
-          ready: false,
-          lod0Chunks: 0,
-          lod1Chunks: 0,
-          pendingFetches: 0,
-          pendingBuilds: 0,
-          activeOsmColliders: 0,
-          totalManifestBuildings: 0,
-          totalManifestChunks: 0,
-        },
-      getDistricts: () => this.city.streamer?.getDistricts() ?? [],
-      onTeleportPlayer: (x, z, label) => {
-        const gy = this.city.getGroundHeight(x, z);
-        if (this.held) {
-          this.held.x = x;
-          this.held.z = z;
-          this.held.speed = 0;
-          this.held.setGroundY(gy);
-        } else {
-          this.player.place(x, z, this.player.heading, gy);
-        }
-        this.rig.snapTo(x, z, gy);
-        this.hud.setHint(this.currentLocationHint());
-        const dest = label || this.city.getLocationName(x, z);
-        this.hud.showToast(`SPOSTAMENTO RAPIDO · ${dest.toUpperCase()}`);
-        this.renderFrame();
-      },
-    });
-
-    // Expose read/camera inspection handle for automated QA verification
+    // Expose read/camera/map inspection handle for automated QA verification
     (window as unknown as Record<string, unknown>).__CATANIA_APP__ = {
-      director: this.director,
+      openFullMap: (open = true) => this.setFullMapOpen(open, false),
+      isFullMapOpen: () => this.fullMapOpen,
+      teleportTo: (x: number, z: number, label?: string) => this.teleportPlayerTo(x, z, label),
+      setPaused: (v: boolean) => this.setPaused(v, false),
+      setWantedLevel: (level: number) => {
+        this.wanted.reset();
+        if (level > 0) this.wanted.crime(level);
+        this.hud.setWanted(this.wanted.level);
+        this.publishFpsHud(true);
+      },
       getTelemetry: () => {
         const postFX = this.postFX.getStatus();
         return {
@@ -400,6 +475,81 @@ export class Game {
       },
       clearCameraView: () => {
         this.qaCameraHold = null;
+      },
+      getFpsState: () => {
+        const active = getActiveSlot(this.fpsWeapons);
+        return {
+          hp: Math.round(this.fpsHealth.hp * 10) / 10,
+          maxHp: this.fpsHealth.maxHp,
+          ghostHp: Math.round(this.fpsHealth.ghostHp * 10) / 10,
+          isRegenerating: this.fpsHealth.isRegenerating,
+          critical: this.fpsHealth.critical,
+          cameraMode: this.settings.cameraMode,
+          activeSlot: this.fpsWeapons.activeIndex,
+          activeWeaponId: active.id,
+          mag: active.mag,
+          reserve: active.reserve,
+          crouching: this.fpsMovement.crouching,
+          grounded: this.fpsMovement.grounded,
+          jumpY: Math.round(this.fpsMovement.y * 100) / 100,
+          damageArcCount: this.fpsDamage.arcs.length,
+          damageEdges: { ...this.fpsDamage.edges },
+          policeOfficers: this.police.officers.length,
+          onFoot: !this.held && !this.gameOver,
+          playerPos: [this.player.x, this.player.groundY + this.fpsMovement.y, this.player.z],
+          camYaw: this.rig.yaw,
+        };
+      },
+      triggerTestHit: (fromX: number, fromZ: number, damage = 24) => {
+        this.playerInvuln = 0;
+        const px = this.held ? this.held.x : this.player.x;
+        const pz = this.held ? this.held.z : this.player.z;
+        const dx = px - fromX;
+        const dz = pz - fromZ;
+        const len = Math.hypot(dx, dz) || 1;
+        this.applyPlayerHit(damage, dx / len, dz / len, fromX, fromZ);
+        this.publishFpsHud(true);
+      },
+      setCameraMode: (mode: 'first' | 'third' | 'top') => {
+        this.settings.cameraMode = mode;
+        this.applySettings();
+        this.publishFpsHud(true);
+      },
+      swapWeapon: () => {
+        if (toggleWeaponSlot(this.fpsWeapons)) {
+          const active = getActiveSlot(this.fpsWeapons);
+          this.player.setActiveWeapon(active.id);
+          this.publishFpsHud(true);
+        }
+      },
+      setCrouch: (crouch: boolean) => {
+        this.fpsMovement.crouchToggled = crouch;
+        this.fpsMovement.crouching = crouch;
+        this.fpsMovement.crouchAlpha = crouch ? 1 : 0;
+        this.publishFpsHud(true);
+      },
+      triggerJump: () => {
+        stepFpsMovement(this.fpsMovement, 0.016, {
+          jumpPressed: true,
+          jumpHeld: true,
+          crouchHold: false,
+          crouchTogglePressed: false,
+        });
+        this.publishFpsHud(true);
+      },
+      spawnPoliceSquad: () => {
+        this.wanted.crime(2);
+        this.hud.setWanted(this.wanted.level);
+        this.police.setActiveCount(this.wanted.targetPoliceCount);
+        const count = this.police.spawnTacticalSquadNear(
+          this.player.x,
+          this.player.z,
+          this.city.colliders,
+          this.city.getGroundHeight,
+          17,
+        );
+        if (count > 0) this.hud.showToast(`SQUADRA POLIZIA IN POSIZIONE (${count})`);
+        return count;
       },
     };
 
@@ -747,7 +897,7 @@ export class Game {
     this.hud.setAmmo(this.combat.mag, this.combat.reserve);
     this.hud.setArmor(this.armor);
     this.hud.setHint(this.defaultHint());
-    this.hud.initMinimap({
+    this.minimapCityData = {
       bounds: this.city.bounds,
       blocks: this.city.blocks,
       streetsNS: this.city.streetsNS,
@@ -757,6 +907,18 @@ export class Game {
       forEachOsmRoadInAABB: this.city.streamer
         ? (minX, maxX, minZ, maxZ, visitor) => this.city.streamer!.forEachNetworkRoadInAABB(minX, maxX, minZ, maxZ, visitor)
         : undefined,
+    };
+    this.hud.initMinimap(this.minimapCityData);
+    this.mapPlaces = buildCataniaPlaceCatalog(this.city.streamer?.getDistricts() ?? []);
+    updateCataniaMapSnapshot({
+      open: false,
+      places: this.mapPlaces,
+      cityData: this.minimapCityData,
+      callbacks: {
+        onClose: () => this.setFullMapOpen(false, false),
+        onTeleport: (x, z, label) => this.teleportPlayerTo(x, z, label),
+        getLocationName: (x, z) => this.city.getLocationName(x, z),
+      },
     });
 
     // Cascaded Shadow Maps & Post-Processing Pipeline
@@ -804,11 +966,11 @@ export class Game {
       onRestart: () => this.locationRestart(),
       onResetSettings: () => this.resetSettings(),
       onRefreshEnv: () => { void this.refreshCataniaWeather(true); },
-      onOpenDirector: () => {
+      onOpenMap: () => {
         this.setPaused(false, false);
-        this.director.togglePanel(true);
-        this.renderFrame();
+        this.setFullMapOpen(true, false);
       },
+      onToggleFullscreen: () => this.toggleFullscreen(),
       onChange: (s) => {
         this.settings = s;
         this.applySettings();
@@ -840,8 +1002,54 @@ export class Game {
       this.renderer.compile(this.scene, this.rig.camera);
     }
 
+    this.publishFpsHud(true);
     this.clock.last = performance.now();
-    this.loop();
+    if (!this.externalLoop) {
+      this.loop();
+    }
+  }
+
+  private deferExternalRender = false;
+
+  /** True when running on software WebGL (SwiftShader/llvmpipe) */
+  get isSoftwareRenderer(): boolean {
+    return this.isSoftwareGl;
+  }
+
+  /** Step simulation only from React Three Fiber useFrame (priority 1, before WeaponViewmodel sync) */
+  stepExternalFrame(realDt: number): void {
+    if (this.disposed) return;
+    const clampedDt = Math.min(Math.max(realDt, 0.001), 0.05);
+    this.deferExternalRender = true;
+    this.runFrame(clampedDt);
+    this.deferExternalRender = false;
+  }
+
+  /** Execute single PostFX render pass from React Three Fiber useFrame (priority 3, after WeaponViewmodel sync) */
+  renderExternalFrame(): void {
+    if (this.disposed) return;
+    if (this.isSoftwareGl && (this.fullMapOpen || this.paused)) return;
+    this.renderFrame();
+  }
+
+  /** Clean up window/document listeners and DOM overlays on React unmount */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('keydown', this.onCaptureKeydown);
+    window.removeEventListener('keydown', this.onPauseKeydown);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('pointerlockerror', this.onPointerLockError);
+    this.renderer.domElement.removeEventListener('pointerdown', this.onCanvasPointerDown);
+    this.renderer.domElement.removeEventListener('click', this.onCanvasClick);
+    this.sfx.suspend();
+    const hudEl = this.container.querySelector('#hud');
+    hudEl?.remove();
+    const pauseEl = this.container.querySelector('#pauseMenu');
+    pauseEl?.remove();
   }
 
   private _cityMaterials: {
@@ -1109,7 +1317,7 @@ export class Game {
       const p = document.exitFullscreen?.();
       if (p && typeof (p as Promise<void>).catch === 'function') (p as Promise<void>).catch(() => {});
     }
-    this.hud.setFullscreen(isFs);
+    this.pauseMenu?.syncFullscreenSwitch(isFs);
 
     this.touch?.setMode(s.touchControls);
     if (this.touch?.enabled) {
@@ -1204,18 +1412,18 @@ export class Game {
     }
     if (this.activeInput === 'gamepad') {
       if (this.held) {
-        return `${loc} · Catania — RT gas · LT freno · Stick SX sterza · A freno a mano · Select visuale · Y scendi`;
+        return `${loc} · Catania — RT gas · LT freno · Stick SX sterza · A freno a mano · Select mappa · R3 visuale · Y scendi`;
       }
       const s = this.settings.cameraMode;
-      if (s === 'top') return `${loc} · Catania — Stick SX muovi · Stick DX mira · RT spara · X ricarica · Select visuale · Y sali`;
-      return `${loc} · Catania — Stick SX muovi · Stick DX guarda · RT spara · LT mira · X ricarica · Select visuale · Y sali`;
+      if (s === 'top') return `${loc} · Catania — Stick SX muovi · Stick DX mira · RT spara · X ricarica · Select mappa · R3 visuale · Y sali`;
+      return `${loc} · Catania — Stick SX muovi · Stick DX guarda · RT spara · LT mira · X ricarica · Select mappa · R3 visuale · Y sali`;
     }
     if (this.held) {
-      return `${loc} · Catania — W A S D / frecce guida · Spazio freno a mano · C visuale · E scendi`;
+      return `${loc} · Catania — W A S D / frecce guida · Spazio freno a mano · V visuale · M mappa · E scendi`;
     }
     const s = this.settings.cameraMode;
-    if (s === 'top') return `${loc} · Catania — W A S D muovi · mouse mira · clic spara · R ricarica · C visuale · Shift corri · E sali`;
-    return `${loc} · Catania — W A S D muovi · mouse guarda · clic sx spara · clic dx mira · R ricarica · C visuale · Shift corri · E sali`;
+    if (s === 'top') return `${loc} · Catania — W A S D muovi · mouse mira · clic spara · R ricarica · V visuale · M mappa · E sali`;
+    return `${loc} · Catania — W A S D muovi · mouse guarda · clic sx spara · clic dx mira · R ricarica · V visuale · M mappa · E sali`;
   }
 
   private defaultHint(): string {
@@ -1238,7 +1446,7 @@ export class Game {
 
   /** request pointer capture — top-down keeps the cursor; skipped when using touch or gamepad */
   private lockPointer() {
-    if (this.paused || this.gameOver) return;
+    if (this.paused || this.fullMapOpen || this.gameOver) return;
     if (!this.usesPointerLock()) return;
     if (this.settings.cameraMode === 'top') return; // top-down keeps the cursor
     this.requestRawPointerLock();
@@ -1268,11 +1476,10 @@ export class Game {
     if (
       exitedFromLock &&
       !this.paused &&
+      !this.fullMapOpen &&
       !this.gameOver &&
       this.settings.cameraMode !== 'top' &&
-      this.usesPointerLock() &&
-      !this.director.isPanelOpen() &&
-      !this.director.isControllingCamera()
+      this.usesPointerLock()
     ) {
       this.setPaused(true); // Escape exited the pointer lock → pause the game
     }
@@ -1283,10 +1490,24 @@ export class Game {
   };
 
   private onCaptureKeydown = (e: KeyboardEvent) => {
-    if (this.paused || this.gameOver) return;
-    if (e.code === 'Escape' || e.code === 'KeyP') return; // handled by the pause toggle, never by capture
-    if (e.code === 'KeyC' && this.usesPointerLock() && this.settings.cameraMode === 'top') {
-      // Pressing C in top-down cycles into 3rd-person; lock right inside the user gesture!
+    if (this.paused || this.fullMapOpen || this.gameOver) return;
+    if (e.code === 'KeyM') {
+      if (e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      e.preventDefault();
+      this.setFullMapOpen(true, false);
+      return;
+    }
+    if (e.code === 'Escape' || e.code === 'KeyP') return; // handled by pause toggle, never by capture
+    if (e.code === 'KeyV' && this.usesPointerLock() && this.settings.cameraMode === 'top') {
+      // Pressing V in top-down switches into FPS/TPS; lock right inside the user gesture!
       this.requestRawPointerLock();
       return;
     }
@@ -1350,16 +1571,123 @@ export class Game {
     const isFs = !!document.fullscreenElement;
     this.settings.fullscreen = isFs;
     saveSettings(this.settings);
-    this.hud.setFullscreen(isFs);
     this.pauseMenu.syncFullscreenSwitch(isFs);
   };
 
   private onVisibilityChange = () => {
-    if (document.hidden && !this.paused) this.setPaused(true);
+    if (document.hidden && !this.paused && !this.fullMapOpen) this.setPaused(true);
   };
+
+  /** Open or close the full-screen interactive Catania Map popup (pauses simulation cleanly). */
+  private setFullMapOpen(open: boolean, lockPointerOnClose = false) {
+    if (this.gameOver && open) return;
+    if (this.fullMapOpen === open) return;
+    if (open && this.paused) {
+      this.setPaused(false, false);
+    }
+    this.fullMapOpen = open;
+    if (open) {
+      this.hitStopRemaining = 0;
+      this.hitStopScale = 1;
+      this.unlockPointer();
+      this.input.enabled = false;
+      this.input.clear();
+      this.gamepad.stopRumble();
+      this.sfx.suspend();
+      this.sfx.beep();
+      this.hud.setCrosshair(0, 0, false);
+      this.hud.setLockHint(false);
+
+      // Refresh district list once streamer has loaded manifest districts
+      const districts = this.city.streamer?.getDistricts() ?? [];
+      if (districts.length > 0 && this.mapPlaces.length < 30) {
+        this.mapPlaces = buildCataniaPlaceCatalog(districts);
+      }
+      const px = this.held ? this.held.x : this.player.x;
+      const pz = this.held ? this.held.z : this.player.z;
+      const py = this.held ? this.held.y : this.player.groundY;
+      const heading = this.held ? this.held.heading : this.player.heading;
+      const streetName = this.city.getLocationName(px, pz, py);
+      this.cachedLocationName = streetName;
+
+      updateCataniaMapSnapshot({
+        open: true,
+        places: this.mapPlaces,
+        cityData: this.minimapCityData,
+        player: {
+          x: px,
+          z: pz,
+          heading,
+          camYaw: this.rig.yaw,
+          inVehicle: !!this.held,
+          streetName,
+          wantedLevel: this.wanted.level,
+        },
+        police: this.police.live.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+        officers: this.police.officers.filter((o) => o.alive).map((o) => ({ x: o.x, z: o.z })),
+        ambulances: this.emergency.activeCars.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+        enemies: this.gangs
+          .filter((g) => g.alive)
+          .map((g) => ({ x: g.x, z: g.z, combat: g.combatState === 'combat' || g.combatState === 'alert' })),
+      });
+      this.publishFpsHud(true);
+    } else {
+      cataniaMapGamepadBridge.panX = 0;
+      cataniaMapGamepadBridge.panY = 0;
+      cataniaMapGamepadBridge.zoomDelta = 0;
+      updateCataniaMapSnapshot({ open: false });
+      this.input.enabled = true;
+      this.input.clear();
+      this.sfx.resume();
+      this.sfx.beep();
+      if (lockPointerOnClose) this.lockPointer();
+      this.publishFpsHud(true);
+    }
+  }
+
+  /** Fast-travel the player (or occupied vehicle) to safe ground coordinates from the full-screen map. */
+  private teleportPlayerTo(x: number, z: number, label?: string) {
+    const gy = this.city.getGroundHeight(x, z);
+    if (this.held) {
+      this.held.x = x;
+      this.held.z = z;
+      this.held.speed = 0;
+      this.held.setGroundY(gy);
+    } else {
+      this.fpsMovement.y = 0;
+      this.fpsMovement.vy = 0;
+      this.fpsMovement.grounded = true;
+      this.player.place(x, z, this.player.heading, gy);
+    }
+    this.rig.snapTo(x, z, gy);
+    this.lastLocX = Number.NaN;
+    this.lastLocZ = Number.NaN;
+    const dest = label || this.city.getLocationName(x, z, gy);
+    this.cachedLocationName = dest;
+    this.hud.setHint(this.currentLocationHint());
+    this.hud.updateMinimap({
+      x,
+      z,
+      heading: this.held ? this.held.heading : this.player.heading,
+      camYaw: this.rig.yaw,
+      streetName: dest,
+      wantedLevel: this.wanted.level,
+      police: this.police.live.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+      officers: this.police.officers.filter((o) => o.alive).map((o) => ({ x: o.x, z: o.z })),
+      ambulances: this.emergency.activeCars.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+      enemies: [],
+      objective: null,
+    });
+    this.setFullMapOpen(false, false);
+    this.hud.showToast(`TELETRASPORTO · ${dest.toUpperCase()}`);
+    this.renderFrame();
+  }
 
   /** open/close the pause menu — freezes the world, suspends audio, drops stale input */
   private setPaused(v: boolean, lockPointerOnResume = true) {
+    if (v && this.fullMapOpen) {
+      this.setFullMapOpen(false, false);
+    }
     if (this.paused === v) {
       if (!v) this.pauseMenu.hide();
       return;
@@ -1392,21 +1720,28 @@ export class Game {
       this.sfx.resume();
       if (lockPointerOnResume) this.lockPointer();
     }
+    this.publishFpsHud(true);
   }
 
-  /** Escape / P closes the menu — window-level so it works even when focus leaves the card */
+  /** Escape / P closes the pause menu; M transitions directly to the full-screen Catania map */
   private onPauseKeydown = (e: KeyboardEvent) => {
     if (e.code === 'Escape' || e.code === 'KeyP') {
       e.preventDefault();
       this.setPaused(false);
+    } else if (e.code === 'KeyM') {
+      e.preventDefault();
+      this.setPaused(false, false);
+      this.setFullMapOpen(true, false);
     }
   };
 
   private onResize = () => {
     const w = window.innerWidth, h = window.innerHeight;
-    const pr = this.isSoftwareGl ? 1 : qualityPixelRatio(this.settings.quality);
-    this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(w, h);
+    const pr = this.isSoftwareGl ? 0.75 : qualityPixelRatio(this.settings.quality);
+    if (!this.externalLoop) {
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(w, h);
+    }
     this.rig.resize(w / h);
     this.postFX.setSize(w, h, pr);
     this.csmManager.onCameraProjectionChanged();
@@ -1803,54 +2138,28 @@ export class Game {
     this.frameCount++;
     this.exitCooldown = Math.max(0, this.exitCooldown - dt);
 
-    // If CataniaDirector is active in Free-Fly 3D or Cinematic Tour mode, drive aerial camera & full-city streaming directly
-    if (this.director.isControllingCamera()) {
-      this.director.update(dt);
-      const camPos = this.rig.camera.position;
-      const nowMs = Date.now();
-      if (nowMs - this.lastAstroSyncAt >= 1000) this.syncEnvironmentState(nowMs);
-      this.updateEnvironmentAndLighting(dt, camPos.x, Math.max(0, camPos.y * 0.2), camPos.z);
-      this.city.updateDynamic?.(
-        dt,
-        this._elapsed,
-        this.atmosphereManager.currentState.dayFactor,
-        camPos.x,
-        camPos.z,
-        camPos.x,
-        camPos.z,
-      );
-      this.hud.setCrosshair(0, 0, false);
-      this.hud.setLockHint(false);
-      this.renderFrame();
-      this.input.frameEnd();
-      return;
-    }
-
     this.checkGameOverRestart();
-    // camera mode cycling — C / Gamepad Select-R3 / Touch Visuale (works both on foot & in vehicles)
-    if (!this.gameOver && (this.input.pressed('KeyC') || this.gpFrame.cameraPressed || this.touchFrame.cameraPressed)) {
-      const modes = ['top', 'third', 'first'] as const;
-      const i = modes.indexOf(this.settings.cameraMode);
-      const next = modes[(i + 1) % modes.length];
+    // camera mode toggle — V / Gamepad R3 / Touch Visuale (toggles 1st ↔ 3rd person tailored for FPS/TPS!)
+    if (!this.gameOver && (this.input.pressed('KeyV') || this.gpFrame.cameraPressed || this.touchFrame.cameraPressed)) {
+      const next: GameSettings['cameraMode'] =
+        this.settings.cameraMode === 'first' ? 'third' : 'first';
       this.settings.cameraMode = next;
       this.input.drainLook();
-      if (next !== 'top') {
-        if (this.held) {
-          this.rig.resetVehicleLook(this.held.heading);
-        } else {
-          // aim the camera where the player faces — no snap spin
+      if (this.held) {
+        this.rig.resetVehicleLook(this.held.heading);
+      } else {
+        // Keep exact look direction when switching between 1st & 3rd person (no snap spin)
+        if (this.rig.mode === 'top') {
           this.rig.yaw = this.player.heading + Math.PI;
-          this.rig.pitch = -0.10;
+          this.rig.pitch = -0.06;
         }
       }
       this.applySettings();
       if (this.held) {
         this.held.setCockpitView(next === 'first');
       }
-      // pointer capture follows the mode — top-down keeps the cursor
-      const wantsLock = next !== 'top' && this.usesPointerLock();
+      const wantsLock = this.usesPointerLock();
       if (wantsLock && !this.isLocked()) this.lockPointer();
-      else if (!wantsLock && this.isLocked()) this.unlockPointer();
       const labels = {
         top: "VISUALE DALL'ALTO",
         third: 'VISUALE IN TERZA PERSONA',
@@ -1859,6 +2168,7 @@ export class Game {
       this.hud.showToast(labels[next]);
       this.hud.setHint(this.defaultHint());
       this.sfx.beep();
+      this.hudDirty = true;
     }
     if (this.gameOver) {
       this.arrow.group.visible = false;
@@ -1871,10 +2181,15 @@ export class Game {
     const isShooter = onFoot && this.settings.cameraMode !== 'top';
     const aiming = onFoot && isShooter && (this.input.rightMouseDown || this.gpFrame.aim || this.touchFrame.aim);
     this.player.setBodyVisible(!isFirstPerson);
-    if (isFirstPerson && !this.gunOnCamera) {
-      this.player.attachGunToCamera(this.rig.camera);
-      this.gunOnCamera = true;
-    } else if (!isFirstPerson && this.gunOnCamera) {
+    if (!this.player.useExternalFpViewmodel) {
+      if (isFirstPerson && !this.gunOnCamera) {
+        this.player.attachGunToCamera(this.rig.camera);
+        this.gunOnCamera = true;
+      } else if (!isFirstPerson && this.gunOnCamera) {
+        this.player.attachGunToBody();
+        this.gunOnCamera = false;
+      }
+    } else if (this.gunOnCamera) {
       this.player.attachGunToBody();
       this.gunOnCamera = false;
     }
@@ -1984,17 +2299,38 @@ export class Game {
 
       this.updateCarFx(dt, car);
     } else if (!this.gameOver) {
+      // Halo Classic jump (Space) + crouch (Ctrl hold / C toggle)
+      const wantSprint =
+        !aiming &&
+        (this.input.down('ShiftLeft') ||
+          this.input.down('ShiftRight') ||
+          this.gpFrame.sprint ||
+          this.touchFrame.sprint);
+      const moveRes = stepFpsMovement(this.fpsMovement, dt, {
+        jumpPressed: this.input.pressed('Space'),
+        jumpHeld: this.input.down('Space'),
+        crouchHold: this.input.down('ControlLeft') || this.input.down('ControlRight'),
+        crouchTogglePressed: this.input.pressed('KeyC'),
+        sprinting: wantSprint,
+      });
+      if (moveRes.justJumped) {
+        this.hudDirty = true;
+      }
+      if (moveRes.justLanded && moveRes.landImpulse > 0.22) {
+        this.rig.addShake(moveRes.landImpulse * 0.14);
+      }
+
       this._playerInput.up = this.input.down('KeyW') || this.input.down('ArrowUp');
       this._playerInput.down = this.input.down('KeyS') || this.input.down('ArrowDown');
       this._playerInput.left = this.input.down('KeyA') || this.input.down('ArrowLeft');
       this._playerInput.right = this.input.down('KeyD') || this.input.down('ArrowRight');
-      this._playerInput.sprint =
-        this.input.down('ShiftLeft') ||
-        this.input.down('ShiftRight') ||
-        this.gpFrame.sprint ||
-        this.touchFrame.sprint;
+      this._playerInput.sprint = !this.fpsMovement.crouching && wantSprint;
       this._playerInput.axisX = clamp(this.gpFrame.moveX + this.touchFrame.moveX, -1, 1);
       this._playerInput.axisY = clamp(this.gpFrame.moveY + this.touchFrame.moveY, -1, 1);
+      this._playerInput.jumpY = this.fpsMovement.y;
+      this._playerInput.crouchAlpha = this.fpsMovement.crouchAlpha;
+      this._playerInput.airborne = !this.fpsMovement.grounded;
+      this._playerInput.speedMultiplier = getMovementSpeedMultiplier(this.fpsMovement);
       this._worldInfo.circles = this.playerBlockingCircles();
       this.player.update(dt, this._playerInput, this._worldInfo, this.aimPoint.x, this.aimPoint.z, playerGroundY);
       this._worldInfo.circles = this.city.circles;
@@ -2013,14 +2349,50 @@ export class Game {
       gameOver: this.gameOver,
     });
 
-    // ————— Step 4 systems —————
-    this.updateCombat(dt, onFoot);
-    if (isFirstPerson && !this.held) {
+    // ————— Step 4 & FPS systems —————
+    this.updateCombat(dt, onFoot, aiming);
+
+    // Health regeneration after taking cover + directional red damage glow decay
+    const inCoverNow = onFoot && (this.fpsMovement.crouching || this.fpsHealth.timeSinceDamage >= 2.2);
+    if (!this.gameOver) {
+      stepHealthRegen(this.fpsHealth, dt, inCoverNow);
+      this.playerHp = this.fpsHealth.hp;
+    }
+    const dmgFocusX = this.held ? this.held.x : this.player.x;
+    const dmgFocusZ = this.held ? this.held.z : this.player.z;
+    stepDamageIndicators(this.fpsDamage, dt, dmgFocusX, dmgFocusZ, this.rig.yaw);
+    this.hitmarkerAlpha = Math.max(0, this.hitmarkerAlpha - dt * 4.4);
+    this.muzzleFlashT = Math.max(0, this.muzzleFlashT - dt);
+
+    // Push 60Hz mutable viewmodel state for R3F WeaponViewmodel (or fallback local FP viewmodel)
+    const activeSlot = getActiveSlot(this.fpsWeapons);
+    const activeSpec = getActiveSpec(this.fpsWeapons);
+    const reloadPct = getReloadProgress(this.fpsWeapons);
+    const swapPct = getSwapProgress(this.fpsWeapons);
+    fpsWeaponViewState.visible = isFirstPerson && !this.held && !this.paused && !this.gameOver;
+    fpsWeaponViewState.weaponId = activeSlot.id;
+    fpsWeaponViewState.aiming = aiming;
+    fpsWeaponViewState.recoil = this.fpsWeapons.recoil;
+    fpsWeaponViewState.reloading = this.fpsWeapons.reloading;
+    fpsWeaponViewState.reloadPct = reloadPct;
+    fpsWeaponViewState.swapping = this.fpsWeapons.swapTimer > 0;
+    fpsWeaponViewState.swapPct = swapPct;
+    fpsWeaponViewState.speed = this.player.speed;
+    fpsWeaponViewState.sprinting = this.player.sprinting;
+    fpsWeaponViewState.crouchAlpha = this.fpsMovement.crouchAlpha;
+    fpsWeaponViewState.airborne = !this.fpsMovement.grounded;
+    fpsWeaponViewState.lookDX = totalLookDX;
+    fpsWeaponViewState.lookDY = totalLookDY;
+    fpsWeaponViewState.mag = activeSlot.mag;
+    fpsWeaponViewState.magSize = activeSpec.magSize;
+    fpsWeaponViewState.muzzleFlashT = this.muzzleFlashT;
+
+    if (isFirstPerson && !this.held && !this.player.useExternalFpViewmodel) {
       this.player.updateFirstPersonViewmodel(dt, {
         aiming,
-        recoil: this.combat.recoil,
-        reloading: this.combat.reloading,
-        reloadPct: this.combat.reloadingPct,
+        recoil: this.fpsWeapons.recoil,
+        reloading: this.fpsWeapons.reloading,
+        reloadPct,
         speed: this.player.speed,
         sprinting: this.player.sprinting,
         lookDX: totalLookDX,
@@ -2131,6 +2503,7 @@ export class Game {
       this.rig.camera.lookAt(target[0], target[1], target[2]);
       this.rig.camera.updateMatrixWorld();
     } else {
+      const activeWepSpec = getActiveSpec(this.fpsWeapons);
       this.rig.update(dt, camFocusX, camFocusZ, velX, velZ, onFoot, this.aimPoint.x, this.aimPoint.z, {
         sprint: sprinting,
         speed: speedNorm,
@@ -2138,6 +2511,12 @@ export class Game {
         aiming,
         vehicle: this.held,
         unscaledDt,
+        eyeOffsetY: onFoot ? getFirstPersonEyeOffset(this.fpsMovement) : undefined,
+        thirdPivotOffsetY: onFoot ? getThirdPersonPivotOffset(this.fpsMovement) : undefined,
+        crouchAlpha: onFoot ? this.fpsMovement.crouchAlpha : 0,
+        airborne: onFoot ? !this.fpsMovement.grounded : false,
+        adsFovFirst: activeWepSpec.adsFovFirst,
+        adsFovThird: activeWepSpec.adsFovThird,
       });
     }
 
@@ -2197,7 +2576,6 @@ export class Game {
       camFocusX,
       camFocusZ,
     );
-    this.director.update(dt);
 
     const lmCam = lungomareWorldToLocal(camFocusX, camFocusZ);
     const distCoast = Math.min(
@@ -2213,23 +2591,17 @@ export class Game {
     this.smoke.update(dt);
     this.sparks.update(dt);
 
-    // crosshair (+ recoil bloom + ADS/target highlight) — center in shooter modes or when locked
+    // Legacy top-down crosshair only when in top-down mode (FPS/TPS uses FpsHudOverlay dynamic reticle)
     const locked = this.isLocked();
     const pointerLockMode = this.usesPointerLock();
     const lockBlocked = this.pointerLockBlocked || this.input.lockFailed;
-    if (!this.held && !this.gameOver) {
-      if (this.settings.cameraMode === 'top' && !pointerLockMode) {
-        this.hud.setCrosshair(0, 0, false);
-        this.hud.setCrosshairState(false, false);
-      } else {
-        const w = window.innerWidth, h = window.innerHeight;
-        const centered = locked || isShooter || !pointerLockMode || lockBlocked;
-        const cx = centered ? w / 2 : this.input.mouseX;
-        const cy = centered ? h / 2 : this.input.mouseY;
-        this.hud.setCrosshair(cx, cy, true);
-        this.hud.setCrosshairRecoil(this.combat.recoil);
-        this.hud.setCrosshairState(aiming, isShooter && this.aimHasTarget);
-      }
+    if (!this.held && !this.gameOver && this.settings.cameraMode === 'top' && pointerLockMode) {
+      const w = window.innerWidth, h = window.innerHeight;
+      const cx = locked ? w / 2 : this.input.mouseX;
+      const cy = locked ? h / 2 : this.input.mouseY;
+      this.hud.setCrosshair(cx, cy, true);
+      this.hud.setCrosshairRecoil(this.fpsWeapons.recoil);
+      this.hud.setCrosshairState(false, false);
     } else {
       this.hud.setCrosshair(this.input.mouseX, this.input.mouseY, false);
       this.hud.setCrosshairState(false, false);
@@ -2238,10 +2610,80 @@ export class Game {
     const wantLock = !this.gameOver && !this.paused && this.settings.cameraMode !== 'top' && pointerLockMode && !lockBlocked;
     this.hud.setLockHint(wantLock && !locked);
 
+    // Publish throttled React FPS HUD snapshot (<= 15Hz or immediate on combat/input events)
+    this.publishFpsHud(false, aiming);
+
     // render
     this.renderFrame();
 
     this.input.frameEnd();
+  }
+
+  private publishFpsHud(force = false, aiming = false) {
+    const now = performance.now();
+    const swapping = this.fpsWeapons.swapTimer > 0;
+    const hasLiveFx =
+      this.fpsDamage.arcs.length > 0 ||
+      this.hitmarkerAlpha > 0.01 ||
+      this.fpsHealth.isRegenerating ||
+      this.fpsHealth.ghostHp - this.fpsHealth.hp > 0.25 ||
+      this.fpsWeapons.reloading ||
+      swapping;
+    const minIntervalMs = hasLiveFx ? 50 : 95;
+    if (!force && !this.hudDirty && now - this.lastHudPushAt < minIntervalMs) return;
+    this.lastHudPushAt = now;
+    this.hudDirty = false;
+
+    const onFoot = !this.held && !this.gameOver;
+    const s0 = this.fpsWeapons.slots[0];
+    const s1 = this.fpsWeapons.slots[1];
+    const speedNorm = clamp(this.player.speed / Math.max(0.1, CONFIG.player.speed), 0, 1.2);
+    const spreadRad = computeWeaponSpreadRad(this.fpsWeapons, {
+      speedNorm,
+      crouching: this.fpsMovement.crouching,
+      airborne: !this.fpsMovement.grounded,
+      aiming,
+    });
+    const spreadPx = clamp(10 + spreadRad * 540, 9, 36);
+    const stance: FpsStance = !this.fpsMovement.grounded
+      ? 'air'
+      : this.fpsMovement.crouching
+        ? 'crouch'
+        : 'stand';
+    const inCover = onFoot && (this.fpsMovement.crouching || this.fpsHealth.timeSinceDamage >= 2.2);
+    const regenCountdownSec = getRegenCountdownSec(this.fpsHealth, inCover);
+
+    publishFpsHudSnapshot({
+      hp: this.fpsHealth.hp,
+      maxHp: this.fpsHealth.maxHp,
+      ghostHp: this.fpsHealth.ghostHp,
+      armor: this.armor,
+      isRegenerating: this.fpsHealth.isRegenerating,
+      regenCountdownSec,
+      critical: this.fpsHealth.critical,
+      inCover,
+      activeSlot: this.fpsWeapons.activeIndex,
+      slots: [
+        { id: s0.id, name: "Fucile d'Assalto MA5", shortName: 'MA5', mag: s0.mag, magSize: 32, reserve: s0.reserve },
+        { id: s1.id, name: 'Pistola Magnum M6', shortName: 'M6', mag: s1.mag, magSize: 8, reserve: s1.reserve },
+      ],
+      reloading: this.fpsWeapons.reloading,
+      reloadPct: getReloadProgress(this.fpsWeapons),
+      swapping,
+      spreadPx,
+      aiming,
+      onTarget: onFoot && this.settings.cameraMode !== 'top' && this.aimHasTarget,
+      hitmarkerAlpha: this.hitmarkerAlpha,
+      hitmarkerKill: this.hitmarkerKill,
+      stance,
+      cameraMode: this.settings.cameraMode,
+      onFoot,
+      paused: this.paused || this.fullMapOpen,
+      gameOver: this.gameOver,
+      damageFlashEnabled: this.settings.damageFlash,
+      damageArcs: this.fpsDamage.arcs.map((a) => ({ ...a })),
+      damageEdges: { ...this.fpsDamage.edges },
+    });
   }
 
 
@@ -2256,8 +2698,8 @@ export class Game {
     return this._policeTarget;
   }
 
-  /** shooting, reload, ammo HUD, recoil and combo decay */
-  private updateCombat(dt: number, onFoot: boolean) {
+  /** shooting, 2-slot Halo weapon swap, reload, recoil and combo decay */
+  private updateCombat(dt: number, onFoot: boolean, aiming = false) {
     if (this.gameOver) return;
     this.playerInvuln = Math.max(0, this.playerInvuln - dt);
 
@@ -2268,39 +2710,84 @@ export class Game {
       this.killStreak = 0;
     }
 
-    const { reloaded } = this.combat.update(dt);
+    // Keep bullet tracer & muzzle flash pools ticking
+    this.combat.update(dt);
+
+    const { reloaded, swapped } = stepWeaponLoadout(this.fpsWeapons, dt);
     if (reloaded) {
       this.sfx.reload();
       this.hud.showToast('CARICATORE RICARICATO');
+      this.hudDirty = true;
+    }
+    if (swapped) {
+      this.hudDirty = true;
     }
 
-    // reload input
-    if (onFoot && !this.gameOver && (this.input.pressed('KeyR') || this.gpFrame.reloadPressed || this.touchFrame.reloadPressed)) {
-      if (this.combat.startReload()) this.sfx.reload();
-    }
-
-    // firing (only on foot, never while driving)
+    // 2-slot Halo weapon swap: Q, mouse wheel, or keys 1 / 2
+    const wheelDelta = this.input.drainWheel();
     if (onFoot && !this.gameOver) {
-      const wantFire = (this.input.leftMouseDown || this.gpFrame.fire || this.touchFrame.fire) && !this.held;
-      if (wantFire && this.combat.tryFire()) {
-        this.fireBullets();
+      let didSwap = false;
+      if (this.input.pressed('KeyQ') || wheelDelta !== 0) {
+        didSwap = toggleWeaponSlot(this.fpsWeapons);
+      } else if (this.input.pressed('Digit1')) {
+        didSwap = selectWeaponSlot(this.fpsWeapons, 0);
+      } else if (this.input.pressed('Digit2')) {
+        didSwap = selectWeaponSlot(this.fpsWeapons, 1);
+      }
+      if (didSwap) {
+        const active = getActiveSlot(this.fpsWeapons);
+        this.player.setActiveWeapon(active.id);
+        this.sfx.beep();
+        this.hudDirty = true;
+      }
+
+      // Reload active weapon
+      if (this.input.pressed('KeyR') || this.gpFrame.reloadPressed || this.touchFrame.reloadPressed) {
+        if (startWeaponReload(this.fpsWeapons)) {
+          this.sfx.reload();
+          this.hudDirty = true;
+        }
+      }
+
+      // Firing (full-auto MA5 vs semi-auto Magnum M6)
+      const triggerHeld = (this.input.leftMouseDown || this.gpFrame.fire || this.touchFrame.fire) && !this.held;
+      const speedNorm = clamp(this.player.speed / Math.max(0.1, CONFIG.player.speed), 0, 1.2);
+      const fireRes = tryFireActiveWeapon(this.fpsWeapons, triggerHeld, {
+        speedNorm,
+        crouching: this.fpsMovement.crouching,
+        airborne: !this.fpsMovement.grounded,
+        aiming,
+      });
+      if (fireRes.autoReloadStarted) {
+        this.sfx.reload();
+        this.hudDirty = true;
+      }
+      if (fireRes.fired) {
+        this.muzzleFlashT = 0.055;
+        this.fireBullets(aiming, fireRes.spreadRad, fireRes.kickPitch, fireRes.kickYaw);
+        this.hudDirty = true;
       }
     }
 
+    const active = getActiveSlot(this.fpsWeapons);
     if (this.held) {
       this.player.setGunVisible(false);
       this.hud.setReload(null);
-      this.hud.setAmmo(this.combat.mag, this.combat.reserve);
+      this.hud.setAmmo(active.mag, active.reserve);
       return;
     }
     this.player.setGunVisible(true);
-    this.hud.setAmmo(this.combat.mag, this.combat.reserve);
-    this.hud.setReload(this.combat.reloading ? this.combat.reloadingPct : null);
+    this.hud.setAmmo(active.mag, active.reserve);
+    this.hud.setReload(null);
   }
 
-  /** fire one bullet — 3D hitscan against walls, gang members, pedestrians, dismounted officers, and ALL vehicles */
-  private fireBullets() {
-    const muzzle = this.player.muzzleWorld(this.aimPrev);
+  /** fire one bullet from active Halo weapon — 3D hitscan with spread cone, recoil kick & hitmarkers */
+  private fireBullets(aiming = false, spreadRad = 0, kickPitch = 0, kickYaw = 0) {
+    const spec = getActiveSpec(this.fpsWeapons);
+    const isFp = this.settings.cameraMode === 'first' && !this.held;
+    const muzzle = isFp && fpsWeaponViewState.muzzleWorldValid
+      ? this.aimPrev.copy(fpsWeaponViewState.muzzleWorldPos)
+      : this.player.muzzleWorld(this.aimPrev);
     const target = this.aimPoint;
 
     const dir = this._bulletDir.set(target.x - muzzle.x, target.y - muzzle.y, target.z - muzzle.z);
@@ -2308,8 +2795,29 @@ export class Game {
     if (len < 0.001) return;
     dir.divideScalar(len);
 
+    // Apply authentic Halo weapon spread cone (tightens when crouching or ADS)
+    if (spreadRad > 0.0005) {
+      this.fpsUpVec.set(0, 1, 0);
+      this.fpsRightVec.crossVectors(dir, this.fpsUpVec);
+      if (this.fpsRightVec.lengthSq() < 1e-5) this.fpsRightVec.set(1, 0, 0);
+      else this.fpsRightVec.normalize();
+      this.fpsUpVec.crossVectors(this.fpsRightVec, dir).normalize();
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.sqrt(Math.random()) * spreadRad;
+      this.fpsSpreadVec
+        .copy(dir)
+        .addScaledVector(this.fpsRightVec, Math.cos(ang) * rad)
+        .addScaledVector(this.fpsUpVec, Math.sin(ang) * rad)
+        .normalize();
+      dir.copy(this.fpsSpreadVec);
+    }
+
+    // Crisp camera recoil kick & subtle shake
+    this.rig.addRecoilKick(kickPitch, kickYaw);
+    this.rig.addShake(spec.id === 'magnum' ? 0.14 : 0.06);
+
     const min = this.settings.cameraMode === 'top' ? 0.8 : 0.45;
-    const max: number = CONFIG.combat.maxRange;
+    const max: number = spec.maxRange;
     let bestT: number = max;
     let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null;
     let bestGang: GangMember | null = null;
@@ -2373,9 +2881,13 @@ export class Game {
     }
 
     const end = this._bulletEnd.set(muzzle.x + dir.x * bestT, muzzle.y + dir.y * bestT, muzzle.z + dir.z * bestT);
-    this.combat.bullet(muzzle, end);
+    this.combat.bullet(muzzle, end, {
+      color: spec.tracerColor,
+      thickness: spec.id === 'magnum' ? 1.35 : 0.95,
+      life: spec.id === 'magnum' ? 0.105 : 0.075,
+    });
     this.sfx.shot();
-    this.rumble(55, 0.34, 0.16);
+    this.rumble(spec.id === 'magnum' ? 75 : 42, spec.id === 'magnum' ? 0.45 : 0.25, spec.id === 'magnum' ? 0.28 : 0.12);
 
     // Gunfire startles nearby pedestrians & alerts close gang members
     this.panicPedestriansNear(this.player.x, this.player.z, 22);
@@ -2389,11 +2901,18 @@ export class Game {
 
     if (bestKind === 'gang' && bestGang) {
       const st = bestGang.hit(dir.x, dir.z, (gid, ax, az) => this.alertGangSquad(gid, ax, az), this.player.x, this.player.z);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = st === 'dead';
+      this.hudDirty = true;
       this.sparks.burst(bestGang.x, this.city.getGroundHeight(bestGang.x, bestGang.z) + 0.95, bestGang.z, { color: 0xffe28a, count: 10, speed: 5.5, scale: 0.9 });
       if (st === 'dead') this.onGangKill(bestGang);
       else this.sfx.beep();
     } else if (bestKind === 'officer' && bestOfficer) {
-      const st = bestOfficer.hit(dir.x, dir.z, 1);
+      const dmgToOfficer = spec.id === 'magnum' ? 1.4 : 0.72;
+      const st = bestOfficer.hit(dir.x, dir.z, dmgToOfficer);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = st === 'dead';
+      this.hudDirty = true;
       this.sparks.burst(bestOfficer.x, this.city.getGroundHeight(bestOfficer.x, bestOfficer.z) + 0.95, bestOfficer.z, { color: 0x9fd3e8, count: 10, speed: 5.5, scale: 0.85 });
       if (st === 'dead') {
         this.sfx.kill();
@@ -2496,10 +3015,11 @@ export class Game {
       this.hud.showToast(`+${CONFIG.combat.armorPickup}% ARMATURA`);
       this.sfx.pickup();
     } else if (kind === 'health') {
-      this.playerHp = Math.min(CONFIG.combat.maxHp, this.playerHp + 1);
-      this.hud.updateHearts(this.playerHp);
-      this.hud.showToast('+1 SALUTE');
+      const gained = healHealth(this.fpsHealth, 40);
+      this.playerHp = this.fpsHealth.hp;
+      this.hud.showToast(`+${Math.round(gained || 40)} SALUTE`);
       this.sfx.pickup();
+      this.hudDirty = true;
     }
 
     // objective arrow — visible ONLY in top-down camera mode (hidden in 3rd & 1st person)
@@ -2632,28 +3152,33 @@ export class Game {
       held.x += dir.x * 1.4;
       held.z += dir.z * 1.4;
       if (held.addDamage(dmg)) this.onExplode(held);
-      this.applyPlayerHit(CONFIG.combat.ramDamage, dir.x, dir.z);
+      this.applyPlayerHit(22, dir.x, dir.z, car.x, car.z);
     } else {
-      this.applyPlayerHit(CONFIG.combat.ramDamage, dir.x, dir.z);
+      this.applyPlayerHit(26, dir.x, dir.z, car.x, car.z);
       this.player.setSpeedFromImpulse(dir.x * 6.5, dir.z * 6.5);
     }
   }
 
-  /** heart/armor damage pipeline */
-  private applyPlayerHit(damage: number, knockX: number, knockZ: number) {
+  /** Continuous 0–100 HP & armor damage pipeline + 360° directional red damage glow */
+  private applyPlayerHit(damage: number, _knockX: number, _knockZ: number, sourceX?: number, sourceZ?: number) {
     if (this.playerInvuln > 0 || this.gameOver) return;
-    const absorb = this.armor / 100 * CONFIG.combat.armorAbsorb;
-    const net = damage * (1 - absorb);
-    const heartsLost = Math.max(1, Math.round(net / (100 / CONFIG.combat.maxHp)));
-    this.armor = Math.max(0, this.armor - net * 0.85);
-    this.playerHp = Math.max(0, this.playerHp - heartsLost);
-    this.playerInvuln = CONFIG.combat.invulnTime;
-    this.hud.updateHearts(this.playerHp);
-    this.hud.setArmor(this.armor);
-    if (this.settings.damageFlash) this.hud.flashDamage();
-    this.rumble(210, 0.55, 0.9);
+    const hitRes = applyHealthDamage(this.fpsHealth, damage, this.armor);
+    this.armor = hitRes.remainingArmor;
+    this.playerHp = this.fpsHealth.hp;
+    this.playerInvuln = 0.22;
+    this.hud.setArmor(Math.round(this.armor));
 
-    if (this.playerHp <= 0) {
+    if (this.settings.damageFlash) {
+      const px = this.held ? this.held.x : this.player.x;
+      const pz = this.held ? this.held.z : this.player.z;
+      const sx = sourceX ?? (px - _knockX * 10);
+      const sz = sourceZ ?? (pz - _knockZ * 10);
+      pushDirectionalHit(this.fpsDamage, px, pz, this.rig.yaw, sx, sz, Math.max(8, hitRes.netDamage));
+    }
+    this.hudDirty = true;
+    this.rumble(180, 0.52, 0.84);
+
+    if (hitRes.died) {
       this.gameOver = true;
       this.onGameOver();
       this.hud.showGameOver('€' + this.cash.toLocaleString('it-IT'));
@@ -2663,6 +3188,7 @@ export class Game {
         this.emsSirenOn = false;
       }
       this.sirenLevel = 0;
+      this.publishFpsHud(true);
     }
   }
 
@@ -2831,7 +3357,7 @@ export class Game {
       const d = Math.hypot(dx, dz);
       if (d < v.bodyRadius * 0.85 + 0.48) {
         const nx = dx / (d || 1), nz = dz / (d || 1);
-        this.applyPlayerHit(CONFIG.combat.ramDamage, nx, nz);
+        this.applyPlayerHit(26, nx, nz, v.x, v.z);
         this.player.setSpeedFromImpulse(nx * 6.5, nz * 6.5);
         this.rig.addShake(0.7);
         this.sfx.hurt();
@@ -3225,8 +3751,9 @@ export class Game {
           hitVehicle = c;
         }
       } else {
-        const py = this.player.groundY;
-        const t = this.rayCylinderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, this.player.x, this.player.z, py, py + 1.75, 0.58, 0.2, bestT);
+        const py = this.player.groundY + this.fpsMovement.y;
+        const hitboxH = getPlayerHitboxHeight(this.fpsMovement);
+        const t = this.rayCylinderT(shot.fromX, shot.fromY, shot.fromZ, shot.dirX, shot.dirY, shot.dirZ, this.player.x, this.player.z, py, py + hitboxH, 0.56, 0.2, bestT);
         if (t !== null && t < bestT) {
           bestT = t;
           hitPlayer = true;
@@ -3240,7 +3767,13 @@ export class Game {
       shot.fromY + shot.dirY * bestT,
       shot.fromZ + shot.dirZ * bestT,
     );
-    this.combat.bullet(this._npcFrom, this._npcEnd);
+    // Vivid red-orange enemy tracers for crisp readability in FPS firefights
+    this.combat.bullet(this._npcFrom, this._npcEnd, {
+      color: shot.source === 'police' ? 0xff4b3e : 0xff9248,
+      flashColor: 0xff7040,
+      thickness: 1.25,
+      life: 0.11,
+    });
 
     const px = this.held ? this.held.x : this.player.x;
     const pz = this.held ? this.held.z : this.player.z;
@@ -3248,7 +3781,8 @@ export class Game {
     this.sfx.enemyShot(dist);
 
     if (hitPlayer) {
-      this.applyPlayerHit(shot.damage, shot.dirX, shot.dirZ);
+      const scaledDmg = shot.source === 'police' ? shot.damage : Math.max(10, shot.damage * 0.65);
+      this.applyPlayerHit(scaledDmg, shot.dirX, shot.dirZ, shot.fromX, shot.fromZ);
       this.sfx.hurt();
       this.rig.addShake(0.32);
     } else if (hitVehicle) {
@@ -3462,7 +3996,7 @@ export class Game {
       this.player.place(px, pz, car.heading, this.city.getGroundHeight(px, pz));
       this.player.setSpeedFromImpulse(-fx * 4.5, -fz * 4.5);
       this.player.group.visible = true;
-      this.applyPlayerHit(CONFIG.combat.ramDamage * 1.4, -fx, -fz);
+      this.applyPlayerHit(42, -fx, -fz, car.x, car.z);
       this.hud.setHint(this.defaultHint());
     } else if (!this.gameOver) {
       const px = this.held ? this.held.x : this.player.x;
@@ -3471,7 +4005,7 @@ export class Game {
       const d = Math.hypot(dx, dz);
       if (d < blastR) {
         const nx = dx / (d || 1), nz = dz / (d || 1);
-        this.applyPlayerHit(CONFIG.combat.ramDamage * (1.2 - 0.5 * (d / blastR)), nx, nz);
+        this.applyPlayerHit(45 * (1.2 - 0.5 * (d / blastR)), nx, nz, car.x, car.z);
         if (!this.held) this.player.setSpeedFromImpulse(nx * 6.5, nz * 6.5);
       }
     }
@@ -3481,6 +4015,7 @@ export class Game {
   private clockTime() { return this._elapsed; }
 
   private renderFrame() {
+    if (this.deferExternalRender) return;
     this.postFX.render();
   }
 
@@ -3515,12 +4050,8 @@ export class Game {
     }
   }
 
-  private loop = () => {
-    if (!this.isSoftwareGl) requestAnimationFrame(this.loop);
-
+  private runFrame(realDt: number) {
     const now = performance.now();
-    const realDt = Math.min((now - this.clock.last) / 1000, 0.05);
-    this.clock.last = now;
 
     // Automatic device recognition — Mouse & Keyboard always have top priority
     this.gpFrame = this.gamepad.poll(realDt);
@@ -3552,11 +4083,48 @@ export class Game {
       }
     }
 
-    // pause toggle (keyboard Esc/P, gamepad Start/B, or touch Pausa button)
+    // Full-screen map & pause toggles (M / Select / Touch Mappa, Esc / P / Start / B)
+    if (this.fullMapOpen) {
+      if (this.gpFrame.mapPressed || this.gpFrame.backPressed) {
+        this.setFullMapOpen(false, false);
+      } else if (this.gpFrame.pausePressed) {
+        this.setFullMapOpen(false, false);
+        this.setPaused(true);
+      } else {
+        cataniaMapGamepadBridge.panX = this.gpFrame.moveX;
+        cataniaMapGamepadBridge.panY = this.gpFrame.moveY;
+        cataniaMapGamepadBridge.zoomDelta = this.gpFrame.throttle - this.gpFrame.brake;
+        if (this.gpFrame.confirmPressed) {
+          cataniaMapGamepadBridge.confirmSeq++;
+        }
+      }
+      this.touch.setContext({
+        inVehicle: !!this.held,
+        canBoard: false,
+        cameraMode: this.settings.cameraMode,
+        paused: true,
+        gameOver: this.gameOver,
+      });
+      if (!this.isSoftwareGl) this.renderFrame();
+      this.input.frameEnd();
+      return;
+    }
+
     if (!this.paused) {
+      if (
+        !this.gameOver &&
+        (this.gpFrame.mapPressed || this.touchFrame.mapPressed)
+      ) {
+        this.setFullMapOpen(true, false);
+        this.input.frameEnd();
+        return;
+      }
       if (this.input.pressed('Escape') || this.input.pressed('KeyP') || this.gpFrame.pausePressed || this.touchFrame.pausePressed) {
         this.setPaused(true);
       }
+    } else if (this.gpFrame.mapPressed) {
+      this.setPaused(false, false);
+      this.setFullMapOpen(true, false);
     } else if (this.gpFrame.pausePressed || this.gpFrame.backPressed) {
       this.setPaused(false);
     }
@@ -3569,10 +4137,8 @@ export class Game {
         paused: true,
         gameOver: this.gameOver,
       });
-      // frozen world — keep rendering on hardware GPU; skip redundant redraws on software WebGL
       if (!this.isSoftwareGl) this.renderFrame();
       this.input.frameEnd();
-      if (this.isSoftwareGl) setTimeout(() => requestAnimationFrame(this.loop), 240);
       return;
     }
 
@@ -3583,8 +4149,21 @@ export class Game {
     }
 
     this._elapsed += dt;
-
     this.tick(dt, realDt);
-    if (this.isSoftwareGl) this.scheduleNextFrame();
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    if (!this.isSoftwareGl) requestAnimationFrame(this.loop);
+
+    const now = performance.now();
+    const realDt = Math.min((now - this.clock.last) / 1000, 0.05);
+    this.clock.last = now;
+
+    this.runFrame(realDt);
+    if (this.isSoftwareGl) {
+      if (this.paused) setTimeout(() => requestAnimationFrame(this.loop), 240);
+      else this.scheduleNextFrame();
+    }
   };
 }

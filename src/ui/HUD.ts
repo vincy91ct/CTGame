@@ -132,7 +132,6 @@ export class HUD {
   private root: HTMLDivElement;
   private wantedPanelEl: HTMLDivElement;
   private wantedIcons: HTMLDivElement[] = [];
-  private fullscreenBtnEl: HTMLButtonElement;
   private cashEl: HTMLDivElement;
   private cashMultEl: HTMLDivElement;
   private heartsEl: HTMLDivElement;
@@ -145,9 +144,9 @@ export class HUD {
   private carHealthFill: HTMLDivElement;
   private minimapCanvas: HTMLCanvasElement;
   private minimapCtx: CanvasRenderingContext2D;
-  private minimapNorthEl: HTMLDivElement;
+  private minimapNorthEl: HTMLElement;
   private minimapStreetEl: HTMLDivElement;
-  private minimapRingEl: HTMLDivElement;
+  private minimapRingEl: HTMLElement;
   private minimapData: MinimapCityData | null = null;
   private lastMinimapStreet = '';
   private minimapFrame = 0;
@@ -192,9 +191,8 @@ export class HUD {
   private lastCrossVis: boolean | null = null;
   private lastCrossAim: boolean | null = null;
   private lastCrossTarget: boolean | null = null;
-  private lastFullscreen: boolean | null = null;
   private restartHandler: (() => void) | null = null;
-  private fullscreenHandler: (() => void) | null = null;
+  private minimapClickHandler: (() => void) | null = null;
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -203,22 +201,6 @@ export class HUD {
     this.root.innerHTML = `
       <div class="hud-top">
         <div class="hud-top-left">
-          <button
-            type="button"
-            id="fullscreenBtn"
-            class="hud-fs-btn"
-            data-hud-interactive="true"
-            title="Schermo intero"
-            aria-label="Attiva schermo intero"
-            aria-pressed="false"
-          >
-            <svg class="fs-icon-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-            </svg>
-            <svg class="fs-icon-exit" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 14h4v4M20 10h-4V6M14 20v-4h4M10 4v4H6"/>
-            </svg>
-          </button>
           <div class="wanted-panel" id="wantedPanel" aria-label="Livello ricercato">
             <div class="wanted-stars" id="wantedStars"></div>
           </div>
@@ -262,10 +244,18 @@ export class HUD {
             <span class="minimap-key"><i class="minimap-swatch park"></i>Parco</span>
           </div>
         </div>
-        <div id="minimapRing" class="minimap-ring">
+        <button
+          type="button"
+          id="minimapRing"
+          class="minimap-ring"
+          data-hud-interactive="true"
+          title="Apri mappa di Catania (M)"
+          aria-label="Apri mappa di Catania (M)"
+        >
           <canvas id="minimapCanvas" width="352" height="352"></canvas>
-          <div id="minimapNorth" class="minimap-north">N</div>
-        </div>
+          <span id="minimapNorth" class="minimap-north" aria-hidden="true">N</span>
+          <span class="minimap-map-hint" aria-hidden="true">M</span>
+        </button>
       </div>
       <div id="crosshair" class="crosshair"></div>
       <div id="reload" class="reload-pill"><span>RICARICA</span><div class="reload-bar"><div id="reloadFill"></div></div></div>
@@ -294,7 +284,6 @@ export class HUD {
     }
 
     this.wantedPanelEl = this.root.querySelector('#wantedPanel')!;
-    this.fullscreenBtnEl = this.root.querySelector('#fullscreenBtn')!;
     this.cashEl = this.root.querySelector('#cash')!;
     this.cashMultEl = this.root.querySelector('#cashMult')!;
     this.heartsEl = this.root.querySelector('#hearts')!;
@@ -332,24 +321,23 @@ export class HUD {
       this.lastWantedGlow = 0;
     }
 
-    // Isolate fullscreen button clicks from canvas pointer-lock and weapon firing
-    this.fullscreenBtnEl.addEventListener('pointerdown', (e) => {
+    // Clicking the circular minimap opens the full-screen Catania map without triggering weapon fire or pointer lock
+    this.minimapRingEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
     });
-    this.fullscreenBtnEl.addEventListener('mousedown', (e) => {
+    this.minimapRingEl.addEventListener('mousedown', (e) => {
       e.stopPropagation();
     });
-    this.fullscreenBtnEl.addEventListener('click', (e) => {
+    this.minimapRingEl.addEventListener('click', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      this.fullscreenBtnEl.blur();
-      this.fullscreenHandler?.();
+      this.minimapRingEl.blur();
+      this.minimapClickHandler?.();
     });
 
     const restartBtn = this.root.querySelector<HTMLButtonElement>('#gameOverRestartBtn');
     restartBtn?.addEventListener('click', () => this.restartHandler?.());
 
-    this.setFullscreen(false);
     this.updateHearts(3);
   }
 
@@ -367,18 +355,8 @@ export class HUD {
     this.restartHandler = fn;
   }
 
-  setFullscreenHandler(fn: () => void) {
-    this.fullscreenHandler = fn;
-  }
-
-  setFullscreen(active: boolean) {
-    if (active === this.lastFullscreen) return;
-    this.lastFullscreen = active;
-    this.fullscreenBtnEl.classList.toggle('is-fs', active);
-    this.fullscreenBtnEl.setAttribute('aria-pressed', String(active));
-    const label = active ? 'Esci da schermo intero' : 'Schermo intero';
-    this.fullscreenBtnEl.title = label;
-    this.fullscreenBtnEl.setAttribute('aria-label', label);
+  setMinimapClickHandler(fn: () => void) {
+    this.minimapClickHandler = fn;
   }
 
   updateHearts(hp: number) {

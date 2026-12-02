@@ -26,6 +26,7 @@ export class Input {
   private _enabled = true;
   private lookDX = 0;
   private lookDY = 0;
+  private wheelDeltaY = 0;
   private _look = { dx: 0, dy: 0 };
   private _hadKeyboardMouseActivity = false;
   private _mouseMovedThisFrame = false;
@@ -68,9 +69,18 @@ export class Input {
     document.addEventListener('mousemove', this.onLockedMouseMove);
     window.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('contextmenu', this.onContextMenu);
   }
+
+  private onWheel = (e: WheelEvent) => {
+    if (!this._enabled) return;
+    if (Math.abs(e.deltaY) >= 1) {
+      this.wheelDeltaY += e.deltaY;
+      this._hadKeyboardMouseActivity = true;
+    }
+  };
 
   private onTouchStart = () => {
     this.lastTouchTime = performance.now();
@@ -198,6 +208,7 @@ export class Input {
     this.rightMouseDown = false;
     this.lookDX = 0;
     this.lookDY = 0;
+    this.wheelDeltaY = 0;
     this.lastMouseX = null;
     this.lastMouseY = null;
   };
@@ -300,6 +311,7 @@ export class Input {
     this.rightMouseDown = false;
     this.lookDX = 0;
     this.lookDY = 0;
+    this.wheelDeltaY = 0;
     this.lastMouseX = null;
     this.lastMouseY = null;
     this._hadKeyboardMouseActivity = false;
@@ -316,6 +328,13 @@ export class Input {
     return this._look;
   }
 
+  /** accumulated mouse wheel deltaY — consumed once per frame for weapon switching */
+  drainWheel(): number {
+    const w = this.wheelDeltaY;
+    this.wheelDeltaY = 0;
+    return w;
+  }
+
   get anyDown() { return this.keys.size > 0; }
 
   /** Rimuove tutti i listener (chiamare in cleanup/unmount) */
@@ -330,6 +349,7 @@ export class Input {
     document.removeEventListener('mousemove', this.onLockedMouseMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('contextmenu', this.onContextMenu);
   }

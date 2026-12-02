@@ -37,6 +37,7 @@ export type BufferedAction =
   | 'interact'
   | 'reload'
   | 'camera'
+  | 'map'
   | 'pause'
   | 'back'
   | 'restart'
@@ -96,6 +97,7 @@ export interface GamepadFrame {
   interactPressed: boolean;
   reloadPressed: boolean;
   cameraPressed: boolean;
+  mapPressed: boolean;
   pausePressed: boolean;
   backPressed: boolean;
   restartPressed: boolean;
@@ -177,6 +179,7 @@ export function resetGamepadFrame(out: GamepadFrame): GamepadFrame {
   out.interactPressed = false;
   out.reloadPressed = false;
   out.cameraPressed = false;
+  out.mapPressed = false;
   out.pausePressed = false;
   out.backPressed = false;
   out.restartPressed = false;
@@ -405,7 +408,8 @@ export function mapStandardGamepad(
 
   out.interactPressed = edge(3); // Y / Triangle
   out.reloadPressed = edge(2);   // X / Square
-  out.cameraPressed = edge(8) || edge(11); // View/Share or R3
+  out.mapPressed = edge(8);      // Back / Select / View / Share
+  out.cameraPressed = edge(11);  // R3
   out.pausePressed = edge(9);    // Start / Options
   out.backPressed = edge(1);     // B / Circle
   out.confirmPressed = edge(0);  // A / Cross
@@ -494,6 +498,7 @@ export class GamepadManager {
     interact: 0,
     reload: 0,
     camera: 0,
+    map: 0,
     pause: 0,
     back: 0,
     restart: 0,
@@ -761,6 +766,7 @@ export class GamepadManager {
     b.interact = this.frame.interactPressed ? windowSec : Math.max(0, b.interact - dt);
     b.reload   = this.frame.reloadPressed   ? windowSec : Math.max(0, b.reload - dt);
     b.camera   = this.frame.cameraPressed   ? windowSec : Math.max(0, b.camera - dt);
+    b.map      = this.frame.mapPressed      ? windowSec : Math.max(0, b.map - dt);
     b.pause    = this.frame.pausePressed    ? windowSec : Math.max(0, b.pause - dt);
     b.back     = this.frame.backPressed     ? windowSec : Math.max(0, b.back - dt);
     b.restart  = this.frame.restartPressed  ? windowSec : Math.max(0, b.restart - dt);

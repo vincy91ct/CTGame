@@ -66,7 +66,8 @@ export interface PauseMenuCallbacks {
   onRestart(): void;
   onResetSettings(): void;
   onRefreshEnv?(): void;
-  onOpenDirector?(): void;
+  onOpenMap?(): void;
+  onToggleFullscreen?(): void;
   /** fired on every settings mutation (live, unsaved) — Game saves + applies */
   onChange(s: GameSettings): void;
   beep?(): void;
@@ -115,10 +116,16 @@ export class PauseMenu {
               <span>Riprendi</span>
               <span class="pause-btn-sub">ESC</span>
             </button>
-            <button type="button" class="pause-btn map-cta full" data-action="open-director">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
-              <span>Mappa &amp; Regia</span>
+            <button type="button" class="pause-btn map-cta full" data-action="open-map">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+              <span>Mappa di Catania</span>
               <span class="pause-btn-sub">M</span>
+            </button>
+            <button type="button" class="pause-btn ghost full" data-action="toggle-fullscreen" aria-pressed="false">
+              <svg class="pause-fs-enter" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+              <svg class="pause-fs-exit" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h4v4M20 10h-4V6M14 20v-4h4M10 4v4H6"/></svg>
+              <span data-fs-label>Schermo intero</span>
+              <span class="pause-btn-sub" data-fs-state>OFF</span>
             </button>
           </div>
 
@@ -229,15 +236,25 @@ export class PauseMenu {
     }
   }
 
-  /** sync just the fullscreen switch (e.g. after F11 or the native toggle) */
+  /** sync both the fullscreen switch and the quick-action button in the sidebar */
   syncFullscreenSwitch(on: boolean) {
     this.settings.fullscreen = on;
     const el = this.root.querySelector('[data-bind="fullscreen"]') as HTMLButtonElement | null;
     if (el) this.paintSwitch(el, on);
+    const fsBtn = this.root.querySelector('[data-action="toggle-fullscreen"]') as HTMLButtonElement | null;
+    if (fsBtn) {
+      fsBtn.classList.toggle('is-fs', on);
+      fsBtn.setAttribute('aria-pressed', String(on));
+      const labelEl = fsBtn.querySelector('[data-fs-label]');
+      const stateEl = fsBtn.querySelector('[data-fs-state]');
+      if (labelEl) labelEl.textContent = on ? 'Esci da schermo intero' : 'Schermo intero';
+      if (stateEl) stateEl.textContent = on ? 'ON' : 'OFF';
+    }
   }
 
   show() {
     this.root.classList.add('show');
+    this.syncFullscreenSwitch(this.settings.fullscreen);
     this.renderStats();
     this.renderPanel();
     const primary = this.root.querySelector<HTMLButtonElement>('.pause-btn.primary');
@@ -327,8 +344,12 @@ export class PauseMenu {
 
     if (target.dataset.action === 'resume') return this.callbacks.onResume();
     if (target.dataset.action === 'restart') return this.callbacks.onRestart();
-    if (target.dataset.action === 'open-director') {
-      this.callbacks.onOpenDirector?.();
+    if (target.dataset.action === 'open-map') {
+      this.callbacks.onOpenMap?.();
+      return;
+    }
+    if (target.dataset.action === 'toggle-fullscreen') {
+      this.callbacks.onToggleFullscreen?.();
       return;
     }
     if (target.dataset.action === 'refresh-env') {
@@ -470,12 +491,12 @@ export class PauseMenu {
     if (this.tab === 'game') {
       html = `
         <div class="pause-section-title">Gioco &amp; Visuale</div>
-        <p class="pause-note">Personalizza la telecamera, la sensibilità e i feedback. Per spostarti rapidamente in città usa <strong>Mappa &amp; Regia</strong> nella colonna a sinistra.</p>
+        <p class="pause-note">Personalizza la telecamera, la sensibilità e i feedback. Per aprire la mappa a tutto schermo e teletrasportarti in città premi <strong>M</strong> (o <strong>Select</strong> su gamepad) oppure usa <strong>Mappa di Catania</strong> a sinistra.</p>
 
         <div class="pause-group-label">Visuale &amp; Controllo</div>
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Modalità visuale<span class="pause-row-hint">A piedi e alla guida · scorciatoia tasto C</span></div>
+            <div class="pause-row-label">Modalità visuale<span class="pause-row-hint">A piedi e alla guida · scorciatoia tasto V (1ª / 3ª persona)</span></div>
             <div class="seg-group" data-seg-group="cameraMode" role="radiogroup" aria-label="Modalità visuale">
               ${([['top', "Dall'alto"], ['third', '3ª Persona'], ['first', '1ª Persona']] as const)
                 .map(([v, label]) => `<button type="button" class="seg-btn ${s.cameraMode === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.cameraMode === v}">${label}</button>`)
@@ -612,10 +633,13 @@ export class PauseMenu {
         <div class="pause-cheat-title">Tastiera e Mouse</div>
         <dl class="pause-cheat">
           <div><dt>Muovi / Guida</dt><dd>W A S D / Frecce</dd></div>
-          <div><dt>Spara / Mira</dt><dd>Clic SX / DX</dd></div>
-          <div><dt>Corri / Freno a mano</dt><dd>Shift / Spazio</dd></div>
-          <div><dt>Sali / Scendi veicolo</dt><dd>E</dd></div>
-          <div><dt>Visuale / Mappa &amp; Regia</dt><dd>C / M</dd></div>
+          <div><dt>Spara / Mira (Zoom)</dt><dd>Clic SX / DX</dd></div>
+          <div><dt>Salta / Freno a mano</dt><dd>Spazio</dd></div>
+          <div><dt>Accovacciati (Riparo)</dt><dd>Ctrl / C</dd></div>
+          <div><dt>Cambio arma (MA5 / M6)</dt><dd>Q / Rotella / 1-2</dd></div>
+          <div><dt>Visuale 1ª / 3ª persona</dt><dd>V</dd></div>
+          <div><dt>Mappa a tutto schermo</dt><dd>M</dd></div>
+          <div><dt>Corri / Sali-Scendi auto</dt><dd>Shift / E</dd></div>
           <div><dt>Ricarica / Pausa</dt><dd>R / Esc</dd></div>
         </dl>
         <div class="pause-cheat-title">Gamepad / Controller</div>
@@ -625,7 +649,9 @@ export class PauseMenu {
           <div><dt>Spara / Gas</dt><dd>RT / R2</dd></div>
           <div><dt>Mira / Freno-Retro</dt><dd>LT / L2</dd></div>
           <div><dt>Sali / Scendi veicolo</dt><dd>Y (△)</dd></div>
-          <div><dt>Visuale / Pausa</dt><dd>Select-R3 / Start</dd></div>
+          <div><dt>Mappa a tutto schermo</dt><dd>Select / View / Share</dd></div>
+          <div><dt>Visuale 1ª / 3ª persona</dt><dd>R3</dd></div>
+          <div><dt>Pausa</dt><dd>Start / Options</dd></div>
         </dl>
       `;
     }

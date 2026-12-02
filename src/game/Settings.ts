@@ -71,7 +71,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   fullscreen: false,
   hudHints: true,
   damageFlash: true,
-  cameraMode: 'top',
+  cameraMode: 'first',
   touchControls: 'auto',
   gamepadVibration: true,
   envSyncLive: true,
@@ -80,7 +80,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   envSeaPreset: 'live',
 };
 
-const KEY = 'catania-arcane-settings';
+const KEY = 'catania-arcane-settings-fps-v1';
 
 const VALID_TIME_PRESETS: EnvTimePreset[] = ['live', 'dawn', 'morning', 'afternoon', 'day', 'sunset', 'night'];
 const VALID_WEATHER_PRESETS: EnvWeatherPreset[] = ['live', 'clear', 'partly_cloudy', 'overcast', 'fog', 'drizzle', 'rain', 'storm'];
@@ -140,7 +140,7 @@ export function loadSettings(): GameSettings {
     merged.fullscreen = !!merged.fullscreen;
     merged.hudHints = !!merged.hudHints;
     merged.damageFlash = !!merged.damageFlash;
-    if (!['top', 'third', 'first'].includes(merged.cameraMode as string)) merged.cameraMode = 'top';
+    if (!['top', 'third', 'first'].includes(merged.cameraMode as string)) merged.cameraMode = 'first';
     if (!['auto', 'on', 'off'].includes(merged.touchControls as string)) merged.touchControls = 'auto';
     merged.gamepadVibration = parsed.gamepadVibration === undefined ? true : !!merged.gamepadVibration;
     merged.envSyncLive = parsed.envSyncLive === undefined ? true : !!merged.envSyncLive;
