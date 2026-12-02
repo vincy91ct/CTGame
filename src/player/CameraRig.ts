@@ -513,8 +513,51 @@ export class CameraRig {
     this.look.set(x, 0, z);
     this.smoothGroundY = groundY;
     this.adsBlend = 0;
+    this.wasVehicleThird = false;
+
+    if (this.mode === 'first') {
+      const S = CONFIG.shooter;
+      const effPitch = clamp(this.pitch, S.minPitch, S.maxPitch);
+      this.camera.position.set(x, groundY + S.firstHeight, z);
+      this.camera.rotation.set(effPitch, this.yaw, 0);
+      this.wasShooter = true;
+      return;
+    }
+
+    if (this.mode === 'third') {
+      const S = CONFIG.shooter;
+      const effPitch = clamp(this.pitch, S.minPitch, S.maxPitch);
+      const fwX = -Math.sin(this.yaw);
+      const fwZ = -Math.cos(this.yaw);
+      const rightX = -fwZ;
+      const rightZ = fwX;
+      const cosP = Math.cos(effPitch);
+      const sinP = Math.sin(effPitch);
+      const camFwdX = fwX * cosP;
+      const camFwdY = sinP;
+      const camFwdZ = fwZ * cosP;
+      const pivotX = x + rightX * S.shoulderOffset;
+      const pivotY = groundY + S.thirdHeight;
+      const pivotZ = z + rightZ * S.shoulderOffset;
+      this._desired.set(
+        pivotX - camFwdX * S.thirdDist,
+        Math.max(groundY + 0.48, pivotY - camFwdY * S.thirdDist),
+        pivotZ - camFwdZ * S.thirdDist,
+      );
+      const pulled = this.pullIn(x, pivotY, z, this._desired);
+      this.followPos.copy(pulled);
+      this.camera.position.copy(pulled);
+      this.camera.rotation.set(0, 0, 0);
+      this.camera.lookAt(
+        pivotX + camFwdX * 28,
+        pivotY + camFwdY * 28,
+        pivotZ + camFwdZ * 28,
+      );
+      this.wasShooter = true;
+      return;
+    }
+
     this.camera.position.set(x, CONFIG.camera.baseHeight, z + CONFIG.camera.baseDepth);
     this.wasShooter = false;
-    this.wasVehicleThird = false;
   }
 }

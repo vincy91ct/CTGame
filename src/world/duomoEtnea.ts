@@ -2988,7 +2988,9 @@ function buildViaDusmetAndArchiMarina(
     circles.push({ x: lx, z: 21.38, r: 0.38 });
   }
 
-  // 2. Monumental 19th-Century Archi della Marina Railway Viaduct (z = 25.2, depth = 2.2 — cuts directly OVER Giardino Pacini!)
+  staticGroup.add(g);
+  return;
+  // Legacy misplaced Archi della Marina retired — rendered on real 1:1 coordinates in sectors/giardinoPacini.ts
   const archR = (am.pitch - am.pierW) / 2; // 4.2 m clear arch radius (8.4 m clear width!)
   const spandrelTopY = am.springH + archR + 0.82; // 9.52 m
   const totalStartX = am.firstPierX - am.pierW / 2;
@@ -3666,8 +3668,9 @@ export function buildDuomoAndEtneaEnsemble(
   buildLaPescheriaEnsemble(staticGroup, colliders, circles);
   buildPortaUzedaDescentAndSouthWings(staticGroup, colliders, circles);
   buildViaDusmetAndArchiMarina(staticGroup, colliders, circles);
-  buildGiardinoPaciniEnsemble(staticGroup, colliders, circles);
-  buildPiazzaAlcalaEnsemble(staticGroup, colliders, circles);
+  // Real-aligned Giardino Pacini & Piazza Alcalà / Piazza Paolo Borsellino are mounted in City.ts via sectors/giardinoPacini.ts
+  void buildGiardinoPaciniEnsemble;
+  void buildPiazzaAlcalaEnsemble;
 
   // 9. Enlarged Piazza del Duomo perimeter stone benches & ornate 5-globe Baroque candelabra lamps
   // Keep central fountain promenade completely open (removed obstructive foreground bench!)

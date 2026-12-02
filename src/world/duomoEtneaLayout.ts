@@ -333,9 +333,6 @@ const DUOMO_ETNEA_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
   { name: 'Porta Uzeda', x: 22.7, z: -3.6 },
   { name: 'La Pescheria', x: -10.6, z: 8.5 },
   { name: 'Via Cardinale Giuseppe Benedetto Dusmet', x: 22.7, z: 18.0 },
-  { name: 'Archi della Marina', x: 20.6, z: 25.2 },
-  { name: 'Giardino Pacini', x: 20.6, z: 34.0 },
-  { name: 'Piazza Alcalà (Piazza Paolo Borsellino)', x: 23.5, z: 57.5 },
   { name: 'Via Vittorio Emanuele II', x: 0, z: VE_STREET.z },
   { name: "Badia di Sant'Agata", x: 56.5, z: -72.0 },
   { name: 'Via Etnea', x: 0, z: -120.0 },
@@ -443,27 +440,6 @@ export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: num
   if (x >= vd.minX && x <= vd.maxX && z > vd.minZ && z <= vd.maxZ) {
     return 0.045;
   }
-  // Giardino Pacini & Amenano footbridge
-  const gp = DUOMO_PLACEMENTS.giardinoPacini;
-  if (x >= gp.minX && x <= gp.maxX && z > gp.minZ && z <= gp.maxZ) {
-    if (
-      x >= gp.bridgeMinX &&
-      x <= gp.bridgeMaxX &&
-      z >= gp.bridgeMinZ &&
-      z <= gp.bridgeMaxZ
-    ) {
-      const halfSpan = (gp.bridgeMaxX - gp.bridgeMinX) / 2;
-      const cx = (gp.bridgeMinX + gp.bridgeMaxX) / 2;
-      const u = Math.max(-1, Math.min(1, (x - cx) / halfSpan));
-      return 0.1 + 0.38 * (1 - u * u);
-    }
-    return 0.1;
-  }
-  // Piazza Alcalà (Piazza Paolo Borsellino)
-  const pa = DUOMO_PLACEMENTS.piazzaAlcala;
-  if (x >= pa.minX && x <= pa.maxX && z > pa.minZ && z <= pa.maxZ) {
-    return 0.06;
-  }
   // Via Giuseppe Garibaldi historic entrance corridor
   if (x >= -73.5 && x < -20.5 && z > PLAZA.z1 && z <= 2.75) {
     return 0.045;
@@ -523,22 +499,6 @@ export function duomoEtneaLocationNameLocal(x: number, z: number): string | null
   const vd = DUOMO_PLACEMENTS.viaDusmet;
   if (x >= vd.minX && x <= vd.maxX && z >= vd.minZ && z <= vd.maxZ) {
     return 'Via Cardinale Giuseppe Benedetto Dusmet';
-  }
-  const am = DUOMO_PLACEMENTS.archiMarina;
-  const amMinX = am.firstPierX - am.pierW / 2;
-  const amMaxX = am.firstPierX + (am.pierCount - 1) * am.pitch + am.pierW / 2;
-  if (x >= amMinX && x <= amMaxX && z >= am.z - am.depth * 0.75 && z <= am.z + am.depth * 0.75) {
-    return x >= DUOMO_PLACEMENTS.giardinoPacini.minX
-      ? 'Archi della Marina · Giardino Pacini'
-      : 'Archi della Marina · Via Cardinale Dusmet';
-  }
-  const gp = DUOMO_PLACEMENTS.giardinoPacini;
-  if (x >= gp.minX && x <= gp.maxX && z > gp.minZ && z <= gp.maxZ) {
-    return 'Giardino Pacini';
-  }
-  const pa = DUOMO_PLACEMENTS.piazzaAlcala;
-  if (x >= pa.minX && x <= pa.maxX && z > pa.minZ && z <= pa.maxZ) {
-    return 'Piazza Alcalà (Piazza Paolo Borsellino)';
   }
   if (x > DUOMO_PLACEMENTS.pescheria.maxX && x < 19.6 && z > PLAZA.z1 + 0.4 && z <= 14.25) {
     return 'Via Cardinale Giuseppe Benedetto Dusmet';

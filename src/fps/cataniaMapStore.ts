@@ -1,6 +1,13 @@
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
-import { CATANIA_Z, etneaLocalToWorld, PIAZZA_UNIVERSITA } from '../world/duomoEtneaLayout';
-import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+import { etneaLocalToWorld, PIAZZA_UNIVERSITA } from '../world/duomoEtneaLayout';
+import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
+import { coastXAtZ, isPointInSea } from '../world/cataniaCoastline';
+import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
+import { villaLocalToWorld } from '../world/sectors/villaBelliniLayout';
+import {
+  GIARDINO_PACINI_SPAWN,
+  PIAZZA_BORSELLINO_SPAWN,
+} from '../world/sectors/giardinoPaciniLayout';
 import {
   LUNGOMARE_METRICS,
   LUNGOMARE_STATIONS,
@@ -131,15 +138,15 @@ export function buildCataniaPlaceCatalog(
 
   const duomoTp = etneaLocalToWorld(-17.5, -19.5);
   const uniTp = etneaLocalToWorld(0, PIAZZA_UNIVERSITA.cz);
-  const stesicoroTp = etneaLocalToWorld(0, CATANIA_Z.piazzaStesicoro);
-  const vbTp = etneaLocalToWorld(0, CATANIA_Z.villaBelliniCenter + 20);
-  const romaTp = etneaLocalToWorld(-24, CATANIA_Z.piazzaRomaCenter);
-  const borgoTp = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo);
-  const gioeniTp = etneaLocalToWorld(0, CATANIA_Z.circonvallazione);
-  const trentoTp = corsoPoint(CORSO_PLAZAS.trento.sCenter, -4.5);
-  const vergaTp = corsoPoint(CORSO_PLAZAS.verga.sCenter, 12);
-  const metroItaliaTp = corsoPoint(1500, 4);
-  const europaTp = corsoPoint(CORSO_PLAZAS.europa.sCenter, 8);
+  const stesicoroTp = { x: STESICORO_WORLD_ANCHOR.x + 12, z: STESICORO_WORLD_ANCHOR.z + 6 };
+  const vbTp = villaLocalToWorld(108, 36); // Piazzale Ingresso Via Etnea (expanded real-perimeter Villa Bellini)
+  const romaTp = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
+  const borgoTp = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
+  const gioeniTp = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
+  const trentoTp = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter - 4.5);
+  const vergaTp = corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter + 12);
+  const metroItaliaTp = latLonToWorld(37.51575, 15.10085);
+  const europaTp = corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter + 8);
   const liCutiTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter);
   const nettunoTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
   const ogninaTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 18);
@@ -155,6 +162,26 @@ export function buildCataniaPlaceCatalog(
     x: duomoTp.x,
     z: duomoTp.z,
     keywords: ['cattedrale', 'sant agata', 'liotru', 'elefante', 'centro storico', 'via etnea'],
+  });
+  add({
+    id: 'giardino_pacini',
+    name: 'Giardino Pacini',
+    shortName: 'Giardino Pacini',
+    category: 'Centro',
+    subtitle: 'Villa Pacini · Archi della Marina · Fiume Amenano',
+    x: GIARDINO_PACINI_SPAWN.x,
+    z: GIARDINO_PACINI_SPAWN.z,
+    keywords: ['villa pacini', 'varagghi', 'archi marina', 'amenano', 'dusmet', 'parco', 'giardino'],
+  });
+  add({
+    id: 'piazza_borsellino',
+    name: 'Piazza Paolo Borsellino (Alcalà)',
+    shortName: 'P. Borsellino',
+    category: 'Centro',
+    subtitle: 'Piazza Alcalà · Fontana · Terminal Bus',
+    x: PIAZZA_BORSELLINO_SPAWN.x,
+    z: PIAZZA_BORSELLINO_SPAWN.z,
+    keywords: ['piazza alcala', 'alcalà', 'borsellino', 'bus', 'amts', 'fontana', 'colombo', 'giardino pacini'],
   });
   add({
     id: 'piazza_universita',
@@ -342,37 +369,52 @@ export function buildCataniaPlaceCatalog(
     });
   }
 
-  // Porto & Sud
+  // Porto & Sud (strictly on land along Via Cardinale Dusmet / Piazza Alcalà)
   if (porto) {
+    const portoLand = latLonToWorld(37.4988, 15.0912);
     add({
       id: 'porto_catania',
       name: 'Porto di Catania',
       shortName: 'Porto',
       category: 'Porto & Sud',
       subtitle: 'Via Cardinale Dusmet · Moli',
-      x: porto.x - 150,
-      z: porto.z - 60,
+      x: Math.min(portoLand.x, coastXAtZ(portoLand.z) - 24),
+      z: portoLand.z,
       keywords: ['mare', 'nave', 'dusmet', 'sud', 'stazione marittima'],
     });
   }
+  const playaTp = latLonToWorld(37.4865, 15.0842);
+  add({
+    id: 'la_playa_catania',
+    name: 'La Playa · Viale Kennedy',
+    shortName: 'La Playa',
+    category: 'Porto & Sud',
+    subtitle: 'Litorale sabbioso · Costa Sud',
+    x: Math.min(playaTp.x, coastXAtZ(playaTp.z) - 28),
+    z: playaTp.z,
+    keywords: ['playa', 'spiaggia', 'kennedy', 'mare', 'sud', 'faro biscari'],
+  });
 
-  // Append unique OSM districts for comprehensive neighborhood search
+  // Append unique OSM districts for comprehensive neighborhood search (clamped strictly inland of shoreline)
   for (const d of districts) {
+    if (isPointInSea(d.x, d.z, 220)) continue;
+    const safeX = Math.min(d.x, coastXAtZ(d.z) - 30);
+    const safeZ = d.z;
     const id = `district_${d.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-    const alreadyNear = places.some((p) => Math.hypot(p.x - d.x, p.z - d.z) < 160);
+    const alreadyNear = places.some((p) => Math.hypot(p.x - safeX, p.z - safeZ) < 160);
     if (alreadyNear) continue;
     let cat: MapPlaceItemCategory = 'Centro';
-    if (d.x > 1100 && d.z < 100) cat = 'Lungomare';
-    else if (d.z < -1150) cat = 'Nord';
-    else if (d.z > 280) cat = 'Porto & Sud';
+    if (safeX > 1100 && safeZ < 100) cat = 'Lungomare';
+    else if (safeZ < -1150) cat = 'Nord';
+    else if (safeZ > 280) cat = 'Porto & Sud';
     add({
       id,
       name: d.name,
       shortName: d.name,
       category: cat,
       subtitle: 'Quartiere · Catania',
-      x: d.x,
-      z: d.z,
+      x: safeX,
+      z: safeZ,
       keywords: ['quartiere', 'zona', 'rione'],
     });
   }

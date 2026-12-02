@@ -12,7 +12,14 @@ import {
   makeRoofRoughnessMap,
   makeRoofTexture,
 } from './Textures';
-import { LANDMARK_ZONES } from './cataniaMasks';
+import {
+  LANDMARK_ZONES,
+  clipPolylineOutsideMasks,
+  isPointInMonumentalRoadMask,
+  isPolygonExcludedFromOSM,
+} from './cataniaMasks';
+import { isPointInExpandedVillaBellini } from './sectors/villaBelliniLayout';
+import { isPointInSea } from './cataniaCoastline';
 import { markCollidersDirty } from './colliderGrid';
 import { pointInOBB } from './orientedFrame';
 import {
@@ -546,6 +553,9 @@ export class OsmCataniaStreamer {
       color: 0xffffff,
       roughness: 1.0,
       metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     this.historicRoadMaterial = getBasolatoLavicoMaterial(false);
 
@@ -553,12 +563,18 @@ export class OsmCataniaStreamer {
       color: 0x9c493b,
       roughness: 0.88,
       metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
     this.parkMaterial = new THREE.MeshStandardMaterial({
       color: 0x3b6e3f,
       roughness: 0.94,
       metalness: 0.0,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
 
     void this.initAsync();
@@ -616,14 +632,27 @@ export class OsmCataniaStreamer {
   }
 
   private indexNetworkRoads(roads: OsmNetworkRoad[]): void {
-    this.networkRoads = roads;
+    // Filter/clip any stray road segments against coastline & Monumental Road Masks so 2D maps match 3D 1:1
+    const cleaned: OsmNetworkRoad[] = [];
+    for (let i = 0; i < roads.length; i++) {
+      const r = roads[i];
+      const pieces = clipPolylineOutsideMasks(r.pts, (x, z) => isPointInSea(x, z));
+      for (let p = 0; p < pieces.length; p++) {
+        cleaned.push({
+          ...r,
+          pts: pieces[p],
+        });
+      }
+    }
+    this.networkRoads = cleaned;
     this.networkRoadGrid.clear();
-    this.networkStamps = new Uint32Array(roads.length);
+    this.networkIndexMap = new WeakMap<OsmNetworkRoad, number>();
+    this.networkStamps = new Uint32Array(cleaned.length);
     this.networkStamp = 0;
     const cell = 64;
     const inv = 1 / cell;
-    for (let i = 0; i < roads.length; i++) {
-      const r = roads[i];
+    for (let i = 0; i < cleaned.length; i++) {
+      const r = cleaned[i];
       this.networkIndexMap.set(r, i);
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       const hw = r.w * 0.5 + 2;
@@ -875,6 +904,7 @@ export class OsmCataniaStreamer {
     const out: AABB[] = [];
     for (let i = 0; i < data.b.length; i++) {
       const fp = data.b[i].fp;
+      if (isPolygonExcludedFromOSM(fp, 3)) continue;
       let minX = Infinity;
       let maxX = -Infinity;
       let minZ = Infinity;
@@ -961,6 +991,7 @@ export class OsmCataniaStreamer {
 
     for (let i = 0; i < data.b.length; i++) {
       const b = data.b[i];
+      if (isPolygonExcludedFromOSM(b.fp, 3)) continue;
       const bucket = Math.min(3, Math.max(0, b.s)) * 2 + (b.p & 1);
       appendBuildingGeometry(b, wallBufs[bucket], roofBuf);
       if (b.s === 0 || b.s === 2 || isHistoricCenterChunk) {
@@ -993,10 +1024,14 @@ export class OsmCataniaStreamer {
 
     for (let i = 0; i < data.r.length; i++) {
       const rd = data.r[i];
-      if (rd.c === 'cycleway') {
-        appendRoadRibbon(rd, cycleBuf, OSM_ROAD_Y + 0.02);
-      } else {
-        appendRoadRibbon(rd, roadBuf, OSM_ROAD_Y);
+      const pieces = clipPolylineOutsideMasks(rd.pts, isPointInMonumentalRoadMask);
+      for (let p = 0; p < pieces.length; p++) {
+        const clipped = { ...rd, pts: pieces[p] };
+        if (rd.c === 'cycleway') {
+          appendRoadRibbon(clipped, cycleBuf, OSM_ROAD_Y + 0.02);
+        } else {
+          appendRoadRibbon(clipped, roadBuf, OSM_ROAD_Y);
+        }
       }
     }
     const roadGeo = finalizeBuf(roadBuf);
@@ -1016,7 +1051,20 @@ export class OsmCataniaStreamer {
     }
 
     for (let i = 0; i < data.p.length; i++) {
-      appendParkPolygon(data.p[i], parkBuf, OSM_PARK_Y);
+      const park = data.p[i];
+      if (park.fp.length > 0) {
+        let px = 0;
+        let pz = 0;
+        for (let k = 0; k < park.fp.length; k++) {
+          px += park.fp[k][0];
+          pz += park.fp[k][1];
+        }
+        px /= park.fp.length;
+        pz /= park.fp.length;
+        // Skip flat OSM park overlays inside our sculpted 3D Villa Bellini or Ionian Sea
+        if (isPointInExpandedVillaBellini(px, pz, 6) || isPointInSea(px, pz)) continue;
+      }
+      appendParkPolygon(park, parkBuf, OSM_PARK_Y);
     }
     const parkGeo = finalizeBuf(parkBuf);
     if (parkGeo) {
@@ -1037,6 +1085,7 @@ export class OsmCataniaStreamer {
 
     for (let i = 0; i < data.b.length; i++) {
       const b = data.b[i];
+      if (isPolygonExcludedFromOSM(b.fp, 3)) continue;
       const base = LOD1_STYLE_COLORS[Math.min(3, Math.max(0, b.s))];
       const shade = 0.88 + ((b.p & 7) / 7) * 0.22;
       tint.copy(base).multiplyScalar(shade);

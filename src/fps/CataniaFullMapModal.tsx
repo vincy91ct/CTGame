@@ -4,10 +4,14 @@ import {
   CATANIA_Z,
   ETNEA_CORRIDOR_FRAME,
 } from '../world/duomoEtneaLayout';
-import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
+import {
+  VILLA_BELLINI_POLYGON,
+  VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
+} from '../world/sectors/villaBelliniLayout';
+import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
 import { CORSO_ANGLE_RAD, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
-import { LUNGOMARE_METRICS, lungomareLocalToWorld } from '../world/lungomare/lungomareLayout';
-import { getPolylineBounds, type StreetPolyline } from '../world/streetPolylines';
+import { STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
+import { CATANIA_COASTLINE_POINTS, getCataniaSeaPolygon } from '../world/cataniaCoastline';
 import {
   CATANIA_MAP_BOUNDS,
   computeDistanceMeters,
@@ -30,6 +34,8 @@ import {
   subscribeCataniaMap,
 } from './cataniaMapStore';
 
+const FULLMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
+
 const MAP_CATEGORIES: readonly MapPlaceCategory[] = [
   'Tutti',
   'Centro',
@@ -47,9 +53,7 @@ const CATEGORY_COLORS: Record<MapPlaceItemCategory, string> = {
   'Porto & Sud': '#95d5b2',
 };
 
-const COAST_N = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zNorthEnd - 500);
-const COAST_MID = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, 0);
-const COAST_S = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zSouthEnd + 240);
+const FULLMAP_SEA_POLY = getCataniaSeaPolygon(5800);
 const CORSO_PLAZA_LIST = [CORSO_PLAZAS.trento, CORSO_PLAZAS.verga, CORSO_PLAZAS.europa] as const;
 
 interface SelectedPoint {
@@ -361,29 +365,82 @@ export function CataniaFullMapModal() {
     ctx.scale(viewport.pxPerMeter, viewport.pxPerMeter);
     ctx.translate(-viewport.centerX, -viewport.centerZ);
 
-    // 2. Ionian Sea & Porto di Catania water polygon (1:1 coastline)
+    // 2. Ionian Sea & Porto di Catania water polygon (real continuous Catania coastline — zero roads in sea)
     ctx.fillStyle = '#14334b';
     ctx.beginPath();
-    ctx.moveTo(COAST_N.x, COAST_N.z);
-    ctx.lineTo(COAST_MID.x, COAST_MID.z);
-    ctx.lineTo(COAST_S.x, COAST_S.z);
-    ctx.lineTo(680, 740);
-    ctx.lineTo(240, 760);
-    ctx.lineTo(240, 2600);
-    ctx.lineTo(5600, 2600);
-    ctx.lineTo(5600, -4800);
+    ctx.moveTo(FULLMAP_SEA_POLY[0][0], FULLMAP_SEA_POLY[0][1]);
+    for (let i = 1; i < FULLMAP_SEA_POLY.length; i++) {
+      ctx.lineTo(FULLMAP_SEA_POLY[i][0], FULLMAP_SEA_POLY[i][1]);
+    }
     ctx.closePath();
     ctx.fill();
 
     // Subtle Ionian coastline highlight
-    ctx.strokeStyle = 'rgba(116, 198, 240, 0.34)';
+    ctx.strokeStyle = 'rgba(116, 198, 240, 0.42)';
     ctx.lineWidth = Math.max(1.5, 2.2 / viewport.pxPerMeter);
     ctx.beginPath();
-    ctx.moveTo(COAST_N.x, COAST_N.z);
-    ctx.lineTo(COAST_MID.x, COAST_MID.z);
-    ctx.lineTo(COAST_S.x, COAST_S.z);
-    ctx.lineTo(680, 740);
-    ctx.lineTo(240, 760);
+    ctx.moveTo(CATANIA_COASTLINE_POINTS[0][0], CATANIA_COASTLINE_POINTS[0][1]);
+    for (let i = 1; i < CATANIA_COASTLINE_POINTS.length; i++) {
+      ctx.lineTo(CATANIA_COASTLINE_POINTS[i][0], CATANIA_COASTLINE_POINTS[i][1]);
+    }
+    ctx.stroke();
+
+    // 2B. Expanded Real-Perimeter Giardino / Villa Bellini (~218 m x 390 m) in lush green
+    ctx.fillStyle = '#255b3c';
+    ctx.beginPath();
+    ctx.moveTo(VILLA_BELLINI_POLYGON[0][0], VILLA_BELLINI_POLYGON[0][1]);
+    for (let i = 1; i < VILLA_BELLINI_POLYGON.length; i++) {
+      ctx.lineTo(VILLA_BELLINI_POLYGON[i][0], VILLA_BELLINI_POLYGON[i][1]);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(128, 206, 152, 0.5)';
+    ctx.lineWidth = Math.max(1.2, 1.8 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    // 2C. Real-Aligned Giardino Pacini & Piazza Alcalà / Piazza Paolo Borsellino
+    const plCorners = FULLMAP_PACINI_GEO.plazaCorners;
+    ctx.fillStyle = '#4e4b44';
+    ctx.beginPath();
+    ctx.moveTo(plCorners[0][0], plCorners[0][1]);
+    for (let i = 1; i < plCorners.length; i++) ctx.lineTo(plCorners[i][0], plCorners[i][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(220, 208, 178, 0.45)';
+    ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    // Circular Fontana di Piazza Alcalà
+    ctx.fillStyle = '#38a2c8';
+    ctx.beginPath();
+    ctx.arc(FULLMAP_PACINI_GEO.fountainCenter[0], FULLMAP_PACINI_GEO.fountainCenter[1], 5.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Lush green Giardino Pacini directly bordering Piazza Alcalà to the north
+    const pkCorners = FULLMAP_PACINI_GEO.parkCorners;
+    ctx.fillStyle = '#255b3c';
+    ctx.beginPath();
+    ctx.moveTo(pkCorners[0][0], pkCorners[0][1]);
+    for (let i = 1; i < pkCorners.length; i++) ctx.lineTo(pkCorners[i][0], pkCorners[i][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(128, 206, 152, 0.56)';
+    ctx.lineWidth = Math.max(1.1, 1.6 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    // Open-air Fiume Amenano canal & Archi della Marina viaduct
+    ctx.strokeStyle = '#4cb6db';
+    ctx.lineWidth = Math.max(2.6, 1.8 / viewport.pxPerMeter);
+    ctx.beginPath();
+    ctx.moveTo(FULLMAP_PACINI_GEO.canalLine[0][0], FULLMAP_PACINI_GEO.canalLine[0][1]);
+    ctx.lineTo(FULLMAP_PACINI_GEO.canalLine[1][0], FULLMAP_PACINI_GEO.canalLine[1][1]);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#c87c5d';
+    ctx.lineWidth = Math.max(2.2, 1.5 / viewport.pxPerMeter);
+    ctx.beginPath();
+    ctx.moveTo(FULLMAP_PACINI_GEO.archiLine[0][0], FULLMAP_PACINI_GEO.archiLine[0][1]);
+    ctx.lineTo(FULLMAP_PACINI_GEO.archiLine[1][0], FULLMAP_PACINI_GEO.archiLine[1][1]);
     ctx.stroke();
 
     const cityData = snap.cityData;
@@ -459,38 +516,33 @@ export function CataniaFullMapModal() {
         }
       }
 
-      // Villa Bellini Cavalcavia highlight
-      const se = VILLA_BELLINI_LAYOUT.santEuplio;
-      ctx.fillStyle = 'rgba(42, 102, 66, 0.78)';
-      ctx.fillRect(se.minX, se.tunnelMinZ, se.w, se.tunnelMaxZ - se.tunnelMinZ);
       ctx.restore();
 
-      // 5. World-space 1:1 Catania street polylines
-      if (cityData.streetPolylines && cityData.streetPolylines.length > 0) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        for (let i = 0; i < cityData.streetPolylines.length; i++) {
-          const poly = cityData.streetPolylines[i];
-          if (poly.points.length < 2) continue;
-          const b = getPolylineBounds(poly as StreetPolyline);
-          if (b.maxX < minVisX || b.minX > maxVisX || b.maxZ < minVisZ || b.minZ > maxVisZ) continue;
-          ctx.strokeStyle = poly.major ? '#d4b166' : '#6b7586';
-          ctx.lineWidth = Math.max(poly.major ? 2.4 / viewport.pxPerMeter : 1.2 / viewport.pxPerMeter, poly.width);
-          ctx.beginPath();
-          ctx.moveTo(poly.points[0][0], poly.points[0][1]);
-          for (let p = 1; p < poly.points.length; p++) {
-            ctx.lineTo(poly.points[p][0], poly.points[p][1]);
-          }
-          ctx.stroke();
-        }
-        ctx.restore();
+      // 5. Villa Bellini Cavalcavia Monumentale passing OVER real OSM Via Sant'Euplio
+      ctx.fillStyle = 'rgba(54, 120, 76, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(VILLA_SANT_EUPLIO_BRIDGE_POLYGON[0][0], VILLA_SANT_EUPLIO_BRIDGE_POLYGON[0][1]);
+      for (let i = 1; i < VILLA_SANT_EUPLIO_BRIDGE_POLYGON.length; i++) {
+        ctx.lineTo(VILLA_SANT_EUPLIO_BRIDGE_POLYGON[i][0], VILLA_SANT_EUPLIO_BRIDGE_POLYGON[i][1]);
       }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(225, 200, 128, 0.85)';
+      ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
+      ctx.stroke();
 
-      // 6. Oriented Corso Italia plazas
+      // 5B. Realigned Piazza Stesicoro plaza pad
+      ctx.save();
+      ctx.translate(STESICORO_WORLD_ANCHOR.x, STESICORO_WORLD_ANCHOR.z);
+      ctx.rotate(-ETNEA_CORRIDOR_FRAME.yaw);
+      ctx.fillStyle = '#5a564c';
+      ctx.fillRect(-42, -26, 84, 52);
+      ctx.restore();
+
+      // 6. Oriented Corso Italia focal plazas (exact 1:1 WGS84 anchors via uCenter)
       for (let pi = 0; pi < CORSO_PLAZA_LIST.length; pi++) {
         const pz = CORSO_PLAZA_LIST[pi];
-        const center = corsoPoint(pz.sCenter, (pz.uMin + pz.uMax) * 0.5);
+        const center = corsoPoint(pz.sCenter, pz.uCenter + (pz.uMin + pz.uMax) * 0.5);
         ctx.save();
         ctx.translate(center.x, center.z);
         ctx.rotate(CORSO_ANGLE_RAD);

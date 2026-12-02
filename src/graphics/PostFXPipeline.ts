@@ -36,18 +36,18 @@ export class PostFXPipeline {
   private readonly camera: THREE.Camera;
   private readonly isSoftwareGl: boolean;
 
-  private readonly composerTarget: THREE.WebGLRenderTarget;
-  private readonly composer: EffectComposer;
-  private readonly renderPass: RenderPass;
-  private readonly gtaoPass: GTAOPass;
-  private readonly bloomPass: UnrealBloomPass;
-  private readonly outputPass: OutputPass;
-  private readonly smaaPass: SMAAPass;
+  private readonly composerTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly composer: EffectComposer | null = null;
+  private readonly renderPass: RenderPass | null = null;
+  private readonly gtaoPass: GTAOPass | null = null;
+  private readonly bloomPass: UnrealBloomPass | null = null;
+  private readonly outputPass: OutputPass | null = null;
+  private readonly smaaPass: SMAAPass | null = null;
 
   private readonly excludedFromGtao = new Set<THREE.Object3D>();
   private readonly gtaoHiddenScratch: THREE.Object3D[] = [];
 
-  private activeComposer = true;
+  private activeComposer = false;
   private currentPreset: PostFXPreset = 'alto';
   private nightWeight = 0;
   private disposed = false;
@@ -67,6 +67,12 @@ export class PostFXPipeline {
       for (const obj of opts.excludeFromGtao) {
         this.excludedFromGtao.add(obj);
       }
+    }
+
+    if (this.isSoftwareGl) {
+      this.activeComposer = false;
+      this.currentPreset = 'performance';
+      return;
     }
 
     const size = new THREE.Vector2();
@@ -149,7 +155,7 @@ export class PostFXPipeline {
     this.composer.addPass(this.smaaPass);
 
     this.setSize(w, h, renderer.getPixelRatio());
-    this.applyPreset(this.isSoftwareGl ? 'performance' : 'alto');
+    this.applyPreset('alto');
   }
 
   /** Replace the explicit list of objects hidden during GTAO depth/normal rendering. */
@@ -169,11 +175,11 @@ export class PostFXPipeline {
   applyPreset(preset: PostFXPreset, overrides?: PostFXOverrides): void {
     this.currentPreset = preset;
 
-    if (this.isSoftwareGl) {
+    if (this.isSoftwareGl || !this.composer || !this.gtaoPass || !this.bloomPass || !this.smaaPass) {
       this.activeComposer = false;
-      this.gtaoPass.enabled = false;
-      this.bloomPass.enabled = false;
-      this.smaaPass.enabled = false;
+      if (this.gtaoPass) this.gtaoPass.enabled = false;
+      if (this.bloomPass) this.bloomPass.enabled = false;
+      if (this.smaaPass) this.smaaPass.enabled = false;
       return;
     }
 
@@ -210,6 +216,7 @@ export class PostFXPipeline {
 
   /** Resize composer buffers, full-res passes, and half-res GTAO/Bloom passes. */
   setSize(width: number, height: number, pixelRatio: number): void {
+    if (!this.composer || !this.gtaoPass || !this.bloomPass) return;
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
     const pr = Math.max(0.25, pixelRatio);
@@ -225,7 +232,7 @@ export class PostFXPipeline {
 
   /** Render the current frame via EffectComposer or direct renderer bypass. */
   render(): void {
-    if (!this.activeComposer) {
+    if (!this.activeComposer || !this.composer) {
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -236,9 +243,9 @@ export class PostFXPipeline {
   getStatus(): PostFXStatus {
     return {
       activeComposer: this.activeComposer,
-      gtaoEnabled: this.activeComposer && this.gtaoPass.enabled,
-      bloomEnabled: this.activeComposer && this.bloomPass.enabled,
-      smaaEnabled: this.activeComposer && this.smaaPass.enabled,
+      gtaoEnabled: this.activeComposer && Boolean(this.gtaoPass?.enabled),
+      bloomEnabled: this.activeComposer && Boolean(this.bloomPass?.enabled),
+      smaaEnabled: this.activeComposer && Boolean(this.smaaPass?.enabled),
     };
   }
 
@@ -247,19 +254,20 @@ export class PostFXPipeline {
     if (this.disposed) return;
     this.disposed = true;
 
-    this.gtaoPass.dispose();
-    this.bloomPass.dispose();
-    this.outputPass.dispose();
-    this.smaaPass.dispose();
-    this.renderPass.dispose();
-    this.composer.dispose();
-    this.composerTarget.dispose();
+    this.gtaoPass?.dispose();
+    this.bloomPass?.dispose();
+    this.outputPass?.dispose();
+    this.smaaPass?.dispose();
+    this.renderPass?.dispose();
+    this.composer?.dispose();
+    this.composerTarget?.dispose();
 
     this.excludedFromGtao.clear();
     this.gtaoHiddenScratch.length = 0;
   }
 
   private syncNightWeights(): void {
+    if (!this.gtaoPass || !this.bloomPass) return;
     this.gtaoPass.blendIntensity = THREE.MathUtils.lerp(0.95, 0.58, this.nightWeight);
     if (this.currentPreset === 'ultra') {
       this.bloomPass.strength = THREE.MathUtils.lerp(0.24, 0.38, this.nightWeight);

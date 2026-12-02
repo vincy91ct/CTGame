@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Game } from './game/Game';
@@ -7,19 +7,27 @@ import { FpsHudOverlay } from './fps/FpsHudOverlay';
 import { resetFpsHudStore } from './fps/fpsHudStore';
 import { CataniaFullMapModal } from './fps/CataniaFullMapModal';
 import { resetCataniaMapStore } from './fps/cataniaMapStore';
+import { StartScreenOverlay, type BootPhase } from './fps/StartScreenOverlay';
 
-function detectSoftwareWebGL(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return false;
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
-    const lose = gl.getExtension('WEBGL_lose_context');
-    lose?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa|Apple Paravirtual/i.test(renderer);
-  } catch {
-    return false;
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  onError: (message: string) => void;
+}
+
+class CanvasErrorBoundary extends Component<ErrorBoundaryProps, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    this.props.onError(error?.message || 'Errore WebGL imprevisto.');
+  }
+
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
   }
 }
 
@@ -27,26 +35,33 @@ interface WorldBridgeProps {
   hostContainer: HTMLElement;
   isSoftware: boolean;
   onSoftwareDetected: (isSoft: boolean) => void;
+  onGameReady: (game: Game) => void;
+  onGameError: (message: string) => void;
 }
 
 /**
- * Mounts the existing Catania 3D Game (and its completely unmodified map/world)
- * inside React Three Fiber's WebGLRenderer, Scene, and PerspectiveCamera.
+ * Mounts the Catania 3D Game inside React Three Fiber's WebGLRenderer, Scene, and PerspectiveCamera.
  *
- * Frame order inside R3F:
- *  - Priority 1: Game simulation + CameraRig + Halo physics + Police AI
- *  - Priority 2: WeaponViewmodel sync to updated camera transform
- *  - Priority 3: Game PostFXPipeline single render pass (disables R3F duplicate auto-render)
+ * Defers synchronous world construction by one animation frame so StartScreenOverlay paints
+ * immediately on frame 0 (never leaving the user staring at a blank dark screen).
  */
-function FpsWorldBridge({ hostContainer, isSoftware, onSoftwareDetected }: WorldBridgeProps) {
+function FpsWorldBridge({
+  hostContainer,
+  isSoftware,
+  onSoftwareDetected,
+  onGameReady,
+  onGameError,
+}: WorldBridgeProps) {
   const { gl, scene, camera, invalidate } = useThree();
   const gameRef = useRef<Game | null>(null);
   const softTimerRef = useRef<number | null>(null);
+  const bootRafRef = useRef<number | null>(null);
+  const bootTimerRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
   const softScheduledRef = useRef(false);
   const isSoftRef = useRef(isSoftware);
 
-  const scheduleNextSoftwareFrame = () => {
+  const scheduleNextSoftwareFrame = useCallback(() => {
     if (!isSoftRef.current || cancelledRef.current || softScheduledRef.current) return;
     softScheduledRef.current = true;
 
@@ -85,50 +100,87 @@ function FpsWorldBridge({ hostContainer, isSoftware, onSoftwareDetected }: World
         if (!cancelledRef.current) invalidate();
       }, 1600);
     }
-  };
+  }, [gl, invalidate]);
 
   useEffect(() => {
     cancelledRef.current = false;
     softScheduledRef.current = false;
 
-    const game = new Game(hostContainer, {
-      renderer: gl,
-      scene,
-      camera: camera as THREE.PerspectiveCamera,
-      externalLoop: true,
-    });
-    gameRef.current = game;
-    (window as unknown as { __game: Game }).__game = game;
-    (window as unknown as { THREE: typeof THREE }).THREE = THREE;
-    (window as unknown as { __R3F_INVALIDATE__?: () => void }).__R3F_INVALIDATE__ = () => {
-      if (softTimerRef.current !== null) {
-        window.clearTimeout(softTimerRef.current);
-        softTimerRef.current = null;
-        softScheduledRef.current = false;
-      }
+    const canvasEl = gl.domElement;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      onGameError('Contesto WebGL perso dal browser. Premi Riprova per riavviare.');
+    };
+    const onContextRestored = () => {
       invalidate();
     };
+    canvasEl.addEventListener('webglcontextlost', onContextLost);
+    canvasEl.addEventListener('webglcontextrestored', onContextRestored);
 
-    const soft = game.isSoftwareRenderer;
-    isSoftRef.current = soft;
-    onSoftwareDetected(soft);
+    // Yield one paint frame so StartScreenOverlay ("Caricamento mappa 3D di Catania…") is visible immediately
+    bootRafRef.current = requestAnimationFrame(() => {
+      bootTimerRef.current = window.setTimeout(() => {
+        if (cancelledRef.current) return;
+        try {
+          const game = new Game(hostContainer, {
+            renderer: gl,
+            scene,
+            camera: camera as THREE.PerspectiveCamera,
+            externalLoop: true,
+          });
+          if (cancelledRef.current) {
+            game.dispose();
+            return;
+          }
+          gameRef.current = game;
+          (window as unknown as { __game: Game }).__game = game;
+          (window as unknown as { THREE: typeof THREE }).THREE = THREE;
+          (window as unknown as { __R3F_INVALIDATE__?: () => void }).__R3F_INVALIDATE__ = () => {
+            if (softTimerRef.current !== null) {
+              window.clearTimeout(softTimerRef.current);
+              softTimerRef.current = null;
+              softScheduledRef.current = false;
+            }
+            invalidate();
+          };
 
-    // Kick initial frame immediately
-    invalidate();
+          const soft = game.isSoftwareRenderer;
+          isSoftRef.current = soft;
+          onSoftwareDetected(soft);
+          onGameReady(game);
+          invalidate();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          onGameError(msg || 'Errore durante il caricamento della città 3D.');
+        }
+      }, 16);
+    });
 
     return () => {
       cancelledRef.current = true;
       softScheduledRef.current = false;
+      canvasEl.removeEventListener('webglcontextlost', onContextLost);
+      canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
+      if (bootRafRef.current !== null) {
+        cancelAnimationFrame(bootRafRef.current);
+        bootRafRef.current = null;
+      }
+      if (bootTimerRef.current !== null) {
+        window.clearTimeout(bootTimerRef.current);
+        bootTimerRef.current = null;
+      }
       if (softTimerRef.current !== null) {
         window.clearTimeout(softTimerRef.current);
         softTimerRef.current = null;
       }
-      game.dispose();
-      gameRef.current = null;
+      if (gameRef.current) {
+        gameRef.current.dispose();
+        gameRef.current = null;
+      }
       resetFpsHudStore();
       resetCataniaMapStore();
     };
-  }, [gl, scene, camera, hostContainer, invalidate, onSoftwareDetected]);
+  }, [gl, scene, camera, hostContainer, invalidate, onSoftwareDetected, onGameReady, onGameError]);
 
   // Priority 1: Step simulation + CameraRig + weapon state
   useFrame((_, delta) => {
@@ -147,26 +199,73 @@ function FpsWorldBridge({ hostContainer, isSoftware, onSoftwareDetected }: World
 }
 
 export function App({ hostContainer }: { hostContainer: HTMLElement }) {
-  const [isSoftware, setIsSoftware] = useState<boolean>(() => detectSoftwareWebGL());
+  const [isSoftware, setIsSoftware] = useState<boolean>(false);
+  const [bootPhase, setBootPhase] = useState<BootPhase>('loading');
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState<number>(0);
+  const gameRef = useRef<Game | null>(null);
+
+  const handleGameReady = useCallback((game: Game) => {
+    gameRef.current = game;
+    const autoStart = new URLSearchParams(window.location.search).get('autostart') === '1';
+    if (autoStart) {
+      game.setStartScreenActive(false, false);
+      setBootPhase('playing');
+    } else {
+      game.setStartScreenActive(true, false);
+      setBootPhase('ready');
+    }
+  }, []);
+
+  const handleGameError = useCallback((message: string) => {
+    setBootError(message);
+    setBootPhase('error');
+  }, []);
+
+  const handleStart = useCallback(() => {
+    const game = gameRef.current;
+    if (!game) return;
+    game.setStartScreenActive(false, false);
+    setBootPhase('playing');
+    const invalidateFn = (window as unknown as { __R3F_INVALIDATE__?: () => void }).__R3F_INVALIDATE__;
+    invalidateFn?.();
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    gameRef.current = null;
+    setBootError(null);
+    setBootPhase('loading');
+    setRetryKey((k) => k + 1);
+  }, []);
 
   return (
     <>
       <div className="r3f-canvas-wrap">
-        <Canvas
-          gl={{ alpha: false, antialias: false, powerPreference: 'high-performance' }}
-          dpr={isSoftware ? 0.75 : [1, 2]}
-          camera={{ fov: 62, near: 0.065, far: 15000 }}
-          frameloop={isSoftware ? 'demand' : 'always'}
-        >
-          <FpsWorldBridge
-            hostContainer={hostContainer}
-            isSoftware={isSoftware}
-            onSoftwareDetected={setIsSoftware}
-          />
-        </Canvas>
+        <CanvasErrorBoundary key={retryKey} onError={handleGameError}>
+          <Canvas
+            gl={{ alpha: false, antialias: false, powerPreference: 'high-performance' }}
+            dpr={isSoftware ? 0.75 : [1, 2]}
+            camera={{ fov: 62, near: 0.065, far: 15000 }}
+            frameloop={isSoftware ? 'demand' : 'always'}
+          >
+            <FpsWorldBridge
+              hostContainer={hostContainer}
+              isSoftware={isSoftware}
+              onSoftwareDetected={setIsSoftware}
+              onGameReady={handleGameReady}
+              onGameError={handleGameError}
+            />
+          </Canvas>
+        </CanvasErrorBoundary>
       </div>
-      <FpsHudOverlay />
+      {bootPhase === 'playing' && <FpsHudOverlay />}
       <CataniaFullMapModal />
+      <StartScreenOverlay
+        phase={bootPhase}
+        errorMessage={bootError}
+        onStart={handleStart}
+        onRetry={handleRetry}
+      />
     </>
   );
 }

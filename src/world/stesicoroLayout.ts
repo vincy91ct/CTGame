@@ -11,13 +11,45 @@
 
 import {
   CATANIA_Z,
+  ETNEA_CORRIDOR_FRAME,
   PAVE_Y,
   VIA_ETNEA_HALF_W,
-  etneaLocalToWorld,
-  etneaWorldToLocal,
 } from './duomoEtneaLayout';
+import { CATANIA_GEO_ANCHORS, latLonToWorld } from './geoProjection';
+import {
+  createOrientedFrame,
+  localToWorld,
+  worldToLocal,
+  type OrientedFrame,
+} from './orientedFrame';
 
-export const STESICORO_Z = CATANIA_Z.piazzaStesicoro; // -640.0
+export const STESICORO_Z = CATANIA_Z.piazzaStesicoro; // -568.5 (local reference inside Piazza Stesicoro)
+
+const STESICORO_REAL_WORLD = latLonToWorld(
+  CATANIA_GEO_ANCHORS.stesicoro.lat,
+  CATANIA_GEO_ANCHORS.stesicoro.lon,
+);
+
+/**
+ * Dedicated world-space OrientedFrame for Piazza Stesicoro so local (0, STESICORO_Z) maps directly
+ * onto real CATANIA_GEO_ANCHORS.stesicoro (-100.9, -586.3) with zero drift.
+ */
+export const STESICORO_FRAME: OrientedFrame = createOrientedFrame(
+  STESICORO_REAL_WORLD.x,
+  STESICORO_REAL_WORLD.z,
+  ETNEA_CORRIDOR_FRAME.yaw,
+  0,
+  STESICORO_Z,
+);
+
+export function stesicoroLocalToWorld(lx: number, lz: number): { x: number; z: number } {
+  return localToWorld(lx, lz, STESICORO_FRAME);
+}
+
+export function stesicoroWorldToLocal(wx: number, wz: number): { x: number; z: number } {
+  const local = worldToLocal(wx, wz, STESICORO_FRAME);
+  return { x: local.lx, z: local.lz };
+}
 
 export const STESICORO_LAYOUT = {
   centerZ: STESICORO_Z,
@@ -129,7 +161,7 @@ const STESICORO_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
 /** World-space (1:1 Pure North) landmarks for Piazza Stesicoro & Corso Sicilia start. */
 export const STESICORO_LANDMARKS: { name: string; x: number; z: number }[] =
   STESICORO_LANDMARKS_LOCAL.map((lm) => {
-    const w = etneaLocalToWorld(lm.x, lm.z);
+    const w = stesicoroLocalToWorld(lm.x, lm.z);
     return { name: lm.name, x: Math.round(w.x * 10) / 10, z: Math.round(w.z * 10) / 10 };
   });
 
@@ -225,7 +257,7 @@ export function stesicoroGroundHeightLocal(x: number, z: number, sidewalk: numbe
 
 /** World-space (1:1 Pure North) ground height resolver for Piazza Stesicoro. */
 export function stesicoroGroundHeight(wx: number, wz: number, sidewalk: number): number | null {
-  const local = etneaWorldToLocal(wx, wz);
+  const local = stesicoroWorldToLocal(wx, wz);
   return stesicoroGroundHeightLocal(local.x, local.z, sidewalk);
 }
 
@@ -329,6 +361,6 @@ export function stesicoroLocationNameLocal(x: number, z: number): string | null 
 
 /** World-space (1:1 Pure North) dynamic Italian place/street resolver for Piazza Stesicoro. */
 export function stesicoroLocationName(wx: number, wz: number): string | null {
-  const local = etneaWorldToLocal(wx, wz);
+  const local = stesicoroWorldToLocal(wx, wz);
   return stesicoroLocationNameLocal(local.x, local.z);
 }

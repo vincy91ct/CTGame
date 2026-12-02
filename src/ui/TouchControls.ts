@@ -149,9 +149,9 @@ export class TouchControls {
     this.root.className = 'touch-controls';
     this.root.setAttribute('aria-hidden', 'true');
     this.root.innerHTML = `
-      <div class="touch-look-zone" id="touchLookZone"></div>
+      <div class="touch-look-zone" id="touchLookZone" data-hud-interactive="1"></div>
 
-      <div class="touch-top-bar">
+      <div class="touch-top-bar" data-hud-interactive="1">
         <button type="button" class="touch-mini-btn" data-tbtn="camera" aria-label="Cambia visuale">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           <span class="touch-mini-label" id="touchCamLabel">Alto</span>
@@ -167,7 +167,7 @@ export class TouchControls {
       </div>
 
       <!-- Left thumb zone: on-foot analog joystick -->
-      <div class="touch-left-foot" id="touchLeftFoot">
+      <div class="touch-left-foot" id="touchLeftFoot" data-hud-interactive="1">
         <div class="touch-joy-base" id="touchJoyBase">
           <span class="touch-joy-tick n"></span>
           <span class="touch-joy-tick s"></span>
@@ -178,7 +178,7 @@ export class TouchControls {
       </div>
 
       <!-- Left thumb zone: driving steering controls -->
-      <div class="touch-left-drive" id="touchLeftDrive">
+      <div class="touch-left-drive" id="touchLeftDrive" data-hud-interactive="1">
         <div class="touch-steer-pad" id="touchSteerPad">
           <button type="button" class="touch-btn touch-steer-btn" id="touchSteerLeft" aria-label="Sterza a sinistra">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -190,7 +190,7 @@ export class TouchControls {
       </div>
 
       <!-- Right thumb zone: on-foot combat & vehicle boarding -->
-      <div class="touch-right-foot" id="touchRightFoot">
+      <div class="touch-right-foot" id="touchRightFoot" data-hud-interactive="1">
         <button type="button" class="touch-btn touch-board-btn" id="touchBoardBtn" data-tbtn="interact" aria-label="Sali sul veicolo">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
           <span>Sali</span>
@@ -214,7 +214,7 @@ export class TouchControls {
       </div>
 
       <!-- Right thumb zone: driving pedals & exit -->
-      <div class="touch-right-drive" id="touchRightDrive">
+      <div class="touch-right-drive" id="touchRightDrive" data-hud-interactive="1">
         <button type="button" class="touch-btn touch-action-sm touch-exit-btn" data-tbtn="interact" aria-label="Scendi dal veicolo">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           <span>Scendi</span>

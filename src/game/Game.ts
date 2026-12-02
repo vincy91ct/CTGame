@@ -12,9 +12,14 @@ import {
   PIAZZA_UNIVERSITA,
   etneaLocalToWorld,
 } from '../world/duomoEtneaLayout';
-import { STESICORO_Z } from '../world/stesicoroLayout';
+import { STESICORO_LANDMARKS, STESICORO_Z, stesicoroLocalToWorld } from '../world/stesicoroLayout';
 import { SANGIULIANO_Z } from '../world/sangiulianoSlope';
-import { VILLA_BELLINI_LAYOUT } from '../world/sectors/villaBelliniLayout';
+import { villaLocalToWorld } from '../world/sectors/villaBelliniLayout';
+import {
+  GIARDINO_PACINI_PEDESTRIAN_LOOPS,
+  paciniLocalToWorld,
+} from '../world/sectors/giardinoPaciniLayout';
+import { isPointInSea, signedCoastDistance } from '../world/cataniaCoastline';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { CIBALI_PEDESTRIAN_LOOPS } from '../world/cibali/cibaliLayout';
 import {
@@ -39,7 +44,7 @@ import {
   type EffectiveCataniaEnvironment,
 } from '../world/CataniaEnvironmentData';
 import { CataniaAtmosphere } from '../world/CataniaAtmosphere';
-import { IonianSea, PORTO_COASTLINE_Z } from '../world/IonianSea';
+import { IonianSea } from '../world/IonianSea';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
 import { getSharedRiderMaterials, getTaillightMaterial } from '../world/CarFactory';
 import { Player } from '../player/Player';
@@ -217,14 +222,18 @@ export class Game {
   private muzzleFlashT = 0;
   private lastHudPushAt = 0;
   private hudDirty = true;
+  private lastPublishedAiming = false;
   private fpsSpreadVec = new THREE.Vector3();
   private fpsRightVec = new THREE.Vector3();
   private fpsUpVec = new THREE.Vector3();
+  private fpsRayOrigin = new THREE.Vector3();
 
   // ————— settings, pause & full-screen map —————
   private settings: GameSettings = loadSettings();
   private paused = false;
   private fullMapOpen = false;
+  private waitingForStart = false;
+  private startBackdropRendered = false;
   private pauseMenu!: PauseMenu;
   private minimapCityData: MinimapCityData | null = null;
   private mapPlaces: MapPlace[] = [];
@@ -704,8 +713,6 @@ export class Game {
 
     // Promenade & plaza walkers along 1:1 Via Etnea, Piazza Università, Piazza Stesicoro, Villa Bellini, Teatro Massimo, Corso Italia & Lungomare
     const uniZ = PIAZZA_UNIVERSITA.cz;
-    const vbZ = VILLA_BELLINI_LAYOUT.cz;
-    const prZ = CATANIA_Z.piazzaRomaCenter;
     const tmLm = LANDMARK_BY_ID.teatro_massimo;
     const europaPt = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
     const promenadeLoops: Array<Array<{ x: number; z: number }>> = [
@@ -722,19 +729,44 @@ export class Game {
       etLoop([{ x: -12.5, z: uniZ + 18 }, { x: -6.5, z: uniZ + 18 }, { x: -6.5, z: uniZ - 18 }, { x: -12.5, z: uniZ - 18 }]),
       etLoop([{ x: 6.5, z: uniZ + 18 }, { x: 12.5, z: uniZ + 18 }, { x: 12.5, z: uniZ - 18 }, { x: 6.5, z: uniZ - 18 }]),
       etLoop([{ x: -48, z: uniZ + 9 }, { x: -38, z: uniZ + 9 }, { x: -38, z: uniZ - 9 }, { x: -48, z: uniZ - 9 }]),
-      // Piazza Stesicoro (Bellini Monument promenade, Anfiteatro steps & Fera 'o Luni)
-      etLoop([{ x: 11.5, z: STESICORO_Z + 19.5 }, { x: 27.5, z: STESICORO_Z + 19.5 }, { x: 27.5, z: STESICORO_Z + 7.5 }, { x: 11.5, z: STESICORO_Z + 7.5 }]),
-      etLoop([{ x: 11.5, z: STESICORO_Z - 7.5 }, { x: 32.0, z: STESICORO_Z - 7.5 }, { x: 32.0, z: STESICORO_Z - 19.5 }, { x: 11.5, z: STESICORO_Z - 19.5 }]),
-      etLoop([{ x: -7.5, z: STESICORO_Z + 14.0 }, { x: -19.5, z: STESICORO_Z + 14.0 }, { x: -18.5, z: STESICORO_Z }, { x: -19.5, z: STESICORO_Z + 14.0 }]),
-      etLoop([{ x: 41.0, z: STESICORO_Z - 19.25 }, { x: 64.5, z: STESICORO_Z - 19.25 }, { x: 64.5, z: STESICORO_Z - 18.6 }, { x: 41.0, z: STESICORO_Z - 18.6 }]),
-      // Villa Bellini promenades & Piazza Roma
-      etLoop([{ x: -6.5, z: vbZ + 5 }, { x: -24.5, z: vbZ + 5 }, { x: -24.5, z: vbZ - 5 }, { x: -6.5, z: vbZ - 5 }]),
-      etLoop([{ x: -62.5, z: vbZ + 26 }, { x: -62.5, z: vbZ - 28 }, { x: -64.5, z: vbZ - 28 }, { x: -64.5, z: vbZ + 26 }]),
-      etLoop([{ x: -42.0, z: prZ + 14 }, { x: -16.5, z: prZ + 14 }, { x: -16.5, z: prZ - 14 }, { x: -42.0, z: prZ - 14 }]),
-      // Via Sangiuliano & Corso Sicilia covered portici
+      // Piazza Stesicoro (realigned Bellini Monument promenade & Anfiteatro perimeter)
+      (() => {
+        const s0 = STESICORO_LANDMARKS[0];
+        if (!s0) return [];
+        return [
+          { x: s0.x + 12, z: s0.z + 14 },
+          { x: s0.x + 26, z: s0.z + 14 },
+          { x: s0.x + 26, z: s0.z - 14 },
+          { x: s0.x + 12, z: s0.z - 14 },
+        ];
+      })(),
+      // Expanded Villa Bellini promenades (Piazzale delle Carrozze & Viale degli Uomini Illustri)
+      [
+        villaLocalToWorld(-26, -12),
+        villaLocalToWorld(-2, -12),
+        villaLocalToWorld(-2, -44),
+        villaLocalToWorld(-26, -44),
+      ],
+      [
+        villaLocalToWorld(-78, 120),
+        villaLocalToWorld(-70, 120),
+        villaLocalToWorld(-70, -120),
+        villaLocalToWorld(-78, -120),
+      ],
+      // Via Sangiuliano covered portici
       etLoop([{ x: -48, z: SANGIULIANO_Z - 0.2 }, { x: 48, z: SANGIULIANO_Z - 0.2 }, { x: 48, z: SANGIULIANO_Z + 0.6 }, { x: -48, z: SANGIULIANO_Z + 0.6 }]),
-      etLoop([{ x: 41.5, z: STESICORO_Z - 7.3 }, { x: 96.0, z: STESICORO_Z - 7.3 }, { x: 96.0, z: STESICORO_Z - 7.8 }, { x: 41.5, z: STESICORO_Z - 7.8 }]),
-      etLoop([{ x: 41.5, z: STESICORO_Z + 7.3 }, { x: 96.0, z: STESICORO_Z + 7.3 }, { x: 96.0, z: STESICORO_Z + 7.8 }, { x: 41.5, z: STESICORO_Z + 7.8 }]),
+      [
+        stesicoroLocalToWorld(41.5, STESICORO_Z - 7.3),
+        stesicoroLocalToWorld(82.0, STESICORO_Z - 7.3),
+        stesicoroLocalToWorld(82.0, STESICORO_Z - 7.8),
+        stesicoroLocalToWorld(41.5, STESICORO_Z - 7.8),
+      ],
+      [
+        stesicoroLocalToWorld(41.5, STESICORO_Z + 7.3),
+        stesicoroLocalToWorld(82.0, STESICORO_Z + 7.3),
+        stesicoroLocalToWorld(82.0, STESICORO_Z + 7.8),
+        stesicoroLocalToWorld(41.5, STESICORO_Z + 7.8),
+      ],
       // Piazza Teatro Massimo (1:1 monument plaza)
       [
         { x: tmLm.x - 16, z: tmLm.z + 20 },
@@ -746,9 +778,7 @@ export class Game {
       etLoop([{ x: -35, z: 0.8 }, { x: -6.0, z: 0.8 }, { x: -6.0, z: 1.6 }, { x: -35, z: 1.6 }]),
       etLoop([{ x: -14.0, z: 4.5 }, { x: -7.5, z: 4.5 }, { x: -7.5, z: 13.0 }, { x: -14.0, z: 13.0 }]),
       etLoop([{ x: -20.0, z: 18.2 }, { x: 36.0, z: 18.2 }, { x: 36.0, z: 19.4 }, { x: -20.0, z: 19.4 }]),
-      etLoop([{ x: 20.6, z: 19.2 }, { x: 20.6, z: 29.0 }, { x: 14.2, z: 34.0 }, { x: 4.2, z: 34.0 }, { x: 14.2, z: 34.0 }, { x: 20.6, z: 39.2 }, { x: 20.6, z: 49.0 }, { x: 20.6, z: 39.2 }]),
-      etLoop([{ x: 14.0, z: 49.5 }, { x: 31.0, z: 49.5 }, { x: 31.0, z: 64.5 }, { x: 14.0, z: 64.5 }]),
-      etLoop([{ x: -16, z: 22.4 }, { x: -7, z: 22.4 }, { x: -7, z: 28.5 }, { x: -16, z: 28.5 }]),
+      ...GIARDINO_PACINI_PEDESTRIAN_LOOPS.map((lp) => [...lp]),
       // Corso Italia & Piazza Europa promenades (1:1)
       [corsoPoint(240, 8.2), corsoPoint(680, 8.2), corsoPoint(680, 9.2), corsoPoint(240, 9.2)],
       [corsoPoint(1080, -8.2), corsoPoint(1640, -8.2), corsoPoint(1640, -9.2), corsoPoint(1080, -9.2)],
@@ -811,15 +841,15 @@ export class Game {
     const animalSpots: Array<{ species: 'dog' | 'cat'; x: number; z: number }> = [
       { species: 'dog', ...etPt(-9.5, uniZ + 2) },
       { species: 'cat', ...etPt(9.5, uniZ - 4) },
-      { species: 'cat', ...etPt(14, STESICORO_Z - 8) },
-      { species: 'dog', ...etPt(28, STESICORO_Z + 12) },
-      { species: 'dog', ...etPt(-32, vbZ + 20) },
-      { species: 'cat', ...etPt(-42, vbZ - 14) },
-      { species: 'dog', ...etPt(-20, prZ) },
+      { species: 'cat', ...stesicoroLocalToWorld(14, STESICORO_Z - 8) },
+      { species: 'dog', ...stesicoroLocalToWorld(28, STESICORO_Z + 12) },
+      { species: 'dog', ...villaLocalToWorld(14, 18) },
+      { species: 'cat', ...villaLocalToWorld(-28, -28) },
+      { species: 'dog', ...villaLocalToWorld(-24, -184) },
       { species: 'cat', ...etPt(-10.6, 8.5) },
-      { species: 'dog', ...etPt(23.2, 36.2) },
-      { species: 'cat', ...etPt(28.0, 42.2) },
-      { species: 'dog', ...etPt(18.0, 54.0) },
+      { species: 'dog', ...paciniLocalToWorld(6.5, -18.0) },
+      { species: 'cat', ...paciniLocalToWorld(14.5, -24.0) },
+      { species: 'dog', ...paciniLocalToWorld(-6.0, 22.0) },
       { species: 'dog', x: tmLm.x, z: tmLm.z + 22 },
       { species: 'dog', x: europaPt.x, z: europaPt.z + 18 },
     ];
@@ -997,10 +1027,17 @@ export class Game {
     this.pauseMenu.setEnvironmentSummary(this.currentEnv);
     void this.refreshCataniaWeather(false);
 
-    // Pre-compile all materials/shaders before first frame on hardware GPUs
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.rig.camera);
-    }
+    // Position camera cleanly on Piazza del Duomo so frame 1 is immediately framed (no blocking full-scene compile)
+    this.rig.update(0.016, spawnX, spawnZ, 0, 0, true, spawnX, spawnZ, {
+      sprint: false,
+      speed: 0,
+      groundY: spawnY,
+      aiming: false,
+      vehicle: null,
+      unscaledDt: 0.016,
+      eyeOffsetY: getFirstPersonEyeOffset(this.fpsMovement),
+      thirdPivotOffsetY: getThirdPersonPivotOffset(this.fpsMovement),
+    });
 
     this.publishFpsHud(true);
     this.clock.last = performance.now();
@@ -1016,6 +1053,48 @@ export class Game {
     return this.isSoftwareGl;
   }
 
+  /** Enter or exit the Start Screen standby state (keeps live 3D Piazza del Duomo visible behind card) */
+  setStartScreenActive(active: boolean, lockPointerOnStart = false): void {
+    if (this.disposed) return;
+    this.waitingForStart = active;
+    const hudEl = this.container.querySelector('#hud') as HTMLElement | null;
+    if (active) {
+      this.startBackdropRendered = false;
+      this.unlockPointer();
+      this.input.enabled = false;
+      this.input.clear();
+      this.hud.setCrosshair(0, 0, false);
+      this.hud.setLockHint(false);
+      fpsWeaponViewState.visible = false;
+      this.player.setBodyVisible(false);
+      if (hudEl) hudEl.style.display = 'none';
+      // Aim camera at Piazza del Duomo; R3F renderExternalFrame() will paint the live backdrop frame on next invalidate()
+      const pGroundY = this.city.getGroundHeight(this.player.x, this.player.z);
+      this.rig.update(0.016, this.player.x, this.player.z, 0, 0, true, this.player.x, this.player.z, {
+        sprint: false,
+        speed: 0,
+        groundY: pGroundY,
+        aiming: false,
+        vehicle: null,
+        unscaledDt: 0.016,
+        eyeOffsetY: getFirstPersonEyeOffset(this.fpsMovement),
+        thirdPivotOffsetY: getThirdPersonPivotOffset(this.fpsMovement),
+      });
+    } else {
+      if (hudEl) hudEl.style.display = '';
+      this.player.setBodyVisible(this.settings.cameraMode !== 'first');
+      this.input.enabled = true;
+      this.input.clear();
+      this.sfx.ensure();
+      this.sfx.resume();
+      this.clock.last = performance.now();
+      this.publishFpsHud(true);
+      if (lockPointerOnStart) {
+        this.lockPointer();
+      }
+    }
+  }
+
   /** Step simulation only from React Three Fiber useFrame (priority 1, before WeaponViewmodel sync) */
   stepExternalFrame(realDt: number): void {
     if (this.disposed) return;
@@ -1029,6 +1108,10 @@ export class Game {
   renderExternalFrame(): void {
     if (this.disposed) return;
     if (this.isSoftwareGl && (this.fullMapOpen || this.paused)) return;
+    if (this.isSoftwareGl && this.waitingForStart) {
+      if (this.startBackdropRendered) return;
+      this.startBackdropRendered = true;
+    }
     this.renderFrame();
   }
 
@@ -1446,7 +1529,7 @@ export class Game {
 
   /** request pointer capture — top-down keeps the cursor; skipped when using touch or gamepad */
   private lockPointer() {
-    if (this.paused || this.fullMapOpen || this.gameOver) return;
+    if (this.waitingForStart || this.paused || this.fullMapOpen || this.gameOver) return;
     if (!this.usesPointerLock()) return;
     if (this.settings.cameraMode === 'top') return; // top-down keeps the cursor
     this.requestRawPointerLock();
@@ -1475,6 +1558,7 @@ export class Game {
     this.wasPointerLocked = false;
     if (
       exitedFromLock &&
+      !this.waitingForStart &&
       !this.paused &&
       !this.fullMapOpen &&
       !this.gameOver &&
@@ -1490,7 +1574,7 @@ export class Game {
   };
 
   private onCaptureKeydown = (e: KeyboardEvent) => {
-    if (this.paused || this.fullMapOpen || this.gameOver) return;
+    if (this.waitingForStart || this.paused || this.fullMapOpen || this.gameOver) return;
     if (e.code === 'KeyM') {
       if (e.repeat) return;
       const target = e.target as HTMLElement | null;
@@ -1515,6 +1599,7 @@ export class Game {
   };
 
   private onCanvasPointerDown = (e: PointerEvent) => {
+    if (this.waitingForStart) return;
     if (e.pointerType === 'touch') return;
     if (this.settings.touchControls === 'auto' && this.touch.enabled) {
       this.touch.setDesktopActive();
@@ -1528,6 +1613,7 @@ export class Game {
   };
 
   private onCanvasClick = () => {
+    if (this.waitingForStart) return;
     if (!this.usesPointerLock()) return;
     this.lockPointer();
   };
@@ -1575,7 +1661,7 @@ export class Game {
   };
 
   private onVisibilityChange = () => {
-    if (document.hidden && !this.paused && !this.fullMapOpen) this.setPaused(true);
+    if (document.hidden && !this.waitingForStart && !this.paused && !this.fullMapOpen) this.setPaused(true);
   };
 
   /** Open or close the full-screen interactive Catania Map popup (pauses simulation cleanly). */
@@ -1660,6 +1746,7 @@ export class Game {
       this.player.place(x, z, this.player.heading, gy);
     }
     this.rig.snapTo(x, z, gy);
+    this.city.streamer?.update(x, z);
     this.lastLocX = Number.NaN;
     this.lastLocZ = Number.NaN;
     const dest = label || this.city.getLocationName(x, z, gy);
@@ -2577,11 +2664,7 @@ export class Game {
       camFocusZ,
     );
 
-    const lmCam = lungomareWorldToLocal(camFocusX, camFocusZ);
-    const distCoast = Math.min(
-      Math.max(0, LUNGOMARE_METRICS.coastX - lmCam.x),
-      Math.max(0, PORTO_COASTLINE_Z - camFocusZ),
-    );
+    const distCoast = Math.max(0, -signedCoastDistance(camFocusX, camFocusZ));
     const coastProx = clamp(1 - distCoast / 240, 0, 1);
     const seaRough = clamp((this.currentEnv.weather.waveHeightM - 0.15) / 2.6, 0, 1);
     this.sfx.setWeatherAmbience(this.atmosphere.rainIntensity, seaRough, coastProx);
@@ -2630,9 +2713,11 @@ export class Game {
       this.fpsWeapons.reloading ||
       swapping;
     const minIntervalMs = hasLiveFx ? 50 : 95;
-    if (!force && !this.hudDirty && now - this.lastHudPushAt < minIntervalMs) return;
+    const aimChanged = aiming !== this.lastPublishedAiming;
+    if (!force && !this.hudDirty && !aimChanged && now - this.lastHudPushAt < minIntervalMs) return;
     this.lastHudPushAt = now;
     this.hudDirty = false;
+    this.lastPublishedAiming = aiming;
 
     const onFoot = !this.held && !this.gameOver;
     const s0 = this.fpsWeapons.slots[0];
@@ -2750,7 +2835,7 @@ export class Game {
       }
 
       // Firing (full-auto MA5 vs semi-auto Magnum M6)
-      const triggerHeld = (this.input.leftMouseDown || this.gpFrame.fire || this.touchFrame.fire) && !this.held;
+      const triggerHeld = (this.input.leftTriggerActive || this.gpFrame.fire || this.touchFrame.fire) && !this.held;
       const speedNorm = clamp(this.player.speed / Math.max(0.1, CONFIG.player.speed), 0, 1.2);
       const fireRes = tryFireActiveWeapon(this.fpsWeapons, triggerHeld, {
         speedNorm,
@@ -2790,10 +2875,18 @@ export class Game {
       : this.player.muzzleWorld(this.aimPrev);
     const target = this.aimPoint;
 
-    const dir = this._bulletDir.set(target.x - muzzle.x, target.y - muzzle.y, target.z - muzzle.z);
+    // In 1st person, raycast from camera eye along reticle line so point-blank shots never invert behind the barrel
+    const rayOrigin = isFp
+      ? this.fpsRayOrigin.copy(this.rig.camera.position)
+      : this.fpsRayOrigin.copy(muzzle);
+
+    const dir = this._bulletDir.set(target.x - rayOrigin.x, target.y - rayOrigin.y, target.z - rayOrigin.z);
     const len = dir.length();
-    if (len < 0.001) return;
-    dir.divideScalar(len);
+    if (len < 0.001) {
+      this.rig.camera.getWorldDirection(dir);
+    } else {
+      dir.divideScalar(len);
+    }
 
     // Apply authentic Halo weapon spread cone (tightens when crouching or ADS)
     if (spreadRad > 0.0005) {
@@ -2816,7 +2909,7 @@ export class Game {
     this.rig.addRecoilKick(kickPitch, kickYaw);
     this.rig.addShake(spec.id === 'magnum' ? 0.14 : 0.06);
 
-    const min = this.settings.cameraMode === 'top' ? 0.8 : 0.45;
+    const min = this.settings.cameraMode === 'top' ? 0.8 : isFp ? 0.25 : 0.45;
     const max: number = spec.maxRange;
     let bestT: number = max;
     let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null;
@@ -2827,14 +2920,14 @@ export class Game {
 
     // 1. Building walls (spatial-grid OBB raycast)
     getColliderGrid(this.city.colliders).forEachAlongRayXZ(
-      muzzle.x,
-      muzzle.z,
+      rayOrigin.x,
+      rayOrigin.z,
       dir.x,
       dir.z,
       min,
       bestT,
       (col) => {
-        const t = this.rayColliderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, col, min, bestT);
+        const t = this.rayColliderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, col, min, bestT);
         if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
       },
     );
@@ -2845,7 +2938,7 @@ export class Game {
       const m = this.gangs[i];
       if (!m.alive) continue;
       const gy = m.pos3.y;
-      const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, m.x, m.z, gy - 0.1, gy + 1.78, figR, min, bestT);
+      const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, m.x, m.z, gy - 0.1, gy + 1.78, figR, min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'gang'; bestGang = m; }
     }
 
@@ -2854,7 +2947,7 @@ export class Game {
       const o = this.police.officers[i];
       if (!o.alive) continue;
       const gy = o.pos3.y;
-      const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, o.x, o.z, gy - 0.1, gy + 1.78, figR, min, bestT);
+      const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, o.x, o.z, gy - 0.1, gy + 1.78, figR, min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'officer'; bestOfficer = o; }
     }
 
@@ -2863,7 +2956,7 @@ export class Game {
       const p = this.pedestrians[i];
       if (p.isDown || p.state === 'fall' || p.state === 'rest') continue;
       const gy = p.pos3.y;
-      const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, p.x, p.z, gy - 0.1, gy + 1.68, figR * 0.9, min, bestT);
+      const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, p.x, p.z, gy - 0.1, gy + 1.68, figR * 0.9, min, bestT);
       if (t !== null && t < bestT) { bestT = t; bestKind = 'ped'; bestPed = p; }
     }
 
@@ -2875,13 +2968,16 @@ export class Game {
         const c = list[i];
         if (c.exploded || c === this.held || !c.group.visible) continue;
         const r = Math.max(CONFIG.combat.carHitR, c.bodyRadius);
-        const t = this.rayCylinderT(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, c.x, c.z, c.y - 0.1, c.y + 2.25, r, min, bestT);
+        const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, c.x, c.z, c.y - 0.1, c.y + 2.25, r, min, bestT);
         if (t !== null && t < bestT) { bestT = t; bestKind = 'car'; bestCar = c; }
       }
     }
 
-    const end = this._bulletEnd.set(muzzle.x + dir.x * bestT, muzzle.y + dir.y * bestT, muzzle.z + dir.z * bestT);
-    this.combat.bullet(muzzle, end, {
+    const end = this._bulletEnd.set(rayOrigin.x + dir.x * bestT, rayOrigin.y + dir.y * bestT, rayOrigin.z + dir.z * bestT);
+    const tracerStart = isFp && bestT < 0.85
+      ? muzzle.set(rayOrigin.x + dir.x * 0.22, rayOrigin.y + dir.y * 0.22, rayOrigin.z + dir.z * 0.22)
+      : muzzle;
+    this.combat.bullet(tracerStart, end, {
       color: spec.tracerColor,
       thickness: spec.id === 'magnum' ? 1.35 : 0.95,
       life: spec.id === 'magnum' ? 0.105 : 0.075,
@@ -3818,8 +3914,8 @@ export class Game {
   private isSpotClearForNpc(x: number, z: number, pad = 1.1): boolean {
     const bnd = this.city.bounds;
     if (x < bnd.xMin + 10 || x > bnd.xMax - 10) return false;
-    if (z < bnd.zMin + 10 || z > Math.min(bnd.zMax - 10, PORTO_COASTLINE_Z - 14)) return false;
-    if (lungomareWorldToLocal(x, z).x > LUNGOMARE_METRICS.coastX - 18) return false;
+    if (z < bnd.zMin + 10 || z > bnd.zMax - 10) return false;
+    if (isPointInSea(x, z, -16)) return false;
     if (getColliderGrid(this.city.colliders).intersectsCircle(x, z, pad)) return false;
     if (getCircleGrid(this.city.circles).intersectsCircle(x, z, pad)) return false;
     return true;
@@ -4051,6 +4147,24 @@ export class Game {
   }
 
   private runFrame(realDt: number) {
+    if (this.waitingForStart) {
+      fpsWeaponViewState.visible = false;
+      this.touch.setContext({
+        inVehicle: false,
+        canBoard: false,
+        cameraMode: this.settings.cameraMode,
+        paused: true,
+        gameOver: false,
+      });
+      if (!this.isSoftwareGl) {
+        const pGroundY = this.city.getGroundHeight(this.player.x, this.player.z);
+        this.updateEnvironmentAndLighting(realDt, this.player.x, pGroundY, this.player.z, false);
+        this.renderFrame();
+      }
+      this.input.frameEnd();
+      return;
+    }
+
     const now = performance.now();
 
     // Automatic device recognition — Mouse & Keyboard always have top priority

@@ -1,367 +1,493 @@
 import type { CityBlock } from '../City';
-import { clamp } from '../../utils';
-import {
-  CATANIA_Z,
-  PAVE_Y,
-  VIA_ETNEA_HALF_W,
-  etneaLocalToWorld,
-  etneaWorldToLocal,
-} from '../duomoEtneaLayout';
+import type { StreetEW, StreetNS } from './villaBellini';
+import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../geoProjection';
 
-export type Span = [number, number];
+/**
+ * Pure Three.js-free 1:1 Real Catania Giardino / Villa Bellini layout & walkable ground-height model.
+ *
+ * Mounted directly in 1:1 Pure Geographic North world space on Catania's real Giardino Bellini
+ * perimeter (~218 m E–W × 390 m N–S, ~8.5 ha) bounded by:
+ *   - East:  Via Etnea (real OSM frontage from Via Pacini to Piazza Roma)
+ *   - East-interior underpass: Via Sant'Euplio passing beneath the Cavalcavia Monumentale
+ *   - West:  Via Salvatore Tomaselli (flanking the Viale degli Uomini Illustri)
+ *   - North: Viale Regina Margherita / Piazza Roma (northern monumental gate)
+ *   - South: Via Giovanni Pacini & southern terraced balustrade
+ */
 
-export interface StreetNS {
-  x: number;
-  w: number;
-  name: string;
-  spans?: Span[];
-}
-
-export interface StreetEW {
-  z: number;
-  w: number;
-  name: string;
-  xs?: Span[];
-}
-
-/** Shift from original Villa Bellini center (-390.0) to exact 1:1 center (-1300.0). */
-export const VILLA_Z_OFFSET = CATANIA_Z.villaBelliniCenter - (-390.0); // -910.0
-const VZ = VILLA_Z_OFFSET;
-
-/** Exact Villa Bellini, Via Sant'Euplio underpass & Piazza Roma spatial constants (1:1 Via Etnea corridor local frame). */
-export const VILLA_BELLINI_LAYOUT = {
-  /** Main Giardino Bellini block footprint: x ∈ [-73.0, -5.5], z ∈ [-1342.0, -1258.0] */
-  minX: -73.0,
-  maxX: -5.5,
-  minZ: -432.0 + VZ, // -1342.0
-  maxZ: -348.0 + VZ, // -1258.0
-  cz: CATANIA_Z.villaBelliniCenter, // -1300.0
-
-  /** Via Sant'Euplio passing directly underneath Villa Bellini's monumental bridge */
-  santEuplio: {
-    x: -18.5,
-    w: 8.0,
-    minX: -22.5,
-    maxX: -14.5,
-    tunnelMinZ: -416.0 + VZ, // -1326.0
-    tunnelMaxZ: -364.0 + VZ, // -1274.0
-    spanMinZ: CATANIA_Z.vialeReginaMargherita - 3.0, // -1348.0
-    spanMaxZ: CATANIA_Z.piazzaStesicoro - 23.0,      // -663.0
-    roadY: 0.045,
-    ceilingY: 4.95,
-    bridgeDeckY: 5.35,
-  },
-
-  /** Main Via Etnea monumental staircase climbing from x = -5.5 up to bridge deck at x = -14.5 */
-  etneaStair: {
-    minX: -14.5,
-    maxX: -6.2,
-    minZ: -402.0 + VZ, // -1312.0
-    maxZ: -378.0 + VZ, // -1288.0
-  },
-
-  /** Second entrance (Ingresso Nord) from Piazza Roma across Viale Regina Margherita */
-  piazzaRomaGate: {
-    cx: -37.5,
-    minX: -46.0,
-    maxX: -29.0,
-    minZ: -432.0 + VZ, // -1342.0
-    maxZ: -415.0 + VZ, // -1325.0
-  },
-
-  /** Western entrance from Via Salvatore Tomaselli leading to Viale degli Uomini Illustri */
-  tomaselliGate: {
-    minX: -73.0,
-    maxX: -63.0,
-    minZ: -398.0 + VZ, // -1308.0
-    maxZ: -382.0 + VZ, // -1292.0
-  },
-
-  /** Piazza Roma urban square directly north of Villa Bellini's second entrance */
-  piazzaRoma: {
-    minX: -52.0,
-    maxX: -5.5,
-    minZ: CATANIA_Z.viaUghetti + 3.0,               // -1387.0
-    maxZ: CATANIA_Z.vialeReginaMargherita - 3.25,   // -1348.25
-    cx: -28.75,
-    cz: CATANIA_Z.piazzaRomaCenter,                 // -1367.625
-    fountainX: -31.5,
-    fountainZ: CATANIA_Z.piazzaRomaCenter,
-  },
-
-  /** Iconic interior landmarks */
-  vascaCigni: { x: -29.5, z: -390.0 + VZ },
-  orologioFloreale: { x: -38.8, z: -390.0 + VZ },
-  bustoBellini: { x: -33.5, z: -376.5 + VZ },
-  collinaSud: { x: -48.5, z: -367.5 + VZ, peakLift: 1.95 }, // Chiosco della Musica (1879)
-  collinaNord: { x: -48.5, z: -412.5 + VZ, peakLift: 1.75 }, // Collina del Salvatore Belvedere
-  piazzaleCentrale: { x: -50.0, z: -390.0 + VZ },
-  vialeUominiIllustriX: -63.5,
+/** World-space oriented frame aligned directly with real OSM Via Etnea & Via Tomaselli. */
+export const VILLA_BELLINI_FRAME = {
+  originX: -286.0,
+  originZ: -1000.0,
+  /** +11.17° CCW around Y so local -Z follows real Via Etnea NNW toward Piazza Roma. */
+  yaw: 0.195,
+  cosYaw: Math.cos(0.195),
+  sinYaw: Math.sin(0.195),
 } as const;
 
-export const VILLA_BELLINI_CENTER = {
-  x: -39.25,
-  z: VILLA_BELLINI_LAYOUT.cz,
-};
+/** Convert Villa Bellini local (lx, lz) into 1:1 Pure Geographic North world (x, z). */
+export function villaLocalToWorld(lx: number, lz: number): { x: number; z: number } {
+  const { originX, originZ, cosYaw, sinYaw } = VILLA_BELLINI_FRAME;
+  return {
+    x: originX + lx * cosYaw + lz * sinYaw,
+    z: originZ - lx * sinYaw + lz * cosYaw,
+  };
+}
 
-export const VILLA_BELLINI_NS_STREETS: StreetNS[] = [
-  {
-    x: VILLA_BELLINI_LAYOUT.santEuplio.x,
-    w: VILLA_BELLINI_LAYOUT.santEuplio.w,
-    name: "Via Sant'Euplio",
-    spans: [[VILLA_BELLINI_LAYOUT.santEuplio.spanMinZ, VILLA_BELLINI_LAYOUT.santEuplio.spanMaxZ]],
+/** Convert 1:1 Pure Geographic North world (wx, wz) into Villa Bellini local (lx, lz). */
+export function villaWorldToLocal(wx: number, wz: number): { x: number; z: number } {
+  const { originX, originZ, cosYaw, sinYaw } = VILLA_BELLINI_FRAME;
+  const dx = wx - originX;
+  const dz = wz - originZ;
+  return {
+    x: dx * cosYaw - dz * sinYaw,
+    z: dx * sinYaw + dz * cosYaw,
+  };
+}
+
+const PIAZZA_ROMA_WORLD = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
+const PIAZZA_ROMA_LOCAL = villaWorldToLocal(PIAZZA_ROMA_WORLD.x, PIAZZA_ROMA_WORLD.z);
+
+export const VILLA_BELLINI_LAYOUT = {
+  // Local park extents (~218 m E-W × 390 m N-S, real Catania Giardino Bellini footprint)
+  cx: 13.0,
+  cz: -1.0,
+  minX: -96.0,
+  maxX: 122.0,
+  minZ: -196.0,
+  maxZ: 194.0,
+  w: 218.0,
+  d: 390.0,
+
+  // Perimeter retaining wall & railings
+  wallH: 2.2,
+  railH: 1.05,
+
+  // 1. East Entrance on real Via Etnea (1932 Monumental Portal + Grand Ceremonial Staircase)
+  etneaEntrance: {
+    gateX: 120.5,
+    stairStartX: 118.0,
+    stairEndX: 84.0,
+    bridgeDeckY: 4.5,
+    cz: 36.0,
+    halfW: 16.0,
+    portalW: 11.0,
+    portalH: 5.8,
   },
-  {
-    x: -76.0,
-    w: 6.0,
-    name: 'Via Salvatore Tomaselli',
-    spans: [[CATANIA_Z.vialeReginaMargherita - 3.0, CATANIA_Z.piazzaStesicoro - 23.0]],
+
+  // 2. Via Sant'Euplio depressed urban roadway passing right underneath the Cavalcavia Monumentale
+  santEuplio: {
+    x: 67.0,
+    w: 16.5,
+    minX: 58.75,
+    maxX: 75.25,
+    spanMinZ: -206.0,
+    spanMaxZ: 204.0,
+    tunnelMinZ: 12.0,
+    tunnelMaxZ: 60.0,
+    bridgeMinX: 55.0,
+    bridgeMaxX: 84.0,
+    deckY: 4.5,
+    clearanceY: 4.1,
   },
-  {
-    x: 36.0,
-    w: 4.5,
-    name: 'Via Umberto I (traversa est)',
-    spans: [[CATANIA_Z.vialeReginaMargherita - 3.0, CATANIA_Z.viaNeve + 3.0]],
+
+  // 3. West slope descending from Cavalcavia deck (4.5 m) into main Giardino Bellini parterre (1.6 m)
+  westRamp: {
+    startX: 55.0,
+    endX: 32.0,
+    cz: 36.0,
+    halfW: 14.5,
+    topY: 4.5,
+    parterreY: 1.6,
   },
-];
 
-export const VILLA_BELLINI_EW_STREETS: StreetEW[] = [
-  { z: CATANIA_Z.viaNeve, w: 6.0, name: 'Via Neve / Via Gemmellaro Sud', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaGemmellaro, w: 6.0, name: 'Via Gemmellaro / Via San Michele', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaTeocrito, w: 6.0, name: 'Via Teocrito / Via San Michele Nord', xs: [[-100, 100]] },
-  { z: CATANIA_Z.viaPaciniUmberto, w: 6.0, name: 'Via Pacini', xs: [[-100, -5.5]] },
-  { z: CATANIA_Z.viaPaciniUmberto, w: 6.0, name: 'Via Umberto I', xs: [[5.5, 100]] },
-  { z: CATANIA_Z.viaSanMicheleNord, w: 6.0, name: 'Via Costanzo / Via Sant’Euplio Nord', xs: [[-100, -79], [5.5, 100]] },
-  { z: CATANIA_Z.viaCarondaSud, w: 6.0, name: 'Via Caronda Sud / Via Cimarosa', xs: [[-100, -79], [5.5, 100]] },
-  { z: CATANIA_Z.viaUmbertoSud, w: 6.0, name: 'Via Umberto Nord / Via Montesano', xs: [[-100, -79], [5.5, 100]] },
-  { z: CATANIA_Z.vialeReginaMargherita, w: 6.5, name: 'Viale Regina Margherita (Piazza Roma)', xs: [[-100, 0]] },
-];
+  // 4. Lower-Central Parterre: Vasca dei Cigni (Swan Pond) & Busto di Vincenzo Bellini
+  parterre: {
+    minX: -48.0,
+    maxX: 48.0,
+    minZ: -64.0,
+    maxZ: 96.0,
+    baseY: 1.6,
+  },
+  vascaCigni: {
+    x: 20.0,
+    z: 36.0,
+    rx: 13.5,
+    rz: 17.5,
+    rimH: 0.72,
+    waterH: 0.48,
+    baseY: 1.6,
+  },
+  bustoBellini: {
+    x: 10.0,
+    z: 8.0,
+    baseY: 1.6,
+  },
 
-const eastEtneaW = 33.75 - VIA_ETNEA_HALF_W; // 28.25 -> spans [+5.5, +33.75]
-const eastEtneaX = VIA_ETNEA_HALF_W + eastEtneaW / 2; // 19.625
+  // 5. Orologio Floreale & "CATANIA · GIARDINO BELLINI" botanical calendar (facing Via Etnea)
+  orologioFloreale: {
+    x: 98.0,
+    z: -48.0,
+    radius: 12.0,
+    baseY: 2.0,
+  },
 
-function makeEtneaRowBlocks(zMin: number, zMax: number, tag: string): CityBlock[] {
-  const cz = (zMin + zMax) * 0.5;
-  const d = zMax - zMin;
-  return [
-    { x: -89.5, z: cz, w: 21.0, d, type: 'buildings', name: `Via Tomaselli · ${tag}` },
-    { x: -47.75, z: cz, w: 50.5, d, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Sant'Euplio · ${tag}` },
-    { x: -10.0, z: cz, w: 9.0, d, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Etnea Ovest · ${tag}` },
-    { x: eastEtneaX, z: cz, w: eastEtneaW, d, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Etnea Est · ${tag}` },
-    { x: 69.125, z: cz, w: 61.75, d, type: 'buildings', name: `Quartiere Umberto / San Michele · ${tag}` },
+  // 6. Piazzale Centrale / Piazzale delle Carrozze (grand elliptical limestone plaza)
+  piazzaleCentrale: {
+    x: -14.0,
+    z: -28.0,
+    rx: 32.0,
+    rz: 38.0,
+    baseY: 2.4,
+  },
+
+  // 7. Collina Sud (Southern Hill + 1879 Neo-Moorish / Liberty Chiosco della Musica)
+  collinaSud: {
+    x: -16.0,
+    z: 134.0,
+    rx: 56.0,
+    rz: 44.0,
+    topY: 7.4,
+    pavilionR: 9.2,
+  },
+
+  // 8. Collina Nord — Collina del Salvatore (Northern panoramic hill overlooking Etna)
+  collinaNord: {
+    x: -20.0,
+    z: -124.0,
+    rx: 54.0,
+    rz: 44.0,
+    topY: 8.2,
+    belvedereR: 13.5,
+  },
+
+  // 9. Viale degli Uomini Illustri (iconic marble-bust promenade along Via Tomaselli)
+  vialeUominiIllustri: {
+    x: -74.0,
+    minZ: -176.0,
+    maxZ: 162.0,
+    halfW: 11.5,
+    baseY: 2.2,
+    bustCountPerSide: 10,
+  },
+
+  // 10. West Entrance (Via Salvatore Tomaselli) & North Entrance (Piazza Roma / Viale Regina Margherita)
+  tomaselliGate: {
+    x: -95.0,
+    z: -16.0,
+    halfW: 7.5,
+  },
+  northGate: {
+    x: 10.0,
+    z: -194.5,
+    halfW: 14.0,
+  },
+  piazzaRoma: {
+    cx: PIAZZA_ROMA_LOCAL.x,
+    cz: PIAZZA_ROMA_LOCAL.z,
+    fountainX: PIAZZA_ROMA_LOCAL.x,
+    fountainZ: PIAZZA_ROMA_LOCAL.z,
+    worldX: PIAZZA_ROMA_WORLD.x,
+    worldZ: PIAZZA_ROMA_WORLD.z,
+  },
+} as const;
+
+/** Exact 4-corner 1:1 world polygon tracing the expanded real Giardino Bellini boundary. */
+export const VILLA_BELLINI_POLYGON: readonly [number, number][] = (() => {
+  const L = VILLA_BELLINI_LAYOUT;
+  const corners = [
+    villaLocalToWorld(L.minX, L.minZ),
+    villaLocalToWorld(L.maxX, L.minZ),
+    villaLocalToWorld(L.maxX, L.maxZ),
+    villaLocalToWorld(L.minX, L.maxZ),
   ];
-}
+  return corners.map((c) => [Math.round(c.x * 10) / 10, Math.round(c.z * 10) / 10] as [number, number]);
+})();
 
-function makeVillaNorthParkRowBlocks(
-  zMin: number,
-  zMax: number,
-  tag: string,
-  trimEastNorth = 0,
-): CityBlock[] {
-  const cz = (zMin + zMax) * 0.5;
-  const d = zMax - zMin;
-  const eastMinZ = zMin + trimEastNorth;
-  const eastCz = (eastMinZ + zMax) * 0.5;
-  const eastD = zMax - eastMinZ;
-  return [
-    { x: -89.5, z: cz, w: 21.0, d, type: 'buildings', name: `Via Tomaselli Nord · ${tag}` },
-    { x: -47.75, z: cz, w: 50.5, d, type: 'park', name: `Giardino Bellini Nord · ${tag}` },
-    { x: -10.0, z: cz, w: 9.0, d, type: 'park', name: `Giardino Bellini · Terrazza Via Etnea (${tag})` },
-    { x: eastEtneaX, z: eastCz, w: eastEtneaW, d: eastD, type: 'historic-buildings', style: 'lots', name: `Palazzi Via Etnea Est · ${tag}` },
-    { x: 69.125, z: eastCz, w: 61.75, d: eastD, type: 'buildings', name: `Quartiere Umberto / Corso Italia · ${tag}` },
-  ];
-}
-
-export const VILLA_BELLINI_BLOCKS: CityBlock[] = [
-  // 3 exact 1:1 intermediate Via Etnea bands between Palazzo del Toscano (-635) and Via Pacini/Umberto (-897)
-  ...makeEtneaRowBlocks(-723.0, -641.0, 'Neve'),
-  ...makeEtneaRowBlocks(-809.0, -729.0, 'Gemmellaro'),
-  ...makeEtneaRowBlocks(-897.0, -815.0, 'Teocrito'),
-
-  // Fascia Monumentale Villa Bellini tra Via Pacini / Via Umberto I (-903) e z = -987 (~914 m dal Duomo)
-  { x: -89.5, z: CATANIA_Z.villaBelliniCenter, w: 21.0, d: 84, type: 'buildings', name: 'Via Salvatore Tomaselli Ovest' },
-  { x: -39.25, z: CATANIA_Z.villaBelliniCenter, w: 67.5, d: 84, type: 'park', style: 'bare', name: 'Giardino Bellini (Villa Bellini)' },
-  { x: eastEtneaX, z: CATANIA_Z.villaBelliniCenter, w: eastEtneaW, d: 84, type: 'historic-buildings', style: 'lots', name: 'Via Etnea / Villa Bellini Est' },
-  { x: 69.125, z: CATANIA_Z.villaBelliniCenter, w: 61.75, d: 84, type: 'buildings', name: 'Quartiere Umberto Nord' },
-
-  // Estensione Nord Giardino Bellini (viali alberati e piazzale nord) + palazzi Via Etnea Est fino a Viale Regina Margherita (-1258.75)
-  ...makeVillaNorthParkRowBlocks(-1077.0, -993.0, 'Viale dei Platani'),
-  ...makeVillaNorthParkRowBlocks(-1167.0, -1083.0, 'Piazzale delle Carrozze'),
-  // East blocks trimmed south of oblique Viale XX Settembre / Corso Italia origin (-1262)
-  ...makeVillaNorthParkRowBlocks(-1258.75, -1173.0, 'Ingresso Piazza Roma', 20.0),
-];
-
-const VILLA_BELLINI_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
-  { name: 'Villa Bellini (Ingresso Via Etnea)', x: -8.0, z: VILLA_BELLINI_LAYOUT.cz },
-  { name: "Sottopasso Via Sant'Euplio", x: -18.5, z: VILLA_BELLINI_LAYOUT.cz },
-  { name: 'Vasca dei Cigni · Villa Bellini', x: VILLA_BELLINI_LAYOUT.vascaCigni.x, z: VILLA_BELLINI_LAYOUT.vascaCigni.z },
-  { name: 'Orologio Floreale · Villa Bellini', x: VILLA_BELLINI_LAYOUT.orologioFloreale.x, z: VILLA_BELLINI_LAYOUT.orologioFloreale.z },
-  { name: 'Chiosco della Musica · Collina Sud', x: VILLA_BELLINI_LAYOUT.collinaSud.x, z: VILLA_BELLINI_LAYOUT.collinaSud.z },
-  { name: 'Collina del Salvatore · Belvedere Nord', x: VILLA_BELLINI_LAYOUT.collinaNord.x, z: VILLA_BELLINI_LAYOUT.collinaNord.z },
-  { name: 'Piazza Roma (Ingresso Nord Villa Bellini)', x: VILLA_BELLINI_LAYOUT.piazzaRoma.fountainX, z: VILLA_BELLINI_LAYOUT.piazzaRoma.fountainZ },
-  { name: 'Via Umberto I', x: 20.0, z: CATANIA_Z.viaPaciniUmberto },
-  { name: 'Viale Regina Margherita', x: -35.0, z: CATANIA_Z.vialeReginaMargherita },
-];
-
-/** World-space (1:1 Pure North) landmarks for Villa Bellini & Piazza Roma. */
-export const VILLA_BELLINI_LANDMARKS: { name: string; x: number; z: number }[] =
-  VILLA_BELLINI_LANDMARKS_LOCAL.map((lm) => {
-    const w = etneaLocalToWorld(lm.x, lm.z);
-    return { name: lm.name, x: Math.round(w.x * 10) / 10, z: Math.round(w.z * 10) / 10 };
-  });
-
-function smooth01(t: number): number {
-  const c = clamp(t, 0, 1);
-  return c * c * (3 - 2 * c);
-}
-
-/** Local-space check for Via Sant'Euplio roadway passing under Villa Bellini. */
-export function isInViaSantEuplioRoadwayLocal(x: number, z: number): boolean {
+/** Exact 4-corner 1:1 world polygon for the Via Sant'Euplio underpass tunnel / Cavalcavia bridge. */
+export const VILLA_SANT_EUPLIO_BRIDGE_POLYGON: readonly [number, number][] = (() => {
   const se = VILLA_BELLINI_LAYOUT.santEuplio;
-  return x >= se.minX && x <= se.maxX && z >= se.spanMinZ && z <= se.spanMaxZ;
+  const corners = [
+    villaLocalToWorld(se.bridgeMinX, se.tunnelMinZ),
+    villaLocalToWorld(se.bridgeMaxX, se.tunnelMinZ),
+    villaLocalToWorld(se.bridgeMaxX, se.tunnelMaxZ),
+    villaLocalToWorld(se.bridgeMinX, se.tunnelMaxZ),
+  ];
+  return corners.map((c) => [Math.round(c.x * 10) / 10, Math.round(c.z * 10) / 10] as [number, number]);
+})();
+
+/** World-space center of the expanded Giardino Bellini park. */
+export const VILLA_BELLINI_WORLD_CENTER = villaLocalToWorld(
+  VILLA_BELLINI_LAYOUT.cx,
+  VILLA_BELLINI_LAYOUT.cz,
+);
+
+/**
+ * Legacy empty exports kept for backwards-compatibility with City.ts & street builders
+ * (Villa Bellini is now mounted directly in 1:1 world space, no longer in the drifted Etnea group).
+ */
+export const VILLA_BELLINI_NS_STREETS: StreetNS[] = [];
+export const VILLA_BELLINI_EW_STREETS: StreetEW[] = [];
+export const VILLA_BELLINI_BLOCKS: CityBlock[] = [];
+
+/** Authoritative 1:1 world-space landmark list inside the expanded Giardino Bellini. */
+export const VILLA_BELLINI_LANDMARKS: { name: string; x: number; z: number }[] = [
+  {
+    name: 'Villa Bellini (Ingresso Via Etnea)',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.etneaEntrance.gateX, VILLA_BELLINI_LAYOUT.etneaEntrance.cz),
+  },
+  {
+    name: "Sottopasso Via Sant'Euplio",
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.santEuplio.x, VILLA_BELLINI_LAYOUT.etneaEntrance.cz),
+  },
+  {
+    name: 'Vasca dei Cigni · Villa Bellini',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.vascaCigni.x, VILLA_BELLINI_LAYOUT.vascaCigni.z),
+  },
+  {
+    name: 'Orologio Floreale · Villa Bellini',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.orologioFloreale.x, VILLA_BELLINI_LAYOUT.orologioFloreale.z),
+  },
+  {
+    name: 'Piazzale delle Carrozze · Villa Bellini',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.piazzaleCentrale.x, VILLA_BELLINI_LAYOUT.piazzaleCentrale.z),
+  },
+  {
+    name: 'Chiosco della Musica · Collina Sud',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.collinaSud.x, VILLA_BELLINI_LAYOUT.collinaSud.z),
+  },
+  {
+    name: 'Collina del Salvatore · Belvedere Nord',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.collinaNord.x, VILLA_BELLINI_LAYOUT.collinaNord.z),
+  },
+  {
+    name: 'Viale degli Uomini Illustri · Villa Bellini',
+    ...villaLocalToWorld(VILLA_BELLINI_LAYOUT.vialeUominiIllustri.x, 0),
+  },
+  {
+    name: 'Piazza Roma (Ingresso Nord Villa Bellini)',
+    x: PIAZZA_ROMA_WORLD.x,
+    z: PIAZZA_ROMA_WORLD.z,
+  },
+].map((lm) => ({
+  name: lm.name,
+  x: Math.round(lm.x * 10) / 10,
+  z: Math.round(lm.z * 10) / 10,
+}));
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
-/** World-space (1:1 Pure North) check for Via Sant'Euplio roadway passing under Villa Bellini. */
+/** True when world (wx, wz) lies inside the expanded real Giardino Bellini footprint. */
+export function isPointInExpandedVillaBellini(wx: number, wz: number, margin = 0): boolean {
+  const local = villaWorldToLocal(wx, wz);
+  const L = VILLA_BELLINI_LAYOUT;
+  return (
+    local.x >= L.minX - margin &&
+    local.x <= L.maxX + margin &&
+    local.z >= L.minZ - margin &&
+    local.z <= L.maxZ + margin
+  );
+}
+
+/** True when local (lx, lz) lies inside the depressed Via Sant'Euplio urban roadway corridor. */
+export function isInViaSantEuplioRoadwayLocal(lx: number, lz: number): boolean {
+  const se = VILLA_BELLINI_LAYOUT.santEuplio;
+  return lx >= se.minX && lx <= se.maxX && lz >= se.spanMinZ && lz <= se.spanMaxZ;
+}
+
+/** True when world (wx, wz) lies inside the depressed Via Sant'Euplio roadway corridor. */
 export function isInViaSantEuplioRoadway(wx: number, wz: number): boolean {
-  const local = etneaWorldToLocal(wx, wz);
+  const local = villaWorldToLocal(wx, wz);
   return isInViaSantEuplioRoadwayLocal(local.x, local.z);
 }
 
 /**
- * Local-space two-level walkable & drivable ground height across Giardino Bellini,
- * Via Sant'Euplio underpass/overpass bridge, twin hills, and Piazza Roma.
+ * Exact continuous walkable ground height inside the expanded Giardino Bellini (local coordinates).
+ * Returns null outside the park footprint so City.ts falls back cleanly to standard street height.
+ *
+ * Supports dual-level traversal at Via Sant'Euplio:
+ *  - On the street/car below (`currentY < 2.2`): returns street elevation `0` under the Cavalcavia bridge.
+ *  - On the monumental staircase / Cavalcavia pedestrian bridge (`currentY >= 2.2` or walking from Via Etnea):
+ *    returns smooth ramp elevation up to `4.5 m` and down into the central parterre (`1.6 m`),
+ *    then smoothly climbs Collina Sud (`7.4 m`) and Collina Nord (`8.2 m`)!
  */
 export function villaBelliniGroundHeightLocal(
-  x: number,
-  z: number,
-  sidewalk: number,
-  currentY?: number,
+  lx: number,
+  lz: number,
+  sidewalkY: number,
+  currentY = 0,
 ): number | null {
   const L = VILLA_BELLINI_LAYOUT;
+  if (lx < L.minX - 2 || lx > L.maxX + 2 || lz < L.minZ - 2 || lz > L.maxZ + 2) {
+    return null;
+  }
+
   const se = L.santEuplio;
-  const pr = L.piazzaRoma;
+  const ent = L.etneaEntrance;
+  const ramp = L.westRamp;
 
-  if (x >= pr.minX && x <= pr.maxX && z >= pr.minZ && z <= pr.maxZ) {
-    const dFount = Math.hypot(x - pr.fountainX, z - pr.fountainZ);
-    if (dFount < 8.5) {
-      return PAVE_Y + 0.16;
+  // 1. Via Sant'Euplio roadway & Cavalcavia Monumentale dual-level bridge
+  const inBridgeZ = lz >= se.tunnelMinZ && lz <= se.tunnelMaxZ;
+  if (lx >= se.minX && lx <= se.maxX) {
+    if (inBridgeZ && currentY >= 2.2) {
+      return se.deckY;
     }
-    return PAVE_Y;
+    // Lower roadway passing straight underneath the Cavalcavia bridge (and open-cut north/south of it)
+    return 0;
   }
 
-  if (x < L.minX || x > L.maxX || z < L.minZ || z > L.maxZ) return null;
-
-  if (x >= se.minX && x <= se.maxX) {
-    const onBridgeZ = z >= se.tunnelMinZ && z <= se.tunnelMaxZ;
-    if (onBridgeZ && currentY !== undefined && currentY >= 2.4) {
-      return se.bridgeDeckY;
+  // 2. East Terrace (between Via Sant'Euplio and Via Etnea)
+  if (lx > se.maxX) {
+    // Grand ceremonial staircase ascending from Via Etnea (sidewalkY) to Cavalcavia deck (4.5 m)
+    if (lz >= ent.cz - ent.halfW && lz <= ent.cz + ent.halfW) {
+      if (lx >= ent.stairEndX && lx <= ent.stairStartX) {
+        const t = (ent.stairStartX - lx) / (ent.stairStartX - ent.stairEndX);
+        return sidewalkY + smoothstep(0, 1, t) * (ent.bridgeDeckY - sidewalkY);
+      }
+      if (lx < ent.stairEndX) {
+        return ent.bridgeDeckY;
+      }
+      return sidewalkY;
     }
-    return se.roadY;
+
+    // Gentle east garden terraces (Orologio Floreale + palm slopes flanking the entrance)
+    const distFromEtnea = Math.max(0, L.maxX - lx);
+    const terraceRise = smoothstep(2, 34, distFromEtnea) * 1.9;
+    // Blend smoothly into staircase side shoulders
+    const stairShoulder = 1 - smoothstep(ent.halfW, ent.halfW + 14, Math.abs(lz - ent.cz));
+    const stairBlend = smoothstep(ent.stairStartX, ent.stairEndX, lx) * (ent.bridgeDeckY - sidewalkY - terraceRise);
+    return sidewalkY + terraceRise + stairShoulder * Math.max(0, stairBlend) * 0.65;
   }
 
-  if (x > se.maxX && x <= L.maxX) {
-    if (z >= L.etneaStair.minZ && z <= L.etneaStair.maxZ) {
-      const t = clamp((L.etneaStair.maxX - x) / (L.etneaStair.maxX - L.etneaStair.minX), 0, 1);
-      return sidewalk + (se.bridgeDeckY - sidewalk) * t;
-    }
-    if (z >= se.tunnelMinZ && z <= se.tunnelMaxZ) {
-      const t = smooth01((-6.5 - x) / (-6.5 - se.maxX));
-      return sidewalk + (se.bridgeDeckY - sidewalk) * t;
-    }
-    return sidewalk;
+  // 3. Main Western Giardino Bellini (west of Via Sant'Euplio all the way to Via Tomaselli)
+  // Smooth outer edge feathering near Via Tomaselli, Viale Regina Margherita & Via Pacini gates
+  const edgeW = smoothstep(L.minX, L.minX + 14, lx);
+  const edgeN = smoothstep(L.minZ, L.minZ + 18, lz);
+  const edgeS = smoothstep(L.maxZ, L.maxZ - 16, lz);
+  const edgeE = smoothstep(se.minX, se.minX - 10, lx);
+  const interiorFactor = Math.min(edgeW, edgeN, edgeS, edgeE);
+
+  let y = sidewalkY + (L.parterre.baseY - sidewalkY) * smoothstep(0, 1, interiorFactor);
+
+  // West descent ramp from Cavalcavia bridge (4.5 m) down into the Swan Pond parterre (1.6 m)
+  if (lx >= ramp.endX && lx <= ramp.startX && Math.abs(lz - ramp.cz) <= ramp.halfW + 6) {
+    const zBlend = 1 - smoothstep(ramp.halfW - 2, ramp.halfW + 6, Math.abs(lz - ramp.cz));
+    const t = (lx - ramp.endX) / (ramp.startX - ramp.endX);
+    const rampY = ramp.parterreY + smoothstep(0, 1, t) * (ramp.topY - ramp.parterreY);
+    y = Math.max(y, y + (rampY - y) * zBlend);
+  } else if (lx > ramp.startX && inBridgeZ) {
+    y = Math.max(y, se.deckY);
   }
 
-  const terraceY = se.bridgeDeckY;
-
-  if (z <= L.piazzaRomaGate.maxZ && x >= L.piazzaRomaGate.minX && x <= L.piazzaRomaGate.maxX) {
-    const t = clamp((z - L.piazzaRomaGate.minZ) / (L.piazzaRomaGate.maxZ - L.piazzaRomaGate.minZ), 0, 1);
-    return sidewalk + (terraceY - sidewalk) * t;
+  // Piazzale Centrale gentle plateau (+0.8 m above parterre)
+  const pc = L.piazzaleCentrale;
+  const pcDist = Math.hypot((lx - pc.x) / (pc.rx * 1.25), (lz - pc.z) / (pc.rz * 1.25));
+  if (pcDist < 1) {
+    const pcLift = (1 - smoothstep(0.55, 1.0, pcDist)) * (pc.baseY - L.parterre.baseY);
+    y = Math.max(y, L.parterre.baseY + pcLift);
   }
 
-  if (x <= L.tomaselliGate.maxX && z >= L.tomaselliGate.minZ && z <= L.tomaselliGate.maxZ) {
-    const t = clamp((x - L.tomaselliGate.minX) / (L.tomaselliGate.maxX - L.tomaselliGate.minX), 0, 1);
-    return sidewalk + (terraceY - sidewalk) * t;
+  // Collina Sud (Chiosco della Musica hill, rising smoothly to 7.4 m with flat crown plateau)
+  const cs = L.collinaSud;
+  const csDist = Math.hypot((lx - cs.x) / cs.rx, (lz - cs.z) / cs.rz);
+  if (csDist < 1) {
+    const hillProfile = 1 - smoothstep(0.24, 1.0, csDist);
+    const hillY = L.parterre.baseY + hillProfile * (cs.topY - L.parterre.baseY);
+    y = Math.max(y, hillY);
   }
 
-  if (z < L.minZ + 1.5 || z > L.maxZ - 1.5 || x < L.minX + 1.5) {
-    return sidewalk;
+  // Collina Nord (Collina del Salvatore Belvedere, rising smoothly to 8.2 m with flat crown)
+  const cn = L.collinaNord;
+  const cnDist = Math.hypot((lx - cn.x) / cn.rx, (lz - cn.z) / cn.rz);
+  if (cnDist < 1) {
+    const hillProfile = 1 - smoothstep(0.26, 1.0, cnDist);
+    const hillY = L.parterre.baseY + hillProfile * (cn.topY - L.parterre.baseY);
+    y = Math.max(y, hillY);
   }
 
-  const dSud = Math.hypot((x - L.collinaSud.x) / 14.5, (z - L.collinaSud.z) / 15.0);
-  const sudLift = L.collinaSud.peakLift * smooth01(1 - dSud);
+  // Viale degli Uomini Illustri gently elevated promenade along the western flank
+  const vi = L.vialeUominiIllustri;
+  if (lz >= vi.minZ && lz <= vi.maxZ && Math.abs(lx - vi.x) <= vi.halfW + 8) {
+    const vBlend = 1 - smoothstep(vi.halfW, vi.halfW + 8, Math.abs(lx - vi.x));
+    const vY = sidewalkY + (vi.baseY - sidewalkY) * smoothstep(L.minZ, L.minZ + 18, lz) * smoothstep(L.maxZ, L.maxZ - 18, lz);
+    y = Math.max(y, y + (vY - y) * vBlend * 0.5);
+  }
 
-  const dChiosco = Math.hypot(x - L.collinaSud.x, z - L.collinaSud.z);
-  const chioscoPodium = dChiosco < 5.6 ? 0.65 * smooth01((5.6 - dChiosco) / 1.0) : 0;
+  // Smooth grade down to exact sidewalk level right at North Gate (Piazza Roma) & West Gate (Via Tomaselli)
+  const ng = L.northGate;
+  if (lz < L.minZ + 22 && Math.abs(lx - ng.x) <= ng.halfW + 8) {
+    const t = smoothstep(L.minZ, L.minZ + 22, lz);
+    y = sidewalkY + (y - sidewalkY) * t;
+  }
+  const tg = L.tomaselliGate;
+  if (lx < L.minX + 18 && Math.abs(lz - tg.z) <= tg.halfW + 6) {
+    const t = smoothstep(L.minX, L.minX + 18, lx);
+    y = sidewalkY + (y - sidewalkY) * t;
+  }
 
-  const dNord = Math.hypot((x - L.collinaNord.x) / 14.5, (z - L.collinaNord.z) / 15.0);
-  const nordLift = L.collinaNord.peakLift * smooth01(1 - dNord);
-
-  const dClock = Math.hypot((x - L.orologioFloreale.x) / 6.0, (z - L.orologioFloreale.z) / 6.5);
-  const clockLift = 0.55 * smooth01(1 - dClock);
-
-  return terraceY + Math.max(sudLift + chioscoPodium, nordLift, clockLift);
+  return y;
 }
 
-/** World-space (1:1 Pure North) two-level ground height across Giardino Bellini & Piazza Roma. */
+/** World-space walkable ground height inside the expanded Giardino Bellini. */
 export function villaBelliniGroundHeight(
   wx: number,
   wz: number,
-  sidewalk: number,
-  currentY?: number,
+  sidewalkY: number,
+  currentY = 0,
 ): number | null {
-  const local = etneaWorldToLocal(wx, wz);
-  return villaBelliniGroundHeightLocal(local.x, local.z, sidewalk, currentY);
+  const local = villaWorldToLocal(wx, wz);
+  return villaBelliniGroundHeightLocal(local.x, local.z, sidewalkY, currentY);
 }
 
-/** Local-space sub-zone & level-aware location resolver for Villa Bellini, Via Sant'Euplio & Piazza Roma. */
-export function villaBelliniLocationNameLocal(x: number, z: number, currentY?: number): string | null {
+/** Contextual Catania toponymy inside the expanded Giardino Bellini. */
+export function villaBelliniLocationName(wx: number, wz: number, currentY = 0): string | null {
+  const local = villaWorldToLocal(wx, wz);
   const L = VILLA_BELLINI_LAYOUT;
+
+  // Piazza Roma just outside the north gate
+  if (Math.hypot(wx - L.piazzaRoma.worldX, wz - L.piazzaRoma.worldZ) <= 38) {
+    return 'Piazza Roma (Ingresso Nord Villa Bellini)';
+  }
+
+  if (local.x < L.minX - 2 || local.x > L.maxX + 2 || local.z < L.minZ - 2 || local.z > L.maxZ + 2) {
+    return null;
+  }
+
   const se = L.santEuplio;
-  const pr = L.piazzaRoma;
-
-  if (x >= pr.minX && x <= pr.maxX && z >= pr.minZ && z <= pr.maxZ) {
-    return 'Piazza Roma · Ingresso Nord Villa Bellini';
-  }
-
-  if (x >= se.minX && x <= se.maxX && z >= L.minZ && z <= L.maxZ) {
-    const onBridgeZ = z >= se.tunnelMinZ && z <= se.tunnelMaxZ;
-    if (onBridgeZ && currentY !== undefined && currentY >= 2.4) {
-      return 'Cavalcavia Monumentale · Giardino Bellini';
+  if (local.x >= se.minX && local.x <= se.maxX) {
+    if (local.z >= se.tunnelMinZ && local.z <= se.tunnelMaxZ && currentY >= 2.2) {
+      return "Cavalcavia Monumentale · Villa Bellini (su Via Sant'Euplio)";
     }
-    if (onBridgeZ) {
-      return "Sottopasso Via Sant'Euplio · Villa Bellini";
+    return "Via Sant'Euplio · Sottopasso Villa Bellini";
+  }
+
+  if (local.x > se.maxX) {
+    if (Math.abs(local.z - L.etneaEntrance.cz) <= L.etneaEntrance.halfW + 4) {
+      return 'Villa Bellini · Scalinata Monumentale Via Etnea';
     }
-    return "Via Sant'Euplio";
+    if (Math.hypot(local.x - L.orologioFloreale.x, local.z - L.orologioFloreale.z) <= L.orologioFloreale.radius + 14) {
+      return 'Orologio Floreale · Giardino Bellini';
+    }
+    return 'Giardino Bellini · Terrazza Via Etnea';
   }
 
-  if (x < L.minX || x > L.maxX || z < L.minZ || z > L.maxZ) return null;
-
-  if (z <= L.piazzaRomaGate.maxZ + 1.0 && x >= L.piazzaRomaGate.minX && x <= L.piazzaRomaGate.maxX) {
-    return 'Ingresso Piazza Roma · Giardino Bellini';
-  }
-  if (x > se.maxX && z >= L.etneaStair.minZ - 2 && z <= L.etneaStair.maxZ + 2) {
-    return 'Scalinata Monumentale (Via Etnea) · Giardino Bellini';
-  }
-  if (Math.hypot(x - L.collinaSud.x, z - L.collinaSud.z) <= 6.2) {
+  if (Math.hypot((local.x - L.collinaSud.x) / L.collinaSud.rx, (local.z - L.collinaSud.z) / L.collinaSud.rz) <= 0.85) {
     return 'Chiosco della Musica · Collina Sud (Villa Bellini)';
   }
-  if (Math.hypot(x - L.collinaNord.x, z - L.collinaNord.z) <= 7.0) {
+  if (Math.hypot((local.x - L.collinaNord.x) / L.collinaNord.rx, (local.z - L.collinaNord.z) / L.collinaNord.rz) <= 0.85) {
     return 'Collina del Salvatore · Belvedere Nord (Villa Bellini)';
   }
-  if (Math.hypot(x - L.orologioFloreale.x, z - L.orologioFloreale.z) <= 5.2) {
-    return 'Orologio Floreale · Giardino Bellini';
-  }
-  if (Math.hypot(x - L.vascaCigni.x, z - L.vascaCigni.z) <= 6.5) {
+  if (Math.hypot(local.x - L.vascaCigni.x, local.z - L.vascaCigni.z) <= 24) {
     return 'Vasca dei Cigni · Giardino Bellini';
   }
-  if (x <= -58.5 && z >= L.minZ + 6 && z <= L.maxZ - 6) {
+  if (Math.hypot((local.x - L.piazzaleCentrale.x) / L.piazzaleCentrale.rx, (local.z - L.piazzaleCentrale.z) / L.piazzaleCentrale.rz) <= 1.0) {
+    return 'Piazzale delle Carrozze · Giardino Bellini';
+  }
+  if (Math.abs(local.x - L.vialeUominiIllustri.x) <= L.vialeUominiIllustri.halfW + 6) {
     return 'Viale degli Uomini Illustri · Giardino Bellini';
   }
-  return 'Giardino Bellini (Villa Bellini)';
-}
 
-/** World-space (1:1 Pure North) sub-zone & level-aware location resolver for Villa Bellini & Piazza Roma. */
-export function villaBelliniLocationName(wx: number, wz: number, currentY?: number): string | null {
-  const local = etneaWorldToLocal(wx, wz);
-  return villaBelliniLocationNameLocal(local.x, local.z, currentY);
+  return 'Giardino Bellini (Villa Bellini)';
 }

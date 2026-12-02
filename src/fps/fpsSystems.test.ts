@@ -33,6 +33,7 @@ import {
   pushDirectionalHit,
   stepDamageIndicators,
 } from './fpsDamageIndicator';
+import { Input } from '../game/Input';
 
 // ============================================================================
 // HALO MOVEMENT TESTS
@@ -264,4 +265,105 @@ test('directional damage indicator tracks multiple attackers, updates edge glow,
   for (let i = 0; i < 15; i++) stepDamageIndicators(ind, 0.1, 0, 0, -Math.PI / 2);
   assert.equal(ind.arcs.length, 0);
   assert.equal(ind.edges.maxIntensity, 0);
+});
+
+// ============================================================================
+// CHORDED MOUSE AIM + FIRE INPUT TESTS
+// ============================================================================
+
+test('Input captures chorded left-click fire while holding right-click aim and buffers fast taps', () => {
+  const winListeners = new Map<string, Array<(e: any) => void>>();
+  const docListeners = new Map<string, Array<(e: any) => void>>();
+
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+
+  (globalThis as any).window = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    addEventListener: (type: string, fn: (e: any) => void) => {
+      const list = winListeners.get(type) ?? [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+    removeEventListener: (type: string, fn: (e: any) => void) => {
+      const list = winListeners.get(type) ?? [];
+      winListeners.set(type, list.filter((f) => f !== fn));
+    },
+  };
+  (globalThis as any).document = {
+    pointerLockElement: null,
+    documentElement: {},
+    addEventListener: (type: string, fn: (e: any) => void) => {
+      const list = docListeners.get(type) ?? [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+    removeEventListener: (type: string, fn: (e: any) => void) => {
+      const list = docListeners.get(type) ?? [];
+      docListeners.set(type, list.filter((f) => f !== fn));
+    },
+  };
+
+  const emitWin = (type: string, ev: any) => {
+    for (const fn of winListeners.get(type) ?? []) fn(ev);
+  };
+
+  try {
+    const input = new Input();
+    const canvasTarget = { closest: () => null };
+
+    // 1. User holds Right Mouse Button (aim): pointerdown + mousedown fire
+    emitWin('pointerdown', { pointerType: 'mouse', button: 2, buttons: 2, clientX: 640, clientY: 360, target: canvasTarget });
+    emitWin('mousedown', { button: 2, buttons: 2, clientX: 640, clientY: 360, target: canvasTarget });
+    assert.equal(input.rightMouseDown, true);
+    assert.equal(input.leftMouseDown, false);
+
+    // 2. While still holding Right Mouse Button, user presses Left Mouse Button (fire):
+    // Per W3C Pointer Events spec, pointerdown does NOT fire for the second button — only mousedown + pointermove fire!
+    emitWin('mousedown', { button: 0, buttons: 3, clientX: 640, clientY: 360, target: canvasTarget });
+    assert.equal(input.rightMouseDown, true);
+    assert.equal(input.leftMouseDown, true);
+    assert.equal(input.leftTriggerActive, true);
+
+    // 3. Releasing Left Mouse Button while Right Mouse Button stays held fires mouseup (not pointerup)
+    emitWin('mouseup', { button: 0, buttons: 2 });
+    assert.equal(input.leftMouseDown, false);
+    assert.equal(input.rightMouseDown, true);
+    // Buffered tap remains active until frameEnd() so rapid shots between frames still fire!
+    assert.equal(input.leftTriggerActive, true);
+
+    input.frameEnd();
+    assert.equal(input.leftTriggerActive, false);
+    assert.equal(input.rightMouseDown, true);
+
+    // 4. pointermove with buttons bitmask sync also catches chorded fire if mousedown happened off-window or via lock
+    emitWin('pointermove', { pointerType: 'mouse', button: 0, buttons: 3, clientX: 642, clientY: 361 });
+    assert.equal(input.leftMouseDown, true);
+    assert.equal(input.leftTriggerActive, true);
+    assert.equal(input.rightMouseDown, true);
+
+    // 5. Synthetic locked mousemove with buttons=0 (Chromium pointer-lock re-centering) must NEVER clear held buttons
+    const emitDoc = (type: string, ev: any) => {
+      for (const fn of docListeners.get(type) ?? []) fn(ev);
+    };
+    (globalThis as any).document.pointerLockElement = canvasTarget;
+    emitDoc('mousemove', { buttons: 0, movementX: 0, movementY: 0 });
+    assert.equal(input.rightMouseDown, true);
+    assert.equal(input.leftMouseDown, true);
+    (globalThis as any).document.pointerLockElement = null;
+
+    // 6. Clicking HUD interactive button does not trigger shooting
+    const hudButtonTarget = { closest: (sel: string) => (sel.includes('button') ? {} : null) };
+    emitWin('mouseup', { button: 0, buttons: 0 });
+    input.frameEnd();
+    emitWin('mousedown', { button: 0, buttons: 1, clientX: 100, clientY: 100, target: hudButtonTarget });
+    assert.equal(input.leftMouseDown, false);
+    assert.equal(input.leftTriggerActive, false);
+
+    input.dispose();
+  } finally {
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+  }
 });

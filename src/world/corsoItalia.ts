@@ -827,180 +827,26 @@ export function buildCorsoItaliaCorridor(
   sprayMat.userData.excludeFromGtao = true;
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 1. CONTINUOUS CARRIAGEWAY, ITALIAN WHITE MARKINGS & CORSO ITALIA BUS LANE
+  // 1. REAL 1:1 OSM STREETS HANDLE VIALE XX SETTEMBRE & CORSO ITALIA ROADWAYS;
+  //    ONLY THE HANDCRAFTED MONUMENTAL PLAZAS (PIAZZA TRENTO & PIAZZA VERGA)
+  //    ARE BUILT BELOW SO ZERO DUPLICATE ROAD RIBBONS OVERLAP REAL OSM BLOCKS.
   // ═══════════════════════════════════════════════════════════════════════════
-  const trentoWest = CORSO_PLAZAS.trento.sCenter - CORSO_PLAZAS.trento.halfS;
-  const xxStart = CORSO_METRICS.startS - 1.5;
-  addBoulevardBox(
-    staticGroup,
-    trentoWest - xxStart,
-    0.066,
-    CORSO_METRICS.xxSettembreRoadW,
-    (xxStart + trentoWest) * 0.5,
-    0,
-    0,
-    asphaltMat,
-  );
-
-  // Continuous Piazza Trento North -> Corso Italia carriageway up to Piazza Europa
-  const ciEnd = CORSO_PLAZAS.europa.sCenter - CORSO_PLAZAS.europa.halfS;
-  addBoulevardBox(
-    staticGroup,
-    ciEnd - trentoWest,
-    0.066,
-    CORSO_METRICS.corsoItaliaRoadW,
-    (trentoWest + ciEnd) * 0.5,
-    0,
-    0,
-    asphaltMat,
-  );
-
-  const startPt = corsoPoint(CORSO_METRICS.startS, 0);
-  const startJoint = new THREE.Mesh(
-    new THREE.CylinderGeometry(CORSO_METRICS.xxSettembreRoadW * 0.52, CORSO_METRICS.xxSettembreRoadW * 0.52, 0.064, 16),
-    asphaltMat,
-  );
-  startJoint.position.set(startPt.x, 0.032, startPt.z);
-  startJoint.receiveShadow = true;
-  staticGroup.add(startJoint);
-
-  // Italian-standard WHITE dashed center lane lines
-  const dashCoords: { s: number; u: number }[] = [];
-  for (let s = 14.0; s <= ciEnd - 2.0; s += 10.5) {
-    let blocked = false;
-    for (const cs of CORSO_CROSS_STREETS) {
-      if (!cs.isPlaza && Math.abs(s - cs.s) < cs.halfGap + 2.6) {
-        blocked = true;
-        break;
-      }
-      if (cs.isPlaza && Math.abs(s - cs.s) < 6.0) {
-        blocked = true;
-        break;
-      }
-    }
-    if (!blocked) {
-      const isCI = s >= CORSO_PLAZAS.trento.sCenter + CORSO_PLAZAS.trento.halfS;
-      dashCoords.push({ s, u: isCI ? 1.4 : 0 });
-    }
-  }
-  const dashGeo = new THREE.BoxGeometry(4.0, 0.014, 0.18);
-  const dashInst = new THREE.InstancedMesh(dashGeo, laneWhiteMat, dashCoords.length);
-  dashInst.frustumCulled = false;
-  _euler.set(0, BOULEVARD_YAW, 0);
-  _quat.setFromEuler(_euler);
-  _scale.set(1, 1, 1);
-  dashCoords.forEach((dc, i) => {
-    const pt = corsoPoint(dc.s, dc.u);
-    _pos.set(pt.x, 0.074, pt.z);
-    _mat4.compose(_pos, _quat, _scale);
-    dashInst.setMatrixAt(i, _mat4);
-  });
-  dashInst.instanceMatrix.needsUpdate = true;
-  dashInst.computeBoundingSphere();
-  staticGroup.add(dashInst);
-
-  // Sidewalks, spartitraffico medians, controviali, curbs, edge lines, crosswalks & Corso Italia yellow bus-lane cordolo
-  for (const [s0, s1] of CORSO_ROAD_SPANS) {
-    const segLen = s1 - s0;
-    const sMid = (s0 + s1) * 0.5;
-    const isXX = s1 <= CORSO_METRICS.trentoS;
-    const cs = corsoCrossSectionAt(sMid);
-    const halfR = cs.halfMain;
-
-    for (const side of [-1, 1] as const) {
-      addBoulevardBox(staticGroup, segLen, 0.014, 0.16, sMid, 0.068, side * (halfR - 0.32), laneWhiteMat, false, false);
-
-      if (cs.hasControviali) {
-        const medW = cs.medianOuter - cs.medianInner;
-        const medMid = (cs.medianInner + cs.medianOuter) * 0.5;
-        const controW = cs.controvialeOuter - cs.controvialeInner;
-        const controMid = (cs.controvialeInner + cs.controvialeOuter) * 0.5;
-        const outerSwW = cs.sidewalkOuter - cs.controvialeOuter;
-        const outerSwMid = (cs.controvialeOuter + cs.sidewalkOuter) * 0.5;
-
-        // 1. Raised tree-lined spartitraffico median separating main carriageway from controviale
-        addBoulevardBox(staticGroup, segLen, sidewalkY, medW, sMid, 0, side * medMid, sidewalkMat, false, true);
-        addBoulevardBox(staticGroup, segLen + 0.1, sidewalkY + 0.04, 0.32, sMid, 0, side * (cs.medianInner + 0.16), curbMat, false, true);
-        addBoulevardBox(staticGroup, segLen + 0.1, sidewalkY + 0.04, 0.32, sMid, 0, side * (cs.medianOuter - 0.16), curbMat, false, true);
-
-        // 2. Parallel drivable controviale asphalt (service road + parking)
-        addBoulevardBox(staticGroup, segLen + 4.0, 0.066, controW, sMid, 0, side * controMid, asphaltMat, false, true);
-        addBoulevardBox(staticGroup, segLen, 0.012, 0.12, sMid, 0.068, side * (cs.controvialeInner + 0.24), laneWhiteMat, false, false);
-        addBoulevardBox(staticGroup, segLen, 0.012, 0.12, sMid, 0.068, side * (cs.controvialeOuter - 0.24), laneWhiteMat, false, false);
-
-        // 3. Outer pedestrian sidewalk + curb flanking the palazzo facades
-        addBoulevardBox(staticGroup, segLen, sidewalkY, outerSwW, sMid, 0, side * outerSwMid, sidewalkMat, false, true);
-        addBoulevardBox(staticGroup, segLen + 0.1, sidewalkY + 0.04, 0.34, sMid, 0, side * (cs.controvialeOuter + 0.17), curbMat, false, true);
-      } else {
-        const swW = cs.sidewalkOuter - halfR;
-        addBoulevardBox(
-          staticGroup,
-          segLen,
-          sidewalkY,
-          swW,
-          sMid,
-          0,
-          side * (halfR + swW * 0.5),
-          sidewalkMat,
-          false,
-          true,
-        );
-        addBoulevardBox(
-          staticGroup,
-          segLen + 0.1,
-          sidewalkY + 0.04,
-          0.34,
-          sMid,
-          0,
-          side * (halfR + 0.17),
-          curbMat,
-          false,
-          true,
-        );
-      }
-    }
-
-    // Corso Italia north bus/taxi preferential lane (yellow line + raised white separator cordolo)
-    if (!isXX && segLen > 24) {
-      const busSepU = -(halfR - 3.25);
-      addBoulevardBox(staticGroup, segLen - 4.0, 0.016, 0.24, sMid, 0.068, busSepU, busLaneYellowMat, false, false);
-      addBoulevardBox(staticGroup, segLen - 8.0, 0.11, 0.28, sMid, 0.066, busSepU - 0.14, busCurbMat, true, true);
-    }
-
-    for (const cwS of [s0 - 1.8, s1 + 1.8]) {
-      const cwPt = corsoPoint(cwS, 0);
-      const cw = new THREE.Mesh(new THREE.PlaneGeometry(3.4, halfR * 1.88), crossMat);
-      cw.rotation.order = 'YXZ';
-      cw.rotation.y = BOULEVARD_YAW;
-      cw.rotation.x = -Math.PI / 2;
-      cw.position.set(cwPt.x, 0.078, cwPt.z);
-      cw.receiveShadow = true;
-      staticGroup.add(cw);
-
-      if (hasControvialiAt(sMid)) {
-        const controW = cs.controvialeOuter - cs.controvialeInner;
-        const controMid = (cs.controvialeInner + cs.controvialeOuter) * 0.5;
-        for (const side of [-1, 1] as const) {
-          const cCwPt = corsoPoint(cwS, side * controMid);
-          const cCw = new THREE.Mesh(new THREE.PlaneGeometry(2.8, controW * 0.86), crossMat);
-          cCw.rotation.order = 'YXZ';
-          cCw.rotation.y = BOULEVARD_YAW;
-          cCw.rotation.x = -Math.PI / 2;
-          cCw.position.set(cCwPt.x, 0.078, cCwPt.z);
-          cCw.receiveShadow = true;
-          staticGroup.add(cCw);
-        }
-      }
-    }
-  }
+  void laneWhiteMat;
+  void busLaneYellowMat;
+  void busCurbMat;
+  void crossMat;
+  void CORSO_CROSS_STREETS;
+  void CORSO_ROAD_SPANS;
+  void hasControvialiAt;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 2. PIAZZA TRENTO (RECTANGULAR GARDEN + CHIOSCO), PIAZZA VERGA & PIAZZA EUROPA
   // ═══════════════════════════════════════════════════════════════════════════
 
-  // --- 2A. PIAZZA TRENTO (s = 245) — Authentic rectangular shaded park + perimeter road ---
+  // --- 2A. PIAZZA TRENTO — Authentic rectangular shaded park + perimeter road (exact 1:1 WGS84 anchor) ---
   {
     const tr = CORSO_PLAZAS.trento;
+    const u0 = tr.uCenter;
     const roadHalf = CORSO_METRICS.corsoItaliaRoadW * 0.5;
     const gHalfS = TRENTO_GARDEN.halfS;
     const gNorth = TRENTO_GARDEN.uNorth;
@@ -1011,29 +857,28 @@ export function buildCorsoItaliaCorridor(
 
     // North sidewalk aprons flanking Via Vincenzo Giuffrida entrance
     const northD = Math.abs(tr.uMin) - roadHalf;
-    const northMidU = tr.uMin + northD * 0.5;
+    const northMidU = u0 + tr.uMin + northD * 0.5;
     const northWing = tr.halfS - nArmHalf;
     addBoulevardBox(staticGroup, northWing, PAVE_Y, northD, tr.sCenter - nArmHalf - northWing * 0.5, 0, northMidU, travertineMat, false, true);
     addBoulevardBox(staticGroup, northWing, PAVE_Y, northD, tr.sCenter + nArmHalf + northWing * 0.5, 0, northMidU, travertineMat, false, true);
-    // Via Vincenzo Giuffrida north approach asphalt
     addBoulevardBox(staticGroup, nArmHalf * 2 + 0.4, 0.065, northD + 2.5, tr.sCenter, 0, northMidU - 0.5, asphaltMat, false, true);
 
     // Perimeter ring roadway asphalt wrapping around the rectangular southern garden
     const ringDepth = rOutU - roadHalf;
-    addBoulevardBox(staticGroup, rOutS * 2, 0.064, ringDepth, tr.sCenter, 0, roadHalf + ringDepth * 0.5, asphaltMat, false, true);
+    addBoulevardBox(staticGroup, rOutS * 2, 0.064, ringDepth, tr.sCenter, 0, u0 + roadHalf + ringDepth * 0.5, asphaltMat, false, true);
 
     // Outer travertine sidewalks framing West, East, and South of Piazza Trento
     const sideSwW = tr.halfS - rOutS;
     const southFullD = tr.uMax - roadHalf;
-    addBoulevardBox(staticGroup, sideSwW, PAVE_Y, southFullD, tr.sCenter - rOutS - sideSwW * 0.5, 0, roadHalf + southFullD * 0.5, travertineMat, false, true);
-    addBoulevardBox(staticGroup, sideSwW, PAVE_Y, southFullD, tr.sCenter + rOutS + sideSwW * 0.5, 0, roadHalf + southFullD * 0.5, travertineMat, false, true);
+    addBoulevardBox(staticGroup, sideSwW, PAVE_Y, southFullD, tr.sCenter - rOutS - sideSwW * 0.5, 0, u0 + roadHalf + southFullD * 0.5, travertineMat, false, true);
+    addBoulevardBox(staticGroup, sideSwW, PAVE_Y, southFullD, tr.sCenter + rOutS + sideSwW * 0.5, 0, u0 + roadHalf + southFullD * 0.5, travertineMat, false, true);
     const southSwD = tr.uMax - rOutU;
-    addBoulevardBox(staticGroup, rOutS * 2, PAVE_Y, southSwD, tr.sCenter, 0, rOutU + southSwD * 0.5, travertineMat, false, true);
+    addBoulevardBox(staticGroup, rOutS * 2, PAVE_Y, southSwD, tr.sCenter, 0, u0 + rOutU + southSwD * 0.5, travertineMat, false, true);
 
     // Raised rectangular Giardino di Piazza Trento (stone curb + travertine apron + 4 grass parterres + crossed paths)
     const gLenS = gHalfS * 2;
     const gDepU = gSouth - gNorth;
-    const gMidU = (gNorth + gSouth) * 0.5;
+    const gMidU = u0 + (gNorth + gSouth) * 0.5;
     addBoulevardBox(staticGroup, gLenS, PAVE_Y + 0.14, gDepU, tr.sCenter, 0, gMidU, curbMat, false, true);
     addBoulevardBox(staticGroup, gLenS - 0.8, 0.03, gDepU - 0.8, tr.sCenter, PAVE_Y + 0.14, gMidU, travertineMat, false, true);
 
@@ -1046,12 +891,11 @@ export function buildCorsoItaliaCorridor(
         const bs = tr.sCenter + sSign * (pathW * 0.5 + bedS * 0.5);
         const bu = gMidU + uSign * (pathW * 0.5 + bedU * 0.5);
         addBoulevardBox(staticGroup, bedS, 0.14, bedU, bs, PAVE_Y + 0.16, bu, grassMat, false, true);
-        // Low clipped Mediterranean hedge edging along outer border
         addBoulevardBox(staticGroup, bedS - 0.4, 0.42, 0.38, bs, PAVE_Y + 0.24, bu + uSign * (bedU * 0.5 - 0.22), hedgeMat, true, true);
       }
     }
 
-    // Central sculptural monument on stepped lava-stone & limestone plinth (Giardino di Piazza Trento)
+    // Central sculptural monument on stepped lava-stone & limestone plinth
     const monPt = corsoPoint(tr.sCenter, gMidU);
     const monGroup = new THREE.Group();
     monGroup.position.set(monPt.x, PAVE_Y + 0.17, monPt.z);
@@ -1078,8 +922,8 @@ export function buildCorsoItaliaCorridor(
     staticGroup.add(monGroup);
     circles.push({ x: monPt.x, z: monPt.z, r: 2.65 });
 
-    // Historic octagonal "Chiosco di Piazza Trento" on the NW corner of the garden facing the boulevard
-    const chioscoPt = corsoPoint(tr.sCenter - 12.2, gNorth + 2.4);
+    // Historic octagonal "Chiosco di Piazza Trento"
+    const chioscoPt = corsoPoint(tr.sCenter - 12.2, u0 + gNorth + 2.4);
     buildChioscoPiazzaTrento(
       staticGroup,
       chioscoPt,
@@ -1094,7 +938,7 @@ export function buildCorsoItaliaCorridor(
 
     // 4 classic Cataniote Liberty 5-globe cast-iron candelabras at the corners of the Piazza Trento garden
     for (const cs of [-gHalfS + 1.2, +gHalfS - 1.2]) {
-      for (const cu of [gNorth + 1.2, gSouth - 1.2]) {
+      for (const cu of [u0 + gNorth + 1.2, u0 + gSouth - 1.2]) {
         const cPt = corsoPoint(tr.sCenter + cs, cu);
         const cand = new THREE.Group();
         cand.position.set(cPt.x, PAVE_Y + 0.17, cPt.z);
@@ -1116,9 +960,10 @@ export function buildCorsoItaliaCorridor(
     }
   }
 
-  // --- 2B. PIAZZA GIOVANNI VERGA (s = 408) — Symmetric: Tribunale (N) + Fontana dei Malavoglia & Excelsior (S) ---
+  // --- 2B. PIAZZA GIOVANNI VERGA — Symmetric: Tribunale (N) + Fontana dei Malavoglia & Excelsior (S) ---
   {
     const vg = CORSO_PLAZAS.verga;
+    const u0 = vg.uCenter;
     const roadHalf = CORSO_METRICS.corsoItaliaRoadW * 0.5;
     const borderW = 2.0;
 
@@ -1126,12 +971,12 @@ export function buildCorsoItaliaCorridor(
     for (const side of [-1, 1] as const) {
       const extent = side < 0 ? Math.abs(vg.uMin) : vg.uMax;
       const halfD = extent - roadHalf;
-      const midU = side * (roadHalf + halfD * 0.5);
+      const midU = u0 + side * (roadHalf + halfD * 0.5);
       addBoulevardBox(staticGroup, vg.halfS * 2, PAVE_Y, halfD, vg.sCenter, 0, midU, travertineMat, false, true);
 
       // Lava-stone geometric inlaid frame (non-overlapping strips)
-      const nearU = side * (roadHalf + 3.0);
-      const farU = side * (extent - 3.0);
+      const nearU = u0 + side * (roadHalf + 3.0);
+      const farU = u0 + side * (extent - 3.0);
       addBoulevardBox(staticGroup, vg.halfS * 2 - 4.0, 0.025, borderW, vg.sCenter, PAVE_Y, nearU, lavaPlazaMat, false, true);
       addBoulevardBox(staticGroup, vg.halfS * 2 - 4.0, 0.025, borderW, vg.sCenter, PAVE_Y, farU, lavaPlazaMat, false, true);
       addBoulevardBox(staticGroup, borderW, 0.025, halfD - 8.2, vg.sCenter - vg.halfS + 3.0, PAVE_Y, midU, lavaPlazaMat, false, true);
@@ -1140,23 +985,23 @@ export function buildCorsoItaliaCorridor(
 
     // North side (Palazzo di Giustizia forecourt): 2 lateral landscaped parterres keeping central ceremonial axis wide open
     for (const ds of [-23.0, +23.0]) {
-      addBoulevardBox(staticGroup, 13.0, 0.24, 21.0, vg.sCenter + ds, PAVE_Y, -24.0, curbMat, false, true);
-      addBoulevardBox(staticGroup, 12.0, 0.26, 20.0, vg.sCenter + ds, PAVE_Y + 0.02, -24.0, grassMat, false, true);
-      addBoulevardBox(staticGroup, 0.42, 0.48, 19.2, vg.sCenter + ds - Math.sign(ds) * 5.6, PAVE_Y + 0.24, -24.0, hedgeMat, true, true);
+      addBoulevardBox(staticGroup, 13.0, 0.24, 21.0, vg.sCenter + ds, PAVE_Y, u0 - 24.0, curbMat, false, true);
+      addBoulevardBox(staticGroup, 12.0, 0.26, 20.0, vg.sCenter + ds, PAVE_Y + 0.02, u0 - 24.0, grassMat, false, true);
+      addBoulevardBox(staticGroup, 0.42, 0.48, 19.2, vg.sCenter + ds - Math.sign(ds) * 5.6, PAVE_Y + 0.24, u0 - 24.0, hedgeMat, true, true);
     }
 
     // South side: 4 symmetric green parterres framing the Fontana dei Malavoglia in front of Hotel Excelsior
     for (const ds of [-22.0, +22.0]) {
       for (const du of [+16.0, +33.0]) {
-        addBoulevardBox(staticGroup, 13.5, 0.24, 9.5, vg.sCenter + ds, PAVE_Y, du, curbMat, false, true);
-        addBoulevardBox(staticGroup, 12.5, 0.26, 8.5, vg.sCenter + ds, PAVE_Y + 0.02, du, grassMat, false, true);
-        addBoulevardBox(staticGroup, 11.8, 0.48, 0.42, vg.sCenter + ds, PAVE_Y + 0.24, du - 3.8, hedgeMat, true, true);
-        addBoulevardBox(staticGroup, 11.8, 0.48, 0.42, vg.sCenter + ds, PAVE_Y + 0.24, du + 3.8, hedgeMat, true, true);
+        addBoulevardBox(staticGroup, 13.5, 0.24, 9.5, vg.sCenter + ds, PAVE_Y, u0 + du, curbMat, false, true);
+        addBoulevardBox(staticGroup, 12.5, 0.26, 8.5, vg.sCenter + ds, PAVE_Y + 0.02, u0 + du, grassMat, false, true);
+        addBoulevardBox(staticGroup, 11.8, 0.48, 0.42, vg.sCenter + ds, PAVE_Y + 0.24, u0 + du - 3.8, hedgeMat, true, true);
+        addBoulevardBox(staticGroup, 11.8, 0.48, 0.42, vg.sCenter + ds, PAVE_Y + 0.24, u0 + du + 3.8, hedgeMat, true, true);
       }
     }
 
     // Fontana dei Malavoglia centered in the SOUTH half of Piazza Giovanni Verga (real Catania placement!)
-    const fPt = corsoPoint(vg.sCenter, +24.8);
+    const fPt = corsoPoint(vg.sCenter, u0 + 24.8);
     buildFontanaMalavoglia(
       staticGroup,
       fPt,
@@ -1234,10 +1079,11 @@ export function buildCorsoItaliaCorridor(
     const leafTints = [0xebf8e0, 0xdcf2cc, 0xf4fce8, 0xd4ebb8, 0xe4f5d4, 0xcce4b4];
 
     shadeTrees.forEach((t, i) => {
+      const trU = t.u - CORSO_PLAZAS.trento.uCenter;
       const inTrentoGarden =
         Math.abs(t.s - CORSO_PLAZAS.trento.sCenter) <= TRENTO_GARDEN.halfS &&
-        t.u >= TRENTO_GARDEN.uNorth &&
-        t.u <= TRENTO_GARDEN.uSouth;
+        trU >= TRENTO_GARDEN.uNorth &&
+        trU <= TRENTO_GARDEN.uSouth;
       const baseY = t.kind === 'boulevard' ? sidewalkY : inTrentoGarden ? PAVE_Y + 0.16 : PAVE_Y;
       const sc = t.scale;
 
@@ -1407,35 +1253,33 @@ export function buildCorsoItaliaCorridor(
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 4. STREETLAMPS, TRAFFIC GANTRIES, AMTS BUS SHELTERS & METRO FCE "ITALIA"
+  // 4. PLAZA STREETLAMPS & BENCHES (Piazza Trento, Piazza Verga & Piazza Europa)
+  //    (Straight-chord boulevard lamps/gantries/bus shelters retired so real 1:1
+  //     OSM roads & buildings along Viale XX Settembre & Corso Italia stay clean.)
   // ═══════════════════════════════════════════════════════════════════════════
-  const historicLamps: { x: number; z: number; y: number }[] = [];
-  const modernLamps: { x: number; z: number; y: number; side: -1 | 1 }[] = [];
+  void rng;
+  void cycleLaneMat;
+  void modernPoleMat;
+  void metroRedMat;
+  void isClearOfTrees;
+  void corsoCrossSectionAt;
+  void corsoRoadHalfWidthAt;
 
-  for (const [s0, s1] of CORSO_ROAD_SPANS) {
-    const isXX = s1 <= CORSO_METRICS.trentoS;
-    const halfR = corsoRoadHalfWidthAt((s0 + s1) * 0.5);
-    for (let s = s0 + 7.5; s <= s1 - 5.5; s += 26.0) {
-      for (const side of [-1, 1] as const) {
-        const pt = corsoPoint(s, side * (halfR + 0.95));
-        if (isXX) {
-          historicLamps.push({ x: pt.x, z: pt.z, y: sidewalkY });
-        } else {
-          modernLamps.push({ x: pt.x, z: pt.z, y: sidewalkY, side });
-        }
-      }
-    }
-  }
+  const historicLamps: { x: number; z: number; y: number }[] = [];
+  const vgU0 = CORSO_PLAZAS.verga.uCenter;
+  const euU0 = CORSO_PLAZAS.europa.uCenter;
+  const trU0 = CORSO_PLAZAS.trento.uCenter;
+
   for (const ds of [-26, -12, +12, +26]) {
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, -11.5), y: PAVE_Y });
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, +11.5), y: PAVE_Y });
+    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 - 11.5), y: PAVE_Y });
+    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 + 11.5), y: PAVE_Y });
   }
   for (const ds of [-14, +14]) {
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, -39.5), y: PAVE_Y });
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, +39.5), y: PAVE_Y });
+    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 - 39.5), y: PAVE_Y });
+    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 + 39.5), y: PAVE_Y });
   }
   for (const du of [-24, -8, 8, 24]) {
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.europa.sCenter + 34.0, du), y: PAVE_Y });
+    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.europa.sCenter + 34.0, euU0 + du), y: PAVE_Y });
   }
 
   if (historicLamps.length > 0) {
@@ -1463,139 +1307,24 @@ export function buildCorsoItaliaCorridor(
     staticGroup.add(postInst, globeInst);
   }
 
-  if (modernLamps.length > 0) {
-    const nM = modernLamps.length;
-    const poleGeo = new THREE.CylinderGeometry(0.08, 0.13, 6.4, 7);
-    const armGeo = new THREE.BoxGeometry(0.1, 0.1, 1.9);
-    const headGeo = new THREE.BoxGeometry(0.28, 0.12, 0.56);
-
-    const poleInst = new THREE.InstancedMesh(poleGeo, modernPoleMat, nM);
-    const armInst = new THREE.InstancedMesh(armGeo, modernPoleMat, nM);
-    const headInst = new THREE.InstancedMesh(headGeo, ledLampMat, nM);
-    poleInst.frustumCulled = false;
-    armInst.frustumCulled = false;
-    headInst.frustumCulled = false;
-
-    const dirU = new THREE.Vector3(-Math.sin(BOULEVARD_YAW), 0, Math.cos(BOULEVARD_YAW));
-    _euler.set(0, BOULEVARD_YAW, 0);
-    _quat.setFromEuler(_euler);
-    _scale.set(1, 1, 1);
-
-    modernLamps.forEach((lp, i) => {
-      const inward = -lp.side;
-      _pos.set(lp.x, lp.y + 3.2, lp.z);
-      _mat4.compose(_pos, _quat, _scale);
-      poleInst.setMatrixAt(i, _mat4);
-
-      _pos.set(lp.x + dirU.x * inward * 0.9, lp.y + 6.35, lp.z + dirU.z * inward * 0.9);
-      _mat4.compose(_pos, _quat, _scale);
-      armInst.setMatrixAt(i, _mat4);
-
-      _pos.set(lp.x + dirU.x * inward * 1.78, lp.y + 6.26, lp.z + dirU.z * inward * 1.78);
-      _mat4.compose(_pos, _quat, _scale);
-      headInst.setMatrixAt(i, _mat4);
-    });
-    poleInst.instanceMatrix.needsUpdate = true;
-    armInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
-    poleInst.computeBoundingSphere();
-    armInst.computeBoundingSphere();
-    headInst.computeBoundingSphere();
-    staticGroup.add(poleInst, armInst, headInst);
-  }
-
-  // Overhead traffic light gantries at major Corso Italia intersections
-  const redLightMat = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff2b20, emissiveIntensity: 1.5 });
-  const greenLightMat = new THREE.MeshStandardMaterial({ color: 0x34c759, emissive: 0x28b84c, emissiveIntensity: 1.5 });
-  for (const cs of CORSO_CROSS_STREETS) {
-    if (cs.isPlaza || cs.s < CORSO_METRICS.trentoS + 40) continue;
-    const halfR = corsoRoadHalfWidthAt(cs.s);
-    const poleS = cs.s - cs.halfGap - 1.2;
-    const poleU = halfR + 0.75;
-    const pt = corsoPoint(poleS, poleU);
-    if (!isClearOfTrees(pt.x, pt.z, 1.4)) continue;
-
-    const gantry = new THREE.Group();
-    gantry.position.set(pt.x, sidewalkY, pt.z);
-    gantry.rotation.y = BOULEVARD_YAW;
-
-    addLocalBox(gantry, 0.16, 5.8, 0.16, 0, 2.9, 0, modernPoleMat, true, false);
-    addLocalBox(gantry, 0.14, 0.14, 4.6, 0, 5.75, -2.25, modernPoleMat, true, false);
-    addLocalBox(gantry, 0.32, 0.85, 0.3, 0, 5.35, -3.95, ironMat, false, false);
-    addLocalBox(gantry, 0.36, 0.18, 0.18, 0, 5.56, -3.95, redLightMat, false, false);
-    addLocalBox(gantry, 0.36, 0.18, 0.18, 0, 5.14, -3.95, greenLightMat, false, false);
-    addLocalBox(gantry, 0.28, 0.68, 0.26, 0, 2.85, -0.18, ironMat, false, false);
-    staticGroup.add(gantry);
-  }
-
-  // AMTS Bus Shelters along Corso Italia
-  const shelterSpots: { s: number; side: -1 | 1 }[] = [
-    { s: 320, side: -1 },
-    { s: 482, side: -1 },
-    { s: 604, side: 1 },
-    { s: 718, side: -1 },
-  ];
-  for (const sh of shelterSpots) {
-    const halfR = corsoRoadHalfWidthAt(sh.s);
-    const pt = corsoPoint(sh.s, sh.side * (halfR + 1.55));
-    if (!isClearOfTrees(pt.x, pt.z, 2.6)) continue;
-
-    const shelter = new THREE.Group();
-    shelter.position.set(pt.x, sidewalkY, pt.z);
-    shelter.rotation.y = BOULEVARD_YAW + (sh.side > 0 ? Math.PI : 0);
-
-    addLocalBox(shelter, 3.8, 0.1, 1.45, 0, 2.48, 0, ironMat, true, true);
-    addLocalBox(shelter, 3.5, 2.15, 0.06, 0, 1.25, -0.62, glassPanelMat, false, false);
-    addLocalBox(shelter, 0.1, 2.45, 0.1, -1.75, 1.22, -0.62, ironMat, true, false);
-    addLocalBox(shelter, 0.1, 2.45, 0.1, 1.75, 1.22, -0.62, ironMat, true, false);
-    addLocalBox(shelter, 0.16, 1.95, 1.2, 1.78, 1.2, 0.02, shopSignMat, true, true);
-    addLocalBox(shelter, 2.2, 0.09, 0.42, -0.35, 0.5, -0.34, woodMat, false, true);
-    staticGroup.add(shelter);
-  }
-
-  // FCE Metro "Italia" Station entrances right at Corso Italia / Viale Vittorio Veneto (s = 655)
-  const metroSpots: { s: number; side: -1 | 1 }[] = [
-    { s: 639.5, side: -1 },
-    { s: 670.5, side: 1 },
-  ];
-  for (const ms of metroSpots) {
-    const cs = corsoCrossSectionAt(ms.s);
-    const pt = corsoPoint(ms.s, ms.side * (cs.controvialeOuter + 1.85));
-    if (!isClearOfTrees(pt.x, pt.z, 2.5)) continue;
-
-    const metro = new THREE.Group();
-    metro.position.set(pt.x, sidewalkY, pt.z);
-    metro.rotation.y = BOULEVARD_YAW;
-
-    addLocalBox(metro, 5.2, 0.06, 2.1, 0, 0.03, 0, ironMat, false, true);
-    addLocalBox(metro, 5.3, 1.05, 0.08, 0, 0.55, -1.05, glassPanelMat, false, false);
-    addLocalBox(metro, 5.3, 1.05, 0.08, 0, 0.55, 1.05, glassPanelMat, false, false);
-    addLocalBox(metro, 0.08, 1.05, 2.14, 2.65, 0.55, 0, glassPanelMat, false, false);
-    addLocalBox(metro, 5.36, 0.08, 0.12, 0, 1.08, -1.05, modernPoleMat, false, false);
-    addLocalBox(metro, 5.36, 0.08, 0.12, 0, 1.08, 1.05, modernPoleMat, false, false);
-    addLocalBox(metro, 0.12, 3.4, 0.12, -2.55, 1.7, 0.95, modernPoleMat, true, false);
-    addLocalBox(metro, 0.72, 0.72, 0.16, -2.55, 3.25, 0.95, metroRedMat, true, false);
-    staticGroup.add(metro);
-  }
-
   // Timber & iron benches across Piazza Trento garden, Piazza Giovanni Verga, and Piazza Europa
   const benchSpecs: { s: number; u: number; yawOffset: number; yBase: number }[] = [
     // Piazza Trento rectangular garden paths
-    { s: CORSO_PLAZAS.trento.sCenter - 7.5, u: 15.2, yawOffset: 0, yBase: PAVE_Y + 0.17 },
-    { s: CORSO_PLAZAS.trento.sCenter + 7.5, u: 15.2, yawOffset: 0, yBase: PAVE_Y + 0.17 },
-    { s: CORSO_PLAZAS.trento.sCenter - 7.5, u: 18.8, yawOffset: Math.PI, yBase: PAVE_Y + 0.17 },
-    { s: CORSO_PLAZAS.trento.sCenter + 7.5, u: 18.8, yawOffset: Math.PI, yBase: PAVE_Y + 0.17 },
+    { s: CORSO_PLAZAS.trento.sCenter - 7.5, u: trU0 + 15.2, yawOffset: 0, yBase: PAVE_Y + 0.17 },
+    { s: CORSO_PLAZAS.trento.sCenter + 7.5, u: trU0 + 15.2, yawOffset: 0, yBase: PAVE_Y + 0.17 },
+    { s: CORSO_PLAZAS.trento.sCenter - 7.5, u: trU0 + 18.8, yawOffset: Math.PI, yBase: PAVE_Y + 0.17 },
+    { s: CORSO_PLAZAS.trento.sCenter + 7.5, u: trU0 + 18.8, yawOffset: Math.PI, yBase: PAVE_Y + 0.17 },
     // Piazza Giovanni Verga (North Tribunale esplanade + South Fontana dei Malavoglia)
-    { s: CORSO_PLAZAS.verga.sCenter - 15.0, u: -20.0, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter + 15.0, u: -20.0, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter - 12.0, u: +19.5, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter + 12.0, u: +19.5, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter - 12.0, u: +30.5, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter + 12.0, u: +30.5, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.verga.sCenter - 15.0, u: vgU0 - 20.0, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.verga.sCenter + 15.0, u: vgU0 - 20.0, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.verga.sCenter - 12.0, u: vgU0 + 19.5, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.verga.sCenter + 12.0, u: vgU0 + 19.5, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.verga.sCenter - 12.0, u: vgU0 + 30.5, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.verga.sCenter + 12.0, u: vgU0 + 30.5, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
     // Piazza Europa seaside belvedere
-    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: -14, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: 0, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: 14, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: euU0 - 14, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: euU0, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
+    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: euU0 + 14, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
   ];
   for (const bs of benchSpecs) {
     const pt = corsoPoint(bs.s, bs.u);

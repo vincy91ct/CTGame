@@ -1,282 +1,385 @@
 import * as THREE from 'three';
-import { LUNGOMARE_FRAME, LUNGOMARE_METRICS, lungomareLocalToWorld } from './lungomare/lungomareLayout';
-import { frameGroupPosition } from './orientedFrame';
-import type { EffectiveCataniaEnvironment } from './CataniaEnvironmentData';
-import { clamp, damp, lerp } from '../utils';
+import type { CircleCollider } from './City';
+import {
+  CATANIA_COASTLINE_POINTS,
+  CATANIA_SEA_FAR_EAST_X,
+  coastXAtZ,
+} from './cataniaCoastline';
 
-export const PORTO_COASTLINE_Z = 760.0;
-const SEA_MEAN_Y = -1.18;
+/**
+ * Ionian Sea (Mar Ionio) — High-fidelity real-time Mediterranean coastal water system
+ * strictly conforming to Catania's real 1:1 polygonal coastline (`cataniaCoastline.ts`).
+ *
+ * Every water vertex carries its exact signed coastal distance (`aCoastDist`) from
+ * `coastXAtZ(z)` so wave damping, shallow basalt seafloor absorption, and breaking
+ * surf foam hug the real curved shoreline from La Playa -> Porto di Catania ->
+ * Viale Africa -> San Giovanni Li Cuti -> Piazza Europa -> Piazza Nettuno -> Ognina ->
+ * Scogliera Nord without ever submerging a single OSM road or building.
+ */
+
+export type SeaUpdateFn = (
+  elapsedSec: number,
+  sunDir: THREE.Vector3,
+  skyColor: THREE.Color,
+  fogColor: THREE.Color,
+  fogDensity: number,
+) => void;
 
 const SEA_VERTEX_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uWaveAmp;
-uniform float uWaveFreq;
-uniform float uSteepness;
-uniform vec2 uWaveDir;
-uniform vec2 uEastCoastOrigin;
-uniform vec2 uEastCoastNormal;
-uniform float uCoastZ;
+  uniform float uTime;
+  uniform float uWaveScale;
 
-varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
-varying float vCrest;
-varying float vShoreMask;
+  attribute float aCoastDist;
 
-// Single directional Gerstner wave contribution (position + analytical tangent/binormal derivatives)
-void gerstnerWave(
-  vec2 xz,
-  vec2 dir,
-  float amp,
-  float wl,
-  float speed,
-  float steep,
-  inout vec3 disp,
-  inout vec3 tangent,
-  inout vec3 binormal
-) {
-  float k = 6.2831853 / wl;
-  float phase = k * dot(dir, xz) - speed * uTime;
-  float c = cos(phase);
-  float s = sin(phase);
-  float qa = steep * amp;
+  varying vec3 vWorldPos;
+  varying vec3 vNormal;
+  varying float vCrest;
+  varying float vCoastDist;
 
-  disp.x += dir.x * qa * c;
-  disp.y += amp * s;
-  disp.z += dir.y * qa * c;
+  // 4 directional Gerstner swells tuned for Ionian Sea chop & gentle Mediterranean swell
+  vec3 gerstnerWave(
+    vec2 pos,
+    vec2 dir,
+    float steepness,
+    float wavelength,
+    float speed,
+    float time,
+    inout vec3 tangent,
+    inout vec3 binormal
+  ) {
+    float k = 6.2831853 / wavelength;
+    float c = sqrt(9.81 / k) * speed;
+    vec2 d = normalize(dir);
+    float f = k * (dot(d, pos) - c * time);
+    float a = steepness / k;
 
-  float wa = k * amp;
-  tangent += vec3(
-    -dir.x * dir.x * (steep * wa * s),
-    dir.x * (wa * c),
-    -dir.x * dir.y * (steep * wa * s)
-  );
-  binormal += vec3(
-    -dir.x * dir.y * (steep * wa * s),
-    dir.y * (wa * c),
-    -dir.y * dir.y * (steep * wa * s)
-  );
-}
+    float cosF = cos(f);
+    float sinF = sin(f);
 
-void main() {
-  vec4 wp0 = modelMatrix * vec4(position, 1.0);
-  vec2 xz = wp0.xz;
+    tangent += vec3(
+      -d.x * d.x * (steepness * sinF),
+       d.x * (steepness * cosF),
+      -d.x * d.y * (steepness * sinF)
+    );
+    binormal += vec3(
+      -d.x * d.y * (steepness * sinF),
+       d.y * (steepness * cosF),
+      -d.y * d.y * (steepness * sinF)
+    );
 
-  // Distance to nearest 1:1 Catania coastline (Angled East Lungomare OR South Porto z = uCoastZ)
-  float signedEast = dot(xz - uEastCoastOrigin, uEastCoastNormal);
-  float distEast = max(0.0, signedEast);
-  float distSouth = max(0.0, xz.y - uCoastZ);
-  float coastDist = (signedEast > 0.0 && xz.y > uCoastZ)
-    ? length(vec2(distEast, distSouth))
-    : (signedEast >= 0.0 ? distEast : distSouth);
+    return vec3(d.x * (a * cosF), a * sinF, d.y * (a * cosF));
+  }
 
-  // Dampen vertical displacement gently right against the seawall so waves surge without clipping over roads
-  float wallDamp = smoothstep(0.0, 14.0, coastDist);
-  float ampScale = uWaveAmp * (0.28 + 0.72 * wallDamp);
-  float steep = uSteepness * (0.35 + 0.65 * wallDamp);
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vec2 xz = wp.xz;
 
-  vec2 d0 = normalize(uWaveDir);
-  vec2 d1 = normalize(vec2(d0.x * 0.90 - d0.y * 0.43, d0.x * 0.43 + d0.y * 0.90));
-  vec2 d2 = normalize(vec2(d0.x * 0.84 + d0.y * 0.54, -d0.x * 0.54 + d0.y * 0.84));
-  vec2 d3 = normalize(vec2(-d0.y * 0.72 + d0.x * 0.69, d0.x * 0.72 + d0.y * 0.69));
-  vec2 d4 = normalize(vec2(d0.x * 0.96 + d0.y * 0.28, -d0.x * 0.28 + d0.y * 0.96));
+    // Exact signed distance seaward from Catania's real coastline (0 at shore, >0 seaward)
+    float coastDist = aCoastDist;
+    float wallDamp = smoothstep(-2.0, 28.0, coastDist) * uWaveScale;
+    float distFade = 1.0 - smoothstep(1400.0, 4200.0, coastDist);
 
-  vec3 disp = vec3(0.0);
-  vec3 tangent = vec3(1.0, 0.0, 0.0);
-  vec3 binormal = vec3(0.0, 0.0, 1.0);
+    vec3 tangent = vec3(1.0, 0.0, 0.0);
+    vec3 binormal = vec3(0.0, 0.0, 1.0);
+    vec3 disp = vec3(0.0);
 
-  float spd = uWaveFreq;
-  gerstnerWave(xz, d0, ampScale * 0.52, 46.0, 1.35 * spd, steep * 0.68, disp, tangent, binormal);
-  gerstnerWave(xz, d1, ampScale * 0.28, 26.0, 1.85 * spd, steep * 0.55, disp, tangent, binormal);
-  gerstnerWave(xz, d2, ampScale * 0.17, 15.5, 2.35 * spd, steep * 0.48, disp, tangent, binormal);
-  gerstnerWave(xz, d3, ampScale * 0.10, 9.2,  3.10 * spd, steep * 0.42, disp, tangent, binormal);
-  gerstnerWave(xz, d4, ampScale * 0.06, 5.4,  3.95 * spd, steep * 0.32, disp, tangent, binormal);
+    float amp = wallDamp * (0.28 + 0.72 * distFade);
 
-  vec3 finalWorld = wp0.xyz + disp;
-  vWorldPos = finalWorld;
-  vWorldNormal = normalize(cross(binormal, tangent));
-  vCrest = clamp((disp.y / max(uWaveAmp, 0.08)) * 0.5 + 0.5, 0.0, 1.25);
-  vShoreMask = 1.0 - smoothstep(0.0, 26.0, coastDist);
+    disp += gerstnerWave(xz, vec2(-0.88,  0.46), 0.14 * amp, 34.0, 0.92, uTime, tangent, binormal);
+    disp += gerstnerWave(xz, vec2(-0.62, -0.78), 0.11 * amp, 21.0, 1.06, uTime, tangent, binormal);
+    disp += gerstnerWave(xz, vec2(-0.96, -0.22), 0.09 * amp, 12.5, 1.22, uTime, tangent, binormal);
+    disp += gerstnerWave(xz, vec2(-0.32,  0.94), 0.07 * amp,  7.4, 1.38, uTime, tangent, binormal);
 
-  gl_Position = projectionMatrix * viewMatrix * vec4(finalWorld, 1.0);
-}
+    wp.xyz += disp;
+
+    vWorldPos = wp.xyz;
+    vNormal = normalize(cross(binormal, tangent));
+    vCrest = clamp((disp.y + 0.24) * 1.45, 0.0, 1.0);
+    vCoastDist = coastDist;
+
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
 `;
 
 const SEA_FRAGMENT_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uRoughness01;
-uniform float uWaveAmp;
-uniform vec2 uWaveDir;
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform float uSunIntensity;
-uniform vec3 uMoonDir;
-uniform vec3 uMoonColor;
-uniform float uMoonIntensity;
-uniform vec3 uSkyHorizon;
-uniform vec3 uSkyZenith;
-uniform vec3 uFogColor;
-uniform float uFogNear;
-uniform float uFogFar;
-uniform float uFogDensity;
-uniform float uFoamIntensity;
-uniform float uDayFactor;
+  uniform float uTime;
+  uniform vec3 uSunDir;
+  uniform vec3 uSkyColor;
+  uniform vec3 uFogColor;
+  uniform float uFogDensity;
 
-varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
-varying float vCrest;
-varying float vShoreMask;
+  varying vec3 vWorldPos;
+  varying vec3 vNormal;
+  varying float vCrest;
+  varying float vCoastDist;
 
-// Fast procedural wave-ripple hash & value noise
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.55;
-  for (int i = 0; i < 2; i++) {
-    v += a * vnoise(p);
-    p = p * 2.07 + vec2(17.1, 31.7);
-    a *= 0.45;
-  }
-  return v;
-}
-
-// 2-octave cross-flowing FBM wave height field for finite-difference normal ripples
-float rippleHeight(vec2 xz) {
-  vec2 waveDir = normalize(uWaveDir);
-  vec2 perpDir = vec2(-waveDir.y, waveDir.x);
-  vec2 flow1 = normalize(waveDir * 0.84 + perpDir * 0.54);
-  vec2 flow2 = normalize(waveDir * 0.74 - perpDir * 0.67);
-  vec2 uv1 = xz * 0.22 - flow1 * (uTime * (0.44 + uRoughness01 * 0.58));
-  vec2 uv2 = xz * 0.48 - flow2 * (uTime * (0.34 + uRoughness01 * 0.44));
-  return fbm(uv1) * 0.65 + fbm(uv2) * 0.35;
-}
-
-void main() {
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  float camDist = length(cameraPosition - vWorldPos);
-
-  // 2-octave cross-flowing normal-mapped ripples via finite-difference gradients (fades at range to prevent aliasing)
-  float detailFade = 1.0 - smoothstep(140.0, 720.0, camDist);
-  vec3 baseNormal = normalize(vWorldNormal);
-  vec3 N = baseNormal;
-  if (detailFade > 0.002) {
-    const float eps = 0.16;
-    float hC = rippleHeight(vWorldPos.xz);
-    float hX = rippleHeight(vWorldPos.xz + vec2(eps, 0.0));
-    float hZ = rippleHeight(vWorldPos.xz + vec2(0.0, eps));
-    float rippleStrength = (0.72 + uRoughness01 * 1.45) * detailFade;
-    float dNx = ((hC - hX) / eps) * rippleStrength;
-    float dNz = ((hC - hZ) / eps) * rippleStrength;
-    N = normalize(baseNormal + vec3(dNx, 0.0, dNz));
+  // Compact procedural value noise for micro-capillary ripples & coastal surf foam
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
   }
 
-  // Mediterranean Ionian Sea palette:
-  // dark volcanic basalt seafloor absorption near coast -> translucent emerald-turquoise shallows -> deep cobalt offshore
-  vec3 deepDay = vec3(0.018, 0.118, 0.278);
-  vec3 shallowDay = vec3(0.048, 0.430, 0.465);
-  vec3 basaltDay = vec3(0.048, 0.052, 0.062);
-
-  vec3 deepNight = vec3(0.012, 0.042, 0.106);
-  vec3 shallowNight = vec3(0.030, 0.125, 0.198);
-  vec3 basaltNight = vec3(0.014, 0.016, 0.022);
-
-  vec3 deepCol = mix(deepNight, deepDay, uDayFactor);
-  vec3 shallowCol = mix(shallowNight, shallowDay, uDayFactor);
-  vec3 basaltCol = mix(basaltNight, basaltDay, uDayFactor);
-
-  float ndv = max(dot(N, V), 0.0);
-  float shoreTint = smoothstep(0.0, 0.80, vShoreMask);
-  vec3 waterColumn = mix(deepCol, shallowCol, shoreTint * 0.88);
-
-  // Steep downward viewing angles reveal dark volcanic basalt seafloor absorption near the coastline
-  float nearShoreFloor = smoothstep(0.48, 0.98, vShoreMask);
-  float steepAngle = pow(clamp(ndv, 0.0, 1.0), 0.75);
-  float seafloorVisibility = nearShoreFloor * steepAngle * 0.68;
-  vec3 submergedBasalt = basaltCol * vec3(0.60, 0.90, 0.94) + shallowCol * 0.16;
-  vec3 waterBase = mix(waterColumn, submergedBasalt, seafloorVisibility);
-
-  // Subsurface sunlit emerald glow shining through steep wave crests
-  vec3 sssCol = vec3(0.04, 0.44, 0.48);
-  float backLight = pow(max(0.0, dot(V, -uSunDir)), 3.0) * 0.5 + 0.5;
-  float sss = smoothstep(0.55, 1.12, vCrest) * backLight * uSunIntensity * 0.36;
-  waterBase += sssCol * sss;
-
-  // Real Schlick Fresnel sky/sunset reflection (water F0 = 0.02)
-  float F0 = 0.02;
-  float fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
-  vec3 R = reflect(-V, N);
-  vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, clamp(pow(max(R.y, 0.0), 0.70) * 1.38, 0.0, 1.0));
-  vec3 color = mix(waterBase, skyRefl, clamp(fresnel, 0.0, 0.98));
-
-  // Crisp Sun specular glints & glitter path
-  if (uSunIntensity > 0.01 && uSunDir.y > -0.05) {
-    vec3 Hsun = normalize(uSunDir + V);
-    float ndhSun = max(dot(N, Hsun), 0.0);
-    float glintSun = pow(ndhSun, mix(520.0, 110.0, uRoughness01)) * 2.35 * (0.35 + 0.65 * detailFade);
-    float specSun = pow(ndhSun, mix(140.0, 42.0, uRoughness01)) * 0.95;
-    float broadSun = pow(ndhSun, 18.0) * 0.10;
-    color += uSunColor * (glintSun + specSun + broadSun) * uSunIntensity;
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
 
-  // Silvery Moonlight shimmer & crisp night glints across the Ionian swells
-  if (uMoonIntensity > 0.01 && uMoonDir.y > 0.0) {
-    vec3 Hmoon = normalize(uMoonDir + V);
-    float ndhMoon = max(dot(N, Hmoon), 0.0);
-    float glintMoon = pow(ndhMoon, mix(420.0, 96.0, uRoughness01)) * 1.85 * (0.35 + 0.65 * detailFade);
-    float specMoon = pow(ndhMoon, mix(125.0, 38.0, uRoughness01)) * 0.78;
-    float broadMoon = pow(ndhMoon, 20.0) * 0.12;
-    color += uMoonColor * (glintMoon + specMoon + broadMoon) * uMoonIntensity;
+  float fbm2(vec2 p) {
+    return vnoise(p) * 0.65 + vnoise(p * 2.13 + vec2(7.3, -4.1)) * 0.35;
   }
 
-  // Dual-octave animated seafoam noise (primary surging lace + finer aerated filigree near camera)
-  float foamOct1 = fbm(vWorldPos.xz * 0.34 - uWaveDir * (uTime * 0.68));
-  float foamOct2 = detailFade > 0.05
-    ? fbm(vWorldPos.xz * 0.88 + vec2(uWaveDir.y, -uWaveDir.x) * (uTime * 0.44) - uWaveDir * (uTime * 0.32))
-    : foamOct1;
-  float dualFoam = mix(foamOct1, foamOct1 * 0.62 + foamOct2 * 0.38, detailFade);
+  void main() {
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    float camDist = length(cameraPosition - vWorldPos);
+    vec3 L = normalize(uSunDir);
 
-  // Dynamic whitecaps on steep crests (visible when sea is mosso / molto mosso / agitato)
-  float crestThresh = mix(1.18, 0.68, uRoughness01);
-  float whitecap = smoothstep(crestThresh, crestThresh + 0.24, vCrest + (dualFoam - 0.45) * 0.38) * smoothstep(0.18, 0.62, uRoughness01);
+    // Multi-frequency animated capillary normal perturbation (fades cleanly at distance)
+    float detailFade = 1.0 - smoothstep(140.0, 1100.0, camDist);
+    vec2 uv1 = vWorldPos.xz * 0.22 + vec2(-uTime * 0.36,  uTime * 0.21);
+    vec2 uv2 = vWorldPos.xz * 0.56 + vec2( uTime * 0.44, -uTime * 0.31);
+    vec2 uv3 = vWorldPos.xz * 1.15 + vec2(-uTime * 0.72, -uTime * 0.48);
 
-  // Dual-octave rhythmic breaking surf & sea foam against Catania's basalt coast & Porto seawall
-  float surf1 = 0.5 + 0.5 * sin(vShoreMask * 20.0 - uTime * (2.2 + uRoughness01 * 2.0) + foamOct1 * 4.4);
-  float surf2 = 0.5 + 0.5 * sin(vShoreMask * 34.0 - uTime * (3.1 + uRoughness01 * 2.4) + foamOct2 * 3.8 + 1.2);
-  float surfWave = surf1 * 0.66 + surf2 * 0.34;
-  float wallCollar = smoothstep(0.76, 0.99, vShoreMask) * (0.55 + 0.45 * dualFoam);
-  float shoreFoam = smoothstep(0.30, 0.92, vShoreMask * (0.72 + uRoughness01 * 0.68) * (0.52 + 0.68 * surfWave))
-                  * smoothstep(0.22, 0.66, dualFoam + vShoreMask * 0.45);
-  shoreFoam = max(shoreFoam, wallCollar * (0.65 + uRoughness01 * 0.35));
+    float h1 = vnoise(uv1);
+    float h2 = vnoise(uv2);
+    float h3 = vnoise(uv3);
 
-  float totalFoam = clamp((whitecap * 0.85 + shoreFoam * 0.94) * uFoamIntensity, 0.0, 0.96);
-  vec3 foamTint = mix(vec3(0.55, 0.64, 0.76) * (0.58 + uMoonIntensity * 0.55), vec3(0.95, 0.97, 0.99), uDayFactor);
-  color = mix(color, foamTint, totalFoam);
+    float eps = 0.22;
+    float hx = (vnoise(uv1 + vec2(eps, 0.0)) - h1) * 0.55
+             + (vnoise(uv2 + vec2(eps, 0.0)) - h2) * 0.35
+             + (vnoise(uv3 + vec2(eps, 0.0)) - h3) * 0.20;
+    float hz = (vnoise(uv1 + vec2(0.0, eps)) - h1) * 0.55
+             + (vnoise(uv2 + vec2(0.0, eps)) - h2) * 0.35
+             + (vnoise(uv3 + vec2(0.0, eps)) - h3) * 0.20;
 
-  // Seamless FogExp2 matching when uFogDensity > 0, else linear smoothstep fallback
-  float fogFactor = (uFogDensity > 0.0)
-    ? (1.0 - exp(-pow(uFogDensity * camDist, 2.0)))
-    : smoothstep(uFogNear, max(uFogFar, uFogNear + 1.0), camDist);
-  fogFactor = clamp(fogFactor, 0.0, 1.0);
-  color = mix(color, uFogColor, fogFactor);
+    vec3 N = normalize(vNormal + vec3(-hx, 0.0, -hz) * (0.85 * detailFade));
 
-  gl_FragColor = vec4(color, 1.0);
-}
+    // Sun daylight factor for automatic day/dusk/night adaptation
+    float dayFactor = smoothstep(-0.08, 0.34, L.y);
+
+    // Beer-Lambert Mediterranean depth gradient: dark basalt shallows -> turquoise -> deep Ionian blue
+    float shoreT = smoothstep(0.0, 95.0, vCoastDist);
+    float midT = smoothstep(35.0, 480.0, vCoastDist);
+
+    vec3 basaltShall = vec3(0.055, 0.145, 0.165);
+    vec3 medTurquoise = vec3(0.045, 0.255, 0.325);
+    vec3 deepIonian = vec3(0.015, 0.090, 0.195);
+
+    vec3 waterBody = mix(basaltShall, medTurquoise, shoreT);
+    waterBody = mix(waterBody, deepIonian, midT);
+
+    // Subtle sunlit volcanic seafloor caustics in the shallow coastal shelf
+    float causticMask = (1.0 - shoreT) * dayFactor * detailFade;
+    float caustic = pow(clamp(fbm2(vWorldPos.xz * 0.48 + vec2(uTime * 0.35, -uTime * 0.25)), 0.0, 1.0), 3.0);
+    waterBody += vec3(0.04, 0.14, 0.16) * caustic * causticMask * 0.9;
+
+    // Subsurface emerald scatter on sunlit wave crests
+    float sss = pow(clamp(dot(V, -L + N * 0.45), 0.0, 1.0), 3.0) * vCrest * dayFactor;
+    waterBody += vec3(0.02, 0.21, 0.24) * sss * 0.55;
+
+    // Modulate water body with solar illumination & ambient sky bounce
+    vec3 ambientTint = mix(vec3(0.16, 0.22, 0.34), vec3(0.88, 0.94, 1.0), dayFactor);
+    waterBody *= ambientTint * (0.42 + 0.58 * max(dot(N, L), 0.18));
+
+    // Schlick Fresnel reflection of sky zenith & horizon
+    float ndotv = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 0.025 + 0.975 * pow(1.0 - ndotv, 5.0);
+    vec3 R = reflect(-V, N);
+    float horizFactor = pow(1.0 - clamp(R.y, 0.0, 1.0), 2.4);
+    vec3 skyReflect = mix(uSkyColor * 0.95, uFogColor * 1.06, horizFactor);
+
+    vec3 color = mix(waterBody, skyReflect, clamp(fresnel * 0.88, 0.0, 0.94));
+
+    // Dual-lobe solar specular glints (crisp glitter + warm broad sheen)
+    vec3 H = normalize(L + V);
+    float ndoth = clamp(dot(N, H), 0.0, 1.0);
+    vec3 sunCol = mix(vec3(1.0, 0.52, 0.24), vec3(1.0, 0.96, 0.88), smoothstep(0.04, 0.38, L.y));
+    float specTight = pow(ndoth, 320.0) * 2.1;
+    float specBroad = pow(ndoth, 42.0) * 0.24;
+    color += sunCol * (specTight + specBroad) * dayFactor;
+
+    // Coastal surf foam bands breaking along the curved volcanic shoreline & beach
+    float foamNoise = fbm2(vWorldPos.xz * 0.28 + vec2(-uTime * 0.28, uTime * 0.19));
+    float surfWave = sin(vCoastDist * 0.42 - uTime * 2.2 + foamNoise * 3.8);
+    float nearShoreBand = (1.0 - smoothstep(0.0, 22.0, vCoastDist)) * smoothstep(-3.0, 2.0, vCoastDist);
+    float surfLine = smoothstep(0.32, 0.86, surfWave) * nearShoreBand;
+    float lipFoam = (1.0 - smoothstep(0.0, 5.2, vCoastDist)) * smoothstep(-3.0, 1.0, vCoastDist) * (0.55 + 0.45 * foamNoise);
+
+    // Subtle open-sea whitecaps on highest wave crests
+    float whitecap = smoothstep(0.76, 0.98, vCrest * (0.72 + 0.45 * foamNoise)) * smoothstep(24.0, 90.0, vCoastDist) * 0.42;
+
+    float foam = clamp(max(max(surfLine * 0.78, lipFoam * 0.88), whitecap), 0.0, 0.92);
+    vec3 foamCol = mix(vec3(0.55, 0.62, 0.72), vec3(0.95, 0.97, 0.99), dayFactor);
+    color = mix(color, foamCol, foam);
+
+    // Match scene FogExp2 seamlessly out to the Ionian horizon
+    float fogFactor = 1.0 - exp(-pow(camDist * uFogDensity, 2.0));
+    color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+    gl_FragColor = vec4(color, 1.0);
+  }
 `;
+
+/**
+ * Build a contoured Ionian Sea mesh whose western edge hugs `coastXAtZ(z)` at every Z row
+ * and stores exact `aCoastDist` per vertex so breaking waves and depth colors track Catania's
+ * real curved coastline seamlessly.
+ */
+function buildContouredSeaGeometry(isSoftwareGl: boolean): THREE.BufferGeometry {
+  const zMax = CATANIA_COASTLINE_POINTS[0][1]; // +3600 (South / Playa)
+  const zMin = CATANIA_COASTLINE_POINTS[CATANIA_COASTLINE_POINTS.length - 1][1]; // -5200 (North / Cannizzaro)
+
+  // Combine exact coastline control-point Z values with uniform intermediate Z samples
+  const zSet = new Set<number>();
+  for (const [, cz] of CATANIA_COASTLINE_POINTS) zSet.add(cz);
+  const zStep = isSoftwareGl ? 72 : 34;
+  for (let z = zMax; z >= zMin; z -= zStep) {
+    zSet.add(Math.round(z * 10) / 10);
+  }
+  const zRows = Array.from(zSet).sort((a, b) => b - a); // strictly descending (+Z to -Z)
+
+  // Non-uniform seaward offsets from coastXAtZ(z): dense near shore for crisp breaking surf, coarse offshore
+  const xOffsets = isSoftwareGl
+    ? [-5, 4, 18, 42, 90, 180, 360, 720, 1350, 2500]
+    : [-5, 0, 7, 16, 28, 46, 72, 112, 175, 270, 420, 660, 1020, 1600, 2600];
+
+  const cols = xOffsets.length + 1; // +1 final column pinned to CATANIA_SEA_FAR_EAST_X
+  const rows = zRows.length;
+  const vertCount = rows * cols;
+
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const coastDists = new Float32Array(vertCount);
+
+  let vi = 0;
+  for (let r = 0; r < rows; r++) {
+    const z = zRows[r];
+    const cx = coastXAtZ(z);
+    for (let c = 0; c < cols; c++) {
+      let wx: number;
+      if (c < xOffsets.length) {
+        wx = cx + xOffsets[c];
+      } else {
+        wx = Math.max(CATANIA_SEA_FAR_EAST_X, cx + 3200);
+      }
+      positions[vi * 3] = wx;
+      positions[vi * 3 + 1] = 0;
+      positions[vi * 3 + 2] = z;
+
+      normals[vi * 3] = 0;
+      normals[vi * 3 + 1] = 1;
+      normals[vi * 3 + 2] = 0;
+
+      coastDists[vi] = wx - cx;
+      vi++;
+    }
+  }
+
+  const quadCount = (rows - 1) * (cols - 1);
+  const indices = new Uint32Array(quadCount * 6);
+  let ii = 0;
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const b = r * cols + (c + 1);
+      const d = (r + 1) * cols + c;
+      const e = (r + 1) * cols + (c + 1);
+      // Upward-facing (+Y) CCW winding (since zRows descends: r+1 has smaller z, c+1 has larger x)
+      // Cross((b-a), (d-a)) = (+X) x (-Z) = +Y!
+      indices[ii++] = a;
+      indices[ii++] = b;
+      indices[ii++] = e;
+      indices[ii++] = a;
+      indices[ii++] = e;
+      indices[ii++] = d;
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geom.setAttribute('aCoastDist', new THREE.BufferAttribute(coastDists, 1));
+  geom.setIndex(new THREE.BufferAttribute(indices, 1));
+  geom.computeBoundingSphere();
+  return geom;
+}
+
+/**
+ * Add volcanic basalt shoreline boulders strictly seaward of the real coastline
+ * along Catania's rocky lava-coast stretches (Porto di Catania breakwater, San Giovanni Li Cuti,
+ * Lungomare Scogliera, Ognina) — keeping La Playa sandy beach clean and open.
+ */
+function addCoastalBasaltReefs(group: THREE.Group, isSoftwareGl: boolean) {
+  const reefMat = new THREE.MeshStandardMaterial({
+    color: 0x262930,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+
+  const placements: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number }[] = [];
+
+  // Rocky volcanic coast runs from Porto di Catania (z ≈ +120) north through Scogliera / Ognina (z ≈ -4200)
+  const zStep = isSoftwareGl ? 52 : 24;
+  let idx = 0;
+  for (let z = 110; z >= -4100; z -= zStep) {
+    // Skip harbor entrance channel around Porto di Catania piers (z in [-20, 120] stays open for ships)
+    const cx = coastXAtZ(z);
+    const seed = Math.sin(z * 0.071 + 1.37) * 43758.5453;
+    const frac = seed - Math.floor(seed);
+    const seed2 = Math.sin(z * 0.137 + 4.91) * 19341.213;
+    const frac2 = seed2 - Math.floor(seed2);
+
+    const seaward = 6.5 + frac * 14.0;
+    const radius = 2.6 + frac2 * 3.8;
+    placements.push({
+      x: cx + seaward,
+      y: -1.15 + frac * 0.55,
+      z: z + (frac2 - 0.5) * 9,
+      sx: radius * (1.1 + frac * 0.65),
+      sy: 0.95 + frac2 * 1.25,
+      sz: radius * (0.95 + (1 - frac) * 0.7),
+      ry: frac * Math.PI * 2,
+    });
+
+    // Secondary outer reef rock along Scogliera / Lungomare (z < -1650)
+    if (!isSoftwareGl && z < -1650 && idx % 2 === 0) {
+      placements.push({
+        x: cx + seaward + 12 + frac2 * 14,
+        y: -1.35 + frac2 * 0.4,
+        z: z + (frac - 0.5) * 12,
+        sx: 2.2 + frac * 2.5,
+        sy: 0.75 + frac * 0.85,
+        sz: 2.0 + frac2 * 2.4,
+        ry: frac2 * Math.PI * 2,
+      });
+    }
+    idx++;
+  }
+
+  if (placements.length === 0) return;
+
+  const rockGeom = new THREE.DodecahedronGeometry(1.0, 1);
+  const inst = new THREE.InstancedMesh(rockGeom, reefMat, placements.length);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < placements.length; i++) {
+    const p = placements[i];
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set((i % 5) * 0.11, p.ry, ((i * 3) % 7) * 0.08);
+    dummy.scale.set(p.sx, p.sy, p.sz);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  inst.computeBoundingSphere();
+  inst.receiveShadow = true;
+  group.add(inst);
+}
 
 export interface SeaLightingParams {
   sunDir: THREE.Vector3;
@@ -290,204 +393,111 @@ export interface SeaLightingParams {
   fogColor: THREE.Color;
   fogNear: number;
   fogFar: number;
-  fogDensity?: number;
   dayFactor: number;
+  fogDensity?: number;
 }
 
 /**
- * Dynamic 3D Gerstner-wave Ionian Sea surrounding Catania's eastern Lungomare
- * (Piazza Europa / Ognina) and southern Porto di Catania breakwater.
+ * Build the unified Ionian Sea water surface strictly east of Catania's real coastline.
+ */
+export function buildIonianSea(
+  group: THREE.Group,
+  isSoftwareGl: boolean,
+  _circles?: CircleCollider[],
+): SeaUpdateFn {
+  const seaLevel = -1.65;
+
+  const uniforms = {
+    uTime: { value: 0 },
+    uWaveScale: { value: isSoftwareGl ? 0.65 : 1.0 },
+    uSunDir: { value: new THREE.Vector3(0.5, 0.75, 0.4).normalize() },
+    uSkyColor: { value: new THREE.Color(0x63a6e6) },
+    uFogColor: { value: new THREE.Color(0x9ec9ec) },
+    uFogDensity: { value: 0.00055 },
+  };
+
+  const seaMat = new THREE.ShaderMaterial({
+    vertexShader: SEA_VERTEX_SHADER,
+    fragmentShader: SEA_FRAGMENT_SHADER,
+    uniforms,
+    side: THREE.FrontSide,
+    depthWrite: true,
+    transparent: false,
+  });
+
+  const seaGeo = buildContouredSeaGeometry(isSoftwareGl);
+  const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+  seaMesh.name = 'IonianSeaSurface';
+  seaMesh.position.y = seaLevel;
+  seaMesh.frustumCulled = false;
+  seaMesh.renderOrder = 0;
+  group.add(seaMesh);
+
+  // Subtle dark volcanic seafloor shelf underneath the shallow coastal water
+  const bedGeo = buildContouredSeaGeometry(true);
+  const bedMat = new THREE.MeshBasicMaterial({ color: 0x0c1c28 });
+  const bedMesh = new THREE.Mesh(bedGeo, bedMat);
+  bedMesh.position.y = seaLevel - 3.6;
+  bedMesh.frustumCulled = false;
+  group.add(bedMesh);
+
+  addCoastalBasaltReefs(group, isSoftwareGl);
+
+  return (elapsedSec, sunDir, skyColor, fogColor, fogDensity) => {
+    uniforms.uTime.value = elapsedSec;
+    uniforms.uSunDir.value.copy(sunDir).normalize();
+    uniforms.uSkyColor.value.copy(skyColor);
+    uniforms.uFogColor.value.copy(fogColor);
+    uniforms.uFogDensity.value = fogDensity;
+  };
+}
+
+/**
+ * Managed Ionian Sea controller consumed by Game.ts & AtmosphereManager.ts.
+ * Mounts the contoured real-coastline Gerstner sea surface and basalt reefs into `this.group`.
  */
 export class IonianSea {
   readonly group = new THREE.Group();
-  readonly mesh: THREE.Mesh;
-  private material: THREE.ShaderMaterial;
-  private curWaveAmp = 0.35;
-  private curWaveFreq = 1.0;
-  private curSteepness = 0.4;
-  private curRoughness = 0.3;
-  private curWaveDirX = -0.88;
-  private curWaveDirZ = 0.46;
+  private readonly updateSea: SeaUpdateFn;
   private elapsed = 0;
+  private qualityWaveMul = 1.0;
 
   constructor(isSoftwareGl = false) {
-    this.group.userData.excludeFromGtao = true;
+    this.group.name = 'IonianSea';
+    this.updateSea = buildIonianSea(this.group, isSoftwareGl);
+    this.qualityWaveMul = isSoftwareGl ? 0.65 : 1.0;
+  }
 
-    // Angled East Lungomare coastline point & seaward outward unit normal (+local X in LUNGOMARE_FRAME)
-    const eastCoastOrigin = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, -546.0);
-    const eastCoastNormalX = LUNGOMARE_FRAME.cos;
-    const eastCoastNormalZ = -LUNGOMARE_FRAME.sin;
+  setQuality(preset: string): void {
+    this.qualityWaveMul = preset === 'low' ? 0.6 : preset === 'medium' ? 0.85 : 1.0;
+  }
 
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: SEA_VERTEX_SHADER,
-      fragmentShader: SEA_FRAGMENT_SHADER,
-      uniforms: {
-        uTime: { value: 0 },
-        uWaveAmp: { value: this.curWaveAmp },
-        uWaveFreq: { value: this.curWaveFreq },
-        uSteepness: { value: this.curSteepness },
-        uWaveDir: { value: new THREE.Vector2(this.curWaveDirX, this.curWaveDirZ) },
-        uEastCoastOrigin: { value: new THREE.Vector2(eastCoastOrigin.x, eastCoastOrigin.z) },
-        uEastCoastNormal: { value: new THREE.Vector2(eastCoastNormalX, eastCoastNormalZ) },
-        uCoastZ: { value: PORTO_COASTLINE_Z },
-        uRoughness01: { value: this.curRoughness },
-        uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.4) },
-        uSunColor: { value: new THREE.Color(0xfff4d6) },
-        uSunIntensity: { value: 1.0 },
-        uMoonDir: { value: new THREE.Vector3(-0.4, 0.5, -0.5) },
-        uMoonColor: { value: new THREE.Color(0xc8dcff) },
-        uMoonIntensity: { value: 0.0 },
-        uSkyHorizon: { value: new THREE.Color(0xbcd8eb) },
-        uSkyZenith: { value: new THREE.Color(0x4b89c8) },
-        uFogColor: { value: new THREE.Color(0xc8dcf0) },
-        uFogNear: { value: 380 },
-        uFogFar: { value: 1400 },
-        uFogDensity: { value: 0.0 },
-        uFoamIntensity: { value: isSoftwareGl ? 0.25 : 0.85 },
-        uDayFactor: { value: 1.0 },
-      },
-    });
+  update(
+    dt: number,
+    env: { weather?: { waveHeightM?: number } } | null | undefined,
+    lighting: SeaLightingParams,
+    _immediate = false,
+  ): void {
+    this.elapsed += Math.min(Math.max(dt, 0), 0.1);
+    const waveH = env?.weather?.waveHeightM ?? 0.65;
+    const fogDensity =
+      lighting.fogDensity !== undefined
+        ? lighting.fogDensity
+        : 2.0 / Math.max(lighting.fogFar || 3600, 350);
 
-    const segMul = isSoftwareGl ? 0.5 : 1.0;
-    const addSeaPatch = (
-      parent: THREE.Object3D,
-      x0: number,
-      x1: number,
-      z0: number,
-      z1: number,
-      segX: number,
-      segZ: number,
-    ) => {
-      const w = x1 - x0;
-      const d = z1 - z0;
-      const geo = new THREE.PlaneGeometry(
-        w,
-        d,
-        Math.max(8, Math.round(segX * segMul)),
-        Math.max(8, Math.round(segZ * segMul)),
-      );
-      geo.rotateX(-Math.PI / 2);
-      geo.computeBoundingSphere();
-      if (geo.boundingSphere) geo.boundingSphere.radius += 6;
-      const mesh = new THREE.Mesh(geo, this.material);
-      mesh.name = 'ionian-sea';
-      mesh.userData.excludeFromGtao = true;
-      mesh.position.set((x0 + x1) * 0.5, SEA_MEAN_Y, (z0 + z1) * 0.5);
-      mesh.frustumCulled = true;
-      parent.add(mesh);
-      return mesh;
-    };
-
-    // Mount East Ionian Sea aligned flush to LUNGOMARE_FRAME's true 27.9° NNE basalt coastline
-    const eastSeaGroup = new THREE.Group();
-    const fPos = frameGroupPosition(LUNGOMARE_FRAME);
-    eastSeaGroup.position.set(fPos.x, 0, fPos.z);
-    eastSeaGroup.rotation.y = LUNGOMARE_FRAME.yaw;
-    this.group.add(eastSeaGroup);
-
-    const localCoastX = LUNGOMARE_METRICS.coastX - 0.5;
-    // 1. East Coastal Strip (San Giovanni Li Cuti -> Piazza Europa -> Ognina -> Scogliera / Aci Castello)
-    this.mesh = addSeaPatch(eastSeaGroup, localCoastX, localCoastX + 1200, -4800, 1400, 72, 180);
-    this.mesh.name = 'ionian-sea';
-    // 2. East Far Ionian Horizon Ocean
-    addSeaPatch(eastSeaGroup, localCoastX + 1200, localCoastX + 5200, -5600, 3600, 32, 54);
-
-    // 3. South Coastal Sea (Porto di Catania / Playa di Catania / Golfo di Catania)
-    const cz = PORTO_COASTLINE_Z - 0.5;
-    addSeaPatch(this.group, -2400, 3200, cz, cz + 4000, 110, 80);
-
-    // Southern Porto di Catania basalt seawall & volcanic breakwater boulders along z = PORTO_COASTLINE_Z
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x45464c, roughness: 0.93 });
-    const portoWall = new THREE.Mesh(new THREE.BoxGeometry(2200, 2.4, 3.4), wallMat);
-    portoWall.position.set(550, -0.58, PORTO_COASTLINE_Z + 0.4);
-    portoWall.receiveShadow = true;
-    this.group.add(portoWall);
-
-    const rockGeo = new THREE.DodecahedronGeometry(3.4, 1);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x35373d, roughness: 0.96 });
-    const rockCount = 56;
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-    rockInst.frustumCulled = false;
-    const pos = new THREE.Vector3();
-    const euler = new THREE.Euler();
-    const quat = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    const mat4 = new THREE.Matrix4();
-    let seed = 7319;
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    for (let i = 0; i < rockCount; i++) {
-      const rx = -400 + i * 34.0 + (rand() - 0.5) * 10;
-      const rz = PORTO_COASTLINE_Z + 3.2 + rand() * 8.5;
-      pos.set(rx, -1.25 + rand() * 0.45, rz);
-      euler.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
-      quat.setFromEuler(euler);
-      scale.set(0.9 + rand() * 1.2, 0.35 + rand() * 0.45, 0.8 + rand() * 1.1);
-      mat4.compose(pos, quat, scale);
-      rockInst.setMatrixAt(i, mat4);
+    // Update shader wave scale gently if material exists
+    const surface = this.group.getObjectByName('IonianSeaSurface') as THREE.Mesh | undefined;
+    if (surface && surface.material instanceof THREE.ShaderMaterial) {
+      surface.material.uniforms.uWaveScale.value =
+        Math.min(1.8, Math.max(0.35, 0.55 + waveH * 0.55)) * this.qualityWaveMul;
     }
-    rockInst.instanceMatrix.needsUpdate = true;
-    rockInst.computeBoundingSphere();
-    this.group.add(rockInst);
-  }
 
-  /** Tune shader detail/foam intensity for quality presets without altering coastline geometry */
-  setQuality(preset: 'performance' | 'alto' | 'ultra') {
-    const foamByPreset: Record<'performance' | 'alto' | 'ultra', number> = {
-      performance: 0.25,
-      alto: 0.85,
-      ultra: 1.0,
-    };
-    this.material.uniforms.uFoamIntensity.value = foamByPreset[preset];
-  }
-
-  /** Advance Gerstner swells smoothly in sync with Catania real wave height, period & lighting */
-  update(dt: number, env: EffectiveCataniaEnvironment, lighting: SeaLightingParams, immediate = false) {
-    this.elapsed += dt;
-    const w = env.weather;
-    const k = immediate ? 1 : damp(1.8, dt);
-
-    // Map real significant wave height (0.05..4.5 m) into physically expressive 3D Gerstner swell amplitude
-    const targetAmp = clamp(0.11 + w.waveHeightM * 0.46, 0.10, 2.05);
-    const targetRough = clamp((w.waveHeightM - 0.20) / 2.6, 0, 1);
-    const targetSteep = clamp(0.24 + targetRough * 0.62, 0.24, 0.88);
-    // Shorter wave period or stronger wind accelerates chop speed
-    const targetFreq = clamp(5.8 / Math.max(w.wavePeriodS, 2.8) + w.windSpeedKmh * 0.011, 0.65, 2.15);
-
-    // Meteorological wave origin (degrees from North: 90 = from East/Ionio -> travels West -X toward Catania!)
-    const rad = (w.waveDirectionDeg * Math.PI) / 180;
-    const dirX = -Math.sin(rad);
-    const dirZ = Math.cos(rad);
-
-    this.curWaveAmp = lerp(this.curWaveAmp, targetAmp, k);
-    this.curRoughness = lerp(this.curRoughness, targetRough, k);
-    this.curSteepness = lerp(this.curSteepness, targetSteep, k);
-    this.curWaveFreq = lerp(this.curWaveFreq, targetFreq, k);
-    this.curWaveDirX = lerp(this.curWaveDirX, dirX, k);
-    this.curWaveDirZ = lerp(this.curWaveDirZ, dirZ, k);
-
-    const u = this.material.uniforms;
-    u.uTime.value = this.elapsed;
-    u.uWaveAmp.value = this.curWaveAmp;
-    u.uWaveFreq.value = this.curWaveFreq;
-    u.uSteepness.value = this.curSteepness;
-    u.uRoughness01.value = this.curRoughness;
-    (u.uWaveDir.value as THREE.Vector2).set(this.curWaveDirX, this.curWaveDirZ).normalize();
-
-    (u.uSunDir.value as THREE.Vector3).copy(lighting.sunDir);
-    (u.uSunColor.value as THREE.Color).copy(lighting.sunColor);
-    u.uSunIntensity.value = lighting.sunIntensity;
-    (u.uMoonDir.value as THREE.Vector3).copy(lighting.moonDir);
-    (u.uMoonColor.value as THREE.Color).copy(lighting.moonColor);
-    u.uMoonIntensity.value = lighting.moonIntensity;
-    (u.uSkyHorizon.value as THREE.Color).copy(lighting.skyHorizon);
-    (u.uSkyZenith.value as THREE.Color).copy(lighting.skyZenith);
-    (u.uFogColor.value as THREE.Color).copy(lighting.fogColor);
-    u.uFogNear.value = lighting.fogNear;
-    u.uFogFar.value = lighting.fogFar;
-    u.uFogDensity.value = lighting.fogDensity ?? 0.0;
-    u.uDayFactor.value = lighting.dayFactor;
+    this.updateSea(
+      this.elapsed,
+      lighting.dayFactor > 0.18 ? lighting.sunDir : lighting.moonDir,
+      lighting.skyHorizon,
+      lighting.fogColor,
+      fogDensity,
+    );
   }
 }

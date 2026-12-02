@@ -19,7 +19,10 @@ import { mulberry32 } from '../utils';
  *   * Piazza Europa (~2,084 m from Roma): Borghetto Europa terraced gardens opening onto Lungomare.
  */
 
-const ROMA_WORLD = etneaLocalToWorld(0, CATANIA_Z.vialeReginaMargherita);
+const ROMA_WORLD = latLonToWorld(
+  CATANIA_GEO_ANCHORS.roma.lat,
+  CATANIA_GEO_ANCHORS.roma.lon,
+);
 const EUROPA_GEO_WORLD = latLonToWorld(
   CATANIA_GEO_ANCHORS.europa.lat,
   CATANIA_GEO_ANCHORS.europa.lon,
@@ -69,13 +72,13 @@ const END_S = EUROPA_S + 42.0;
 const EUROPA_COAST_PT = corsoPoint(EUROPA_S + 45.0, 0);
 
 export const CORSO_METRICS = {
-  /** Start of boulevard right outside Via Etnea eastern curb */
+  /** Start of boulevard right outside Piazza Roma / Villa Bellini north gate */
   startS: 6.0,
-  /** Transition from Viale XX Settembre to Corso Italia at Piazza Trento (real OSM ~455 m from Piazza Roma) */
-  trentoS: 455.0,
-  /** Piazza Giovanni Verga along Corso Italia (real OSM ~745 m from Piazza Roma) */
-  vergaS: 745.0,
-  /** Piazza Europa overlooking the Ionian Sea (real OSM ~1,956 m from Piazza Roma) */
+  /** Transition from Viale XX Settembre to Corso Italia at Piazza Trento (real WGS84 distance from Piazza Roma) */
+  trentoS: 599.0,
+  /** Piazza Giovanni Verga along Corso Italia (real WGS84 distance from Piazza Roma) */
+  vergaS: 885.0,
+  /** Piazza Europa overlooking the Ionian Sea (real WGS84 distance from Piazza Roma) */
   europaS: EUROPA_S,
   /** End of Piazza Europa coastal terrace before Lungomare / Viale Ruggero di Lauria */
   endS: END_S,
@@ -97,20 +100,33 @@ export const CORSO_METRICS = {
   coastlineX: Math.round(EUROPA_COAST_PT.x + 8.0),
 } as const;
 
+const TRENTO_GEO_WORLD = latLonToWorld(
+  CATANIA_GEO_ANCHORS.trento.lat,
+  CATANIA_GEO_ANCHORS.trento.lon,
+);
+const VERGA_GEO_WORLD = latLonToWorld(
+  CATANIA_GEO_ANCHORS.verga.lat,
+  CATANIA_GEO_ANCHORS.verga.lon,
+);
+const TRENTO_SU = worldToCorso(TRENTO_GEO_WORLD.x, TRENTO_GEO_WORLD.z);
+const VERGA_SU = worldToCorso(VERGA_GEO_WORLD.x, VERGA_GEO_WORLD.z);
+
 export interface CorsoPlazaSpec {
   id: 'trento' | 'verga' | 'europa';
   name: string;
   sCenter: number;
+  uCenter: number;
   halfS: number;
-  uMin: number; // north extent (negative)
-  uMax: number; // south extent (positive)
+  uMin: number; // north extent relative to uCenter (negative)
+  uMax: number; // south extent relative to uCenter (positive)
 }
 
 export const CORSO_PLAZAS: Record<CorsoPlazaSpec['id'], CorsoPlazaSpec> = {
   trento: {
     id: 'trento',
     name: 'Piazza Trento',
-    sCenter: CORSO_METRICS.trentoS,
+    sCenter: Math.round(TRENTO_SU.s * 10) / 10,
+    uCenter: Math.round(TRENTO_SU.u * 10) / 10,
     halfS: 26.0,
     uMin: -18.0,
     uMax: 34.0,
@@ -118,7 +134,8 @@ export const CORSO_PLAZAS: Record<CorsoPlazaSpec['id'], CorsoPlazaSpec> = {
   verga: {
     id: 'verga',
     name: 'Piazza Giovanni Verga',
-    sCenter: CORSO_METRICS.vergaS,
+    sCenter: Math.round(VERGA_SU.s * 10) / 10,
+    uCenter: Math.round(VERGA_SU.u * 10) / 10,
     halfS: 34.0,
     uMin: -44.0,
     uMax: 44.0,
@@ -127,6 +144,7 @@ export const CORSO_PLAZAS: Record<CorsoPlazaSpec['id'], CorsoPlazaSpec> = {
     id: 'europa',
     name: 'Piazza Europa · Lungomare',
     sCenter: CORSO_METRICS.europaS,
+    uCenter: 0,
     halfS: 39.0,
     uMin: -38.0,
     uMax: 36.0,
@@ -318,23 +336,7 @@ function buildCorsoTrees(): CorsoTreePlacement[] {
     });
   };
 
-  // Continuous mature boulevard tree rows (spaced ~18 m in 1:1 for clean density & GPU performance)
-  const stepS = 18.0;
-  for (let s = 18.0; s <= CORSO_PLAZAS.europa.sCenter - CORSO_PLAZAS.europa.halfS - 4.0; s += stepS) {
-    if (isInCrossGap(s, 3.2)) continue;
-    const cs = corsoCrossSectionAt(s);
-    if (cs.hasControviali) {
-      const medianTreeU = (cs.medianInner + cs.medianOuter) * 0.5;
-      pushTree(s, -medianTreeU, 'boulevard', 1.08);
-      pushTree(s, +medianTreeU, 'boulevard', 1.08);
-    } else {
-      const treeU = cs.halfMain + 2.15;
-      pushTree(s, -treeU, 'boulevard', 1.02);
-      pushTree(s, +treeU, 'boulevard', 1.02);
-    }
-  }
-
-  // Piazza Trento shade trees
+  // Piazza Trento shade trees (anchored at exact real Piazza Trento uCenter)
   const tr = CORSO_PLAZAS.trento;
   const trentoGardenTrees: [number, number][] = [
     [-5.5, 12.6], [+5.5, 12.6], [+12.6, 12.6],
@@ -343,10 +345,10 @@ function buildCorsoTrees(): CorsoTreePlacement[] {
     [-14.0, -11.5], [+14.0, -11.5],
   ];
   for (const [ds, du] of trentoGardenTrees) {
-    pushTree(tr.sCenter + ds, du, 'plaza', 1.08);
+    pushTree(tr.sCenter + ds, tr.uCenter + du, 'plaza', 1.08);
   }
 
-  // Piazza Giovanni Verga parterre trees
+  // Piazza Giovanni Verga parterre trees (anchored at exact real Piazza Giovanni Verga uCenter)
   const vg = CORSO_PLAZAS.verga;
   const vergaSpots: [number, number][] = [
     [-25.5, -16.5], [-19.5, -24.0], [-25.5, -32.0],
@@ -355,70 +357,25 @@ function buildCorsoTrees(): CorsoTreePlacement[] {
     [+25.5, +16.0], [+18.5, +16.0], [+25.5, +33.0], [+18.5, +33.0],
   ];
   for (const [ds, du] of vergaSpots) {
-    pushTree(vg.sCenter + ds, du, 'plaza', 1.05);
+    pushTree(vg.sCenter + ds, vg.uCenter + du, 'plaza', 1.05);
   }
 
   // Piazza Europa coastal palms
   const eu = CORSO_PLAZAS.europa;
   for (const du of [-28, -18, -9, +9, +18, +28]) {
-    pushTree(eu.sCenter + 29.0, du, 'palm', 1.06);
+    pushTree(eu.sCenter + 29.0, eu.uCenter + du, 'palm', 1.06);
   }
   for (const ds of [-26, -10, +8]) {
-    pushTree(eu.sCenter + ds, -31.5, 'palm', 1.0);
-    pushTree(eu.sCenter + ds, +29.5, 'palm', 1.0);
+    pushTree(eu.sCenter + ds, eu.uCenter - 31.5, 'palm', 1.0);
+    pushTree(eu.sCenter + ds, eu.uCenter + 29.5, 'palm', 1.0);
   }
 
   return list;
 }
 
-/** Deterministic palazzi & signature Cataniote civic landmarks lining 1:1 Viale XX Settembre & Corso Italia. */
+/** Deterministic palazzi & signature Cataniote civic landmarks lining 1:1 Piazza Giovanni Verga. */
 function buildCorsoBuildings(): CorsoBuildingPlacement[] {
-  const rng = mulberry32(19602026);
   const list: CorsoBuildingPlacement[] = [];
-
-  for (const [raw0, raw1] of CORSO_ROAD_SPANS) {
-    const s0 = raw0 + 1.0;
-    const s1 = raw1 - 1.0;
-    const isXX = s1 <= CORSO_METRICS.trentoS;
-    const outerSW = corsoSidewalkOuterAt((s0 + s1) * 0.5);
-    const setback = outerSW + 0.85;
-
-    for (const side of [-1, 1] as const) {
-      let cur = s0;
-      const totalLen = s1 - s0;
-      const count = Math.max(1, Math.round(totalLen / 26.0));
-      const raw = Array.from({ length: count }, () => 0.78 + rng() * 0.44);
-      const sum = raw.reduce((a, v) => a + v, 0);
-
-      for (let i = 0; i < count; i++) {
-        const slotLen = (raw[i] / sum) * totalLen;
-        const lenS = Math.max(10.0, slotLen - 0.9);
-        const depU = isXX ? 14.5 + rng() * 2.5 : 15.5 + rng() * 3.0;
-        const sCenter = cur + slotLen * 0.5;
-        cur += slotLen;
-
-        const uCenter = side * (setback + depU * 0.5);
-        const pt = corsoPoint(sCenter, uCenter);
-        const height = isXX
-          ? 13.5 + rng() * 4.5
-          : 16.0 + rng() * 6.8;
-
-        list.push({
-          s: sCenter,
-          u: uCenter,
-          x: pt.x,
-          z: pt.z,
-          lenS,
-          depU,
-          height,
-          paletteIdx: Math.floor(rng() * 8),
-          historic: isXX,
-          side,
-          kind: 'palazzo',
-        });
-      }
-    }
-  }
 
   const pushBackdrop = (
     sCenter: number,
@@ -436,17 +393,11 @@ function buildCorsoBuildings(): CorsoBuildingPlacement[] {
     list.push({ s: sCenter, u: uCenter, x: pt.x, z: pt.z, lenS, depU, height, paletteIdx, historic, side, kind, landmark });
   };
 
-  pushBackdrop(CORSO_PLAZAS.trento.sCenter - 15.5, -26.5, 20.0, 14.5, 16.5, -1, 'palazzo', 0, true, 'societa_elettrica');
-  pushBackdrop(CORSO_PLAZAS.trento.sCenter + 15.5, -26.5, 20.0, 14.5, 18.0, -1, 'palazzo', 2, true, 'nh_hotel');
-  pushBackdrop(CORSO_PLAZAS.trento.sCenter - 15.5, +42.5, 20.0, 14.0, 15.8, +1, 'palazzo', 7, true);
-  pushBackdrop(CORSO_PLAZAS.trento.sCenter + 15.5, +42.5, 20.0, 14.0, 16.2, +1, 'palazzo', 1, false);
-
-  pushBackdrop(CORSO_PLAZAS.verga.sCenter, -54.0, 58.0, 17.0, 21.5, -1, 'civic', 7, false, 'tribunale');
-  pushBackdrop(CORSO_PLAZAS.verga.sCenter, +53.5, 52.0, 15.0, 19.2, +1, 'civic', 4, false, 'excelsior');
-
-  pushBackdrop(CORSO_PLAZAS.europa.sCenter - 12.0, -47.5, 34.0, 14.0, 16.5, -1, 'palazzo', 1, false);
-  pushBackdrop(CORSO_PLAZAS.europa.sCenter + 18.0, -47.5, 22.0, 14.0, 15.5, -1, 'palazzo', 7, false);
-  pushBackdrop(CORSO_PLAZAS.europa.sCenter - 14.0, +46.0, 32.0, 14.5, 17.8, +1, 'palazzo', 0, false);
+  // Keep ONLY iconic civic landmarks framing Piazza Giovanni Verga (Palazzo di Giustizia + Hotel Excelsior);
+  // surrounding residential palazzi along Viale XX Settembre & Corso Italia come directly from 1:1 OSM chunks.
+  const vg = CORSO_PLAZAS.verga;
+  pushBackdrop(vg.sCenter, vg.uCenter - 54.0, 58.0, 17.0, 21.5, -1, 'civic', 7, false, 'tribunale');
+  pushBackdrop(vg.sCenter, vg.uCenter + 53.5, 52.0, 15.0, 19.2, +1, 'civic', 4, false, 'excelsior');
 
   return list;
 }
@@ -536,115 +487,96 @@ export function rectIntersectsCorsoItaliaCorridor(
       const { s, u } = worldToCorso(sampleXs[ix], sampleZs[iz]);
       if (s < CORSO_METRICS.startS - 1.5 || s > CORSO_METRICS.endS + 16) continue;
 
-      const envHalfU = s < CORSO_METRICS.trentoS ? 29.5 : 40.5;
-      if (Math.abs(u) <= envHalfU) return true;
-
       const tr = CORSO_PLAZAS.trento;
-      if (Math.abs(s - tr.sCenter) <= tr.halfS + 5 && u >= -38 && u <= 53) return true;
+      const duTr = u - tr.uCenter;
+      if (Math.abs(s - tr.sCenter) <= tr.halfS + 5 && duTr >= tr.uMin - 4 && duTr <= tr.uMax + 4) return true;
 
       const vg = CORSO_PLAZAS.verga;
-      if (Math.abs(s - vg.sCenter) <= vg.halfS + 6 && u >= -66 && u <= 65) return true;
+      const duVg = u - vg.uCenter;
+      if (Math.abs(s - vg.sCenter) <= vg.halfS + 6 && duVg >= vg.uMin - 18 && duVg <= vg.uMax + 18) return true;
 
       const eu = CORSO_PLAZAS.europa;
-      if (Math.abs(s - eu.sCenter) <= eu.halfS + 8 && u >= -57 && u <= 56) return true;
+      const duEu = u - eu.uCenter;
+      if (Math.abs(s - eu.sCenter) <= eu.halfS + 8 && duEu >= eu.uMin - 6 && duEu <= eu.uMax + 6) return true;
     }
   }
   return false;
 }
 
-/** Exact walkable & drivable ground elevation across 1:1 Viale XX Settembre, Corso Italia & its three squares. */
-export function corsoItaliaGroundHeight(x: number, z: number, sidewalk: number): number | null {
+/** Exact walkable & drivable ground elevation across 1:1 Piazza Trento, Piazza Giovanni Verga & Piazza Europa. */
+export function corsoItaliaGroundHeight(x: number, z: number, _sidewalk: number): number | null {
   const { s, u } = worldToCorso(x, z);
   if (s < CORSO_METRICS.startS || s > CORSO_METRICS.endS + 20) return null;
 
   const tr = CORSO_PLAZAS.trento;
-  if (Math.abs(s - tr.sCenter) <= tr.halfS && u >= tr.uMin && u <= tr.uMax) {
+  const duTr = u - tr.uCenter;
+  if (Math.abs(s - tr.sCenter) <= tr.halfS && duTr >= tr.uMin && duTr <= tr.uMax) {
     const ds = s - tr.sCenter;
     const halfR = corsoRoadHalfWidthAt(s);
-    if (Math.abs(u) <= halfR) return 0.066;
-    if (u < 0 && Math.abs(ds) <= TRENTO_GARDEN.northRoadHalfW) return 0.066;
-    if (Math.abs(ds) <= TRENTO_GARDEN.halfS && u >= TRENTO_GARDEN.uNorth && u <= TRENTO_GARDEN.uSouth) {
+    if (Math.abs(duTr) <= halfR) return 0.066;
+    if (duTr < 0 && Math.abs(ds) <= TRENTO_GARDEN.northRoadHalfW) return 0.066;
+    if (Math.abs(ds) <= TRENTO_GARDEN.halfS && duTr >= TRENTO_GARDEN.uNorth && duTr <= TRENTO_GARDEN.uSouth) {
       return PAVE_Y + 0.14;
     }
-    if (u > halfR && u <= TRENTO_GARDEN.ringOuterU && Math.abs(ds) <= TRENTO_GARDEN.ringOuterS) {
+    if (duTr > halfR && duTr <= TRENTO_GARDEN.ringOuterU && Math.abs(ds) <= TRENTO_GARDEN.ringOuterS) {
       return 0.066;
     }
     return PAVE_Y;
   }
 
   const vg = CORSO_PLAZAS.verga;
-  if (Math.abs(s - vg.sCenter) <= vg.halfS && u >= vg.uMin && u <= vg.uMax) {
-    if (Math.abs(u) <= corsoRoadHalfWidthAt(s)) return 0.066;
+  const duVg = u - vg.uCenter;
+  if (Math.abs(s - vg.sCenter) <= vg.halfS && duVg >= vg.uMin && duVg <= vg.uMax) {
+    if (Math.abs(duVg) <= corsoRoadHalfWidthAt(s)) return 0.066;
     return PAVE_Y;
   }
 
   const eu = CORSO_PLAZAS.europa;
-  if (Math.abs(s - eu.sCenter) <= eu.halfS && u >= eu.uMin && u <= eu.uMax) {
-    if (s <= eu.sCenter + 22 && Math.abs(u) <= 13.0) return 0.066;
+  const duEu = u - eu.uCenter;
+  if (Math.abs(s - eu.sCenter) <= eu.halfS && duEu >= eu.uMin && duEu <= eu.uMax) {
+    if (s <= eu.sCenter + 22 && Math.abs(duEu) <= 13.0) return 0.066;
     return PAVE_Y;
-  }
-
-  if (s <= eu.sCenter - eu.halfS) {
-    const cs = corsoCrossSectionAt(s);
-    if (Math.abs(u) <= cs.halfMain) return 0.066;
-    if (Math.abs(u) <= cs.sidewalkOuter + 1.0) {
-      if (isInCrossGap(s, 0.2)) return 0.066;
-      if (cs.hasControviali) {
-        if (Math.abs(u) <= cs.medianOuter) return sidewalk;
-        if (Math.abs(u) <= cs.controvialeOuter) return 0.066;
-      }
-      return sidewalk;
-    }
   }
 
   return null;
 }
 
-/** High-precision dynamic toponymy for 1:1 Viale XX Settembre, Corso Italia, and all three squares. */
+/** High-precision dynamic toponymy for 1:1 Piazza Trento, Piazza Giovanni Verga, and Piazza Europa. */
 export function corsoItaliaLocationName(x: number, z: number): string | null {
   const { s, u } = worldToCorso(x, z);
   if (s < CORSO_METRICS.startS || s > CORSO_METRICS.endS + 6) return null;
 
   const tr = CORSO_PLAZAS.trento;
-  if (Math.abs(s - tr.sCenter) <= tr.halfS + 1.5 && u >= tr.uMin - 2 && u <= tr.uMax + 2) {
+  const duTr = u - tr.uCenter;
+  if (Math.abs(s - tr.sCenter) <= tr.halfS + 1.5 && duTr >= tr.uMin - 2 && duTr <= tr.uMax + 2) {
     return 'Piazza Trento';
   }
 
   const vg = CORSO_PLAZAS.verga;
-  if (Math.abs(s - vg.sCenter) <= vg.halfS + 1.5 && u >= vg.uMin - 2 && u <= vg.uMax + 2) {
+  const duVg = u - vg.uCenter;
+  if (Math.abs(s - vg.sCenter) <= vg.halfS + 1.5 && duVg >= vg.uMin - 2 && duVg <= vg.uMax + 2) {
     return 'Piazza Giovanni Verga';
   }
 
   const eu = CORSO_PLAZAS.europa;
-  if (Math.abs(s - eu.sCenter) <= eu.halfS + 3.0 && u >= eu.uMin - 3 && u <= eu.uMax + 3) {
+  const duEu = u - eu.uCenter;
+  if (Math.abs(s - eu.sCenter) <= eu.halfS + 3.0 && duEu >= eu.uMin - 3 && duEu <= eu.uMax + 3) {
     return 'Piazza Europa · Lungomare';
-  }
-
-  const outerSW = corsoSidewalkOuterAt(s) + 3.5;
-  if (Math.abs(u) <= outerSW) {
-    if (s < tr.sCenter - tr.halfS) return 'Viale XX Settembre';
-    if (s < eu.sCenter - eu.halfS) return 'Corso Italia';
   }
 
   return null;
 }
 
-/** Master 1:1 polyline waypoints for Viale XX Settembre and Corso Italia. */
+/** Master 1:1 polyline waypoints for Viale XX Settembre and Corso Italia (real anchors). */
 export const VIALE_XX_SETTEMBRE_POINTS: [number, number][] = [
   [CORSO_ORIGIN.x, CORSO_ORIGIN.z],
-  [corsoPoint(175, 0).x, corsoPoint(175, 0).z],
-  [corsoPoint(335, 0).x, corsoPoint(335, 0).z],
-  [corsoPoint(CORSO_METRICS.trentoS, 0).x, corsoPoint(CORSO_METRICS.trentoS, 0).z],
+  [TRENTO_GEO_WORLD.x, TRENTO_GEO_WORLD.z],
 ];
 
 export const CORSO_ITALIA_POINTS: [number, number][] = [
-  [corsoPoint(CORSO_METRICS.trentoS, 0).x, corsoPoint(CORSO_METRICS.trentoS, 0).z],
-  [corsoPoint(588, 0).x, corsoPoint(588, 0).z],
-  [corsoPoint(CORSO_METRICS.vergaS, 0).x, corsoPoint(CORSO_METRICS.vergaS, 0).z],
-  [corsoPoint(1320, 0).x, corsoPoint(1320, 0).z],
-  [corsoPoint(1560, 0).x, corsoPoint(1560, 0).z],
-  [corsoPoint(1810, 0).x, corsoPoint(1810, 0).z],
-  [corsoPoint(CORSO_METRICS.europaS, 0).x, corsoPoint(CORSO_METRICS.europaS, 0).z],
+  [TRENTO_GEO_WORLD.x, TRENTO_GEO_WORLD.z],
+  [VERGA_GEO_WORLD.x, VERGA_GEO_WORLD.z],
+  [EUROPA_GEO_WORLD.x, EUROPA_GEO_WORLD.z],
 ];
 
 export const CORSO_FULL_CORRIDOR_POINTS: [number, number][] = [
@@ -653,12 +585,8 @@ export const CORSO_FULL_CORRIDOR_POINTS: [number, number][] = [
 ];
 
 export const CORSO_ITALIA_LANDMARKS: { name: string; x: number; z: number }[] = [
-  { name: 'Viale XX Settembre', ...corsoPoint(335, 0) },
-  { name: 'Piazza Trento', ...corsoPoint(CORSO_PLAZAS.trento.sCenter, 14) },
-  { name: 'Palazzo di Giustizia · Piazza Verga', ...corsoPoint(CORSO_PLAZAS.verga.sCenter, -36) },
-  { name: 'Fontana dei Malavoglia · Piazza Verga', ...corsoPoint(CORSO_PLAZAS.verga.sCenter, +25) },
-  { name: 'Corso Italia', ...corsoPoint(1440, 0) },
-  { name: 'Metro Italia · Viale Vittorio Veneto', ...corsoPoint(1560, -12) },
-  { name: 'Piazza Europa · Lungomare', ...corsoPoint(CORSO_PLAZAS.europa.sCenter, 0) },
-  { name: 'Viale Ruggero di Lauria (Lungomare)', ...corsoPoint(CORSO_PLAZAS.europa.sCenter + 45, 0) },
+  { name: 'Piazza Trento', ...corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter) },
+  { name: 'Palazzo di Giustizia · Piazza Verga', ...corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter - 36) },
+  { name: 'Fontana dei Malavoglia · Piazza Verga', ...corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter + 25) },
+  { name: 'Piazza Europa · Lungomare', ...corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter) },
 ];

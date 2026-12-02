@@ -24,6 +24,8 @@ export class Input {
   onLockChange?: (locked: boolean) => void;
 
   private _enabled = true;
+  private leftClickQueued = false;
+  private suppressedButtonsMask = 0;
   private lookDX = 0;
   private lookDY = 0;
   private wheelDeltaY = 0;
@@ -39,6 +41,11 @@ export class Input {
   private lockTarget: HTMLElement | null = null;
   private readonly lockSupported =
     typeof document !== 'undefined' && 'requestPointerLock' in document.documentElement;
+
+  /** True if left mouse button is held OR was clicked rapidly since the previous frame */
+  get leftTriggerActive(): boolean {
+    return this.leftMouseDown || this.leftClickQueued;
+  }
 
   /** quando false (menu di pausa) non si registra nulla; uscire dal lock è automatico */
   get enabled() { return this._enabled; }
@@ -69,6 +76,8 @@ export class Input {
     document.addEventListener('mousemove', this.onLockedMouseMove);
     window.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('contextmenu', this.onContextMenu);
@@ -112,6 +121,7 @@ export class Input {
     this.lastMouseY = null;
     if (this.locked) {
       this.lockFailed = false;
+      this.suppressedButtonsMask = 0;
       if (!this.mouseIn) {
         this.mouseX = window.innerWidth / 2;
         this.mouseY = window.innerHeight / 2;
@@ -120,6 +130,7 @@ export class Input {
     } else {
       this.leftMouseDown = false;
       this.rightMouseDown = false;
+      this.suppressedButtonsMask = 0;
     }
     this.onLockChange?.(this.locked);
   };
@@ -128,11 +139,95 @@ export class Input {
     this.lockFailed = true;
   };
 
+  private static buttonBit(button: number): number {
+    if (button === 0) return 1;
+    if (button === 2) return 2;
+    return 0;
+  }
+
+  private isInteractiveTarget(target: EventTarget | null): boolean {
+    if (document.pointerLockElement) return false;
+    const el = target as HTMLElement | null;
+    return !!el?.closest?.('button, [data-hud-interactive]');
+  }
+
+  private syncMouseButtonsFromMask(buttons: number, clearReleased = false) {
+    if (typeof buttons !== 'number' || !Number.isFinite(buttons)) return;
+    // Clear suppressed flags once the physical button is released
+    this.suppressedButtonsMask &= buttons;
+
+    const leftBitDown = (buttons & 1) !== 0 && (this.suppressedButtonsMask & 1) === 0;
+    const rightBitDown = (buttons & 2) !== 0 && (this.suppressedButtonsMask & 2) === 0;
+
+    if (leftBitDown) {
+      if (!this.leftMouseDown) this.leftClickQueued = true;
+      this.leftMouseDown = true;
+    } else if (clearReleased) {
+      this.leftMouseDown = false;
+    }
+
+    if (rightBitDown) {
+      this.rightMouseDown = true;
+    } else if (clearReleased) {
+      this.rightMouseDown = false;
+    }
+  }
+
+  private applyMouseDownEvent(e: { button: number; buttons?: number; clientX: number; clientY: number; target: EventTarget | null }) {
+    if (!this._enabled) return;
+    const bit = Input.buttonBit(e.button);
+    if (this.isInteractiveTarget(e.target)) {
+      if (bit) this.suppressedButtonsMask |= bit;
+      return;
+    }
+    if (bit) this.suppressedButtonsMask &= ~bit;
+
+    this._hadKeyboardMouseActivity = true;
+    this._mouseMovedThisFrame = true;
+    this._lastMouseMoveTime = performance.now();
+
+    if (!document.pointerLockElement) {
+      this.mouseX = e.clientX;
+      this.mouseY = e.clientY;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+      this.mouseIn = true;
+      if (this.autoLock) this.requestLock();
+    }
+
+    if (e.button === 0) {
+      this.leftMouseDown = true;
+      this.leftClickQueued = true;
+    } else if (e.button === 2) {
+      this.rightMouseDown = true;
+    }
+
+    if (typeof e.buttons === 'number') {
+      this.syncMouseButtonsFromMask(e.buttons, false);
+    }
+  }
+
+  private applyMouseUpEvent(e: { button: number; buttons?: number }) {
+    const bit = Input.buttonBit(e.button);
+    if (bit) this.suppressedButtonsMask &= ~bit;
+    if (e.button === 0) this.leftMouseDown = false;
+    else if (e.button === 2) this.rightMouseDown = false;
+
+    if (typeof e.buttons === 'number') {
+      this.suppressedButtonsMask &= e.buttons;
+      if ((e.buttons & 1) === 0 && e.button === 0) this.leftMouseDown = false;
+      if ((e.buttons & 2) === 0 && e.button === 2) this.rightMouseDown = false;
+    }
+  }
+
   // ---- Mouse sbloccato: delta puliti da clientX/clientY ----
   private onPointerMove = (e: PointerEvent) => {
     if (!this._enabled || e.pointerType === 'touch') return;
     if (document.pointerLockElement) return; // gestito da onLockedMouseMove
     if (performance.now() - this.lastTouchTime < 450) return;
+
+    // Never clear held buttons on synthetic move events (buttons===0 can fire during lock transitions)
+    if (e.buttons) this.syncMouseButtonsFromMask(e.buttons, false);
 
     const dx = this.lastMouseX !== null ? e.clientX - this.lastMouseX : 0;
     const dy = this.lastMouseY !== null ? e.clientY - this.lastMouseY : 0;
@@ -155,6 +250,9 @@ export class Input {
   // ---- Mouse bloccato: delta relativi hardware + cursore virtuale ----
   private onLockedMouseMove = (e: MouseEvent) => {
     if (!this._enabled || !document.pointerLockElement) return;
+    // Chromium fires synthetic mousemove with e.buttons===0 after pointer lock re-centering; never clear held buttons here
+    if (e.buttons) this.syncMouseButtonsFromMask(e.buttons, false);
+
     const dx = Number.isFinite(e.movementX) ? e.movementX : 0;
     const dy = Number.isFinite(e.movementY) ? e.movementY : 0;
     if (dx === 0 && dy === 0) return;
@@ -172,33 +270,23 @@ export class Input {
       this.lastTouchTime = performance.now();
       return;
     }
-    if (!this._enabled) return;
-    if (!document.pointerLockElement) {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.('button, [data-hud-interactive]')) {
-        return;
-      }
-    }
-    this._hadKeyboardMouseActivity = true;
-    this._mouseMovedThisFrame = true;
-    this._lastMouseMoveTime = performance.now();
-
-    if (!document.pointerLockElement) {
-      this.mouseX = e.clientX;
-      this.mouseY = e.clientY;
-      this.lastMouseX = e.clientX;
-      this.lastMouseY = e.clientY;
-      this.mouseIn = true;
-      if (this.autoLock) this.requestLock();
-    }
-    if (e.button === 0) this.leftMouseDown = true;
-    else if (e.button === 2) this.rightMouseDown = true;
+    this.applyMouseDownEvent(e);
   };
 
   private onPointerUp = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
-    if (e.button === 0) this.leftMouseDown = false;
-    else if (e.button === 2) this.rightMouseDown = false;
+    this.applyMouseUpEvent(e);
+  };
+
+  // Chorded mouse buttons (e.g. pressing LMB while holding RMB) fire mousedown/mouseup without pointerdown/pointerup per W3C Pointer Events spec
+  private onMouseDown = (e: MouseEvent) => {
+    if (performance.now() - this.lastTouchTime < 450) return;
+    this.applyMouseDownEvent(e);
+  };
+
+  private onMouseUp = (e: MouseEvent) => {
+    if (performance.now() - this.lastTouchTime < 450) return;
+    this.applyMouseUpEvent(e);
   };
 
   private onBlur = () => {
@@ -206,6 +294,8 @@ export class Input {
     this.pressSet.clear();
     this.leftMouseDown = false;
     this.rightMouseDown = false;
+    this.leftClickQueued = false;
+    this.suppressedButtonsMask = 0;
     this.lookDX = 0;
     this.lookDY = 0;
     this.wheelDeltaY = 0;
@@ -300,6 +390,7 @@ export class Input {
   /** called once per frame at the end of the update loop */
   frameEnd() {
     this.pressSet.clear();
+    this.leftClickQueued = false;
     this._mouseMovedThisFrame = false;
   }
 
@@ -309,6 +400,8 @@ export class Input {
     this.pressSet.clear();
     this.leftMouseDown = false;
     this.rightMouseDown = false;
+    this.leftClickQueued = false;
+    this.suppressedButtonsMask = 0;
     this.lookDX = 0;
     this.lookDY = 0;
     this.wheelDeltaY = 0;
@@ -349,6 +442,8 @@ export class Input {
     document.removeEventListener('mousemove', this.onLockedMouseMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('contextmenu', this.onContextMenu);
