@@ -1,4 +1,8 @@
-import { LANDMARK_BY_ID } from '../cataniaMasks';
+import {
+  STRUCTURE_BY_ID,
+  specLocalToWorld,
+  worldToSpecLocal,
+} from '../cataniaRegistry';
 
 /**
  * Pure Three.js-free spatial layout, ground elevation, walkable courtyard/garden map,
@@ -35,14 +39,28 @@ export interface BenedettiniCameraPreset {
   teleportPos: [number, number];
 }
 
-const ZONE = LANDMARK_BY_ID.benedettini;
+const BENEDETTINI_SPEC = STRUCTURE_BY_ID.benedettini;
 
 export const BENEDETTINI_ORIGIN = {
-  x: ZONE.x,
-  z: ZONE.z,
-  lat: ZONE.lat,
-  lon: ZONE.lon,
+  x: BENEDETTINI_SPEC.x,
+  z: BENEDETTINI_SPEC.z,
+  yaw: BENEDETTINI_SPEC.yaw,
+  scaleX: BENEDETTINI_SPEC.scaleX,
+  scaleY: BENEDETTINI_SPEC.scaleY,
+  scaleZ: BENEDETTINI_SPEC.scaleZ,
+  lat: BENEDETTINI_SPEC.lat,
+  lon: BENEDETTINI_SPEC.lon,
 } as const;
+
+function benW(lx: number, lz: number): [number, number] {
+  const p = specLocalToWorld(lx, lz, BENEDETTINI_SPEC);
+  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
+}
+
+function benPos(lx: number, y: number, lz: number): [number, number, number] {
+  const [x, z] = benW(lx, lz);
+  return [x, y, z];
+}
 
 export const BENEDETTINI_METRICS = {
   /** Overall footprint matching LANDMARK_BY_ID.benedettini (halfW=68, halfD=66) */
@@ -152,22 +170,13 @@ export const BENEDETTINI_METRICS = {
 } as const;
 
 /** Safe, obstacle-free ground-level fast-travel spawn in the middle of Piazza Dante facing San Nicolò l'Arena. */
-export const BENEDETTINI_PIAZZA_TELEPORT: readonly [number, number] = [
-  BENEDETTINI_ORIGIN.x + 39.0,
-  BENEDETTINI_ORIGIN.z + 8.0,
-];
+export const BENEDETTINI_PIAZZA_TELEPORT: readonly [number, number] = benW(39.0, 8.0);
 
 /** Fast-travel spawn right inside the walkable Chiostro di Levante looking at the Neogothic Cafféhaus & Chiostro dei Marmi. */
-export const BENEDETTINI_CHIOSTRI_TELEPORT: readonly [number, number] = [
-  BENEDETTINI_ORIGIN.x + 12.5,
-  BENEDETTINI_ORIGIN.z - 27.0,
-];
+export const BENEDETTINI_CHIOSTRI_TELEPORT: readonly [number, number] = benW(12.5, -27.0);
 
 /** Fast-travel spawn inside the walkable Giardino dei Novizi looking toward Giardino Pensile & the 1669 lava bank. */
-export const BENEDETTINI_GIARDINI_TELEPORT: readonly [number, number] = [
-  BENEDETTINI_ORIGIN.x - 16.0,
-  BENEDETTINI_ORIGIN.z - 53.0,
-];
+export const BENEDETTINI_GIARDINI_TELEPORT: readonly [number, number] = benW(-16.0, -53.0);
 
 /** Scenic camera & fast-travel presets for CataniaDirector (Mappa & Regia). */
 export const BENEDETTINI_CAMERA_PRESETS: readonly BenedettiniCameraPreset[] = [
@@ -176,8 +185,8 @@ export const BENEDETTINI_CAMERA_PRESETS: readonly BenedettiniCameraPreset[] = [
     name: "Piazza Dante · San Nicolò l'Arena & Benedettini",
     shortName: 'P. Dante',
     category: 'Centro',
-    pos: [BENEDETTINI_ORIGIN.x + 56, 15.5, BENEDETTINI_ORIGIN.z + 26],
-    target: [BENEDETTINI_ORIGIN.x + 4, 11.5, BENEDETTINI_ORIGIN.z - 6],
+    pos: benPos(56, 15.5, 26),
+    target: benPos(4, 11.5, -6),
     teleportPos: [BENEDETTINI_PIAZZA_TELEPORT[0], BENEDETTINI_PIAZZA_TELEPORT[1]],
   },
   {
@@ -185,8 +194,8 @@ export const BENEDETTINI_CAMERA_PRESETS: readonly BenedettiniCameraPreset[] = [
     name: 'Monastero dei Benedettini · Chiostri (Visitabili)',
     shortName: 'Chiostri',
     category: 'Centro',
-    pos: [BENEDETTINI_ORIGIN.x + 14.5, 6.8, BENEDETTINI_ORIGIN.z - 19.5],
-    target: [BENEDETTINI_ORIGIN.x - 18.0, 5.0, BENEDETTINI_ORIGIN.z - 28.5],
+    pos: benPos(14.5, 6.8, -19.5),
+    target: benPos(-18.0, 5.0, -28.5),
     teleportPos: [BENEDETTINI_CHIOSTRI_TELEPORT[0], BENEDETTINI_CHIOSTRI_TELEPORT[1]],
   },
   {
@@ -194,8 +203,8 @@ export const BENEDETTINI_CAMERA_PRESETS: readonly BenedettiniCameraPreset[] = [
     name: 'Benedettini · Giardino dei Novizi & Giardino Pensile 1669',
     shortName: 'Giardini',
     category: 'Centro',
-    pos: [BENEDETTINI_ORIGIN.x - 4, 14.5, BENEDETTINI_ORIGIN.z - 68],
-    target: [BENEDETTINI_ORIGIN.x - 42, 4.5, BENEDETTINI_ORIGIN.z - 36],
+    pos: benPos(-4, 14.5, -68),
+    target: benPos(-42, 4.5, -36),
     teleportPos: [BENEDETTINI_GIARDINI_TELEPORT[0], BENEDETTINI_GIARDINI_TELEPORT[1]],
   },
 ] as const;
@@ -212,8 +221,7 @@ function inBox(lx: number, lz: number, minLx: number, maxLx: number, minLz: numb
  * Returns true if world coordinate (x, z) falls inside the Piazza Dante & Monastero dei Benedettini precinct.
  */
 export function isInBenedettiniZone(x: number, z: number): boolean {
-  const lx = x - BENEDETTINI_ORIGIN.x;
-  const lz = z - BENEDETTINI_ORIGIN.z;
+  const { lx, lz } = worldToSpecLocal(x, z, BENEDETTINI_SPEC);
   return inBox(
     lx,
     lz,
@@ -231,8 +239,7 @@ export function isInBenedettiniZone(x: number, z: number): boolean {
  * Strictly returns `null` outside the Benedettini precinct.
  */
 export function benedettiniGroundHeight(x: number, z: number, _sidewalk = 0.24): number | null {
-  const lx = x - BENEDETTINI_ORIGIN.x;
-  const lz = z - BENEDETTINI_ORIGIN.z;
+  const { lx, lz } = worldToSpecLocal(x, z, BENEDETTINI_SPEC);
   const M = BENEDETTINI_METRICS;
 
   if (!inBox(lx, lz, M.minLx, M.maxLx, M.minLz, M.maxLz)) {
@@ -308,8 +315,7 @@ export function benedettiniGroundHeight(x: number, z: number, _sidewalk = 0.24):
  * Strictly returns `null` outside the Benedettini precinct.
  */
 export function benedettiniLocationName(x: number, z: number): string | null {
-  const lx = x - BENEDETTINI_ORIGIN.x;
-  const lz = z - BENEDETTINI_ORIGIN.z;
+  const { lx, lz } = worldToSpecLocal(x, z, BENEDETTINI_SPEC);
   const M = BENEDETTINI_METRICS;
 
   if (!inBox(lx, lz, M.minLx, M.maxLx, M.minLz, M.maxLz)) {

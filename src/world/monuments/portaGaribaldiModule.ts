@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { MONUMENT_METRICS, MONUMENT_ORIGINS } from './monumentsLayout';
 import {
+  applySpecTransform,
+  pushSpecLocalAABB,
+  pushSpecLocalCircle,
+} from '../standaloneMount';
+import {
   addInstancedPalms,
   addInstancedPlazaLamps,
   StaticMeshBatcher,
@@ -30,14 +35,14 @@ export function buildPortaGaribaldiModule(
   isSoftwareGl: boolean,
 ): THREE.Group {
   const origin = MONUMENT_ORIGINS.portaGaribaldi;
+  const spec = origin.spec;
   const m = MONUMENT_METRICS.portaGaribaldi;
   const root = new THREE.Group();
   root.name = 'monument-porta-garibaldi';
 
-  // Sub-group aligned to Via Garibaldi centerline for the Triumphal Arch itself
+  // Sub-group aligned to real OSM Via Garibaldi centerline (pos + yaw + scale)
   const archGroup = new THREE.Group();
-  archGroup.position.set(origin.x, 0, origin.z);
-  archGroup.rotation.y = origin.yaw;
+  applySpecTransform(archGroup, spec);
   root.add(archGroup);
 
   const archBatch = new StaticMeshBatcher();
@@ -155,14 +160,14 @@ export function buildPortaGaribaldiModule(
 
   archBatch.flush(archGroup, isSoftwareGl, 'porta-garibaldi-arch');
 
-  // 4. Piazza Palestro Forecourt Gardens (West of Via Plebiscito, flanking Via Palermo cleanly)
+  // 4. Piazza Palestro Forecourt Gardens (mounted in archGroup local frame west of Porta Garibaldi!)
   const palestroGroup = new THREE.Group();
   palestroGroup.name = 'monument-piazza-palestro';
-  root.add(palestroGroup);
+  archGroup.add(palestroGroup);
   const pBatch = new StaticMeshBatcher();
 
-  const gx = m.palestroGardenCenterX; // -434
-  const gz = m.palestroGardenCenterZ; // -74
+  const gx = m.palestroLocalCenterX; // -30m along local -X (west into Piazza Palestro)
+  const gz = 0;
   // North & South landscaped lava-curb garden islands (leaving central Via Palermo open!)
   for (const side of [-1, 1]) {
     const iz = gz + side * 12.6;
@@ -173,12 +178,7 @@ export function buildPortaGaribaldiModule(
     pBatch.addBox(mats.syracuseLimestone, 2.6, 0.5, 0.65, gx - 6.5, 0.24, iz - side * 4.9);
     pBatch.addBox(mats.syracuseLimestone, 2.6, 0.5, 0.65, gx + 6.5, 0.24, iz - side * 4.9);
     // Low garden perimeter collider (keeps cars off the flowerbeds while leaving roads wide open)
-    colliders.push({
-      minX: gx - 13.5,
-      maxX: gx + 13.5,
-      minZ: iz - 4.3,
-      maxZ: iz + 4.3,
-    });
+    pushSpecLocalAABB(colliders, spec, gx, iz, 27.0, 8.6);
   }
 
   pBatch.flush(palestroGroup, isSoftwareGl, 'piazza-palestro');
@@ -203,10 +203,10 @@ export function buildPortaGaribaldiModule(
   addInstancedPlazaLamps(
     palestroGroup,
     [
-      [origin.x + 6.2, 0.22, origin.z - 8.6],
-      [origin.x + 6.2, 0.22, origin.z + 8.6],
-      [origin.x - 5.2, 0.22, origin.z - 9.4],
-      [origin.x - 5.2, 0.22, origin.z + 9.4],
+      [6.2, 0.22, -8.6],
+      [6.2, 0.22, 8.6],
+      [-5.2, 0.22, -9.4],
+      [-5.2, 0.22, 9.4],
       [gx - 12.5, 0.24, gz - 7.6],
       [gx + 12.5, 0.24, gz - 7.6],
       [gx - 12.5, 0.24, gz + 7.6],
@@ -218,19 +218,10 @@ export function buildPortaGaribaldiModule(
   );
 
   // Colliders strictly on the two flanking arch piers/wings (central 9.6m arch stays 100% open!)
-  const cosY = Math.cos(origin.yaw);
-  const sinY = Math.sin(origin.yaw);
   for (const side of [-1, 1]) {
     const localZ = side * (halfOpen + (pierW + 3.6) * 0.5);
-    const wx = origin.x - localZ * sinY;
-    const wz = origin.z + localZ * cosY;
-    circles.push({ x: wx, z: wz, r: 3.1 });
-    colliders.push({
-      minX: wx - 2.9,
-      maxX: wx + 2.9,
-      minZ: wz - 3.3,
-      maxZ: wz + 3.3,
-    });
+    pushSpecLocalCircle(circles, spec, 0, localZ, 3.1);
+    pushSpecLocalAABB(colliders, spec, 0, localZ, 5.8, 6.6);
   }
 
   return root;

@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AABB, CircleCollider } from '../City';
-import { STADIO_ENTRANCES, STADIO_METRICS, STADIO_ORIGIN } from './stadioLayout';
+import { STADIO_ENTRANCES, STADIO_METRICS } from './stadioLayout';
+import { STRUCTURE_BY_ID } from '../cataniaRegistry';
+import {
+  applySpecTransform,
+  pushSpecLocalAABB,
+  pushSpecLocalCircle,
+} from '../standaloneMount';
 import { createStadioMaterials } from './stadioMaterials';
 
 /**
@@ -170,10 +176,11 @@ export function buildStadioMassiminoModule(
   circles: CircleCollider[],
   isSoftwareGl = false,
 ): THREE.Group {
+  const spec = STRUCTURE_BY_ID.stadio_massimino;
   const mats = createStadioMaterials();
   const root = new THREE.Group();
   root.name = 'stadio-angelo-massimino-module';
-  root.position.set(STADIO_ORIGIN.x, 0, STADIO_ORIGIN.z);
+  applySpecTransform(root, spec);
 
   const staticGroup = new THREE.Group();
   staticGroup.name = 'stadio-static-geometry';
@@ -219,12 +226,7 @@ export function buildStadioMassiminoModule(
   };
 
   const pushAABB = (lx: number, lz: number, w: number, d: number) => {
-    colliders.push({
-      minX: STADIO_ORIGIN.x + lx - w * 0.5,
-      maxX: STADIO_ORIGIN.x + lx + w * 0.5,
-      minZ: STADIO_ORIGIN.z + lz - d * 0.5,
-      maxZ: STADIO_ORIGIN.z + lz + d * 0.5,
-    });
+    pushSpecLocalAABB(colliders, spec, lx, lz, w, d);
   };
 
   const S = STADIO_METRICS.straightHalf;       // 21.5
@@ -918,7 +920,7 @@ export function buildStadioMassiminoModule(
     maxiGroup.add(maxiFace);
 
     staticGroup.add(maxiGroup);
-    circles.push({ x: STADIO_ORIGIN.x + maxiX, z: STADIO_ORIGIN.z + maxiZ, r: 2.8 });
+    pushSpecLocalCircle(circles, spec, maxiX, maxiZ, 2.8);
   }
 
   // =========================================================================
@@ -976,7 +978,7 @@ export function buildStadioMassiminoModule(
     crownSub.scale.set(1.0, 0.82, 1.0);
     staticGroup.add(crownSub);
 
-    circles.push({ x: STADIO_ORIGIN.x + tx, z: STADIO_ORIGIN.z + tz, r: 0.7 });
+    pushSpecLocalCircle(circles, spec, tx, tz, 0.7);
   }
 
   // =========================================================================
@@ -1116,7 +1118,7 @@ export function buildStadioMassiminoModule(
     addBox(headPivot, 0.36, 0.72, 0.36, 0, 3.55, -0.25, mats.aviationRed);
     staticGroup.add(headPivot);
 
-    circles.push({ x: STADIO_ORIGIN.x + tx, z: STADIO_ORIGIN.z + tz, r: 2.35 });
+    pushSpecLocalCircle(circles, spec, tx, tz, 2.35);
   }
 
   // =========================================================================
@@ -1144,11 +1146,13 @@ export function buildStadioMassiminoModule(
     const count = 11;
     for (let i = 0; i < count; i++) {
       const a = startA + ((endA - startA) * i) / (count - 1);
-      circles.push({
-        x: STADIO_ORIGIN.x + cx + curvaCollR * Math.cos(a),
-        z: STADIO_ORIGIN.z + curvaCollR * Math.sin(a),
-        r: curvaCollRadius,
-      });
+      pushSpecLocalCircle(
+        circles,
+        spec,
+        cx + curvaCollR * Math.cos(a),
+        curvaCollR * Math.sin(a),
+        curvaCollRadius,
+      );
     }
   }
 

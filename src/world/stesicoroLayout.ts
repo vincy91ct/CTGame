@@ -22,6 +22,7 @@ import {
   worldToLocal,
   type OrientedFrame,
 } from './orientedFrame';
+import { STRUCTURE_BY_ID, worldToSpecLocal } from './cataniaRegistry';
 
 export const STESICORO_Z = CATANIA_Z.piazzaStesicoro; // -568.5 (local reference inside Piazza Stesicoro)
 
@@ -144,30 +145,17 @@ export const STESICORO_LAYOUT = {
   },
 } as const;
 
-const STESICORO_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
-  { name: 'Piazza Stesicoro', x: 0, z: STESICORO_Z },
-  { name: 'Anfiteatro Romano (Catania Vecchia)', x: STESICORO_LAYOUT.anfiteatro.cx, z: STESICORO_Z },
-  { name: 'Monumento a Vincenzo Bellini', x: STESICORO_LAYOUT.belliniMonument.x, z: STESICORO_Z },
-  { name: "McDonald's · Piazza Stesicoro", x: STESICORO_LAYOUT.mcdonalds.x, z: STESICORO_LAYOUT.mcdonalds.terraceMinZ },
-  { name: 'Metro Stesicoro (FCE)', x: STESICORO_LAYOUT.metroStesicoro.x, z: STESICORO_LAYOUT.metroStesicoro.z },
-  { name: "Fera 'o Luni · Piazza Carlo Alberto", x: 52.0, z: STESICORO_Z - 19.25 },
-  { name: "Chiesa di San Biagio (Sant'Agata alla Fornace)", x: -52.0, z: STESICORO_Z - 1.0 },
-  { name: 'Palazzo Tezzano', x: -52.0, z: STESICORO_Z + 16.0 },
-  { name: 'Palazzo della Borsa', x: -52.0, z: STESICORO_Z - 17.0 },
-  { name: 'Palazzo Paternò del Toscano', x: 21.75, z: STESICORO_Z - 34.5 },
-  { name: 'Corso Sicilia', x: 69.0, z: STESICORO_Z },
+/** World-space (1:1 Pure North) landmarks for the 4 standalone Piazza Stesicoro monuments. */
+export const STESICORO_LANDMARKS: { name: string; x: number; z: number }[] = [
+  { name: 'Piazza Stesicoro', x: STESICORO_REAL_WORLD.x, z: STESICORO_REAL_WORLD.z },
+  { name: 'Anfiteatro Romano (Catania Vecchia)', x: STRUCTURE_BY_ID.anfiteatro_romano.x, z: STRUCTURE_BY_ID.anfiteatro_romano.z },
+  { name: 'Monumento a Vincenzo Bellini', x: STRUCTURE_BY_ID.monumento_bellini_stesicoro.x, z: STRUCTURE_BY_ID.monumento_bellini_stesicoro.z },
+  { name: 'Metro Stesicoro (FCE)', x: STRUCTURE_BY_ID.metro_stesicoro.x, z: STRUCTURE_BY_ID.metro_stesicoro.z },
+  { name: "Fera 'o Luni · Piazza Carlo Alberto", x: STRUCTURE_BY_ID.fera_o_luni.x, z: STRUCTURE_BY_ID.fera_o_luni.z },
 ];
 
-/** World-space (1:1 Pure North) landmarks for Piazza Stesicoro & Corso Sicilia start. */
-export const STESICORO_LANDMARKS: { name: string; x: number; z: number }[] =
-  STESICORO_LANDMARKS_LOCAL.map((lm) => {
-    const w = stesicoroLocalToWorld(lm.x, lm.z);
-    return { name: lm.name, x: Math.round(w.x * 10) / 10, z: Math.round(w.z * 10) / 10 };
-  });
-
 /**
- * Local-space ground height resolver for Piazza Stesicoro, sunken Catania Vecchia excavation,
- * walkable archaeological staircase, 7-stepped Bellini Monument, Fera 'o Luni, and Corso Sicilia.
+ * Local-space ground height resolver (kept for legacy unit tests).
  */
 export function stesicoroGroundHeightLocal(x: number, z: number, sidewalk: number): number | null {
   const { plaza, anfiteatro, belliniMonument, mcdonalds, feraOLuni, corsoSicilia, viaEtneaPedestrian } =
@@ -214,7 +202,7 @@ export function stesicoroGroundHeightLocal(x: number, z: number, sidewalk: numbe
         (belliniMonument.outerHalf - belliniMonument.pedHalf);
       const stepIdx = Math.min(
         belliniMonument.stepCount,
-        Math.max(1, Math.ceil(frac * belliniMonument.stepCount))
+        Math.max(1, Math.ceil(frac * belliniMonument.stepCount)),
       );
       return plaza.deckY + stepIdx * belliniMonument.stepH;
     }
@@ -255,27 +243,86 @@ export function stesicoroGroundHeightLocal(x: number, z: number, sidewalk: numbe
   return null;
 }
 
-/** World-space (1:1 Pure North) ground height resolver for Piazza Stesicoro. */
-export function stesicoroGroundHeight(wx: number, wz: number, sidewalk: number): number | null {
-  const local = stesicoroWorldToLocal(wx, wz);
-  return stesicoroGroundHeightLocal(local.x, local.z, sidewalk);
+/**
+ * World-space (1:1 Pure North) ground height resolver for the 4 standalone Piazza Stesicoro monuments.
+ * Returns `null` on real OSM Via Etnea & Corso Sicilia streets so real roads take over seamlessly.
+ */
+export function stesicoroGroundHeight(wx: number, wz: number, _sidewalk: number): number | null {
+  const { plaza, anfiteatro, belliniMonument } = STESICORO_LAYOUT;
+
+  // 1. Standalone Anfiteatro Romano (sunken pit + walkable stone staircase + perimeter promenade)
+  //    Mounted with innerRotY = +PI/2 so its 46m axis runs East-West along real OSM way[25380983];
+  //    invert +PI/2 back into native builder coordinates: nx = -wlZ, nz = wlX.
+  {
+    const spec = STRUCTURE_BY_ID.anfiteatro_romano;
+    const { lx: wlX, lz: wlZ } = worldToSpecLocal(wx, wz, spec);
+    const lx = -wlZ;
+    const lz = wlX;
+    const pitHalfW = (anfiteatro.maxX - anfiteatro.minX) * 0.5;
+    const pitHalfD = (anfiteatro.maxZ - anfiteatro.minZ) * 0.5;
+    if (Math.abs(lx) <= pitHalfW && Math.abs(lz) <= pitHalfD) {
+      const stMinX = anfiteatro.stair.minX - anfiteatro.cx;
+      const stMaxX = anfiteatro.stair.maxX - anfiteatro.cx;
+      const stMinZ = anfiteatro.stair.minZ - anfiteatro.cz;
+      const stMaxZ = anfiteatro.stair.maxZ - anfiteatro.cz;
+      if (lx >= stMinX && lx <= stMaxX && lz >= stMinZ && lz <= stMaxZ) {
+        const t = Math.max(0, Math.min(1, (stMaxX - lx) / (stMaxX - stMinX)));
+        return plaza.deckY * (1 - t) + anfiteatro.floorY * t;
+      }
+      return anfiteatro.floorY;
+    }
+    if (Math.abs(lx) <= pitHalfW + 4.8 && Math.abs(lz) <= pitHalfD + 5.5) {
+      return plaza.deckY;
+    }
+  }
+
+  // 2. Standalone Monumento a Vincenzo Bellini & east salon deck
+  {
+    const spec = STRUCTURE_BY_ID.monumento_bellini_stesicoro;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 && Math.abs(lz) <= spec.nativeD * 0.5) {
+      const cheb = Math.max(Math.abs(lx), Math.abs(lz));
+      if (cheb <= belliniMonument.outerHalf) {
+        if (cheb <= belliniMonument.pedHalf) {
+          return plaza.deckY + belliniMonument.stepCount * belliniMonument.stepH;
+        }
+        const frac =
+          (belliniMonument.outerHalf - cheb) /
+          (belliniMonument.outerHalf - belliniMonument.pedHalf);
+        const stepIdx = Math.min(
+          belliniMonument.stepCount,
+          Math.max(1, Math.ceil(frac * belliniMonument.stepCount)),
+        );
+        return plaza.deckY + stepIdx * belliniMonument.stepH;
+      }
+      return plaza.deckY;
+    }
+  }
+
+  // 3. Standalone Metro Stesicoro (FCE)
+  {
+    const spec = STRUCTURE_BY_ID.metro_stesicoro;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 + 0.5 && Math.abs(lz) <= spec.nativeD * 0.5 + 0.5) {
+      return plaza.deckY;
+    }
+  }
+
+  // 4. Standalone Fera 'o Luni market stalls at Piazza Carlo Alberto
+  {
+    const spec = STRUCTURE_BY_ID.fera_o_luni;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 && Math.abs(lz) <= spec.nativeD * 0.5) {
+      return plaza.deckY;
+    }
+  }
+
+  return null;
 }
 
-/** Local-space dynamic Italian place/street resolver for Piazza Stesicoro & Corso Sicilia. */
+/** Local-space dynamic Italian place/street resolver (kept for legacy unit tests). */
 export function stesicoroLocationNameLocal(x: number, z: number): string | null {
-  const {
-    plaza,
-    anfiteatro,
-    belliniMonument,
-    mcdonalds,
-    metroStesicoro,
-    feraOLuni,
-    corsoSicilia,
-    sanBiagio,
-    palazzoTezzano,
-    palazzoBorsa,
-    palazzoToscano,
-  } = STESICORO_LAYOUT;
+  const { plaza, anfiteatro, belliniMonument, metroStesicoro, feraOLuni } = STESICORO_LAYOUT;
 
   if (
     x >= anfiteatro.minX - 1.5 &&
@@ -285,11 +332,9 @@ export function stesicoroLocationNameLocal(x: number, z: number): string | null 
   ) {
     return 'Anfiteatro Romano (Catania Vecchia)';
   }
-
   if (Math.hypot(x - belliniMonument.x, z - belliniMonument.z) <= 8.2) {
     return 'Monumento a Vincenzo Bellini · Piazza Stesicoro';
   }
-
   if (
     x >= metroStesicoro.x - 4.2 &&
     x <= metroStesicoro.x + 4.2 &&
@@ -298,16 +343,6 @@ export function stesicoroLocationNameLocal(x: number, z: number): string | null 
   ) {
     return 'Metro Stesicoro (FCE)';
   }
-
-  if (
-    x >= mcdonalds.x - mcdonalds.w / 2 - 0.5 &&
-    x <= mcdonalds.x + mcdonalds.w / 2 + 0.5 &&
-    z >= mcdonalds.terraceMinZ - 1.2 &&
-    z <= mcdonalds.z + mcdonalds.d / 2
-  ) {
-    return "McDonald's · Piazza Stesicoro";
-  }
-
   if (
     x >= feraOLuni.minX &&
     x <= feraOLuni.maxX &&
@@ -316,51 +351,44 @@ export function stesicoroLocationNameLocal(x: number, z: number): string | null 
   ) {
     return "Fera 'o Luni · Piazza Carlo Alberto";
   }
-
-  if (
-    x >= corsoSicilia.minX &&
-    x <= corsoSicilia.maxX &&
-    z >= corsoSicilia.northBlockMinZ &&
-    z <= corsoSicilia.southBlockMaxZ
-  ) {
-    return 'Corso Sicilia';
-  }
-
-  if (
-    Math.abs(x - sanBiagio.x) <= sanBiagio.w / 2 + 1.2 &&
-    Math.abs(z - sanBiagio.z) <= sanBiagio.d / 2
-  ) {
-    return "Chiesa di San Biagio (Sant'Agata alla Fornace)";
-  }
-  if (
-    Math.abs(x - palazzoTezzano.x) <= palazzoTezzano.w / 2 + 1.2 &&
-    Math.abs(z - palazzoTezzano.z) <= palazzoTezzano.d / 2
-  ) {
-    return 'Palazzo Tezzano · Piazza Stesicoro';
-  }
-  if (
-    Math.abs(x - palazzoBorsa.x) <= palazzoBorsa.w / 2 + 1.2 &&
-    Math.abs(z - palazzoBorsa.z) <= palazzoBorsa.d / 2
-  ) {
-    return 'Palazzo della Borsa · Piazza Stesicoro';
-  }
-  if (
-    Math.abs(x - palazzoToscano.x) <= palazzoToscano.w / 2 &&
-    z >= palazzoToscano.z - palazzoToscano.d / 2 &&
-    z <= palazzoToscano.z + palazzoToscano.d / 2 + 1.8
-  ) {
-    return 'Palazzo Paternò del Toscano · Piazza Stesicoro';
-  }
-
   if (x >= plaza.minX && x <= plaza.maxX && z >= plaza.minZ && z <= plaza.maxZ) {
     return 'Piazza Stesicoro';
   }
-
   return null;
 }
 
-/** World-space (1:1 Pure North) dynamic Italian place/street resolver for Piazza Stesicoro. */
+/** World-space (1:1 Pure North) dynamic Italian place/street resolver for standalone Stesicoro monuments. */
 export function stesicoroLocationName(wx: number, wz: number): string | null {
-  const local = stesicoroWorldToLocal(wx, wz);
-  return stesicoroLocationNameLocal(local.x, local.z);
+  {
+    const spec = STRUCTURE_BY_ID.anfiteatro_romano;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 + 3.0 && Math.abs(lz) <= spec.nativeD * 0.5 + 3.0) {
+      return 'Anfiteatro Romano (Catania Vecchia)';
+    }
+  }
+  {
+    const spec = STRUCTURE_BY_ID.metro_stesicoro;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 + 2.0 && Math.abs(lz) <= spec.nativeD * 0.5 + 2.0) {
+      return 'Metro Stesicoro (FCE)';
+    }
+  }
+  {
+    const spec = STRUCTURE_BY_ID.monumento_bellini_stesicoro;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.hypot(lx, lz) <= 8.5) {
+      return 'Monumento a Vincenzo Bellini · Piazza Stesicoro';
+    }
+    if (Math.abs(lx) <= spec.nativeW * 0.5 + 2.0 && Math.abs(lz) <= spec.nativeD * 0.5 + 2.0) {
+      return 'Piazza Stesicoro';
+    }
+  }
+  {
+    const spec = STRUCTURE_BY_ID.fera_o_luni;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 + 2.0 && Math.abs(lz) <= spec.nativeD * 0.5 + 2.0) {
+      return "Fera 'o Luni · Piazza Carlo Alberto";
+    }
+  }
+  return null;
 }

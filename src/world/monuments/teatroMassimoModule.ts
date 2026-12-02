@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { MONUMENT_METRICS, MONUMENT_ORIGINS } from './monumentsLayout';
+import { applySpecTransform, pushSpecLocalBox } from '../standaloneMount';
 import {
   addInstancedPalms,
   addInstancedPlazaLamps,
@@ -27,10 +28,11 @@ export function buildTeatroMassimoModule(
   isSoftwareGl: boolean,
 ): THREE.Group {
   const origin = MONUMENT_ORIGINS.teatroMassimo;
+  const spec = origin.spec;
   const m = MONUMENT_METRICS.teatro;
   const group = new THREE.Group();
   group.name = 'monument-teatro-massimo';
-  group.position.set(origin.x, 0, origin.z);
+  applySpecTransform(group, spec);
 
   const batch = new StaticMeshBatcher();
 
@@ -220,11 +222,11 @@ export function buildTeatroMassimoModule(
   );
 
   // Solid building collider for the Opera House body (keeping steps & Piazza Vincenzo Bellini completely open)
-  colliders.push({
-    minX: origin.x - 17.2,
-    maxX: origin.x + 17.2,
-    minZ: origin.z - 19.2,
-    maxZ: origin.z + 17.4,
+  pushSpecLocalBox(colliders, spec, {
+    minX: -17.2,
+    maxX: 17.2,
+    minZ: -19.2,
+    maxZ: 17.4,
   });
 
   return group;

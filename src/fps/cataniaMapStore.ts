@@ -1,5 +1,5 @@
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
-import { etneaLocalToWorld, PIAZZA_UNIVERSITA } from '../world/duomoEtneaLayout';
+import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import { coastXAtZ, isPointInSea } from '../world/cataniaCoastline';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
@@ -57,11 +57,13 @@ export const cataniaMapGamepadBridge = {
   confirmSeq: 0,
 };
 
+const DUOMO_DEFAULT_SPAWN = specLocalToWorld(-12, 10, STRUCTURE_BY_ID.piazza_duomo_plaza);
+
 const INITIAL_MAP_SNAPSHOT: CataniaMapSnapshot = {
   open: false,
   player: {
-    x: -17.5,
-    z: -19.5,
+    x: DUOMO_DEFAULT_SPAWN.x,
+    z: DUOMO_DEFAULT_SPAWN.z,
     heading: 0,
     camYaw: 0,
     inVehicle: false,
@@ -136,8 +138,11 @@ export function buildCataniaPlaceCatalog(
     places.push(place);
   };
 
-  const duomoTp = etneaLocalToWorld(-17.5, -19.5);
-  const uniTp = etneaLocalToWorld(0, PIAZZA_UNIVERSITA.cz);
+  const duomoTp = DUOMO_DEFAULT_SPAWN;
+  const uniTp = {
+    x: STRUCTURE_BY_ID.piazza_universita_plaza.x,
+    z: STRUCTURE_BY_ID.piazza_universita_plaza.z,
+  };
   const stesicoroTp = { x: STESICORO_WORLD_ANCHOR.x + 12, z: STESICORO_WORLD_ANCHOR.z + 6 };
   const vbTp = villaLocalToWorld(108, 36); // Piazzale Ingresso Via Etnea (expanded real-perimeter Villa Bellini)
   const romaTp = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);

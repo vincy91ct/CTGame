@@ -1,37 +1,40 @@
 import {
   aabbIntersectsOBB,
+  aabbIntersectsPolygon2D,
   makeOBB,
-  obbIntersectsOBB,
-  obbToAABB,
   pointInOBB,
+  pointInPolygon2D,
+  polygonsIntersect2D,
+  scalePolygonAboutCenter,
   type OBBData,
   type OrientedAABB,
+  type Point2D,
 } from './orientedFrame';
-import { ETNEA_CORRIDOR_FRAME, etneaLocalToWorld } from './duomoEtneaLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from './geoProjection';
 import { isPointInSea } from './cataniaCoastline';
 import {
-  VILLA_BELLINI_FRAME,
-  VILLA_BELLINI_LAYOUT,
-  isInViaSantEuplioRoadway,
-  villaLocalToWorld,
-} from './sectors/villaBelliniLayout';
-import {
-  GIARDINO_PACINI_PARK_ROAD_MASK,
-  PACINI_ALCALA_ISLAND_OBB,
-  PIAZZA_ALCALA_CORE_ROAD_MASK,
-} from './sectors/giardinoPaciniLayout';
+  CATANIA_STANDALONE_STRUCTURES,
+  STANDALONE_HERO_SPECS,
+  STANDALONE_LANDMARK_SPECS,
+  STRUCTURE_BY_ID,
+  verifyNoStandaloneOverlaps,
+  type StandaloneStructureSpec,
+} from './cataniaRegistry';
+import { isInViaSantEuplioRoadway } from './sectors/villaBelliniLayout';
+import { GIARDINO_PACINI_POLYGON } from './sectors/giardinoPaciniLayout';
 
 /**
- * Pure Three.js-free Spatial Registry & Monumental Island Masking System for 1:1 Catania.
+ * Pure Three.js-free Spatial Registry & Tight Per-Structure Masking System for 1:1 Catania.
  *
  * Architecture:
- *  - Outside Monumental Islands, real 1:1 OSM Catania roads & buildings are the SINGLE
- *    authoritative urban fabric (zero drifting legacy road/building ribbons).
- *  - Inside Monumental Islands (Piazza del Duomo & Università, realigned Piazza Stesicoro,
- *    expanded real-perimeter Villa Bellini, Piazza Roma, Corso Italia plazas, and the 9
- *    Iconic Catania Landmarks), handcrafted architecture is preserved cleanly while
- *    overlapping OSM buildings and interior cross-cutting OSM roads are masked at runtime.
+ *  - Every single landmark, church, palazzo, fountain, triumphal arch, park, and stadium is
+ *    registered in `cataniaRegistry.ts` as an independent georeferenced entity aligned in
+ *    position, yaw, and scale to the real integrated 1:1 OpenStreetMap Catania map.
+ *  - Structures with non-rectangular silhouettes (`worldPolygon`) use exact 2D polygon queries
+ *    so oblique or L-shaped plazas/buildings (Cathedral, La Floretta, Arcivescovile Sud,
+ *    La Pescheria, Giardino Pacini, Piazza Borsellino) never mask adjacent OSM blocks or streets.
+ *  - Passable arches & plazas (Porta Garibaldi, Porta Uzeda, Piazza Università, Piazza del Duomo,
+ *    Piazza Paolo Borsellino) never clip real OSM through-roads.
  */
 
 export interface LandmarkZone {
@@ -44,217 +47,99 @@ export interface LandmarkZone {
   halfW: number;
   halfD: number;
   yaw: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
   obb: OBBData;
   box: OrientedAABB;
 }
 
-function makeLandmarkZone(
-  id: string,
-  name: string,
-  lat: number,
-  lon: number,
-  halfW: number,
-  halfD: number,
-  yaw = 0,
-): LandmarkZone {
-  const pos = latLonToWorld(lat, lon);
-  const x = Math.round(pos.x * 10) / 10;
-  const z = Math.round(pos.z * 10) / 10;
-  const obb = makeOBB(x, z, halfW, halfD, yaw);
+function specToLandmarkZone(spec: StandaloneStructureSpec): LandmarkZone {
   return {
-    id,
-    name,
-    lat,
-    lon,
-    x,
-    z,
-    halfW,
-    halfD,
-    yaw,
-    obb,
-    box: obbToAABB(obb),
+    id: spec.landmarkId ?? spec.id,
+    name: spec.name,
+    lat: spec.lat,
+    lon: spec.lon,
+    x: spec.x,
+    z: spec.z,
+    halfW: spec.halfW,
+    halfD: spec.halfD,
+    yaw: spec.yaw,
+    scaleX: spec.scaleX,
+    scaleY: spec.scaleY,
+    scaleZ: spec.scaleZ,
+    obb: spec.obb,
+    box: spec.box,
   };
 }
 
-// ── 1. Compact, Real-Aligned Monumental Islands (replaces drifting 2.8 km legacy corridors) ──
+// ── 1. Tight Per-Structure Hero Masks ──
 
-/**
- * Preserved Historic Core Island: Piazza del Duomo (Cattedrale, Elefante, Amenano, Pescheria,
- * Porta Uzeda, Via Dusmet north) + Piazza Università + Collegiata + Quattro Canti south.
- * Spans local z ∈ [-352, +24], handing off cleanly south of Via Dusmet to real 1:1 OSM Catania
- * and the real-aligned Giardino Pacini + Piazza Alcalà / Paolo Borsellino island.
- */
-const DUOMO_UNI_CENTER = etneaLocalToWorld(0, -164);
-const DUOMO_UNIVERSITA_ISLAND_OBB: OBBData = makeOBB(
-  DUOMO_UNI_CENTER.x,
-  DUOMO_UNI_CENTER.z,
-  96,
-  188,
-  ETNEA_CORRIDOR_FRAME.yaw,
-);
-
-/**
- * Realigned Piazza Stesicoro Island (Anfiteatro Romano + Monumento a Vincenzo Bellini +
- * Fera 'o Luni + McDonald's corner), anchored directly on real CATANIA_GEO_ANCHORS.stesicoro.
- */
+/** Real-aligned Piazza Stesicoro geographic anchor (center between Anfiteatro Romano & Monumento Bellini). */
 export const STESICORO_WORLD_ANCHOR = latLonToWorld(
   CATANIA_GEO_ANCHORS.stesicoro.lat,
   CATANIA_GEO_ANCHORS.stesicoro.lon,
 );
-const STESICORO_ISLAND_OBB: OBBData = makeOBB(
-  STESICORO_WORLD_ANCHOR.x,
-  STESICORO_WORLD_ANCHOR.z,
-  74,
-  40,
-  ETNEA_CORRIDOR_FRAME.yaw,
+
+const VILLA_BELLINI_OBB: OBBData = STRUCTURE_BY_ID.villa_bellini.obb;
+
+/** All tight per-structure Hero OBBs (exported for diagnostics & compatibility). */
+export const HERO_CORRIDOR_OBBS: readonly OBBData[] = STANDALONE_HERO_SPECS.map((s) => s.obb);
+
+const HERO_RECT_OBBS: readonly OBBData[] = STANDALONE_HERO_SPECS
+  .filter((s) => !s.worldPolygon)
+  .map((s) => s.obb);
+
+const HERO_POLYGONS: readonly (readonly Point2D[])[] = STANDALONE_HERO_SPECS
+  .filter((s) => s.worldPolygon != null)
+  .map((s) => s.worldPolygon!);
+
+// ── 2. All 10 Iconic Catania Landmark Precincts (tight 1:1 real-OSM aligned OBBs) ──
+
+export const LANDMARK_ZONES: readonly LandmarkZone[] = STANDALONE_LANDMARK_SPECS.map(
+  specToLandmarkZone,
 );
-
-/**
- * Expanded Real-Perimeter Giardino / Villa Bellini Island (~222 m × 394 m),
- * aligned directly with real OSM Via Etnea, Via Tomaselli, Viale Regina Margherita & Via Pacini.
- */
-const VILLA_CENTER_WORLD = villaLocalToWorld(VILLA_BELLINI_LAYOUT.cx, VILLA_BELLINI_LAYOUT.cz);
-const VILLA_BELLINI_ISLAND_OBB: OBBData = makeOBB(
-  VILLA_CENTER_WORLD.x,
-  VILLA_CENTER_WORLD.z,
-  VILLA_BELLINI_LAYOUT.w * 0.5 + 3,
-  VILLA_BELLINI_LAYOUT.d * 0.5 + 3,
-  VILLA_BELLINI_FRAME.yaw,
-);
-
-/** Compact Piazza Roma island just north of Villa Bellini's north gate. */
-const PIAZZA_ROMA_ANCHOR = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
-const PIAZZA_ROMA_ISLAND_OBB: OBBData = makeOBB(
-  PIAZZA_ROMA_ANCHOR.x,
-  PIAZZA_ROMA_ANCHOR.z,
-  36,
-  22,
-  VILLA_BELLINI_FRAME.yaw,
-);
-
-/** Real-anchored Corso Italia focal plazas (Piazza Trento, Piazza Giovanni Verga, Piazza Europa). */
-const TRENTO_ANCHOR = latLonToWorld(CATANIA_GEO_ANCHORS.trento.lat, CATANIA_GEO_ANCHORS.trento.lon);
-const VERGA_ANCHOR = latLonToWorld(CATANIA_GEO_ANCHORS.verga.lat, CATANIA_GEO_ANCHORS.verga.lon);
-const EUROPA_ANCHOR = latLonToWorld(CATANIA_GEO_ANCHORS.europa.lat, CATANIA_GEO_ANCHORS.europa.lon);
-
-const CORSO_TRENTO_ISLAND_OBB: OBBData = makeOBB(
-  TRENTO_ANCHOR.x,
-  TRENTO_ANCHOR.z,
-  44,
-  34,
-  0.19,
-);
-const CORSO_VERGA_ISLAND_OBB: OBBData = makeOBB(
-  VERGA_ANCHOR.x,
-  VERGA_ANCHOR.z,
-  58,
-  44,
-  0.19,
-);
-const CORSO_EUROPA_ISLAND_OBB: OBBData = makeOBB(
-  EUROPA_ANCHOR.x,
-  EUROPA_ANCHOR.z,
-  56,
-  46,
-  0.19,
-);
-
-/** All Monumental Island OBBs (building exclusion zones for OSM chunks & legacy generators). */
-export const HERO_CORRIDOR_OBBS: readonly OBBData[] = [
-  DUOMO_UNIVERSITA_ISLAND_OBB,
-  PACINI_ALCALA_ISLAND_OBB,
-  STESICORO_ISLAND_OBB,
-  VILLA_BELLINI_ISLAND_OBB,
-  PIAZZA_ROMA_ISLAND_OBB,
-  CORSO_TRENTO_ISLAND_OBB,
-  CORSO_VERGA_ISLAND_OBB,
-  CORSO_EUROPA_ISLAND_OBB,
-] as const;
-
-const HERO_CORRIDOR_NAMES: readonly string[] = [
-  'island:duomo_universita',
-  'island:giardino_pacini_piazza_alcala',
-  'island:piazza_stesicoro',
-  'island:villa_bellini_expanded',
-  'island:piazza_roma',
-  'island:piazza_trento',
-  'island:piazza_verga',
-  'island:piazza_europa',
-] as const;
-
-// ── 2. Iconic Catania Landmark Precincts (1:1 Pure Geographic North WGS84) ──
-
-export const LANDMARK_ZONES: readonly LandmarkZone[] = [
-  makeLandmarkZone('castello_ursino', 'Castello Ursino · Piazza Federico di Svevia', 37.4986, 15.0841, 66, 62, 0.05),
-  makeLandmarkZone('benedettini', 'Monastero dei Benedettini · San Nicolò l’Arena', 37.5026, 15.0800, 96, 86, 0.08),
-  makeLandmarkZone('teatro_romano', 'Teatro Romano e Odeon di Catania', 37.5026, 15.08437, 58, 44, 0.06),
-  makeLandmarkZone('teatro_massimo', 'Teatro Massimo Bellini · Piazza Vincenzo Bellini', 37.50382, 15.09043, 58, 52, 0.14),
-  makeLandmarkZone('porta_garibaldi', 'Porta Garibaldi (Ferdinandea) · Piazza Palestro', 37.5005, 15.0762, 54, 48, 0.05),
-  makeLandmarkZone('stazione_centrale', 'Stazione Catania Centrale · Piazza Papa Giovanni XXIII', 37.50592, 15.09904, 86, 68, 0.18),
-  makeLandmarkZone('le_ciminiere', 'Centro Fieristico Le Ciminiere · Viale Africa', 37.5089, 15.1011, 78, 66, 0.22),
-  makeLandmarkZone('porto_catania', 'Porto di Catania · Moli e Capitaneria', 37.49672, 15.0955, 118, 92, 0.12),
-  makeLandmarkZone('stadio_massimino', 'Stadio Angelo Massimino · Cibali', 37.5159, 15.0715, 118, 96, 0.10),
-  makeLandmarkZone('ognina', 'Porticciolo di Ognina · Lungomare', 37.5266, 15.1142, 74, 62, 0.15),
-] as const;
 
 export const LANDMARK_BY_ID: Readonly<Record<string, LandmarkZone>> = Object.fromEntries(
   LANDMARK_ZONES.map((z) => [z.id, z]),
 );
 
-// ── 3. Monumental Road Exclusion Masks (interior plazas/monuments where OSM roads must NOT cut through) ──
+// ── 3. Surgical Per-Structure Road Masks (real OSM through-roads stay 100% open!) ──
 
-/** Pedestrian-only Piazza del Duomo & Cattedrale interior (Via Vittorio Emanuele & Via Dusmet pass cleanly around it). */
-const DUOMO_PLAZA_ROAD_MASK = makeOBB(
-  etneaLocalToWorld(-2, -16).x,
-  etneaLocalToWorld(-2, -16).z,
-  48,
-  44,
-  ETNEA_CORRIDOR_FRAME.yaw,
+const SOLID_RECT_ROAD_MASKS: readonly OBBData[] = CATANIA_STANDALONE_STRUCTURES
+  .filter((s) => s.roadMaskMode === 'solid' && !s.worldPolygon)
+  .map((s) => makeOBB(s.x, s.z, s.halfW * s.roadMaskInset, s.halfD * s.roadMaskInset, s.yaw));
+
+const SOLID_POLYGON_ROAD_MASKS: readonly {
+  readonly outer: readonly Point2D[];
+  readonly inset: readonly Point2D[];
+}[] = CATANIA_STANDALONE_STRUCTURES
+  .filter((s) => s.roadMaskMode === 'solid' && s.worldPolygon != null)
+  .map((s) => ({
+    outer: s.worldPolygon!,
+    inset: scalePolygonAboutCenter(s.worldPolygon!, s.roadMaskInset),
+  }));
+
+const PACINI_ROAD_MASK_OUTER: readonly Point2D[] = GIARDINO_PACINI_POLYGON;
+const PACINI_ROAD_MASK_INSET: readonly Point2D[] = scalePolygonAboutCenter(
+  GIARDINO_PACINI_POLYGON,
+  STRUCTURE_BY_ID.giardino_pacini.roadMaskInset,
 );
-
-/** Pedestrian Piazza Università courtyard. */
-const UNIVERSITA_PLAZA_ROAD_MASK = makeOBB(
-  etneaLocalToWorld(0, -148).x,
-  etneaLocalToWorld(0, -148).z,
-  36,
-  34,
-  ETNEA_CORRIDOR_FRAME.yaw,
-);
-
-/** Anfiteatro Romano excavated pit (west side of Piazza Stesicoro, west of Via Etnea). */
-const ANFITEATRO_ROAD_MASK = makeOBB(
-  STESICORO_WORLD_ANCHOR.x - 28,
-  STESICORO_WORLD_ANCHOR.z + 2,
-  32,
-  26,
-  ETNEA_CORRIDOR_FRAME.yaw,
-);
-
-/** Tight interior building cores for the landmarks (so surrounding ring streets stay intact!). */
-const LANDMARK_CORE_ROAD_MASKS: readonly OBBData[] = LANDMARK_ZONES.map((z) =>
-  makeOBB(z.x, z.z, z.halfW * 0.62, z.halfD * 0.62, z.yaw),
-);
-
-const MONUMENTAL_ROAD_MASK_OBBS: readonly OBBData[] = [
-  DUOMO_PLAZA_ROAD_MASK,
-  UNIVERSITA_PLAZA_ROAD_MASK,
-  GIARDINO_PACINI_PARK_ROAD_MASK,
-  PIAZZA_ALCALA_CORE_ROAD_MASK,
-  ANFITEATRO_ROAD_MASK,
-  ...LANDMARK_CORE_ROAD_MASKS,
-];
 
 // ── 4. Spatial Queries ──
 
-/** Returns true if world point (x, z) falls inside any Monumental Island OBB (with optional margin). */
+/** Returns true if world point (x, z) falls inside any standalone hero structure. */
 export function isPointInHeroZone(x: number, z: number, margin = 0): boolean {
-  for (let i = 0; i < HERO_CORRIDOR_OBBS.length; i++) {
-    if (pointInOBB(x, z, HERO_CORRIDOR_OBBS[i], margin)) return true;
+  for (let i = 0; i < HERO_RECT_OBBS.length; i++) {
+    if (pointInOBB(x, z, HERO_RECT_OBBS[i], margin)) return true;
+  }
+  for (let i = 0; i < HERO_POLYGONS.length; i++) {
+    if (pointInPolygon2D(x, z, HERO_POLYGONS[i])) return true;
   }
   return false;
 }
 
-/** Returns true if world point (x, z) falls inside any of the 9 Iconic Landmark precincts. */
+/** Returns true if world point (x, z) falls inside any of the Iconic Landmark precincts. */
 export function isPointInLandmarkZone(x: number, z: number, margin = 0): boolean {
   for (let i = 0; i < LANDMARK_ZONES.length; i++) {
     if (pointInOBB(x, z, LANDMARK_ZONES[i].obb, margin)) return true;
@@ -262,7 +147,7 @@ export function isPointInLandmarkZone(x: number, z: number, margin = 0): boolean
   return false;
 }
 
-/** Returns true if an axis-aligned box overlaps any Monumental Island OBB. */
+/** Returns true if an axis-aligned box overlaps any standalone hero structure. */
 export function isBoxInHeroZone(
   minX: number,
   maxX: number,
@@ -270,13 +155,16 @@ export function isBoxInHeroZone(
   maxZ: number,
   margin = 0,
 ): boolean {
-  for (let i = 0; i < HERO_CORRIDOR_OBBS.length; i++) {
-    if (aabbIntersectsOBB(minX, maxX, minZ, maxZ, HERO_CORRIDOR_OBBS[i], margin)) return true;
+  for (let i = 0; i < HERO_RECT_OBBS.length; i++) {
+    if (aabbIntersectsOBB(minX, maxX, minZ, maxZ, HERO_RECT_OBBS[i], margin)) return true;
+  }
+  for (let i = 0; i < HERO_POLYGONS.length; i++) {
+    if (aabbIntersectsPolygon2D(minX, maxX, minZ, maxZ, HERO_POLYGONS[i])) return true;
   }
   return false;
 }
 
-/** Returns true if an axis-aligned box overlaps any of the 9 Landmark precincts. */
+/** Returns true if an axis-aligned box overlaps any Landmark precinct OBB. */
 export function isBoxInLandmarkZone(
   minX: number,
   maxX: number,
@@ -291,15 +179,19 @@ export function isBoxInLandmarkZone(
 }
 
 /** Convenience check for generic district builders: skip if inside ANY Landmark precinct. */
-export function isGenericLotInLandmark(cx: number, cz: number, w: number, d: number, margin = 6): boolean {
+export function isGenericLotInLandmark(cx: number, cz: number, w: number, d: number, margin = 4): boolean {
   return isBoxInLandmarkZone(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, margin);
 }
 
 /**
  * Returns true if an OSM building polygon should be excluded at runtime because it overlaps
- * a preserved Monumental Island, an Iconic Landmark precinct, or lies in the Ionian Sea.
+ * a standalone handcrafted structure, an Iconic Landmark, or lies in the Ionian Sea.
+ * Uses exact 2D polygon checks for irregular footprints so neighboring OSM palazzi stay intact.
  */
-export function isPolygonExcludedFromOSM(pts: readonly (readonly [number, number])[], margin = 4): boolean {
+export function isPolygonExcludedFromOSM(
+  pts: readonly (readonly [number, number])[],
+  margin = 1.5,
+): boolean {
   if (pts.length === 0) return true;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -321,34 +213,64 @@ export function isPolygonExcludedFromOSM(pts: readonly (readonly [number, number
   const cx = sx / pts.length;
   const cz = sz / pts.length;
   if (isPointInSea(cx, cz)) return true;
-  if (isPointInHeroZone(cx, cz, margin) || isPointInLandmarkZone(cx, cz, margin)) return true;
-  if (isBoxInHeroZone(minX, maxX, minZ, maxZ, margin * 0.5)) return true;
+
+  for (let i = 0; i < HERO_RECT_OBBS.length; i++) {
+    if (
+      pointInOBB(cx, cz, HERO_RECT_OBBS[i], margin) ||
+      aabbIntersectsOBB(minX, maxX, minZ, maxZ, HERO_RECT_OBBS[i], margin * 0.5)
+    ) {
+      return true;
+    }
+  }
+  const insetPts = scalePolygonAboutCenter(pts, 0.90, [cx, cz]);
+  for (let i = 0; i < HERO_POLYGONS.length; i++) {
+    const poly = HERO_POLYGONS[i];
+    if (pointInPolygon2D(cx, cz, poly) || polygonsIntersect2D(insetPts, poly)) {
+      return true;
+    }
+  }
+  if (isPointInLandmarkZone(cx, cz, margin)) return true;
   if (isBoxInLandmarkZone(minX, maxX, minZ, maxZ, margin * 0.5)) return true;
   return false;
 }
 
 /**
- * Returns true if an OSM road point cuts across a pedestrian-only Monumental Island interior
- * (Piazza del Duomo, Piazza Università, Anfiteatro Romano pit, Villa Bellini gardens EXCEPT
- * Via Sant'Euplio underpass, or the 9 landmark building cores) or lies in the Ionian Sea.
+ * Returns true if an OSM road point cuts deep inside a solid building footprint,
+ * excavated archaeological pit, or historic park interior (except Via Sant'Euplio
+ * passing under Villa Bellini's bridge), or lies in the Ionian Sea.
+ *
+ * Passable monuments (Porta Garibaldi, Porta Uzeda, Piazza Università, Piazza del Duomo,
+ * Piazza Paolo Borsellino) NEVER block real OSM streets!
  */
 export function isPointInMonumentalRoadMask(x: number, z: number): boolean {
   if (isPointInSea(x, z)) return true;
 
-  // Expanded Villa Bellini interior gardens are pedestrian-only, EXCEPT Via Sant'Euplio passing beneath the bridge!
-  if (pointInOBB(x, z, VILLA_BELLINI_ISLAND_OBB, -3)) {
+  // Villa Bellini interior gardens are pedestrian-only, EXCEPT Via Sant'Euplio passing beneath the bridge!
+  if (pointInOBB(x, z, VILLA_BELLINI_OBB, -3)) {
     if (!isInViaSantEuplioRoadway(x, z)) return true;
   }
 
-  for (let i = 0; i < MONUMENTAL_ROAD_MASK_OBBS.length; i++) {
-    if (pointInOBB(x, z, MONUMENTAL_ROAD_MASK_OBBS[i], 0)) return true;
+  // Giardino Pacini interior gardens (strict subset of WAY 5029615 inset away from Via Dusmet & Via Ionica)
+  if (
+    pointInPolygon2D(x, z, PACINI_ROAD_MASK_OUTER) &&
+    pointInPolygon2D(x, z, PACINI_ROAD_MASK_INSET)
+  ) {
+    return true;
+  }
+
+  for (let i = 0; i < SOLID_RECT_ROAD_MASKS.length; i++) {
+    if (pointInOBB(x, z, SOLID_RECT_ROAD_MASKS[i], 0)) return true;
+  }
+  for (let i = 0; i < SOLID_POLYGON_ROAD_MASKS.length; i++) {
+    const m = SOLID_POLYGON_ROAD_MASKS[i];
+    if (pointInPolygon2D(x, z, m.outer) && pointInPolygon2D(x, z, m.inset)) return true;
   }
   return false;
 }
 
 /**
- * Clip/split a road polyline so segments entering masked Monumental Plaza interiors or the Ionian Sea
- * are cleanly omitted while keeping surrounding city avenues intact.
+ * Clip/split a road polyline so segments entering solid monument footprints or the Ionian Sea
+ * are cleanly omitted while keeping surrounding city avenues & through-streets intact.
  */
 export function clipPolylineOutsideMasks(
   pts: readonly (readonly [number, number])[],
@@ -390,21 +312,9 @@ export interface PrecinctOverlap {
   b: string;
 }
 
-/** Verify ZERO pairwise overlaps among all Monumental Islands and the 9 Landmark precincts. */
+/** Verify ZERO pairwise overlaps among all standalone structures & landmarks. */
 export function verifyNoPrecinctOverlaps(): PrecinctOverlap[] {
-  const all: { name: string; obb: OBBData }[] = [
-    ...HERO_CORRIDOR_OBBS.map((obb, idx) => ({ name: HERO_CORRIDOR_NAMES[idx], obb })),
-    ...LANDMARK_ZONES.map((z) => ({ name: `landmark:${z.id}`, obb: z.obb })),
-  ];
-  const overlaps: PrecinctOverlap[] = [];
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      if (obbIntersectsOBB(all[i].obb, all[j].obb, 0)) {
-        overlaps.push({ a: all[i].name, b: all[j].name });
-      }
-    }
-  }
-  return overlaps;
+  return verifyNoStandaloneOverlaps();
 }
 
 export interface LandmarkAnchorAudit {

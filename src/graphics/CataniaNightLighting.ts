@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { clamp, damp } from '../utils';
 import {
   CATANIA_Z,
-  DUOMO_PLACEMENTS,
-  PIAZZA_UNIVERSITA,
   etneaLocalToWorld,
   etneaWorldToLocal,
 } from '../world/duomoEtneaLayout';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS, lungomareLocalToWorld, lungomareWorldToLocal } from '../world/lungomare/lungomareLayout';
-import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+import {
+  STRUCTURE_BY_ID,
+  specLocalToWorld,
+} from '../world/cataniaRegistry';
+import { pointInPolygon2D } from '../world/orientedFrame';
+import { GIARDINO_PACINI_POLYGON } from '../world/sectors/giardinoPaciniLayout';
 
 export interface StreetlampAnchor {
   x: number;
@@ -47,23 +50,24 @@ function etneaFlood(
   return { id, name, x: w.x, y, z: w.z, color, intensity, distance };
 }
 
-function lmFlood(
+function structFlood(
   id: string,
-  lmKey: string,
-  offsetX: number,
-  offsetZ: number,
+  structId: string,
+  localOffsetX: number,
+  localOffsetZ: number,
   y: number,
   intensity: number,
   distance: number,
   color = 0xffcf86,
 ): MonumentFloodlightSpec {
-  const lm = LANDMARK_BY_ID[lmKey];
+  const spec = STRUCTURE_BY_ID[structId];
+  const w = specLocalToWorld(localOffsetX, localOffsetZ, spec);
   return {
     id,
-    name: lm.name,
-    x: lm.x + offsetX,
+    name: spec.name,
+    x: Math.round(w.x * 10) / 10,
     y,
-    z: lm.z + offsetZ,
+    z: Math.round(w.z * 10) / 10,
     color,
     intensity,
     distance,
@@ -75,34 +79,40 @@ const CADUTI_WORLD = lungomareLocalToWorld(924, LUNGOMARE_STATIONS.monumentoCadu
 
 /**
  * Authoritative architectural night floodlights illuminating Catania's iconic
- * Baroque monuments, cathedrals, fountains, palaces, and historic plazas.
+ * standalone Baroque monuments, cathedrals, fountains, palaces, and historic plazas.
  */
 export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
-  // Piazza del Duomo: Cattedrale di Sant'Agata facade, Fontana dell'Elefante, Palazzo degli Elefanti & Badia
-  etneaFlood('duomo_cathedral', "Cattedrale di Sant'Agata", DUOMO_PLACEMENTS.cathedral.x - 10, DUOMO_PLACEMENTS.cathedral.z, 13.5, 76, 86, 0xffd28c),
-  etneaFlood('duomo_elephant', "Fontana dell'Elefante · Piazza del Duomo", DUOMO_PLACEMENTS.elephantFountain.x, DUOMO_PLACEMENTS.elephantFountain.z, 9.5, 64, 74, 0xffc978),
-  etneaFlood('duomo_elefanti_palace', 'Palazzo degli Elefanti', DUOMO_PLACEMENTS.palazzoElefanti.x + 2, -62.0, 11.5, 58, 72, 0xffcf84),
-  etneaFlood('duomo_badia', "Badia di Sant'Agata", DUOMO_PLACEMENTS.badiaSantAgata.x - 6, -68.0, 13.0, 56, 70, 0xffd490),
+  // Piazza del Duomo: Cattedrale di Sant'Agata, Fontana dell'Elefante, Fontana dell'Amenano, Palazzo degli Elefanti & Badia
+  structFlood('duomo_cathedral', 'cattedrale_sant_agata', -14, 0, 13.5, 76, 86, 0xffd28c),
+  structFlood('duomo_elephant', 'fontana_elefante', 0, 0, 9.5, 64, 74, 0xffc978),
+  structFlood('duomo_amenano', 'fontana_amenano', 0, 0, 8.5, 56, 68, 0xffcd80),
+  structFlood('duomo_elefanti_palace', 'palazzo_elefanti', 0, 12, 11.5, 58, 72, 0xffcf84),
+  structFlood('duomo_badia', 'badia_sant_agata', -6, 6, 13.0, 56, 70, 0xffd490),
+  structFlood('duomo_chierici', 'palazzo_chierici', 0, -14, 12.0, 56, 70, 0xffcf84),
+  structFlood('duomo_san_demetrio', 'palazzo_san_demetrio', 0, 0, 10.5, 48, 62, 0xffcd80),
+  structFlood('duomo_porta_uzeda', 'porta_uzeda', 0, 0, 11.0, 58, 72, 0xffd086),
+  structFlood('duomo_curia_sud', 'palazzo_arcivescovile_sud', -8, 6, 12.0, 52, 68, 0xffcf86),
 
   // Piazza Università, Basilica della Collegiata, Quattro Canti, Piazza Stesicoro
-  etneaFlood('piazza_universita', "Piazza Università · Palazzo dell'Università & San Giuliano", 0, PIAZZA_UNIVERSITA.cz, 12.0, 68, 82, 0xffd188),
-  etneaFlood('collegiata', 'Basilica della Collegiata', -6, DUOMO_PLACEMENTS.collegiataBlock.z, 11.5, 54, 68, 0xffcf86),
+  structFlood('piazza_universita', 'piazza_universita_plaza', 0, 0, 12.0, 68, 82, 0xffd188),
+  structFlood('collegiata', 'basilica_collegiata', 8, 0, 11.5, 54, 68, 0xffcf86),
   etneaFlood('quattro_canti', 'Quattro Canti · Via Sangiuliano', 0, CATANIA_Z.quattroCanti, 11.0, 54, 68, 0xffca7a),
-  etneaFlood('stesicoro_anfiteatro', 'Piazza Stesicoro · Anfiteatro Romano & Monumento Bellini', 0, CATANIA_Z.piazzaStesicoro, 12.5, 72, 86, 0xffcf84),
+  structFlood('stesicoro_anfiteatro', 'anfiteatro_romano', 0, 0, 12.5, 72, 86, 0xffcf84),
+  structFlood('stesicoro_bellini', 'monumento_bellini_stesicoro', 0, 0, 11.5, 62, 74, 0xffd188),
 
   // Villa Bellini monumental Via Etnea entrance staircase ONLY (inner park stays naturally dark)
   etneaFlood('villa_bellini_gate', 'Ingresso Monumentale Villa Bellini', -6, CATANIA_Z.villaBelliniCenter, 10.0, 50, 64, 0xffcc80),
-  etneaFlood('piazza_roma', 'Piazza Roma · Viale Regina Margherita', 0, CATANIA_Z.piazzaRomaCenter, 11.0, 54, 70, 0xffd698),
+  structFlood('piazza_roma', 'piazza_roma', 0, 0, 11.0, 54, 70, 0xffd698),
   etneaFlood('piazza_cavour', 'Piazza Cavour (Il Borgo)', 0, CATANIA_Z.piazzaCavourBorgo, 11.5, 58, 74, 0xffce82),
 
-  // Iconic standalone Catania monuments
-  lmFlood('castello_ursino', 'castello_ursino', 0, -14, 13.0, 72, 86, 0xffcc7e),
-  lmFlood('teatro_massimo', 'teatro_massimo', 0, 14, 13.5, 74, 86, 0xffd38c),
-  lmFlood('benedettini', 'benedettini', 22, 0, 15.0, 76, 92, 0xffd086),
-  lmFlood('porta_garibaldi', 'porta_garibaldi', 0, 0, 10.5, 64, 76, 0xffcf84),
-  lmFlood('stazione_centrale', 'stazione_centrale', -18, 0, 12.5, 64, 82, 0xffe0b0),
-  lmFlood('le_ciminiere', 'le_ciminiere', -14, 0, 13.0, 56, 76, 0xffd694),
-  lmFlood('stadio_massimino', 'stadio_massimino', 0, -24, 16.0, 62, 88, 0xffe8c4),
+  // Iconic standalone Catania monuments (rotated local offsets!)
+  structFlood('castello_ursino', 'castello_ursino', 0, -14, 13.0, 72, 86, 0xffcc7e),
+  structFlood('teatro_massimo', 'teatro_massimo', 0, 14, 13.5, 74, 86, 0xffd38c),
+  structFlood('benedettini', 'benedettini', 22, 0, 15.0, 76, 92, 0xffd086),
+  structFlood('porta_garibaldi', 'porta_garibaldi', 0, 0, 10.5, 64, 76, 0xffcf84),
+  structFlood('stazione_centrale', 'stazione_centrale', 0, -18, 12.5, 64, 82, 0xffe0b0),
+  structFlood('le_ciminiere', 'le_ciminiere', -14, 0, 13.0, 56, 76, 0xffd694),
+  structFlood('stadio_massimino', 'stadio_massimino', 0, -24, 16.0, 62, 88, 0xffe8c4),
 
   // Corso Italia & Piazza Europa / Monumento ai Caduti
   { id: 'piazza_europa', name: 'Piazza Europa', x: EUROPA_CENTER.x, y: 11.5, z: EUROPA_CENTER.z, color: 0xffdeb0, intensity: 56, distance: 76 },
@@ -156,8 +166,8 @@ export function computeUrbanNightFactor(
   if (et.x < -8 && et.x > -72 && et.z < -2520 && et.z > -2768) {
     return 0.12;
   }
-  // Giardino Pacini inner park grove
-  if (et.x > 4 && et.x < 34 && et.z > 23 && et.z < 44) {
+  // Giardino Pacini inner park grove (exact 1:1 OSM WAY 5029615)
+  if (pointInPolygon2D(x, z, GIARDINO_PACINI_POLYGON)) {
     return 0.24;
   }
 
@@ -371,14 +381,14 @@ export class CataniaNightLighting {
         }
       }
 
-      // 2. Find nearest monuments within 138m (zero object allocations)
+      // 2. Find nearest monuments within 115m (keeps dark open coastline completely unlit)
       this.pickedMonumentCount = 0;
       let nearestMonumentDist = 9999;
       for (let i = 0; i < CATANIA_MONUMENT_FLOODLIGHTS.length; i++) {
         const m = CATANIA_MONUMENT_FLOODLIGHTS[i];
         const dist = Math.hypot(m.x - focusX, m.z - focusZ);
         if (dist < nearestMonumentDist) nearestMonumentDist = dist;
-        if (dist < 138) {
+        if (dist < 115) {
           const idx = this.pickedMonumentCount++;
           if (idx < this.pickedMonuments.length) {
             this.pickedMonuments[idx].spec = m;
@@ -403,6 +413,10 @@ export class CataniaNightLighting {
       }
 
       this.lastTargetUrban = computeUrbanNightFactor(focusX, focusZ, nearbyLampCount, nearestMonumentDist);
+      // Out on naturally dark unlit coastline/sea (urbanFactor <= 0.16), power down distant monument spill
+      if (this.lastTargetUrban <= 0.16 && nearestMonumentDist > 80) {
+        this.pickedMonumentCount = 0;
+      }
     }
 
     // 3. Smoothly damp urban vs. dark-zone factor
@@ -448,7 +462,7 @@ export class CataniaNightLighting {
 
       if (hit) {
         const dist = Math.hypot(hit.spec.x - focusX, hit.spec.z - focusZ);
-        const distFade = clamp(1 - (dist - 62) / 76, 0, 1);
+        const distFade = clamp(1 - (dist - 55) / 60, 0, 1);
         slot.targetIntensity = activeNight * hit.spec.intensity * distFade;
         if (slot.spec !== hit.spec) {
           slot.spec = hit.spec;

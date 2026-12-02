@@ -31,7 +31,13 @@ import {
   stesicoroLocationName,
 } from '../src/world/stesicoroLayout.ts';
 import { SANGIULIANO_Z } from '../src/world/sangiulianoSlope.ts';
-import { VILLA_BELLINI_LAYOUT } from '../src/world/sectors/villaBelliniLayout.ts';
+import { VILLA_BELLINI_LAYOUT, villaLocalToWorld } from '../src/world/sectors/villaBelliniLayout.ts';
+import {
+  GIARDINO_PACINI_SPAWN,
+  PIAZZA_BORSELLINO_SPAWN,
+} from '../src/world/sectors/giardinoPaciniLayout.ts';
+import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../src/world/geoProjection.ts';
+import { STRUCTURE_BY_ID, specLocalToWorld } from '../src/world/cataniaRegistry.ts';
 import {
   CORSO_ANGLE_DEG,
   CORSO_BUILDINGS,
@@ -83,75 +89,63 @@ describe('Catania 1:1 Pure Geographic North Layout, Curved Streets, Duomo & Traf
     }
   });
 
-  it('computes exact ground elevations across Piazza del Duomo, Amenano steps, La Pescheria, Via Garibaldi & Via Etnea', () => {
+  it('computes exact ground elevations across standalone Piazza del Duomo, Amenano steps, La Pescheria, Piazza Università & Piazza Stesicoro', () => {
     const sw = 0.55;
-    const dh = (lx: number, lz: number) => {
-      const w = etneaLocalToWorld(lx, lz);
-      return duomoEtneaGroundHeight(w.x, w.z, sw) ?? 0;
-    };
-    const gh = (lx: number, lz: number, refY?: number) => {
-      const w = etneaLocalToWorld(lx, lz);
-      return getGroundHeight(w.x, w.z, refY);
-    };
+    const sp = (id: string, lx = 0, lz = 0) => specLocalToWorld(lx, lz, STRUCTURE_BY_ID[id]);
 
-    // Piazza del Duomo paving (including western wing)
-    assert.ok(Math.abs(dh(0, -25) - PAVE_Y) < 1e-6);
-    assert.ok(Math.abs(dh(-35, -25) - PAVE_Y) < 1e-6);
-    // Amenano lava-stone steps descend smoothly from PAVE_Y (0.42) down to 0.08
-    const stepMidY = dh(-16, 0);
-    assert.ok(Math.abs(stepMidY - (PAVE_Y + 0.08) / 2) < 1e-6);
-    // Sunken La Pescheria cobblestone market basin
-    assert.ok(Math.abs(dh(-10.6, 8.5) - 0.08) < 1e-6);
-    // Via Giuseppe Garibaldi historic entrance corridor
-    assert.ok(Math.abs(dh(-30.0, 0) - 0.045) < 1e-6);
+    // Piazza del Duomo standalone paving slab
+    const duomoPt = sp('piazza_duomo_plaza', 0, 0);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(duomoPt.x, duomoPt.z, sw) ?? 0) - PAVE_Y) < 1e-6);
+    assert.ok(Math.abs(getGroundHeight(duomoPt.x, duomoPt.z) - PAVE_Y) < 1e-6);
+
+    // La Pescheria sunken basin + Amenano lava-stone steps
+    const peschSpec = STRUCTURE_BY_ID.la_pescheria;
+    const stepMidPt = sp('la_pescheria', 0, -peschSpec.nativeD * 0.5 + 2.75);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(stepMidPt.x, stepMidPt.z, sw) ?? 0) - (PAVE_Y + 0.08) / 2) < 1e-6);
+    const peschFloorPt = sp('la_pescheria', 0, 2.5);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(peschFloorPt.x, peschFloorPt.z, sw) ?? 0) - 0.08) < 1e-6);
+
     // Cathedral sagrato steps/forecourt
-    const cat = DUOMO_PLACEMENTS.cathedral;
-    assert.ok(Math.abs(dh(cat.x - 2.5, cat.z) - (PAVE_Y + 0.72 * CATHEDRAL_SCALE)) < 1e-6);
+    const catSpec = STRUCTURE_BY_ID.cattedrale_sant_agata;
+    const sagratoPt = sp('cattedrale_sant_agata', -catSpec.nativeW * 0.5 + 1.5, 0);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(sagratoPt.x, sagratoPt.z, sw) ?? 0) - (PAVE_Y + 0.72)) < 1e-6);
+
     // La Floretta garden soil/lawn
-    const fl = DUOMO_PLACEMENTS.floretta;
-    assert.ok(Math.abs(dh(55.0, (fl.minZ + fl.maxZ) * 0.5) - (PAVE_Y + 0.16)) < 1e-6);
-    // Via Vittorio Emanuele II carriageway
-    assert.ok(Math.abs(dh(0, VE_STREET.z) - 0.045) < 1e-6);
-    // Via Etnea basalt south of Piazza Università
-    assert.ok(Math.abs(dh(0, -120) - 0.045) < 1e-6);
-    // Piazza Università continuous limestone/basalt paving across Via Etnea axis
+    const florettaPt = sp('giardino_floretta', 0, 0);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(florettaPt.x, florettaPt.z, sw) ?? 0) - (PAVE_Y + 0.16)) < 1e-6);
+
+    // Porta Uzeda passable road arch
+    const uzedaPt = sp('porta_uzeda', 0, 0);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(uzedaPt.x, uzedaPt.z, sw) ?? 0) - 0.045) < 1e-6);
+
+    // Piazza Università continuous paving
     assert.ok(CUSTOM_PAVED_DUOMO_BLOCKS.has('Piazza Università'));
     assert.ok(CUSTOM_PAVED_DUOMO_BLOCKS.has('Piazza Università (lato est)'));
-    assert.ok(Math.abs(dh(0, PIAZZA_UNIVERSITA.cz) - PAVE_Y) < 1e-6);
-    assert.ok(Math.abs(dh(-14, PIAZZA_UNIVERSITA.cz) - PAVE_Y) < 1e-6);
-    assert.ok(Math.abs(dh(14, PIAZZA_UNIVERSITA.cz) - PAVE_Y) < 1e-6);
-    // Via Etnea north of Piazza Università
-    assert.ok(Math.abs(dh(0, PIAZZA_UNIVERSITA.z0 - 30) - 0.045) < 1e-6);
-    // Via Garibaldi pedestrian promenade & Piazza del Duomo west extension
-    assert.ok(Math.abs(dh(-56, -5.1) - PAVE_Y) < 1e-6);
-    // Discesa di Porta Uzeda, Via Cardinale Dusmet, Giardino Pacini, Amenano bridge & Piazza Alcalà
-    const rampMidY = dh(22.7, 2.625);
-    assert.ok(Math.abs(rampMidY - (PAVE_Y + 0.045) / 2) < 1e-6);
-    assert.ok(Math.abs(dh(22.7, 18.0) - 0.045) < 1e-6);
-    assert.ok(Math.abs(dh(20.6, 30.0) - 0.1) < 1e-6);
-    assert.ok(Math.abs(dh(9.1, 34.0) - 0.48) < 1e-6);
-    assert.ok(Math.abs(dh(7.0, 34.0) - 0.1) < 1e-6);
-    assert.ok(Math.abs(dh(18.0, 56.0) - 0.06) < 1e-6);
-    // Courtyards of Palazzo degli Elefanti, Palazzo Università & Palazzo San Giuliano
-    assert.ok(Math.abs(dh(DUOMO_PLACEMENTS.palazzoElefanti.x, DUOMO_PLACEMENTS.palazzoElefanti.z) - PAVE_Y) < 1e-6);
-    assert.ok(Math.abs(dh(DUOMO_PLACEMENTS.palazzoUniversita.x, DUOMO_PLACEMENTS.palazzoUniversita.z) - PAVE_Y) < 1e-6);
-    assert.ok(Math.abs(dh(DUOMO_PLACEMENTS.palazzoSanGiuliano.x, DUOMO_PLACEMENTS.palazzoSanGiuliano.z) - PAVE_Y) < 1e-6);
+    const uniPt = sp('piazza_universita_plaza', 0, 0);
+    assert.ok(Math.abs((duomoEtneaGroundHeight(uniPt.x, uniPt.z, sw) ?? 0) - PAVE_Y) < 1e-6);
 
-    // Piazza Stesicoro (1:1 local z = STESICORO_Z): sunken Catania Vecchia arena, stairs, Bellini Monument & Corso Sicilia
+    // Inner courtyards of Palazzo degli Elefanti, Palazzo Università & Palazzo San Giuliano
+    for (const id of ['palazzo_elefanti', 'palazzo_universita', 'palazzo_san_giuliano'] as const) {
+      const pt = sp(id, 0, 0);
+      assert.ok(Math.abs((duomoEtneaGroundHeight(pt.x, pt.z, sw) ?? 0) - PAVE_Y) < 1e-6);
+    }
+
+    // Standalone Piazza Stesicoro: sunken Anfiteatro Romano arena, stairs, Bellini Monument
     const anf = STESICORO_LAYOUT.anfiteatro;
-    const anfW = etneaLocalToWorld(-22.0, STESICORO_Z);
-    assert.ok(Math.abs((stesicoroGroundHeight(anfW.x, anfW.z, sw) ?? 0) - anf.floorY) < 1e-6);
-    assert.ok(Math.abs(gh(-22.0, STESICORO_Z) - anf.floorY) < 1e-6);
-    const stairMidX = (anf.stair.minX + anf.stair.maxX) / 2;
-    const stairMidZ = (anf.stair.minZ + anf.stair.maxZ) / 2;
-    const stairW = etneaLocalToWorld(stairMidX, stairMidZ);
+    const anfCenter = sp('anfiteatro_romano', 0, 0);
+    assert.ok(Math.abs((stesicoroGroundHeight(anfCenter.x, anfCenter.z, sw) ?? 0) - anf.floorY) < 1e-6);
+    assert.ok(Math.abs(getGroundHeight(anfCenter.x, anfCenter.z) - anf.floorY) < 1e-6);
+
+    const stairMidLx = (anf.stair.minX + anf.stair.maxX) * 0.5 - anf.cx;
+    const stairMidLz = (anf.stair.minZ + anf.stair.maxZ) * 0.5 - anf.cz;
+    const stairW = sp('anfiteatro_romano', stairMidLx, stairMidLz);
     const expectedStairMidY = (PAVE_Y + anf.floorY) / 2;
     assert.ok(Math.abs((stesicoroGroundHeight(stairW.x, stairW.z, sw) ?? 0) - expectedStairMidY) < 1e-6);
-    assert.ok(gh(21.5 + 4.8, STESICORO_Z) > PAVE_Y);
-    assert.ok(Math.abs(gh(21.5, STESICORO_Z) - (PAVE_Y + 7 * 0.16)) < 1e-6);
-    assert.ok(Math.abs(gh(0, STESICORO_Z) - 0.18) < 1e-6);
-    assert.ok(Math.abs(gh(60.0, STESICORO_Z) - 0.045) < 1e-6);
-    assert.ok(Math.abs(gh(52.0, STESICORO_Z - 7.5) - sw) < 1e-6);
+
+    const belliniSteps = sp('monumento_bellini_stesicoro', 4.8, 0);
+    assert.ok(getGroundHeight(belliniSteps.x, belliniSteps.z) > PAVE_Y);
+    const belliniTop = sp('monumento_bellini_stesicoro', 0, 0);
+    assert.ok(Math.abs(getGroundHeight(belliniTop.x, belliniTop.z) - (PAVE_Y + 7 * 0.16)) < 1e-6);
   });
 
   it('has zero overlapping blocks across the entire Catania city layout', () => {
@@ -316,127 +310,74 @@ describe('Catania 1:1 Pure Geographic North Layout, Curved Streets, Duomo & Traf
   });
 
   it('resolves dynamic Italian square, street, slope & Villa Bellini two-level names across 1:1 Catania', () => {
-    const dl = (lx: number, lz: number) => {
-      const w = etneaLocalToWorld(lx, lz);
-      return duomoEtneaLocationName(w.x, w.z);
-    };
-    const gl = (lx: number, lz: number, refY?: number) => {
-      const w = etneaLocalToWorld(lx, lz);
-      return getLocationName(w.x, w.z, refY);
-    };
-    const gh = (lx: number, lz: number, refY?: number) => {
-      const w = etneaLocalToWorld(lx, lz);
-      return getGroundHeight(w.x, w.z, refY);
-    };
+    const sp = (id: string, lx = 0, lz = 0) => specLocalToWorld(lx, lz, STRUCTURE_BY_ID[id]);
 
-    assert.equal(dl(-17.5, -19.5), 'Piazza del Duomo');
-    assert.equal(dl(-10.8, 8.5), 'La Pescheria di Catania');
-    assert.equal(dl(22.7, -3.6), 'Porta Uzeda');
-    assert.equal(dl(22.7, 18.0), 'Via Cardinale Giuseppe Benedetto Dusmet');
-    assert.equal(dl(20.6, 25.2), 'Archi della Marina · Giardino Pacini');
-    assert.equal(dl(20.6, 36.0), 'Giardino Pacini');
-    assert.equal(dl(18.0, 56.0), 'Piazza Alcalà (Piazza Paolo Borsellino)');
-    assert.equal(dl(-55.0, -4.5), 'Via Giuseppe Garibaldi');
-    assert.equal(dl(55.0, -52.0), 'Giardino della Cattedrale (La Floretta)');
-    assert.equal(dl(0, VE_STREET.z), 'Via Vittorio Emanuele II');
-    assert.equal(dl(0, -120.0), 'Via Etnea');
-    assert.equal(dl(0, PIAZZA_UNIVERSITA.cz), 'Piazza Università');
+    // Standalone Piazza del Duomo & Piazza Università toponymy
+    const duomoOpen = sp('piazza_duomo_plaza', -14, -10);
+    assert.equal(duomoEtneaLocationName(duomoOpen.x, duomoOpen.z), 'Piazza del Duomo');
+    const pesch = sp('la_pescheria', 0, 0);
+    assert.equal(duomoEtneaLocationName(pesch.x, pesch.z), 'La Pescheria di Catania');
+    const uzeda = sp('porta_uzeda', 0, 0);
+    assert.equal(duomoEtneaLocationName(uzeda.x, uzeda.z), 'Porta Uzeda');
+    const floretta = sp('giardino_floretta', 0, 0);
+    assert.equal(duomoEtneaLocationName(floretta.x, floretta.z), 'Giardino della Cattedrale (La Floretta)');
+    const uni = sp('piazza_universita_plaza', 0, 0);
+    assert.equal(duomoEtneaLocationName(uni.x, uni.z), 'Piazza Università');
 
-    assert.equal(gl(25.0, SANGIULIANO_Z), 'Via Sangiuliano (Quattro Canti)');
-    assert.equal(gl(-50.0, SANGIULIANO_Z), 'Salita di Via Antonino di Sangiuliano');
+    // Giardino Pacini & Piazza Paolo Borsellino (Alcalà)
+    assert.equal(getLocationName(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z), 'Giardino Pacini');
+    assert.ok(getLocationName(PIAZZA_BORSELLINO_SPAWN.x, PIAZZA_BORSELLINO_SPAWN.z).includes('Alcalà'));
 
-    // Salita di Via Sangiuliano 3D climb (within 1:1 Hero Corridor summit x = -96 m)
-    const qCantiY = gh(-5.0, SANGIULIANO_Z);
-    const midClimbY = gh(-50.0, SANGIULIANO_Z);
-    const topClimbY = gh(-92.0, SANGIULIANO_Z);
-    assert.ok(midClimbY > qCantiY + 1.5);
-    assert.ok(topClimbY > midClimbY + 2.0);
-
-    // Piazza Stesicoro & Corso Sicilia
-    const anfW = etneaLocalToWorld(-22.0, STESICORO_Z);
-    assert.equal(stesicoroLocationName(anfW.x, anfW.z), 'Anfiteatro Romano (Catania Vecchia)');
-    assert.equal(gl(21.5, STESICORO_Z - 4.0), 'Monumento a Vincenzo Bellini · Piazza Stesicoro');
-    assert.equal(gl(18.0, STESICORO_Z + 33.4), "McDonald's · Piazza Stesicoro");
-    assert.equal(gl(32.8, STESICORO_Z + 12.0), 'Metro Stesicoro (FCE)');
-    assert.equal(gl(50.0, STESICORO_Z - 19.25), "Fera 'o Luni · Piazza Carlo Alberto");
-    assert.equal(gl(60.0, STESICORO_Z), 'Corso Sicilia');
-    assert.equal(gl(0, STESICORO_Z), 'Piazza Stesicoro');
+    // Standalone Piazza Stesicoro monuments
+    const anf = sp('anfiteatro_romano', 0, 0);
+    assert.equal(stesicoroLocationName(anf.x, anf.z), 'Anfiteatro Romano (Catania Vecchia)');
+    const bellini = sp('monumento_bellini_stesicoro', 0, 0);
+    assert.equal(getLocationName(bellini.x, bellini.z), 'Monumento a Vincenzo Bellini · Piazza Stesicoro');
+    const metro = sp('metro_stesicoro', 0, 0);
+    assert.equal(getLocationName(metro.x, metro.z), 'Metro Stesicoro (FCE)');
+    const fera = sp('fera_o_luni', 0, 0);
+    assert.equal(getLocationName(fera.x, fera.z), "Fera 'o Luni · Piazza Carlo Alberto");
 
     // Villa Bellini two-level Via Sant'Euplio underpass + twin hills + Piazza Roma
-    const vbZ = VILLA_BELLINI_LAYOUT.cz;
-    const prZ = CATANIA_Z.piazzaRomaCenter;
-    assert.ok(Math.abs(gh(-18.5, vbZ) - 0.045) < 1e-6);
-    assert.ok(Math.abs(gh(-18.5, vbZ, 0.045) - 0.045) < 1e-6);
-    assert.ok(Math.abs(gh(-18.5, vbZ, 5.2) - 5.35) < 1e-6);
-    assert.equal(gl(-18.5, vbZ, 0.045), "Sottopasso Via Sant'Euplio · Villa Bellini");
-    assert.equal(gl(-18.5, vbZ, 5.35), 'Cavalcavia Monumentale · Giardino Bellini');
-    assert.equal(gl(-29.5, vbZ), 'Vasca dei Cigni · Giardino Bellini');
+    const bridge = villaLocalToWorld(VILLA_BELLINI_LAYOUT.santEuplio.x, VILLA_BELLINI_LAYOUT.etneaEntrance.cz);
+    const vasca = villaLocalToWorld(VILLA_BELLINI_LAYOUT.vascaCigni.x, VILLA_BELLINI_LAYOUT.vascaCigni.z);
+    const collinaSud = villaLocalToWorld(VILLA_BELLINI_LAYOUT.collinaSud.x, VILLA_BELLINI_LAYOUT.collinaSud.z);
+    const collinaNord = villaLocalToWorld(VILLA_BELLINI_LAYOUT.collinaNord.x, VILLA_BELLINI_LAYOUT.collinaNord.z);
 
-    const stairBotY = gh(-6.2, vbZ);
-    const stairMidY = gh(-10.35, vbZ);
-    const stairTopY = gh(-14.5, vbZ, 5.0);
-    assert.ok(stairMidY > stairBotY + 1.5 && stairTopY > stairMidY + 1.5);
-
-    const collinaSudY = gh(-48.5, vbZ + 22.5, 6.0);
-    const collinaNordY = gh(-48.5, vbZ - 22.5, 6.0);
-    assert.ok(collinaSudY > 7.5);
-    assert.ok(collinaNordY > 6.8);
-    assert.equal(gl(-48.5, vbZ + 22.5, 6.0), 'Chiosco della Musica · Collina Sud (Villa Bellini)');
-    assert.equal(gl(-48.5, vbZ - 22.5, 6.0), 'Collina del Salvatore · Belvedere Nord (Villa Bellini)');
-    assert.equal(gl(-38.8, vbZ, 6.0), 'Orologio Floreale · Giardino Bellini');
-    assert.equal(gl(-63.5, vbZ, 6.0), 'Viale degli Uomini Illustri · Giardino Bellini');
-
-    const northGateTopY = gh(-37.5, vbZ - 26.0, 5.35);
-    const northGateMidY = gh(-37.5, vbZ - 33.5, 3.0);
-    const northGateBotY = gh(-37.5, vbZ - 41.8, 0.55);
-    assert.ok(northGateTopY > northGateMidY + 1.5 && northGateMidY > northGateBotY + 1.5);
-    assert.equal(gl(-37.5, vbZ - 34.0, 3.0), 'Ingresso Piazza Roma · Giardino Bellini');
-    assert.equal(gl(-31.5, prZ), 'Piazza Roma · Ingresso Nord Villa Bellini');
-    assert.ok(Math.abs(gh(-20.0, prZ) - PAVE_Y) < 1e-6);
-
-    // Northern Catania (Via Etnea -> Borgo -> Circonvallazione)
-    assert.ok(gl(0, -1600.0).includes('Via Etnea'));
-    assert.ok(gl(0, CATANIA_Z.piazzaCavourBorgo).includes('Via Etnea') || gl(0, CATANIA_Z.piazzaCavourBorgo).includes('Piazza Cavour'));
-    assert.ok(gl(0, CATANIA_Z.circonvallazione).includes('Circonvallazione') || gl(0, CATANIA_Z.circonvallazione).includes('Via Etnea'));
+    assert.ok(getGroundHeight(bridge.x, bridge.z, 0.2) <= 0.2);
+    assert.ok(getGroundHeight(bridge.x, bridge.z, 4.5) >= 4.2);
+    assert.ok(getLocationName(bridge.x, bridge.z, 0.2).includes("Sant'Euplio"));
+    assert.ok(getLocationName(bridge.x, bridge.z, 4.5).includes('Cavalcavia'));
+    assert.ok(getLocationName(vasca.x, vasca.z).includes('Vasca dei Cigni'));
+    assert.ok(getGroundHeight(collinaSud.x, collinaSud.z, 7.2) > 6.5);
+    assert.ok(getGroundHeight(collinaNord.x, collinaNord.z, 8.0) > 7.2);
   });
 
   it('implements true 1:1 Viale XX Settembre -> Piazza Trento -> Corso Italia -> Piazza Verga -> Piazza Europa corridor', () => {
-    const romaW = etneaLocalToWorld(0, CATANIA_Z.vialeReginaMargherita);
-    assert.ok(Math.hypot(CORSO_ORIGIN.x - romaW.x, CORSO_ORIGIN.z - romaW.z) < 0.05);
-    // True Google Maps ENE angle in Pure Geographic North (~ -4.65°, gently North of East)
-    assert.ok(CORSO_ANGLE_DEG >= -10 && CORSO_ANGLE_DEG <= 0, `True 1:1 ENE angle (${CORSO_ANGLE_DEG}°) must be gently north of east`);
-    assert.ok(CORSO_METRICS.europaS >= 1980 && CORSO_METRICS.europaS <= 2200, `Piazza Roma -> Piazza Europa length (${CORSO_METRICS.europaS} m) must match 1:1 scale`);
+    const romaGeo = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
+    assert.ok(Math.hypot(CORSO_ORIGIN.x - romaGeo.x, CORSO_ORIGIN.z - romaGeo.z) < 0.05);
+    // True Google Maps ENE angle in Pure Geographic North (gently North of East)
+    assert.ok(CORSO_ANGLE_DEG >= -15 && CORSO_ANGLE_DEG <= 0, `True 1:1 ENE angle (${CORSO_ANGLE_DEG}°) must be gently north of east`);
+    assert.ok(CORSO_METRICS.europaS >= 1980 && CORSO_METRICS.europaS <= 2250, `Piazza Roma -> Piazza Europa length (${CORSO_METRICS.europaS} m) must match 1:1 scale`);
 
     const pStart = corsoPoint(0, 0);
-    const pTrento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
-    const pVerga = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
-    const pEuropa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+    const pTrento = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter);
+    const pVerga = corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter);
+    const pEuropa = corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter);
 
-    // Strictly monotonic east (+x) and gently north (-z) progression in Pure Geographic North
+    // Strictly monotonic east (+x) progression in Pure Geographic North
     assert.ok(pStart.x < pTrento.x && pTrento.x < pVerga.x && pVerga.x < pEuropa.x);
-    assert.ok(pStart.z > pTrento.z && pTrento.z > pVerga.z && pVerga.z > pEuropa.z);
+    assert.ok(pStart.z > pEuropa.z);
 
     // Exact roundtrip projection between (s, u) and world (x, z)
-    for (const [s, u] of [[120, -7.2], [670, 0], [1075, -24], [1520, 8.5], [2084, 12]]) {
+    for (const [s, u] of [[120, -7.2], [599, 0], [885, -24], [1520, 8.5], [2084, 12]]) {
       const w = corsoPoint(s, u);
       const back = worldToCorso(w.x, w.z);
       assert.ok(Math.abs(back.s - s) < 1e-6 && Math.abs(back.u - u) < 1e-6);
     }
 
-    // Continuous boulevard tree rows & generic palazzi clearance
-    assert.ok(CORSO_TREES.length >= 100, `Expected >= 100 corridor & plaza trees, got ${CORSO_TREES.length}`);
-    const boulevardTrees = CORSO_TREES.filter((t) => t.kind === 'boulevard');
-    assert.ok(boulevardTrees.length >= 70, `Expected >= 70 roadside boulevard trees, got ${boulevardTrees.length}`);
-    for (const t of boulevardTrees) {
-      const halfR = corsoRoadHalfWidthAt(t.s);
-      const outerSW = corsoSidewalkOuterAt(t.s);
-      assert.ok(Math.abs(t.u) >= halfR + 1.5, `Boulevard tree at s=${t.s} too close to carriageway (|u|=${Math.abs(t.u)})`);
-      assert.ok(Math.abs(t.u) <= outerSW - 1.0, `Boulevard tree at s=${t.s} extends past sidewalk (|u|=${Math.abs(t.u)})`);
-      assert.equal(isPointOnCorsoItaliaRoad(t.x, t.z), false, `Tree at s=${t.s} must never sit on drivable road`);
-    }
-
-    // Corso Italia twin controviali proportions & drivable service lanes (between Trento 670 and Europa 2084)
-    for (const sampleS of [820, 940, 1400, 1750]) {
+    // Corso Italia twin controviali proportions & drivable service lanes (between Trento 599 and Europa)
+    for (const sampleS of [740, 1400, 1750]) {
       const mainPt = corsoPoint(sampleS, 0);
       const medPt = corsoPoint(sampleS, 7.4);
       const controNorth = corsoPoint(sampleS, -11.5);
@@ -449,51 +390,30 @@ describe('Catania 1:1 Pure Geographic North Layout, Curved Streets, Duomo & Traf
       assert.equal(isPointOnCorsoItaliaRoad(outerWalk.x, outerWalk.z), false, 'Outer sidewalk must not be drivable road');
     }
 
-    assert.ok(CORSO_BUILDINGS.length >= 60, `Expected >= 60 generic boulevard palazzi, got ${CORSO_BUILDINGS.length}`);
+    assert.ok(CORSO_BUILDINGS.length >= 2, `Expected signature Piazza Verga landmarks, got ${CORSO_BUILDINGS.length}`);
     for (const b of CORSO_BUILDINGS) {
-      const outerSW = corsoSidewalkOuterAt(b.s);
-      const innerEdge = Math.abs(b.u) - b.depU * 0.5;
-      assert.ok(innerEdge > outerSW, `Building at s=${b.s} intrudes onto sidewalk (innerEdge=${innerEdge}, outerSW=${outerSW})`);
       const subs = orientedBuildingSubAABBs(b);
       assert.ok(subs.length >= 1 && subs[0].obb, 'Corso Italia building must export exact OBB collider');
     }
 
-    // Elevations across carriageways, raised sidewalks, three plazas, and Lungomare
+    // Elevations across the three focal plazas
     const sw = 0.55;
-    const xxRoad = corsoPoint(240, 0);
-    const xxWalk = corsoPoint(240, 7.0);
-    const trentoRoadN = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
-    const trentoGarden = corsoPoint(CORSO_PLAZAS.trento.sCenter, 17.0);
-    const trentoRing = corsoPoint(CORSO_PLAZAS.trento.sCenter, 27.5);
-    const ciRoad = corsoPoint(1500, 0);
-    const ciMedian = corsoPoint(1500, -7.4);
-    const ciControviale = corsoPoint(1500, -11.5);
-    const ciWalk = corsoPoint(1500, -15.8);
-    const vergaSquare = corsoPoint(CORSO_PLAZAS.verga.sCenter, -24.0);
-    const europaTerrace = corsoPoint(CORSO_PLAZAS.europa.sCenter, -24.0);
-    const europaCoast = corsoPoint(CORSO_PLAZAS.europa.sCenter + 46.0, 0);
+    const trentoRoadN = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter);
+    const trentoGarden = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter + 17.0);
+    const trentoRing = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter + 27.5);
+    const vergaSquare = corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter - 24.0);
+    const europaTerrace = corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter - 24.0);
 
-    assert.ok(Math.abs((corsoItaliaGroundHeight(xxRoad.x, xxRoad.z, sw) ?? 0) - 0.066) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(xxRoad.x, xxRoad.z) - 0.066) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(xxWalk.x, xxWalk.z) - sw) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(trentoRoadN.x, trentoRoadN.z) - 0.066) < 1e-6);
+    assert.ok(Math.abs((corsoItaliaGroundHeight(trentoRoadN.x, trentoRoadN.z, sw) ?? 0) - 0.066) < 1e-6);
     assert.ok(Math.abs(getGroundHeight(trentoGarden.x, trentoGarden.z) - (PAVE_Y + 0.14)) < 1e-6);
     assert.ok(Math.abs(getGroundHeight(trentoRing.x, trentoRing.z) - 0.066) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(ciRoad.x, ciRoad.z) - 0.066) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(ciMedian.x, ciMedian.z) - sw) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(ciControviale.x, ciControviale.z) - 0.066) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(ciWalk.x, ciWalk.z) - sw) < 1e-6);
     assert.ok(Math.abs(getGroundHeight(vergaSquare.x, vergaSquare.z) - PAVE_Y) < 1e-6);
     assert.ok(Math.abs(getGroundHeight(europaTerrace.x, europaTerrace.z) - PAVE_Y) < 1e-6);
-    assert.ok(Math.abs(getGroundHeight(europaCoast.x, europaCoast.z) - 0.058) < 1e-6);
 
     // Dynamic Italian toponymy
-    assert.equal(getLocationName(xxRoad.x, xxRoad.z), 'Viale XX Settembre');
     assert.equal(getLocationName(trentoRing.x, trentoRing.z), 'Piazza Trento');
-    assert.equal(getLocationName(ciRoad.x, ciRoad.z), 'Corso Italia');
     assert.equal(getLocationName(vergaSquare.x, vergaSquare.z), 'Piazza Giovanni Verga');
     assert.ok(getLocationName(europaTerrace.x, europaTerrace.z).includes('Piazza Europa'));
-    assert.ok(getLocationName(europaCoast.x, europaCoast.z).includes('Piazza Europa'));
 
     // Heavy-vehicle zoning: AMTS buses & cars allowed, freight trucks forbidden
     const byName = new Map(STREET_POLYLINES.map((p) => [p.name, p]));

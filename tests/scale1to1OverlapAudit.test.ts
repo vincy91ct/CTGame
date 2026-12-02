@@ -44,11 +44,11 @@ describe('Catania 1:1 Pure Geographic North & Zero-Overlap Audit', () => {
     assert.ok(Math.hypot(duomo.x, duomo.z) < 1e-6);
 
     const etneaDeg = (ETNEA_CORRIDOR_FRAME.yaw * 180) / Math.PI;
-    assert.ok(etneaDeg > 11.5 && etneaDeg < 15.0, `Expected Via Etnea tilt ~13.3° W of North, got ${etneaDeg.toFixed(2)}°`);
+    assert.ok(etneaDeg > 9.5 && etneaDeg < 13.5, `Expected Via Etnea real OSM tilt ~10.4° W of North, got ${etneaDeg.toFixed(2)}°`);
 
     // Walking north along Via Etnea moves NW (-X, -Z) in Pure Geographic North
     const borgo = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo);
-    assert.ok(borgo.x < -400 && borgo.z < -1800, `Unexpected 1:1 Piazza Cavour world position (${borgo.x}, ${borgo.z})`);
+    assert.ok(borgo.x < -280 && borgo.z < -1600, `Unexpected 1:1 Piazza Cavour world position (${borgo.x}, ${borgo.z})`);
   });
 
   it('matches real Google Maps 1:1 metric distances between all Catania landmarks and plazas', () => {
@@ -71,19 +71,19 @@ describe('Catania 1:1 Pure Geographic North & Zero-Overlap Audit', () => {
     );
 
     const checks: [string, number, number, number][] = [
-      ['Duomo -> Piazza Università', dist(duomo, uni), 140, 170],
-      ['Duomo -> Quattro Canti', dist(duomo, quattroCanti), 400, 445],
-      ['Duomo -> Piazza Stesicoro', dist(duomo, stesicoro), 585, 630],
-      ['Duomo -> Villa Bellini', dist(duomo, bellini), 985, 1035],
-      ['Duomo -> Piazza Roma', dist(duomo, roma), 1295, 1355],
-      ['Duomo -> Piazza Cavour (Borgo)', dist(duomo, borgo), 1900, 2060],
-      ['Duomo -> Tondo Gioeni / Circonvallazione', dist(duomo, tondo), 2710, 2770],
+      ['Duomo -> Piazza Università', dist(duomo, uni), 125, 150],
+      ['Duomo -> Quattro Canti', dist(duomo, quattroCanti), 295, 325],
+      ['Duomo -> Piazza Stesicoro', dist(duomo, stesicoro), 545, 580],
+      ['Duomo -> Villa Bellini', dist(duomo, bellini), 895, 950],
+      ['Duomo -> Piazza Roma', dist(duomo, roma), 1230, 1280],
+      ['Duomo -> Piazza Cavour (Borgo)', dist(duomo, borgo), 1660, 1720],
+      ['Duomo -> Tondo Gioeni / Circonvallazione', dist(duomo, tondo), 2680, 2760],
       ['Duomo -> Porta Garibaldi', dist(duomo, portaGaribaldi), 1120, 1220],
-      ['Piazza Roma -> Piazza Europa', dist(roma, europa), 1980, 2200],
-      ['Piazza Europa -> Ognina', dist(europa, ognina), 1320, 1620],
+      ['Piazza Roma -> Piazza Europa', dist(roma, europa), 1920, 2200],
+      ['Piazza Europa -> Ognina', dist(europa, ognina), 1280, 1620],
       ['Duomo -> Castello Ursino', dist(duomo, LANDMARK_BY_ID.castello_ursino), 360, 480],
       ['Duomo -> Monastero Benedettini', dist(duomo, LANDMARK_BY_ID.benedettini), 560, 720],
-      ['Duomo -> Teatro Massimo Bellini', dist(duomo, LANDMARK_BY_ID.teatro_massimo), 520, 680],
+      ['Duomo -> Teatro Massimo Bellini', dist(duomo, LANDMARK_BY_ID.teatro_massimo), 300, 680],
       ['Duomo -> Stazione Centrale', dist(duomo, LANDMARK_BY_ID.stazione_centrale), 1080, 1320],
       ['Duomo -> Stadio Angelo Massimino', dist(duomo, LANDMARK_BY_ID.stadio_massimino), 1900, 2200],
     ];

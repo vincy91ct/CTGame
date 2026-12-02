@@ -17,9 +17,11 @@ import { VIA_ETNEA_YAW_RAD } from './geoProjection';
 import {
   createOrientedFrame,
   localToWorld,
+  pointInPolygon2D,
   worldToLocal,
   type OrientedFrame,
 } from './orientedFrame';
+import { STRUCTURE_BY_ID, worldToSpecLocal } from './cataniaRegistry';
 
 export interface LayoutAABB {
   minX: number;
@@ -322,33 +324,25 @@ export const DUOMO_ETNEA_BLOCKS: CityBlock[] = [
   { x: 82.5, z: -321.25, w: 35.0, d: 26.5, type: 'buildings', name: 'Palazzo Manganelli / Via Antonino di Sangiuliano' },
 ];
 
-const DUOMO_ETNEA_LANDMARKS_LOCAL: { name: string; x: number; z: number }[] = [
-  { name: 'Piazza del Duomo', x: -7.0, z: -31.125 },
-  { name: "Cattedrale di Sant'Agata", x: DUOMO_PLACEMENTS.cathedral.x, z: DUOMO_PLACEMENTS.cathedral.z },
-  { name: 'Giardino della Cattedrale (La Floretta)', x: 52.0, z: DUOMO_PLACEMENTS.floretta.gateZ },
-  { name: 'Palazzo degli Elefanti', x: DUOMO_PLACEMENTS.palazzoElefanti.x, z: -69.0 },
-  { name: 'Palazzo del Seminario dei Chierici', x: 6.5, z: -7.6 },
-  { name: "Fontana dell'Elefante", x: DUOMO_PLACEMENTS.elephantFountain.x, z: DUOMO_PLACEMENTS.elephantFountain.z },
-  { name: "Fontana dell'Amenano", x: -8.8, z: -4.1 },
-  { name: 'Porta Uzeda', x: 22.7, z: -3.6 },
-  { name: 'La Pescheria', x: -10.6, z: 8.5 },
-  { name: 'Via Cardinale Giuseppe Benedetto Dusmet', x: 22.7, z: 18.0 },
-  { name: 'Via Vittorio Emanuele II', x: 0, z: VE_STREET.z },
-  { name: "Badia di Sant'Agata", x: 56.5, z: -72.0 },
-  { name: 'Via Etnea', x: 0, z: -120.0 },
-  { name: 'Via Roccaforte', x: 25.0, z: CATANIA_Z.viaRoccaforte },
-  { name: 'Piazza Università', x: 0, z: PIAZZA_UNIVERSITA.cz },
-  { name: "Palazzo dell'Università", x: -43.0, z: PIAZZA_UNIVERSITA.cz },
-  { name: 'Palazzo San Giuliano', x: 42.0, z: PIAZZA_UNIVERSITA.cz },
-  { name: 'Basilica della Collegiata', x: -14.75, z: DUOMO_PLACEMENTS.collegiataBlock.z },
+/** World-space (1:1 Pure North) landmarks for every standalone Duomo & Piazza Università structure. */
+export const DUOMO_ETNEA_LANDMARKS: { name: string; x: number; z: number }[] = [
+  { name: 'Piazza del Duomo', x: STRUCTURE_BY_ID.piazza_duomo_plaza.x, z: STRUCTURE_BY_ID.piazza_duomo_plaza.z },
+  { name: "Cattedrale di Sant'Agata", x: STRUCTURE_BY_ID.cattedrale_sant_agata.x, z: STRUCTURE_BY_ID.cattedrale_sant_agata.z },
+  { name: 'Giardino della Cattedrale (La Floretta)', x: STRUCTURE_BY_ID.giardino_floretta.x, z: STRUCTURE_BY_ID.giardino_floretta.z },
+  { name: 'Palazzo degli Elefanti', x: STRUCTURE_BY_ID.palazzo_elefanti.x, z: STRUCTURE_BY_ID.palazzo_elefanti.z },
+  { name: 'Palazzo del Seminario dei Chierici', x: STRUCTURE_BY_ID.palazzo_chierici.x, z: STRUCTURE_BY_ID.palazzo_chierici.z },
+  { name: 'Palazzo San Demetrio · Via Garibaldi', x: STRUCTURE_BY_ID.palazzo_san_demetrio.x, z: STRUCTURE_BY_ID.palazzo_san_demetrio.z },
+  { name: 'Palazzo Arcivescovile Sud · Museo Diocesano', x: STRUCTURE_BY_ID.palazzo_arcivescovile_sud.x, z: STRUCTURE_BY_ID.palazzo_arcivescovile_sud.z },
+  { name: "Fontana dell'Elefante", x: STRUCTURE_BY_ID.fontana_elefante.x, z: STRUCTURE_BY_ID.fontana_elefante.z },
+  { name: "Fontana dell'Amenano", x: STRUCTURE_BY_ID.fontana_amenano.x, z: STRUCTURE_BY_ID.fontana_amenano.z },
+  { name: 'Porta Uzeda', x: STRUCTURE_BY_ID.porta_uzeda.x, z: STRUCTURE_BY_ID.porta_uzeda.z },
+  { name: 'La Pescheria', x: STRUCTURE_BY_ID.la_pescheria.x, z: STRUCTURE_BY_ID.la_pescheria.z },
+  { name: "Badia di Sant'Agata", x: STRUCTURE_BY_ID.badia_sant_agata.x, z: STRUCTURE_BY_ID.badia_sant_agata.z },
+  { name: 'Piazza Università', x: STRUCTURE_BY_ID.piazza_universita_plaza.x, z: STRUCTURE_BY_ID.piazza_universita_plaza.z },
+  { name: "Palazzo dell'Università", x: STRUCTURE_BY_ID.palazzo_universita.x, z: STRUCTURE_BY_ID.palazzo_universita.z },
+  { name: 'Palazzo San Giuliano', x: STRUCTURE_BY_ID.palazzo_san_giuliano.x, z: STRUCTURE_BY_ID.palazzo_san_giuliano.z },
+  { name: 'Basilica della Collegiata', x: STRUCTURE_BY_ID.basilica_collegiata.x, z: STRUCTURE_BY_ID.basilica_collegiata.z },
 ];
-
-/** World-space (1:1 Pure North) landmarks for the Duomo -> Via Etnea -> Piazza Università corridor. */
-export const DUOMO_ETNEA_LANDMARKS: { name: string; x: number; z: number }[] =
-  DUOMO_ETNEA_LANDMARKS_LOCAL.map((lm) => {
-    const w = etneaLocalToWorld(lm.x, lm.z);
-    return { name: lm.name, x: Math.round(w.x * 10) / 10, z: Math.round(w.z * 10) / 10 };
-  });
 
 /** Pure AABB overlap check with small tolerance so touching edges don't count as overlaps. */
 export function boxesOverlap(a: LayoutAABB, b: LayoutAABB, eps = 0.05): boolean {
@@ -378,19 +372,12 @@ export function pointInAABB(x: number, z: number, box: LayoutAABB, pad = 0): boo
   );
 }
 
-/** Local-space ground height rule for the Duomo + Via Etnea + Piazza Università corridor. */
+/** Local-space ground height rule (kept for legacy unit tests exercising local corridor math). */
 export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: number): number | null {
-  // Cathedral Floretta lush garden soil/lawn beds
   const fl = DUOMO_PLACEMENTS.floretta;
-  if (
-    x >= fl.minX + 0.8 &&
-    x <= fl.maxX - 0.8 &&
-    z >= fl.minZ + 0.8 &&
-    z <= fl.maxZ - 0.6
-  ) {
+  if (x >= fl.minX + 0.8 && x <= fl.maxX - 0.8 && z >= fl.minZ + 0.8 && z <= fl.maxZ - 0.6) {
     return PAVE_Y + 0.16;
   }
-  // Piazza del Duomo open plaza
   if (x >= PLAZA.x0 && x <= PLAZA.x1 && z >= PLAZA.z0 && z <= PLAZA.z1) {
     const cat = DUOMO_PLACEMENTS.cathedral;
     if (
@@ -403,30 +390,10 @@ export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: num
     }
     return PAVE_Y;
   }
-  // Cathedral & Floretta block east + Palazzo Duomo Ovest & Via Garibaldi west of Piazza Duomo
-  if (x > PLAZA.x1 && x <= 93.0 && z >= PLAZA.z0 && z <= PLAZA.z1) {
-    return PAVE_Y;
-  }
-  if (x >= -73.5 && x < PLAZA.x0 && z >= PLAZA.z0 && z <= PLAZA.z1) {
-    return PAVE_Y;
-  }
-  // Monumental lava-stone steps descending behind Fontana dell'Amenano into La Pescheria
   if (x >= -20.5 && x <= -3.2 && z > PLAZA.z1 && z <= 2.75) {
     const t = Math.max(0, Math.min(1, (z - PLAZA.z1) / (2.75 - PLAZA.z1)));
     return PAVE_Y * (1 - t) + 0.08 * t;
   }
-  // Sloped basalt Discesa di Porta Uzeda & historic Chierici/Arcivescovado terrace descending to Via Cardinale Dusmet
-  if (x >= 2.2 && x <= 36.2 && z > PLAZA.z1 && z <= 14.25) {
-    if (x >= 19.6 && x <= 26.2) {
-      if (z <= 8.0) {
-        const t = Math.max(0, Math.min(1, (z - PLAZA.z1) / (8.0 - PLAZA.z1)));
-        return PAVE_Y * (1 - t) + 0.045 * t;
-      }
-      return 0.045;
-    }
-    return 0.08;
-  }
-  // La Pescheria cobblestone fish-market basin
   if (
     x >= DUOMO_PLACEMENTS.pescheria.minX &&
     x <= DUOMO_PLACEMENTS.pescheria.maxX &&
@@ -435,20 +402,6 @@ export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: num
   ) {
     return 0.08;
   }
-  // Via Cardinale Giuseppe Benedetto Dusmet
-  const vd = DUOMO_PLACEMENTS.viaDusmet;
-  if (x >= vd.minX && x <= vd.maxX && z > vd.minZ && z <= vd.maxZ) {
-    return 0.045;
-  }
-  // Via Giuseppe Garibaldi historic entrance corridor
-  if (x >= -73.5 && x < -20.5 && z > PLAZA.z1 && z <= 2.75) {
-    return 0.045;
-  }
-  // Via Vittorio Emanuele II historic basalt strip
-  if (Math.abs(z - VE_STREET.z) <= VE_STREET.w / 2 && x >= -100 && x <= 100) {
-    return 0.045;
-  }
-  // Piazza Università continuous limestone & basalt slab
   if (
     x >= PIAZZA_UNIVERSITA.x0 &&
     x <= PIAZZA_UNIVERSITA.x1 &&
@@ -457,36 +410,96 @@ export function duomoEtneaGroundHeightLocal(x: number, z: number, _sidewalk: num
   ) {
     return PAVE_Y;
   }
-  // Via Etnea basalt roadway through Palazzo degli Elefanti -> Collegiata -> Quattro Canti
-  if (Math.abs(x) <= VIA_ETNEA_HALF_W && z <= PLAZA.z0 && z >= CATANIA_Z.quattroCanti + 3.5) {
-    return 0.045;
-  }
-  // Cross streets in the Duomo -> Quattro Canti corridor
-  if (Math.abs(z - CATANIA_Z.viaRoccaforte) <= 3.0 && x >= -100 && x <= 100) return 0.035;
-  if (Math.abs(z - CATANIA_Z.viaRosario) <= 2.5 && x >= -100 && x <= 100) return 0.035;
-  if (Math.abs(z - CATANIA_Z.viaCollegiata) <= 3.0 && x >= -73.5 && x <= 100) return 0.035;
-  if (Math.abs(z - CATANIA_Z.viaManzoni) <= 3.0 && x >= -100 && x <= 100) return 0.035;
-  if (Math.abs(z - CATANIA_Z.viaSantaBarbara) <= 3.0 && x >= -100 && x <= 100) return 0.035;
-  if (Math.abs(z - CATANIA_Z.viaBiondi) <= 3.0 && x >= -100 && x <= 100) return 0.035;
+  return null;
+}
 
-  // Inner courtyards of Palazzo degli Elefanti, Palazzo dell'Università, Palazzo San Giuliano
-  const pe = DUOMO_PLACEMENTS.palazzoElefanti;
-  if (Math.abs(x - pe.x) <= 9.5 && Math.abs(z - pe.z) <= pe.d / 2 - 9.5) return PAVE_Y;
-  const pu = DUOMO_PLACEMENTS.palazzoUniversita;
-  if (Math.abs(x - pu.x) <= 9.0 && Math.abs(z - pu.z) <= 13.0) return PAVE_Y;
-  const ps = DUOMO_PLACEMENTS.palazzoSanGiuliano;
-  if (Math.abs(x - ps.x) <= 8.5 && Math.abs(z - ps.z) <= 13.0) return PAVE_Y;
+/**
+ * World-space (1:1 Pure North) ground height resolver for every disassembled standalone
+ * Piazza del Duomo & Piazza Università structure. Returns `null` on real OSM streets so
+ * real OSM road elevation seamlessly underlies the surrounding historic center.
+ */
+export function duomoEtneaGroundHeight(wx: number, wz: number, _sidewalk: number): number | null {
+  // 1. Giardino della Cattedrale (La Floretta — exact polygon WAY 58102763)
+  {
+    const spec = STRUCTURE_BY_ID.giardino_floretta;
+    if (spec.worldPolygon && pointInPolygon2D(wx, wz, spec.worldPolygon)) {
+      return PAVE_Y + 0.16;
+    }
+  }
+  // 2. Cattedrale di Sant'Agata sagrato steps + 12-vertex cruciform polygon
+  {
+    const spec = STRUCTURE_BY_ID.cattedrale_sant_agata;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (lx >= -spec.nativeW * 0.5 - 1.5 && lx <= -spec.nativeW * 0.5 + 4.5 && Math.abs(lz) <= 12.2) {
+      return PAVE_Y + 0.72;
+    }
+    if (spec.worldPolygon && pointInPolygon2D(wx, wz, spec.worldPolygon)) {
+      return PAVE_Y;
+    }
+  }
+  // 3. Piazza del Duomo open paving slab
+  {
+    const spec = STRUCTURE_BY_ID.piazza_duomo_plaza;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 && Math.abs(lz) <= spec.nativeD * 0.5) {
+      return PAVE_Y;
+    }
+  }
+  // 4. La Pescheria L-shaped sunken cobblestone basin + 12-step Amenano & Benedetto staircases
+  {
+    const spec = STRUCTURE_BY_ID.la_pescheria;
+    if (spec.worldPolygon && pointInPolygon2D(wx, wz, spec.worldPolygon)) {
+      const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+      // North descent behind Fontana dell'Amenano
+      if (lz < -14.5) {
+        const t = Math.max(0, Math.min(1, (lz - -21.0) / 6.5));
+        return PAVE_Y * (1 - t) + 0.08 * t;
+      }
+      // East 12-step volcanic basalt flight (WAY 553105926) along Piazza Alonzo di Benedetto
+      if (lx >= 8.5 && lx <= 12.5 && lz >= 0.0 && lz <= 11.0) {
+        const t = Math.max(0, Math.min(1, (12.5 - lx) / 4.0));
+        return PAVE_Y * (1 - t) + 0.08 * t;
+      }
+      return 0.08;
+    }
+  }
+  // 5. Porta Uzeda passable road arch (keeps Via Etnea -> Via Dusmet flush with street)
+  {
+    const spec = STRUCTURE_BY_ID.porta_uzeda;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= 3.2 && Math.abs(lz) <= spec.nativeD * 0.85) {
+      return 0.045;
+    }
+  }
+  // 6. Piazza Università open paving slab
+  {
+    const spec = STRUCTURE_BY_ID.piazza_universita_plaza;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= spec.nativeW * 0.5 && Math.abs(lz) <= spec.nativeD * 0.5) {
+      return PAVE_Y;
+    }
+  }
+  // 7. Inner walkable courtyard of Palazzo del Seminario dei Chierici
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_chierici;
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= 9.7 && Math.abs(lz) <= 17.5) {
+      return PAVE_Y;
+    }
+  }
+  // 8. Inner walkable courtyards of Palazzo degli Elefanti, Palazzo dell'Università, Palazzo San Giuliano
+  for (const id of ['palazzo_elefanti', 'palazzo_universita', 'palazzo_san_giuliano'] as const) {
+    const spec = STRUCTURE_BY_ID[id];
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    if (Math.abs(lx) <= 9.5 && Math.abs(lz) <= spec.nativeD * 0.5 - 9.0) {
+      return PAVE_Y;
+    }
+  }
 
   return null;
 }
 
-/** World-space (1:1 Pure North) ground height resolver for Duomo + Via Etnea + Piazza Università. */
-export function duomoEtneaGroundHeight(wx: number, wz: number, sidewalk: number): number | null {
-  const local = etneaWorldToLocal(wx, wz);
-  return duomoEtneaGroundHeightLocal(local.x, local.z, sidewalk);
-}
-
-/** Local-space place/street label for the historic Duomo -> Pescheria -> Via Etnea -> Piazza Università corridor. */
+/** Local-space place/street label (kept for legacy compatibility). */
 export function duomoEtneaLocationNameLocal(x: number, z: number): string | null {
   const fl = DUOMO_PLACEMENTS.floretta;
   if (x >= fl.minX && x <= fl.maxX && z >= fl.minZ && z <= fl.maxZ) {
@@ -496,28 +509,12 @@ export function duomoEtneaLocationNameLocal(x: number, z: number): string | null
   if (Math.abs(x - pu.x) <= pu.archHalfW + 1.4 && z >= pu.z - pu.depth && z <= 14.25) {
     return 'Porta Uzeda';
   }
-  const vd = DUOMO_PLACEMENTS.viaDusmet;
-  if (x >= vd.minX && x <= vd.maxX && z >= vd.minZ && z <= vd.maxZ) {
-    return 'Via Cardinale Giuseppe Benedetto Dusmet';
-  }
-  if (x > DUOMO_PLACEMENTS.pescheria.maxX && x < 19.6 && z > PLAZA.z1 + 0.4 && z <= 14.25) {
-    return 'Via Cardinale Giuseppe Benedetto Dusmet';
-  }
   const pe = DUOMO_PLACEMENTS.pescheria;
   if (x >= pe.minX && x <= pe.maxX && z > PLAZA.z1 + 0.4 && z <= pe.maxZ) {
     return 'La Pescheria di Catania';
   }
-  if (
-    (x >= -73.5 && x < PLAZA.x0 && z >= -8.0 && z <= 2.75) ||
-    (x >= PLAZA.x0 && x <= -20.5 && z > PLAZA.z1 - 0.4 && z <= 2.75)
-  ) {
-    return 'Via Giuseppe Garibaldi';
-  }
   if (x >= PLAZA.x0 && x <= PLAZA.x1 && z >= PLAZA.z0 && z <= PLAZA.z1 + 0.4) {
     return 'Piazza del Duomo';
-  }
-  if (Math.abs(z - VE_STREET.z) <= VE_STREET.w / 2 + 1.5 && x >= -100 && x <= 100) {
-    return 'Via Vittorio Emanuele II';
   }
   if (
     x >= PIAZZA_UNIVERSITA.x0 - 4 &&
@@ -527,14 +524,48 @@ export function duomoEtneaLocationNameLocal(x: number, z: number): string | null
   ) {
     return 'Piazza Università';
   }
-  if (Math.abs(x) <= VIA_ETNEA_HALF_W + 2.4 && z < PLAZA.z0 && z >= CATANIA_Z.quattroCanti + 3.5) {
-    return 'Via Etnea';
-  }
   return null;
 }
 
-/** World-space (1:1 Pure North) place/street label for the Duomo -> Via Etnea -> Piazza Università corridor. */
+/**
+ * World-space (1:1 Pure North) toponymy resolver for every standalone Duomo & Università structure.
+ * Returns `null` outside standalone structures so real OSM street names take over cleanly.
+ */
 export function duomoEtneaLocationName(wx: number, wz: number): string | null {
-  const local = etneaWorldToLocal(wx, wz);
-  return duomoEtneaLocationNameLocal(local.x, local.z);
+  const ordered: readonly { id: string; label: string; pad?: number }[] = [
+    { id: 'fontana_elefante', label: "Fontana dell'Elefante · Piazza del Duomo", pad: 2.0 },
+    { id: 'fontana_amenano', label: "Fontana dell'Amenano · Piazza del Duomo", pad: 1.5 },
+    { id: 'porta_uzeda', label: 'Porta Uzeda', pad: 2.0 },
+    { id: 'giardino_floretta', label: 'Giardino della Cattedrale (La Floretta)' },
+    { id: 'cattedrale_sant_agata', label: "Cattedrale di Sant'Agata · Piazza del Duomo" },
+    { id: 'la_pescheria', label: 'La Pescheria di Catania' },
+    { id: 'palazzo_san_demetrio', label: 'Palazzo San Demetrio · Via Garibaldi', pad: 1.0 },
+    { id: 'palazzo_chierici', label: 'Palazzo del Seminario dei Chierici', pad: 1.0 },
+    { id: 'palazzo_arcivescovile_sud', label: 'Palazzo Arcivescovile · Museo Diocesano' },
+    { id: 'palazzo_duomo_ovest', label: 'Piazza del Duomo · Via Garibaldi', pad: 1.0 },
+    { id: 'piazza_duomo_plaza', label: 'Piazza del Duomo', pad: 1.0 },
+    { id: 'palazzo_elefanti', label: 'Palazzo degli Elefanti (Municipio)', pad: 1.0 },
+    { id: 'palazzo_sammartino', label: "Palazzo Sant'Alfano · Via Etnea", pad: 1.0 },
+    { id: 'badia_sant_agata', label: "Badia di Sant'Agata", pad: 1.0 },
+    { id: 'palazzo_universita', label: "Palazzo dell'Università", pad: 1.0 },
+    { id: 'palazzo_san_giuliano', label: 'Palazzo San Giuliano', pad: 1.0 },
+    { id: 'piazza_universita_plaza', label: 'Piazza Università', pad: 1.5 },
+    { id: 'basilica_collegiata', label: 'Basilica della Collegiata · Via Etnea', pad: 1.5 },
+  ];
+
+  for (const item of ordered) {
+    const spec = STRUCTURE_BY_ID[item.id];
+    if (spec.worldPolygon) {
+      if (pointInPolygon2D(wx, wz, spec.worldPolygon)) {
+        return item.label;
+      }
+      continue;
+    }
+    const { lx, lz } = worldToSpecLocal(wx, wz, spec);
+    const pad = item.pad ?? 0;
+    if (Math.abs(lx) <= spec.nativeW * 0.5 + pad && Math.abs(lz) <= spec.nativeD * 0.5 + pad) {
+      return item.label;
+    }
+  }
+  return null;
 }

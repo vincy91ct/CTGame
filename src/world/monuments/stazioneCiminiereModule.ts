@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { MONUMENT_METRICS, MONUMENT_ORIGINS } from './monumentsLayout';
 import {
+  applySpecTransform,
+  pushSpecLocalAABB,
+  pushSpecLocalBox,
+  pushSpecLocalCircle,
+} from '../standaloneMount';
+import {
   addInstancedPalms,
   addInstancedPlazaLamps,
   StaticMeshBatcher,
@@ -39,10 +45,11 @@ export function buildStazioneCiminiereModule(
   // =========================================================================
   {
     const origin = MONUMENT_ORIGINS.stazioneCentrale;
+    const spec = origin.spec;
     const m = MONUMENT_METRICS.stazione;
     const g = new THREE.Group();
     g.name = 'monument-stazione-centrale';
-    g.position.set(origin.x, 0, origin.z);
+    applySpecTransform(g, spec);
     root.add(g);
 
     const batch = new StaticMeshBatcher();
@@ -118,8 +125,8 @@ export function buildStazioneCiminiereModule(
     }
 
     // --- Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) in Piazza Papa Giovanni XXIII ---
-    const proX = m.proserpinaWorldX - origin.x; // 0
-    const proZ = m.proserpinaWorldZ - origin.z; // -23.8
+    const proX = m.proserpinaLocalX; // 0
+    const proZ = m.proserpinaLocalZ; // -23.8
     // Wide stepped circular limestone & lava basin with sculpted torus coping rim
     batch.addCyl(mats.lavaAshlar, 7.6, 7.9, 0.35, proX, m.plazaY, proZ, 24);
     batch.addCyl(mats.syracuseLimestone, 6.9, 7.1, 0.68, proX, m.plazaY + 0.32, proZ, 24);
@@ -144,11 +151,11 @@ export function buildStazioneCiminiereModule(
     // Crowning Sculptural Group of Pluto & Proserpina
     batch.addCyl(mats.warmMarble, 0.55, 0.72, 2.35, proX - 0.25, m.plazaY + 4.35, proZ, 10);
     batch.addCyl(mats.warmMarble, 0.42, 0.52, 2.05, proX + 0.35, m.plazaY + 4.9, proZ + 0.12, 10);
-    circles.push({ x: m.proserpinaWorldX, z: m.proserpinaWorldZ, r: 7.4 });
+    pushSpecLocalCircle(circles, spec, proX, proZ, 7.4);
 
     // --- Metro Catania Stazione Centrale: Undulating White-Steel & Glass Wave Canopies ---
-    const metX = m.metroWorldX - origin.x; // -32.9
-    const metZ = m.metroWorldZ - origin.z; // -23.3
+    const metX = m.metroLocalX; // -32.9
+    const metZ = m.metroLocalZ; // -23.3
     // Recessed stairwell parapet & handrail
     batch.addBox(mats.syracuseLimestone, 14.5, 0.85, 5.2, metX, m.plazaY, metZ);
     batch.addBox(mats.darkBasalt, 12.8, 0.55, 3.8, metX, m.plazaY + 0.36, metZ);
@@ -177,12 +184,7 @@ export function buildStazioneCiminiereModule(
     // Crisp "M STAZIONE CENTRALE · FCE" Metro Totem Sign
     batch.addBox(mats.wroughtIron, 0.35, 4.4, 0.35, metX + 8.6, m.plazaY, metZ - 2.4);
     batch.addBox(mats.metroCataniaSign, 2.4, 1.25, 0.28, metX + 8.6, m.plazaY + 3.2, metZ - 2.4);
-    colliders.push({
-      minX: m.metroWorldX - 7.4,
-      maxX: m.metroWorldX + 7.4,
-      minZ: m.metroWorldZ - 2.8,
-      maxZ: m.metroWorldZ + 2.8,
-    });
+    pushSpecLocalAABB(colliders, spec, metX, metZ, 14.8, 5.6);
 
     // AMTS Bus Shelter canopy on the east forecourt
     batch.addBox(mats.wroughtIron, 11.0, 0.22, 3.2, 28.0, m.plazaY + 3.2, -23.0);
@@ -230,11 +232,11 @@ export function buildStazioneCiminiereModule(
     );
 
     // Solid building collider for Stazione Centrale terminal building
-    colliders.push({
-      minX: origin.x - 37.5,
-      maxX: origin.x + 37.5,
-      minZ: origin.z + bldZ - 7.8,
-      maxZ: origin.z + bldZ + 7.8,
+    pushSpecLocalBox(colliders, spec, {
+      minX: -37.5,
+      maxX: 37.5,
+      minZ: bldZ - 7.8,
+      maxZ: bldZ + 7.8,
     });
   }
 
@@ -243,10 +245,11 @@ export function buildStazioneCiminiereModule(
   // =========================================================================
   {
     const origin = MONUMENT_ORIGINS.leCiminiere;
+    const spec = origin.spec;
     const m = MONUMENT_METRICS.ciminiere;
     const g = new THREE.Group();
     g.name = 'monument-le-ciminiere';
-    g.position.set(origin.x, 0, origin.z);
+    applySpecTransform(g, spec);
     root.add(g);
 
     const batch = new StaticMeshBatcher();
@@ -318,7 +321,7 @@ export function buildStazioneCiminiereModule(
       // Corbeled brick & limestone crown ring
       batch.addCyl(mats.syracuseLimestone, 1.35, 1.05, 1.15, cx, m.plazaY + 4.8 + ch, cz, 14);
       batch.addCyl(mats.darkBasalt, 1.18, 1.25, 0.55, cx, m.plazaY + 5.95 + ch, cz, 14);
-      circles.push({ x: origin.x + cx, z: origin.z + cz, r: 2.7 });
+      pushSpecLocalCircle(circles, spec, cx, cz, 2.7);
     }
 
     batch.flush(g, isSoftwareGl, 'le-ciminiere');
@@ -349,21 +352,19 @@ export function buildStazioneCiminiereModule(
       'ciminiere',
     );
 
-    colliders.push(
-      {
-        minX: origin.x - 33.5,
-        maxX: origin.x + 5.5,
-        minZ: origin.z - 22.0,
-        maxZ: origin.z - 1.0,
-      },
-      {
-        minX: origin.x + 1.5,
-        maxX: origin.x + 34.5,
-        minZ: origin.z + 3.5,
-        maxZ: origin.z + 22.5,
-      },
-    );
-    circles.push({ x: origin.x + 21.0, z: origin.z - 12.0, r: 12.8 });
+    pushSpecLocalBox(colliders, spec, {
+      minX: -33.5,
+      maxX: 5.5,
+      minZ: -22.0,
+      maxZ: -1.0,
+    });
+    pushSpecLocalBox(colliders, spec, {
+      minX: 1.5,
+      maxX: 34.5,
+      minZ: 3.5,
+      maxZ: 22.5,
+    });
+    pushSpecLocalCircle(circles, spec, 21.0, -12.0, 12.8);
   }
 
   const update = (_dt: number, elapsed: number) => {

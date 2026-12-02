@@ -1263,6 +1263,150 @@ export function makePalazzoChiericiHero(): THREE.Group {
   return g;
 }
 
+/**
+ * Monumental 4-Wing Open-Courtyard (Cortile) Palazzo del Seminario dei Chierici (34.4 m × 50.0 m).
+ * Built directly in frame coordinates:
+ *   - Local -Z: Ceremonial North Facade facing Piazza del Duomo
+ *   - Local +Z: South Wing along Via Cardinale Dusmet / Porta Uzeda
+ *   - Local -X: West Wing overlooking Fontana dell'Amenano & La Pescheria staircase
+ *   - Local +X: East Wing along Via Etnea toward Cattedrale & Porta Uzeda
+ */
+export function makePalazzoChiericiCourtyardHero(W = 34.4, D = 50.0): THREE.Group {
+  const g = new THREE.Group();
+  const M = getAmenanoMats();
+  const wingT = 7.5;
+  const H1 = 5.1;
+  const H2 = 5.2;
+  const H3 = 4.9;
+  const top = H1 + H2 + H3; // 15.2 m
+
+  const innerW = W - 2 * wingT; // 19.4 m open cortile width
+  const innerD = D - 2 * wingT; // 35.0 m open cortile length
+
+  // Courtyard stone paving & central historic limestone wellhead
+  pBox(g, M.limestoneTrim, innerW + 0.4, 0.08, innerD + 0.4, 0, -0.02, 0);
+  pCyl(g, M.limestoneBugnato, 1.45, 1.65, 0.24, 0, 0.04, 0, 8);
+  pCyl(g, M.limestoneTrim, 0.85, 0.92, 0.95, 0, 0.28, 0, 8);
+  pCyl(g, M.waterPool, 0.68, 0.68, 0.06, 0, 1.18, 0, 12, false);
+
+  // Build the 4 courtyard wings: North (-Z), South (+Z), West (-X), East (+X)
+  const wings: { x: number; z: number; w: number; d: number; axis: 'x' | 'z' }[] = [
+    { x: 0, z: -(D * 0.5 - wingT * 0.5), w: W, d: wingT, axis: 'x' },
+    { x: 0, z: D * 0.5 - wingT * 0.5, w: W, d: wingT, axis: 'x' },
+    { x: -(W * 0.5 - wingT * 0.5), z: 0, w: wingT, d: innerD + 0.2, axis: 'z' },
+    { x: W * 0.5 - wingT * 0.5, z: 0, w: wingT, d: innerD + 0.2, axis: 'z' },
+  ];
+
+  for (const wSpec of wings) {
+    pBox(g, M.chiericiWall, wSpec.w, top, wSpec.d, wSpec.x, 0, wSpec.z);
+    pBox(g, M.limestoneTrim, wSpec.w + 0.24, 0.65, wSpec.d + 0.24, wSpec.x, 0, wSpec.z);
+    pBox(g, M.limestoneTrim, wSpec.w + 0.48, 0.34, wSpec.d + 0.48, wSpec.x, H1 - 0.17, wSpec.z);
+    pBox(g, M.limestoneTrim, wSpec.w + 0.44, 0.30, wSpec.d + 0.44, wSpec.x, H1 + H2 - 0.15, wSpec.z);
+    pBox(g, M.limestoneTrim, wSpec.w + 0.96, 0.58, wSpec.d + 0.96, wSpec.x, top - 0.56, wSpec.z);
+    pBox(g, M.terracottaRoof, wSpec.w - 0.3, 0.36, wSpec.d - 0.3, wSpec.x, top + 0.04, wSpec.z);
+
+    // Pitched Sicilian terracotta wing roof
+    const span = wSpec.axis === 'x' ? wSpec.d - 0.6 : wSpec.w - 0.6;
+    const len = wSpec.axis === 'x' ? wSpec.w - 0.8 : wSpec.d - 0.8;
+    const rShape = new THREE.Shape();
+    rShape.moveTo(-span * 0.5, 0);
+    rShape.lineTo(span * 0.5, 0);
+    rShape.lineTo(0, 1.75);
+    rShape.closePath();
+    const rGeo = new THREE.ExtrudeGeometry(rShape, { depth: len, bevelEnabled: false });
+    if (wSpec.axis === 'x') {
+      rGeo.rotateY(Math.PI / 2);
+      rGeo.translate(-len * 0.5, top + 0.38, 0);
+    } else {
+      rGeo.translate(0, top + 0.38, -len * 0.5);
+    }
+    g.add(mkMesh(rGeo, M.terracottaRoof, wSpec.x, 0, wSpec.z));
+  }
+
+  // Helper to detail regular exterior/interior bays along any horizontal wall face
+  const detailFacade = (
+    face: THREE.Group,
+    spanLen: number,
+    numBays: number,
+    withGroundArch: boolean,
+    withBalcony: boolean,
+    ped: 'omega' | 'tri' | 'seg' | 'none',
+  ) => {
+    const step = (spanLen - 2.6) / numBays;
+    const startX = -(spanLen - 2.6) * 0.5;
+    for (let i = 0; i <= numBays; i++) {
+      addBugnatoPilaster(face, startX + i * step, top - 0.56, 0.78);
+    }
+    for (let i = 0; i < numBays; i++) {
+      const bx = startX + (i + 0.5) * step;
+      if (withGroundArch) {
+        addArchedPortalBay(face, bx, 2.0, 2.6, M.darkPortal);
+      } else {
+        addBaroqueWindow(face, bx, 1.2, 1.25, 2.5, 'none', true);
+      }
+      addBaroqueWindow(face, bx, H1 + 0.9, 1.38, 2.9, ped, false);
+      if (withBalcony) {
+        addBaroqueBalcony(face, bx, H1 + 0.58, 2.15, 0.76, M.limestoneTrim);
+      }
+      addBaroqueWindow(face, bx, H1 + H2 + 0.92, 1.32, 2.75, 'tri', true);
+    }
+  };
+
+  // ——— 1. North Ceremonial Piazza del Duomo Facade (local -Z, facing -Z -> rotation.y = Math.PI) ———
+  const nf = onWall(g, 0, 0, -D / 2, Math.PI);
+  const northBayXs = [-13.6, -9.8, -5.9, -2.0, 2.0, 5.9, 9.8, 13.6];
+  for (const px of [-16.2, -11.7, -7.85, -3.95, 3.95, 7.85, 11.7, 16.2]) {
+    addBugnatoPilaster(nf, px, top - 0.56, 0.9);
+  }
+  for (const x of northBayXs.filter((v) => Math.abs(v) > 3.0)) {
+    addArchedPortalBay(nf, x, 2.05, 2.65, M.darkPortal);
+    addBaroqueWindow(nf, x, H1 + 0.92, 1.4, 2.95, 'omega', false);
+    addBaroqueBalcony(nf, x, H1 + 0.58, 2.3, 0.82, M.limestoneTrim);
+    addBaroqueWindow(nf, x, H1 + H2 + 0.95, 1.35, 2.8, 'tri', true);
+  }
+  // Central Portal, Coat of Arms, & Flags on Piazza del Duomo axis
+  addArchedPortalBay(nf, 0, 2.65, 2.9, M.warmWood);
+  for (const sx of [-1, 1]) {
+    pBox(nf, M.limestoneBugnato, 0.54, 4.6, 0.36, sx * 1.8, 0, 0.14);
+  }
+  pBox(nf, M.limestoneTrim, 4.5, 0.42, 0.52, 0, 4.45, 0.16);
+  addBaroqueBalcony(nf, 0, H1 + 0.58, 4.4, 1.28, M.limestoneTrim);
+  addBaroqueWindow(nf, 0, H1 + 0.98, 1.65, 3.15, 'omega', false);
+  const coat = mkMesh(new THREE.CylinderGeometry(0.56, 0.48, 0.16, 16), M.limestoneTrim, 0, H1 + 4.5, 0.18, false, true);
+  coat.rotation.x = Math.PI / 2;
+  nf.add(coat);
+  const coatGold = mkMesh(new THREE.CylinderGeometry(0.32, 0.28, 0.18, 12), M.gold, 0, H1 + 4.5, 0.2, false, false);
+  coatGold.rotation.x = Math.PI / 2;
+  nf.add(coatGold);
+  addBaroqueWindow(nf, 0, H1 + H2 + 0.95, 1.42, 2.85, 'seg', true);
+
+  // Café umbrellas along NW Piazza edge facing Fontana dell'Amenano & Chierici steps
+  for (const ux of [-13.5, -10.0, -6.5]) {
+    addPlazaParasol(g, ux, -D / 2 - 1.9, 2.9, M.ivoryCanopy, true, false);
+  }
+  addPlazaParasol(g, -W / 2 - 1.85, -D / 2 + 4.5, 3.1, M.ivoryCanopy, true, true);
+
+  // ——— 2. South Facade along Via Dusmet / Porta Uzeda (local +Z, rot 0) ———
+  const sf = onWall(g, 0, 0, D / 2, 0);
+  detailFacade(sf, W, 8, true, true, 'seg');
+
+  // ——— 3. West Elevation overlooking Amenano & La Pescheria (local -X, rot -PI/2) ———
+  const wf = onWall(g, -W / 2, 0, 0, -Math.PI / 2);
+  detailFacade(wf, D, 11, true, true, 'omega');
+
+  // ——— 4. East Elevation along Via Etnea -> Porta Uzeda (local +X, rot +PI/2) ———
+  const ef = onWall(g, W / 2, 0, 0, Math.PI / 2);
+  detailFacade(ef, D, 11, true, true, 'seg');
+
+  // ——— 5. Four Inner Courtyard Cloister Elevations ———
+  detailFacade(onWall(g, 0, 0, -innerD / 2, 0), innerW, 4, true, false, 'none');
+  detailFacade(onWall(g, 0, 0, innerD / 2, Math.PI), innerW, 4, true, false, 'none');
+  detailFacade(onWall(g, -innerW / 2, 0, 0, Math.PI / 2), innerD, 7, true, false, 'none');
+  detailFacade(onWall(g, innerW / 2, 0, 0, -Math.PI / 2), innerD, 7, true, false, 'none');
+
+  return g;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
  * 3. PALAZZO SAN DEMETRIO / ANGOLO VIA GIUSEPPE GARIBALDI (Hero Upgrade)
  * Directly matches Google Street View image_863b212f.png & right edge of
@@ -1274,11 +1418,11 @@ export function makePalazzoChiericiHero(): THREE.Group {
  *  - Mezzanine curved white-railing balcony with green underside
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-export function makePalazzoAngoloGaribaldiHero(): THREE.Group {
+export function makePalazzoAngoloGaribaldiHero(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = getAmenanoMats();
-  const W = DUOMO_PLACEMENTS.palazzoAngoloGaribaldi.w; // 13.5
-  const D = DUOMO_PLACEMENTS.palazzoAngoloGaribaldi.d; // 11.5
+  const W = customW ?? DUOMO_PLACEMENTS.palazzoAngoloGaribaldi.w;
+  const D = customD ?? DUOMO_PLACEMENTS.palazzoAngoloGaribaldi.d;
   const H1 = 4.6;
   const H2 = 4.1;
   const H3 = 4.2;
@@ -1288,7 +1432,7 @@ export function makePalazzoAngoloGaribaldiHero(): THREE.Group {
   // Crisp architectural corner footprint matching real Google Street View silhouette (sharp monumental bugnato corner!)
   pBox(g, M.agedVolcanicWall, W, top, D, 0, 0, 0);
 
-  // Monumental rusticated sandy-cream limestone corner quoins (bugnato) running full height at the NE corner & all corners!
+  // Monumental rusticated sandy-cream limestone corner quoins (bugnato) running full height at all 4 corners
   for (const [cx, cz] of [
     [W / 2, -D / 2],
     [-W / 2, -D / 2],
@@ -1307,57 +1451,63 @@ export function makePalazzoAngoloGaribaldiHero(): THREE.Group {
   // Dense Sicilian roof modillion brackets along North (Via Garibaldi) & East (Amenano) cornices
   for (let mx = -W / 2; mx <= W / 2; mx += 0.95) {
     pBox(g, M.limestoneTrim, 0.20, 0.36, 0.38, mx, top - 0.98, -D / 2 - 0.34, false);
+    pBox(g, M.limestoneTrim, 0.20, 0.36, 0.38, mx, top - 0.98, D / 2 + 0.34, false);
   }
   for (let mz = -D / 2; mz <= D / 2; mz += 0.95) {
     pBox(g, M.limestoneTrim, 0.38, 0.36, 0.20, W / 2 + 0.34, top - 0.98, mz, false);
+    pBox(g, M.limestoneTrim, 0.38, 0.36, 0.20, -W / 2 - 0.34, top - 0.98, mz, false);
   }
 
   // Hipped Sicilian terracotta roof
   pBox(g, M.terracottaRoof, W - 0.8, 1.2, D - 0.8, 0, top, 0);
 
+  const wBays = [-W * 0.28, 0, W * 0.28];
+  const dBays = [-D * 0.28, 0, D * 0.28];
+
   // ——— North Elevation (facing Via Giuseppe Garibaldi & Piazza del Duomo, local -Z) ———
   const nf = onWall(g, 0, 0, -D / 2, Math.PI);
-  for (const bx of [-3.6, 0.0, 3.6]) {
+  for (const bx of wBays) {
     addArchedPortalBay(nf, -bx, 2.15, 2.75, M.darkPortal);
-    // Mezzanine / 1st Floor window + iconic curved white-railing balcony with green underside
     addBaroqueWindow(nf, -bx, H1 + 0.68, 1.28, 2.65, 'seg', false);
     addBaroqueBalcony(nf, -bx, H1 + 0.42, 2.10, 0.72, M.verdigrisCorbel, true);
-    // 2nd Floor (Piano Nobile): Richly sculpted Baroque windows + VERDIGRIS-GREEN CORBEL BALCONIES!
     addBaroqueWindow(nf, -bx, H1 + H2 + 0.75, 1.38, 2.85, 'omega', false);
     addBaroqueBalcony(nf, -bx, H1 + H2 + 0.44, 2.45, 0.88, M.verdigrisCorbel, false);
-    // Attic floor tall rectangular windows
     addBaroqueWindow(nf, -bx, H1 + H2 + H3 + 0.72, 1.18, 2.25, 'none', true);
+  }
+
+  // ——— South Elevation (facing Piazza Alonzo di Benedetto & La Pescheria, local +Z) ———
+  const sf = onWall(g, 0, 0, D / 2, 0);
+  for (const bx of wBays) {
+    addArchedPortalBay(sf, bx, 2.05, 2.7, M.darkPortal);
+    addBaroqueWindow(sf, bx, H1 + 0.72, 1.24, 2.6, 'none', false);
+    addBaroqueBalcony(sf, bx, H1 + 0.44, 1.95, 0.66, M.verdigrisCorbel);
+    addBaroqueWindow(sf, bx, H1 + H2 + 0.75, 1.3, 2.7, 'seg', true);
+    addBaroqueWindow(sf, bx, H1 + H2 + H3 + 0.72, 1.12, 2.1, 'none', true);
   }
 
   // ——— East Elevation (facing Fontana dell'Amenano & Piazza Alonzo di Benedetto, local +X) ———
   const ef = onWall(g, W / 2, 0, 0, Math.PI / 2);
-  for (const bz of [-2.8, 0.8, 3.9]) {
+  for (const bz of dBays) {
     addArchedPortalBay(ef, -bz, 2.05, 2.70, M.darkPortal);
-    // Mezzanine floor with curved white iron railing & green underside (exact top-right of image_9fb9d185.png!)
     addBaroqueWindow(ef, -bz, H1 + 0.68, 1.26, 2.65, 'seg', false);
     addBaroqueBalcony(ef, -bz, H1 + 0.42, 2.05, 0.72, M.verdigrisCorbel, true);
-    // Piano Nobile with signature verdigris-green carved stone corbels & black wrought-iron balcony!
     addBaroqueWindow(ef, -bz, H1 + H2 + 0.75, 1.36, 2.85, 'omega', false);
     addBaroqueBalcony(ef, -bz, H1 + H2 + 0.44, 2.38, 0.88, M.verdigrisCorbel, false);
     addBaroqueWindow(ef, -bz, H1 + H2 + H3 + 0.72, 1.15, 2.25, 'none', true);
   }
 
   // ——— SIGNATURE WRAPAROUND NE CORNER BALCONY WITH VERDIGRIS-GREEN BAROQUE CORBELS & WHITE GLOBE LAMPS ———
-  // (The unmistakable landmark corner dead-center in Google Street View image_863b212f.png!)
   const cornerY = H1 + H2 + 0.44;
   const cornerX = W / 2;
   const cornerZ = -D / 2;
-  // L-shaped verdigris-green slab wrapping cleanly around the NE bugnato corner
   pBox(g, M.verdigrisCorbel, 3.8, 0.28, 1.05, cornerX - 1.35, cornerY, cornerZ - 0.52);
   pBox(g, M.verdigrisCorbel, 1.05, 0.28, 3.8, cornerX + 0.52, cornerY, cornerZ + 1.35);
-  // Dense row of carved verdigris-green Baroque corbel brackets underneath the wraparound corner!
   for (const cx of [cornerX - 2.8, cornerX - 1.8, cornerX - 0.8, cornerX + 0.25]) {
     pBox(g, M.verdigrisCorbel, 0.26, 0.78, 0.86, cx, cornerY - 0.78, cornerZ - 0.42, false);
   }
   for (const cz of [cornerZ - 0.25, cornerZ + 0.8, cornerZ + 1.8, cornerZ + 2.8]) {
     pBox(g, M.verdigrisCorbel, 0.86, 0.78, 0.26, cornerX + 0.42, cornerY - 0.78, cz, false);
   }
-  // Black wrought-iron railings wrapping the corner + iconic glowing white milk-glass globe lamps on corner posts!
   const cRailN = mkMesh(new THREE.PlaneGeometry(3.8, 1.02), M.railingAlpha, cornerX - 1.35, cornerY + 0.79, cornerZ - 1.02, false, true);
   g.add(cRailN);
   const cRailE = mkMesh(new THREE.PlaneGeometry(3.8, 1.02), M.railingAlpha, cornerX + 1.02, cornerY + 0.79, cornerZ + 1.35, false, true);
@@ -1372,7 +1522,7 @@ export function makePalazzoAngoloGaribaldiHero(): THREE.Group {
     g.add(mkMesh(new THREE.SphereGeometry(0.14, 10, 8), M.lampGlobe, lx, cornerY + 1.72, lz, false, false));
   }
 
-  // White café parasol tucked beside the east archway café facing Fontana dell'Amenano (right side of image_9fb9d185.png!)
+  // White café parasol tucked beside the east archway café facing Fontana dell'Amenano
   addPlazaParasol(g, W / 2 + 1.65, -2.5, 2.75, M.whiteCanopy, false, false);
 
   // Historic white Carrara marble Sicilian street plaque mounted on the NE corner ("VIA GIUSEPPE GARIBALDI")
@@ -1395,7 +1545,7 @@ export function makePalazzoAngoloGaribaldiHero(): THREE.Group {
 
   // ——— West Elevation (continuing down Via Garibaldi) ———
   const wf = onWall(g, -W / 2, 0, 0, -Math.PI / 2);
-  for (const bz of [-3.2, 0.4, 3.6]) {
+  for (const bz of dBays) {
     addBaroqueWindow(wf, bz, 1.2, 1.25, 2.4, 'none', true);
     addBaroqueWindow(wf, bz, H1 + 0.72, 1.24, 2.6, 'none', false);
     addBaroqueBalcony(wf, bz, H1 + 0.44, 1.9, 0.64, M.verdigrisCorbel);

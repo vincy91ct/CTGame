@@ -21,27 +21,33 @@ import {
   stadioLocationName,
 } from '../src/world/stadio/stadioLayout';
 import { isBoxInLandmarkZone } from '../src/world/cataniaMasks';
+import { STRUCTURE_BY_ID, specLocalToWorld } from '../src/world/cataniaRegistry';
 import { VEHICLE_PROFILES } from '../src/config';
 import { routeAllowedForVehicle } from '../src/traffic/TrafficDirector';
 
 test('Stadio Angelo Massimino is visitable via open North Piazza Spedini tunnel & South Via Cifali gate', () => {
+  const stSpec = STRUCTURE_BY_ID.stadio_massimino;
+  const stPt = (lx: number, lz: number) => specLocalToWorld(lx, lz, stSpec);
+
   // Continuous walkable corridor from Piazza Spedini (-48) straight through tunnel to center circle (0) and out Via Cifali (+48)
   for (let lz = -48; lz <= 48; lz += 2) {
-    const x = STADIO_ORIGIN.x;
-    const z = STADIO_ORIGIN.z + lz;
-    const y = stadioGroundHeight(x, z, 0.24);
+    const p = stPt(0, lz);
+    const y = stadioGroundHeight(p.x, p.z, 0.24);
     assert.ok(y !== null && y >= 0.24 && y <= 0.36, `Expected walkable ground Y at lz=${lz}, got ${y}`);
   }
 
-  assert.equal(isPointInStadioEntrance(STADIO_ORIGIN.x, STADIO_ORIGIN.z - 36), true);
-  assert.equal(isPointInStadioEntrance(STADIO_ORIGIN.x, STADIO_ORIGIN.z + 36), true);
-  assert.equal(isPointInStadioEntrance(STADIO_ORIGIN.x + 25, STADIO_ORIGIN.z - 36), false);
+  const northEnt = stPt(0, -36);
+  const southEnt = stPt(0, 36);
+  const offSide = stPt(25, -36);
+  assert.equal(isPointInStadioEntrance(northEnt.x, northEnt.z), true);
+  assert.equal(isPointInStadioEntrance(southEnt.x, southEnt.z), true);
+  assert.equal(isPointInStadioEntrance(offSide.x, offSide.z), false);
   assert.ok(STADIO_ENTRANCES.northTunnel.halfW >= 4.0);
   assert.ok(STADIO_ENTRANCES.southGate.halfW >= 3.2);
 
-  assert.match(stadioLocationName(STADIO_ORIGIN.x, STADIO_ORIGIN.z - 36) ?? '', /Tunnel Ingresso Campo/i);
+  assert.match(stadioLocationName(northEnt.x, northEnt.z) ?? '', /Tunnel Ingresso Campo/i);
   assert.match(stadioLocationName(STADIO_ORIGIN.x, STADIO_ORIGIN.z) ?? '', /Campo di Gioco/i);
-  assert.match(stadioLocationName(STADIO_ORIGIN.x, STADIO_ORIGIN.z + 36) ?? '', /Varco Via Cifali/i);
+  assert.match(stadioLocationName(southEnt.x, southEnt.z) ?? '', /Varco Via Cifali/i);
 
   const pitchPreset = STADIO_CAMERA_PRESETS.find((p) => p.id === 'stadio_campo');
   assert.ok(pitchPreset, 'Expected stadio_campo fast-travel preset directly onto pitch');

@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { MONUMENT_METRICS, MONUMENT_ORIGINS } from './monumentsLayout';
 import {
+  applySpecTransform,
+  pushSpecLocalAABB,
+  pushSpecLocalCircle,
+} from '../standaloneMount';
+import {
   addInstancedPalms,
   addInstancedPlazaLamps,
   StaticMeshBatcher,
@@ -27,20 +32,16 @@ export function buildCastelloUrsinoModule(
   isSoftwareGl: boolean,
 ): THREE.Group {
   const origin = MONUMENT_ORIGINS.castelloUrsino;
+  const spec = origin.spec;
   const m = MONUMENT_METRICS.ursino;
   const group = new THREE.Group();
   group.name = 'monument-castello-ursino';
-  group.position.set(origin.x, 0, origin.z);
+  applySpecTransform(group, spec);
 
   const batch = new StaticMeshBatcher();
 
   const pushAABB = (lx: number, lz: number, w: number, d: number) => {
-    colliders.push({
-      minX: origin.x + lx - w * 0.5,
-      maxX: origin.x + lx + w * 0.5,
-      minZ: origin.z + lz - d * 0.5,
-      maxZ: origin.z + lz + d * 0.5,
-    });
+    pushSpecLocalAABB(colliders, spec, lx, lz, w, d);
   };
 
   // 1. Piazza Federico di Svevia outer basolato apron (4 strips framing the sunken dry moat)
@@ -182,7 +183,7 @@ export function buildCastelloUrsinoModule(
     // Machicolation crown ring + parapet
     batch.addCyl(mats.darkBasalt, 4.05, 3.62, 1.45, tx, m.moatY + 19.8, tz, 16);
     batch.addCyl(mats.lavaAshlar, 4.08, 4.05, 1.1, tx, m.moatY + 21.2, tz, 16);
-    circles.push({ x: origin.x + tx, z: origin.z + tz, r: 4.5 });
+    pushSpecLocalCircle(circles, spec, tx, tz, 4.5);
   }
 
   // 3 Semicircular Mid-Wall Bastions (West, East, South)
@@ -194,7 +195,7 @@ export function buildCastelloUrsinoModule(
     batch.addCyl(mats.darkBasalt, 2.6, 3.25, 3.6, mx, m.moatY, mz, 14, true);
     batch.addCyl(mats.lavaAshlar, 2.38, 2.58, 12.8, mx, m.moatY + 3.5, mz, 14, true);
     batch.addCyl(mats.darkBasalt, 2.7, 2.45, 1.1, mx, m.moatY + 16.2, mz, 14);
-    circles.push({ x: origin.x + mx, z: origin.z + mz, r: 2.9 });
+    pushSpecLocalCircle(circles, spec, mx, mz, 2.9);
   }
 
   // 6. Walkable Inner Swabian Courtyard Details (Inner Arcades, Stone Wellhead & Corner Stairs)
@@ -215,7 +216,7 @@ export function buildCastelloUrsinoModule(
   batch.addBox(mats.wroughtIron, 0.1, 1.75, 0.1, -0.82, yWallBase + 1.42, 0);
   batch.addBox(mats.wroughtIron, 0.1, 1.75, 0.1, 0.82, yWallBase + 1.42, 0);
   batch.addBox(mats.wroughtIron, 1.85, 0.1, 0.12, 0, yWallBase + 3.12, 0);
-  circles.push({ x: origin.x, z: origin.z, r: 1.7 });
+  pushSpecLocalCircle(circles, spec, 0, 0, 1.7);
 
   // 7. Piazza Federico di Svevia Furnishing (Stone Benches, Café Dehors Umbrellas, Lamps, Palms)
   for (const [bx, bz, ry] of [

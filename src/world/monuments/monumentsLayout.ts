@@ -1,4 +1,9 @@
-import { LANDMARK_BY_ID } from '../cataniaMasks';
+import {
+  STRUCTURE_BY_ID,
+  specLocalToWorld,
+  worldToSpecLocal,
+  type StandaloneStructureSpec,
+} from '../cataniaRegistry';
 
 /**
  * Pure Three.js-free 1:1 spatial layout, ground elevations, walkability predicates,
@@ -8,14 +13,18 @@ import { LANDMARK_BY_ID } from '../cataniaMasks';
  *  3. Porta Garibaldi ("Il Fortino") & Piazza Palestro
  *  4. Stazione Centrale, Piazza Papa Giovanni XXIII (Fontana di Proserpina + Metro) & Le Ciminiere
  *
- * Every coordinate is derived directly from 1:1 WGS84 `LANDMARK_BY_ID` anchors with zero
- * hardcoded legacy 1:2 coordinates.
+ * Every coordinate, azimuth (yaw), and footprint scale is derived directly from
+ * `STRUCTURE_BY_ID` (1:1 real OSM Catania registry).
  */
 
 export interface MonumentOrigin {
   x: number;
   z: number;
   yaw: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  spec: StandaloneStructureSpec;
 }
 
 export interface MonumentCameraPreset {
@@ -28,31 +37,61 @@ export interface MonumentCameraPreset {
   teleportPos: [number, number];
 }
 
-const URSINO_LM = LANDMARK_BY_ID.castello_ursino;
-const TEATRO_LM = LANDMARK_BY_ID.teatro_massimo;
-const PORTA_LM = LANDMARK_BY_ID.porta_garibaldi;
-const STAZIONE_LM = LANDMARK_BY_ID.stazione_centrale;
-const CIMINIERE_LM = LANDMARK_BY_ID.le_ciminiere;
+const URSINO_SPEC = STRUCTURE_BY_ID.castello_ursino;
+const TEATRO_SPEC = STRUCTURE_BY_ID.teatro_massimo;
+const PORTA_SPEC = STRUCTURE_BY_ID.porta_garibaldi;
+const STAZIONE_SPEC = STRUCTURE_BY_ID.stazione_centrale;
+const CIMINIERE_SPEC = STRUCTURE_BY_ID.le_ciminiere;
 
-// Porta Garibaldi stands right on Via Giuseppe Garibaldi entering Piazza Palestro from the ENE
-const PORTA_GARIBALDI_X = Math.round((PORTA_LM.x + 15.0) * 10) / 10;
-const PORTA_GARIBALDI_Z = Math.round((PORTA_LM.z - 4.0) * 10) / 10;
-// Align local +X (Via Garibaldi axis toward Duomo (0, 0)) with Three.js rotation.y
-const PORTA_GARIBALDI_YAW = Math.atan2(PORTA_GARIBALDI_Z, -PORTA_GARIBALDI_X); // ~+0.27 rad (WSW -> ENE)
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
 
-const PALESTRO_X = Math.round((PORTA_LM.x - 16.0) * 10) / 10;
-const PALESTRO_Z = Math.round(PORTA_LM.z * 10) / 10;
+function originFromSpec(spec: StandaloneStructureSpec): MonumentOrigin {
+  return {
+    x: spec.x,
+    z: spec.z,
+    yaw: spec.yaw,
+    scaleX: spec.scaleX,
+    scaleY: spec.scaleY,
+    scaleZ: spec.scaleZ,
+    spec,
+  };
+}
 
-const STAZIONE_JUNC_X = Math.round((STAZIONE_LM.x - 13.9) * 10) / 10;
-const STAZIONE_JUNC_Z = Math.round((STAZIONE_LM.z - 31.3) * 10) / 10;
+// Piazza Palestro sits directly west (-30m along local Via Garibaldi -X) of Porta Garibaldi
+const PALESTRO_LOCAL_X = -30.0;
+const PALESTRO_WORLD = specLocalToWorld(PALESTRO_LOCAL_X, 0, PORTA_SPEC);
+const PALESTRO_X = round1(PALESTRO_WORLD.x);
+const PALESTRO_Z = round1(PALESTRO_WORLD.z);
+
+const PROSERPINA_LOCAL_X = 0;
+const PROSERPINA_LOCAL_Z = -23.8;
+const PROSERPINA_WORLD = specLocalToWorld(PROSERPINA_LOCAL_X, PROSERPINA_LOCAL_Z, STAZIONE_SPEC);
+
+const METRO_LOCAL_X = -32.9;
+const METRO_LOCAL_Z = -23.3;
+const METRO_WORLD = specLocalToWorld(METRO_LOCAL_X, METRO_LOCAL_Z, STAZIONE_SPEC);
+
+const STAZIONE_JUNC_WORLD = specLocalToWorld(-13.9, -31.3, STAZIONE_SPEC);
+const STAZIONE_JUNC_X = round1(STAZIONE_JUNC_WORLD.x);
+const STAZIONE_JUNC_Z = round1(STAZIONE_JUNC_WORLD.z);
 
 export const MONUMENT_ORIGINS = {
-  castelloUrsino: { x: URSINO_LM.x, z: URSINO_LM.z, yaw: 0 } as MonumentOrigin,
-  teatroMassimo: { x: TEATRO_LM.x, z: TEATRO_LM.z, yaw: 0 } as MonumentOrigin,
-  portaGaribaldi: { x: PORTA_GARIBALDI_X, z: PORTA_GARIBALDI_Z, yaw: PORTA_GARIBALDI_YAW } as MonumentOrigin,
-  piazzaPalestro: { x: PALESTRO_X, z: PALESTRO_Z, yaw: 0 } as MonumentOrigin,
-  stazioneCentrale: { x: STAZIONE_LM.x, z: STAZIONE_LM.z, yaw: 0 } as MonumentOrigin,
-  leCiminiere: { x: CIMINIERE_LM.x, z: CIMINIERE_LM.z, yaw: 0 } as MonumentOrigin,
+  castelloUrsino: originFromSpec(URSINO_SPEC),
+  teatroMassimo: originFromSpec(TEATRO_SPEC),
+  portaGaribaldi: originFromSpec(PORTA_SPEC),
+  piazzaPalestro: {
+    x: PALESTRO_X,
+    z: PALESTRO_Z,
+    yaw: PORTA_SPEC.yaw,
+    scaleX: PORTA_SPEC.scaleX,
+    scaleY: PORTA_SPEC.scaleY,
+    scaleZ: PORTA_SPEC.scaleZ,
+    spec: PORTA_SPEC,
+  } as MonumentOrigin,
+  stazioneCentrale: originFromSpec(STAZIONE_SPEC),
+  leCiminiere: originFromSpec(CIMINIERE_SPEC),
 } as const;
 
 export const MONUMENT_METRICS = {
@@ -84,19 +123,24 @@ export const MONUMENT_METRICS = {
     archClearHeight: 8.4,
     archDepth: 5.4,
     wingSpan: 11.4, // total half-width of the monument (left & right zebra wings)
-    palestroGardenCenterX: Math.round((PORTA_LM.x - 26.0) * 10) / 10,
+    palestroLocalCenterX: PALESTRO_LOCAL_X,
+    palestroGardenCenterX: PALESTRO_X,
     palestroGardenCenterZ: PALESTRO_Z,
   },
   stazione: {
     apronHalfW: 52.0,
     apronHalfD: 33.0,
     // Centerpiece Fontana del Ratto di Proserpina in Piazza Papa Giovanni XXIII (north of station facade)
-    proserpinaWorldX: STAZIONE_LM.x,
-    proserpinaWorldZ: Math.round((STAZIONE_LM.z - 23.8) * 10) / 10,
+    proserpinaLocalX: PROSERPINA_LOCAL_X,
+    proserpinaLocalZ: PROSERPINA_LOCAL_Z,
+    proserpinaWorldX: round1(PROSERPINA_WORLD.x),
+    proserpinaWorldZ: round1(PROSERPINA_WORLD.z),
     proserpinaOuterR: 7.4,
     // Undulating Metro Catania Stazione Centrale wave canopies on west side of forecourt
-    metroWorldX: Math.round((STAZIONE_LM.x - 32.9) * 10) / 10,
-    metroWorldZ: Math.round((STAZIONE_LM.z - 23.3) * 10) / 10,
+    metroLocalX: METRO_LOCAL_X,
+    metroLocalZ: METRO_LOCAL_Z,
+    metroWorldX: round1(METRO_WORLD.x),
+    metroWorldZ: round1(METRO_WORLD.z),
     plazaY: 0.16,
     platformY: 0.48,
   },
@@ -107,17 +151,9 @@ export const MONUMENT_METRICS = {
   },
 } as const;
 
-/** Rotate world (x, z) into local coordinates of a monument group with Three.js rotation.y = origin.yaw. */
+/** Transform world (x, z) into native unscaled local coordinates of a monument spec (pos + yaw + scale). */
 export function toMonumentLocal(x: number, z: number, origin: MonumentOrigin): { lx: number; lz: number } {
-  const dx = x - origin.x;
-  const dz = z - origin.z;
-  if (Math.abs(origin.yaw) < 1e-6) return { lx: dx, lz: dz };
-  const c = Math.cos(origin.yaw);
-  const s = Math.sin(origin.yaw);
-  return {
-    lx: dx * c - dz * s,
-    lz: dx * s + dz * c,
-  };
+  return worldToSpecLocal(x, z, origin.spec);
 }
 
 /** True if (x, z) is inside the walkable inner Swabian courtyard or north stone bridge of Castello Ursino. */
@@ -193,9 +229,11 @@ export function monumentsGroundHeight(x: number, z: number, _sidewalk = 0.24): n
     if (Math.abs(lx) <= 5.5 && Math.abs(lz) > m.archHalfWidth && Math.abs(lz) <= m.wingSpan + 2.2) {
       return 0.22;
     }
-    const dxG = x - m.palestroGardenCenterX;
-    const dzG = z - m.palestroGardenCenterZ;
-    if (Math.abs(dxG) <= 16.0 && Math.abs(dzG) >= 6.4 && Math.abs(dzG) <= 18.5) {
+    if (
+      Math.abs(lx - m.palestroLocalCenterX) <= 16.0 &&
+      Math.abs(lz) >= 6.4 &&
+      Math.abs(lz) <= 18.5
+    ) {
       return 0.24;
     }
   }
@@ -302,6 +340,16 @@ export function monumentsLocationName(x: number, z: number): string | null {
   return null;
 }
 
+function monPt(spec: StandaloneStructureSpec, lx: number, lz: number): [number, number] {
+  const p = specLocalToWorld(lx, lz, spec);
+  return [round1(p.x), round1(p.z)];
+}
+
+function monPos(spec: StandaloneStructureSpec, lx: number, y: number, lz: number): [number, number, number] {
+  const [x, z] = monPt(spec, lx, lz);
+  return [x, y, z];
+}
+
 /** Curated Director camera & safe teleport presets for all 4 Monument Plazas (5 views). */
 export const MONUMENT_CAMERA_PRESETS: readonly MonumentCameraPreset[] = [
   {
@@ -309,44 +357,44 @@ export const MONUMENT_CAMERA_PRESETS: readonly MonumentCameraPreset[] = [
     name: 'Castello Ursino & P. Svevia',
     shortName: 'C. Ursino',
     category: 'Porto & Sud',
-    pos: [URSINO_LM.x - 32, 22, URSINO_LM.z - 52],
-    target: [URSINO_LM.x, 8.5, URSINO_LM.z],
-    teleportPos: [URSINO_LM.x, URSINO_LM.z - 24.5],
+    pos: monPos(URSINO_SPEC, -32, 22, -52),
+    target: monPos(URSINO_SPEC, 0, 8.5, 0),
+    teleportPos: monPt(URSINO_SPEC, 0, -24.5),
   },
   {
     id: 'teatro_massimo',
     name: 'Teatro Massimo & P. Bellini',
     shortName: 'T. Massimo',
     category: 'Centro',
-    pos: [TEATRO_LM.x + 30, 21, TEATRO_LM.z + 56],
-    target: [TEATRO_LM.x, 11.5, TEATRO_LM.z + 2],
-    teleportPos: [TEATRO_LM.x, TEATRO_LM.z + 25.5],
+    pos: monPos(TEATRO_SPEC, 30, 21, 56),
+    target: monPos(TEATRO_SPEC, 0, 11.5, 2),
+    teleportPos: monPt(TEATRO_SPEC, 0, 25.5),
   },
   {
     id: 'porta_garibaldi',
     name: 'Porta Garibaldi & P. Palestro',
     shortName: 'Il Fortino',
     category: 'Centro',
-    pos: [PORTA_GARIBALDI_X + 34, 13.5, PORTA_GARIBALDI_Z + 12],
-    target: [PORTA_GARIBALDI_X - 4, 8.2, PORTA_GARIBALDI_Z],
-    teleportPos: [PORTA_GARIBALDI_X + 14, PORTA_GARIBALDI_Z],
+    pos: monPos(PORTA_SPEC, 34, 13.5, 12),
+    target: monPos(PORTA_SPEC, -4, 8.2, 0),
+    teleportPos: monPt(PORTA_SPEC, 14, 0),
   },
   {
     id: 'stazione_centrale',
     name: 'Stazione Centrale & Proserpina',
     shortName: 'Stazione',
     category: 'Centro',
-    pos: [STAZIONE_LM.x - 46, 22, STAZIONE_LM.z - 64],
-    target: [STAZIONE_LM.x - 6, 6.5, STAZIONE_LM.z - 14],
-    teleportPos: [STAZIONE_LM.x - 16, STAZIONE_LM.z - 28],
+    pos: monPos(STAZIONE_SPEC, -46, 22, -64),
+    target: monPos(STAZIONE_SPEC, -6, 6.5, -14),
+    teleportPos: monPt(STAZIONE_SPEC, -16, -28),
   },
   {
     id: 'le_ciminiere',
     name: 'Le Ciminiere · Viale Africa',
     shortName: 'Ciminiere',
     category: 'Lungomare',
-    pos: [CIMINIERE_LM.x - 74, 27, CIMINIERE_LM.z + 44],
-    target: [CIMINIERE_LM.x + 2, 14, CIMINIERE_LM.z - 4],
-    teleportPos: [CIMINIERE_LM.x - 42, CIMINIERE_LM.z + 4],
+    pos: monPos(CIMINIERE_SPEC, -74, 27, 44),
+    target: monPos(CIMINIERE_SPEC, 2, 14, -4),
+    teleportPos: monPt(CIMINIERE_SPEC, -42, 4),
   },
 ] as const;

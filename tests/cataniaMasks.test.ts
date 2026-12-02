@@ -6,19 +6,38 @@ import {
   isGenericLotInLandmark,
   isPointInHeroZone,
   isPointInLandmarkZone,
+  isPointInMonumentalRoadMask,
   isPolygonExcludedFromOSM,
+  verifyNoPrecinctOverlaps,
 } from '../src/world/cataniaMasks';
+import { STRUCTURE_BY_ID } from '../src/world/cataniaRegistry';
 import { corsoPoint, CORSO_PLAZAS } from '../src/world/corsoItaliaLayout';
 import { latLonToWorld } from '../src/world/geoProjection';
 
-test('Hero Zone exclusion mask protects Duomo, Via Etnea, Stesicoro, Villa Bellini, Corso Italia, and Piazza Europa', () => {
-  assert.equal(isPointInHeroZone(-7, -31.125), true, 'Piazza del Duomo must be excluded');
-  assert.equal(isPointInHeroZone(0, -425), true, 'Piazza Stesicoro must be excluded');
-  assert.equal(isPointInHeroZone(-35, -626), true, 'Villa Bellini must be excluded');
-  const verga = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
+test('Tight per-structure Hero masks protect standalone Duomo, Università, Stesicoro, Villa Bellini, and Corso Italia plazas', () => {
+  const duomo = STRUCTURE_BY_ID.piazza_duomo_plaza;
+  const cattedrale = STRUCTURE_BY_ID.cattedrale_sant_agata;
+  const uni = STRUCTURE_BY_ID.piazza_universita_plaza;
+  const anfiteatro = STRUCTURE_BY_ID.anfiteatro_romano;
+  const bellini = STRUCTURE_BY_ID.monumento_bellini_stesicoro;
+  const villa = STRUCTURE_BY_ID.villa_bellini;
+
+  assert.equal(isPointInHeroZone(duomo.x, duomo.z), true, 'Piazza del Duomo must be excluded');
+  assert.equal(isPointInHeroZone(cattedrale.x, cattedrale.z), true, 'Cattedrale di Sant\'Agata must be excluded');
+  assert.equal(isPointInHeroZone(uni.x, uni.z), true, 'Piazza Università must be excluded');
+  assert.equal(isPointInHeroZone(anfiteatro.x, anfiteatro.z), true, 'Anfiteatro Romano must be excluded');
+  assert.equal(isPointInHeroZone(bellini.x, bellini.z), true, 'Monumento Bellini must be excluded');
+  assert.equal(isPointInHeroZone(villa.x, villa.z), true, 'Villa Bellini must be excluded');
+  const verga = corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter);
   assert.equal(isPointInHeroZone(verga.x, verga.z), true, 'Piazza Verga must be excluded');
-  const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
+  const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter);
   assert.equal(isPointInHeroZone(europa.x, europa.z), true, 'Piazza Europa must be excluded');
+
+  // Passable arches/plazas keep real OSM through-roads open; solid monuments mask deep interior stubs
+  assert.equal(isPointInMonumentalRoadMask(STRUCTURE_BY_ID.porta_garibaldi.x, STRUCTURE_BY_ID.porta_garibaldi.z), false, 'Via Garibaldi must pass through Porta Garibaldi');
+  assert.equal(isPointInMonumentalRoadMask(STRUCTURE_BY_ID.porta_uzeda.x, STRUCTURE_BY_ID.porta_uzeda.z), false, 'Via Etnea/Dusmet must pass through Porta Uzeda');
+  assert.equal(isPointInMonumentalRoadMask(uni.x, uni.z), false, 'Via Etnea must pass through Piazza Università');
+  assert.equal(isPointInMonumentalRoadMask(cattedrale.x, cattedrale.z), true, 'Cathedral solid interior must mask cross-cutting road stubs');
 
   // Outer OSM Catania districts must NOT be excluded by Hero mask
   const nesima = latLonToWorld(37.5145, 15.0565);
@@ -29,8 +48,9 @@ test('Hero Zone exclusion mask protects Duomo, Via Etnea, Stesicoro, Villa Belli
   assert.equal(isPointInHeroZone(librino.x, librino.z), false, 'Librino Nord should be populated by OSM');
 });
 
-test('Landmark exclusion masks protect all 9 iconic Catania landmark footprints', () => {
-  assert.equal(LANDMARK_ZONES.length, 9);
+test('Landmark exclusion masks protect all 10 iconic Catania landmark footprints with zero overlaps', () => {
+  assert.equal(LANDMARK_ZONES.length, 10);
+  assert.deepEqual(verifyNoPrecinctOverlaps(), []);
   for (const lm of LANDMARK_ZONES) {
     assert.equal(isPointInLandmarkZone(lm.x, lm.z), true, `${lm.id} center must be excluded`);
     const poly: [number, number][] = [
@@ -49,6 +69,7 @@ test('Landmark exclusion masks protect all 9 iconic Catania landmark footprints'
   assert.equal(isGenericLotInLandmark(cu.x, cu.z, 12, 12), true);
   const pg = LANDMARK_BY_ID.porta_garibaldi;
   assert.equal(isGenericLotInLandmark(pg.x, pg.z, 12, 12), true);
-  // Duomo center is not a Phase 3 landmark (it is an existing Hero Zone)
-  assert.equal(isGenericLotInLandmark(-7, -31.125, 10, 10), false);
+  // Duomo center is not a LandmarkZone (it is a standalone Hero structure)
+  const duomo = STRUCTURE_BY_ID.piazza_duomo_plaza;
+  assert.equal(isGenericLotInLandmark(duomo.x, duomo.z, 10, 10), false);
 });

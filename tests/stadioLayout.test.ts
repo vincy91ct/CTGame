@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { LANDMARK_BY_ID } from '../src/world/cataniaMasks';
+import { STRUCTURE_BY_ID, specLocalToWorld } from '../src/world/cataniaRegistry';
 import {
   STADIO_ORIGIN,
   STADIO_METRICS,
@@ -9,6 +10,9 @@ import {
   stadioGroundHeight,
   stadioLocationName,
 } from '../src/world/stadio/stadioLayout';
+
+const STADIO_SPEC = STRUCTURE_BY_ID.stadio_massimino;
+const stPt = (lx: number, lz: number) => specLocalToWorld(lx, lz, STADIO_SPEC);
 
 describe('Stadio Angelo Massimino modular layout', () => {
   it('anchors cleanly to LANDMARK_BY_ID.stadio_massimino', () => {
@@ -23,20 +27,17 @@ describe('Stadio Angelo Massimino modular layout', () => {
     const pitchY = stadioGroundHeight(STADIO_ORIGIN.x, STADIO_ORIGIN.z);
     assert.equal(pitchY, 0.36);
 
-    const infieldY = stadioGroundHeight(STADIO_ORIGIN.x + 38, STADIO_ORIGIN.z);
-    assert.equal(infieldY, 0.33);
+    const infieldPt = stPt(38, 0);
+    assert.equal(stadioGroundHeight(infieldPt.x, infieldPt.z), 0.33);
 
-    const trackY = stadioGroundHeight(STADIO_ORIGIN.x + 44.5, STADIO_ORIGIN.z);
-    assert.equal(trackY, 0.30);
+    const trackPt = stPt(44.5, 0);
+    assert.equal(stadioGroundHeight(trackPt.x, trackPt.z), 0.30);
 
     const spediniY = stadioGroundHeight(STADIO_TELEPORT_POS[0], STADIO_TELEPORT_POS[1], 0.24);
     assert.equal(spediniY, 0.24);
 
-    const cibalinoY = stadioGroundHeight(
-      STADIO_ORIGIN.x + STADIO_METRICS.cibalinoCenterX,
-      STADIO_ORIGIN.z + STADIO_METRICS.cibalinoCenterZ,
-    );
-    assert.equal(cibalinoY, 0.28);
+    const cibalinoPt = stPt(STADIO_METRICS.cibalinoCenterX, STADIO_METRICS.cibalinoCenterZ);
+    assert.equal(stadioGroundHeight(cibalinoPt.x, cibalinoPt.z), 0.28);
 
     // Far away (Piazza Duomo) must return null
     assert.equal(stadioGroundHeight(0, -30), null);
@@ -47,15 +48,14 @@ describe('Stadio Angelo Massimino modular layout', () => {
       stadioLocationName(STADIO_TELEPORT_POS[0], STADIO_TELEPORT_POS[1]),
       'Piazza Vincenzo Spedini · Stadio Angelo Massimino',
     );
+    const cifaliPt = stPt(0, 48);
     assert.equal(
-      stadioLocationName(STADIO_ORIGIN.x, STADIO_ORIGIN.z + 48),
+      stadioLocationName(cifaliPt.x, cifaliPt.z),
       'Via Cifali · Murales "50 Volti per il Cibali"',
     );
+    const cibalinoPt = stPt(STADIO_METRICS.cibalinoCenterX, STADIO_METRICS.cibalinoCenterZ);
     assert.equal(
-      stadioLocationName(
-        STADIO_ORIGIN.x + STADIO_METRICS.cibalinoCenterX,
-        STADIO_ORIGIN.z + STADIO_METRICS.cibalinoCenterZ,
-      ),
+      stadioLocationName(cibalinoPt.x, cibalinoPt.z),
       'Campo Cibalino · Stadio Angelo Massimino',
     );
     assert.equal(

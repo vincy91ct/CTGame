@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CATANIA_Z,
-  ETNEA_CORRIDOR_FRAME,
-} from '../world/duomoEtneaLayout';
-import {
   VILLA_BELLINI_POLYGON,
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
-import { CORSO_ANGLE_RAD, CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
-import { STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
+import {
+  CATANIA_STANDALONE_STRUCTURES,
+  getStructureWorldPolygon,
+  type StandaloneStructureSpec,
+} from '../world/cataniaRegistry';
 import { CATANIA_COASTLINE_POINTS, getCataniaSeaPolygon } from '../world/cataniaCoastline';
 import {
   CATANIA_MAP_BOUNDS,
@@ -54,7 +53,62 @@ const CATEGORY_COLORS: Record<MapPlaceItemCategory, string> = {
 };
 
 const FULLMAP_SEA_POLY = getCataniaSeaPolygon(5800);
-const CORSO_PLAZA_LIST = [CORSO_PLAZAS.trento, CORSO_PLAZAS.verga, CORSO_PLAZAS.europa] as const;
+
+interface MapStructureShape {
+  readonly spec: StandaloneStructureSpec;
+  readonly poly: readonly (readonly [number, number])[];
+  readonly radius: number;
+  readonly kind: 'plaza' | 'park' | 'water' | 'church' | 'monument' | 'building';
+}
+
+function classifyStructureKind(spec: StandaloneStructureSpec): MapStructureShape['kind'] {
+  if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
+    return 'plaza';
+  }
+  if (spec.id === 'giardino_floretta' || spec.roadMaskMode === 'park') {
+    return 'park';
+  }
+  if (spec.id === 'fontana_elefante' || spec.id === 'fontana_amenano') {
+    return 'water';
+  }
+  if (
+    spec.id === 'cattedrale_sant_agata' ||
+    spec.id === 'badia_sant_agata' ||
+    spec.id === 'basilica_collegiata' ||
+    spec.id === 'benedettini'
+  ) {
+    return 'church';
+  }
+  if (
+    spec.id === 'anfiteatro_romano' ||
+    spec.id === 'teatro_romano' ||
+    spec.id === 'castello_ursino' ||
+    spec.id === 'teatro_massimo' ||
+    spec.id === 'porta_uzeda' ||
+    spec.id === 'porta_garibaldi' ||
+    spec.id === 'stadio_massimino'
+  ) {
+    return 'monument';
+  }
+  return 'building';
+}
+
+const FULLMAP_STRUCTURE_SHAPES: readonly MapStructureShape[] = CATANIA_STANDALONE_STRUCTURES
+  .filter(
+    (s) =>
+      s.id !== 'villa_bellini' &&
+      s.id !== 'giardino_pacini' &&
+      s.id !== 'piazza_borsellino',
+  )
+  .map((spec) => ({
+    spec,
+    poly: getStructureWorldPolygon(spec),
+    radius: Math.hypot(spec.halfW, spec.halfD) + 12,
+    kind: classifyStructureKind(spec),
+  }));
+
+const FULLMAP_GROUND_SHAPES = FULLMAP_STRUCTURE_SHAPES.filter((s) => s.kind === 'plaza');
+const FULLMAP_SOLID_SHAPES = FULLMAP_STRUCTURE_SHAPES.filter((s) => s.kind !== 'plaza');
 
 interface SelectedPoint {
   id: string | null;
@@ -63,33 +117,6 @@ interface SelectedPoint {
   category: string;
   x: number;
   z: number;
-}
-
-const MAJOR_ROAD_KEYWORDS = [
-  'Via Etnea',
-  "Sant'Euplio",
-  'Circonvallazione',
-  'Corso Sicilia',
-  'Corso Italia',
-  'Dusmet',
-  'Umberto',
-  'Regina Margherita',
-  'XX Settembre',
-  'Lungomare',
-  'Ruggero di Lauria',
-  'Vittorio Veneto',
-  'Caronda',
-  'Passo Gravina',
-  'Giuffrida',
-  'Vittorio Emanuele',
-  'Sangiuliano',
-];
-
-function isMajorStreet(name: string): boolean {
-  for (let i = 0; i < MAJOR_ROAD_KEYWORDS.length; i++) {
-    if (name.includes(MAJOR_ROAD_KEYWORDS[i])) return true;
-  }
-  return false;
 }
 
 /**
@@ -428,19 +455,15 @@ export function CataniaFullMapModal() {
     ctx.lineWidth = Math.max(1.1, 1.6 / viewport.pxPerMeter);
     ctx.stroke();
 
-    // Open-air Fiume Amenano canal & Archi della Marina viaduct
+    // Open-air Fiume Amenano canal polyline
+    const canalPts = FULLMAP_PACINI_GEO.canalPoints;
     ctx.strokeStyle = '#4cb6db';
     ctx.lineWidth = Math.max(2.6, 1.8 / viewport.pxPerMeter);
     ctx.beginPath();
-    ctx.moveTo(FULLMAP_PACINI_GEO.canalLine[0][0], FULLMAP_PACINI_GEO.canalLine[0][1]);
-    ctx.lineTo(FULLMAP_PACINI_GEO.canalLine[1][0], FULLMAP_PACINI_GEO.canalLine[1][1]);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#c87c5d';
-    ctx.lineWidth = Math.max(2.2, 1.5 / viewport.pxPerMeter);
-    ctx.beginPath();
-    ctx.moveTo(FULLMAP_PACINI_GEO.archiLine[0][0], FULLMAP_PACINI_GEO.archiLine[0][1]);
-    ctx.lineTo(FULLMAP_PACINI_GEO.archiLine[1][0], FULLMAP_PACINI_GEO.archiLine[1][1]);
+    ctx.moveTo(canalPts[0][0], canalPts[0][1]);
+    for (let i = 1; i < canalPts.length; i++) {
+      ctx.lineTo(canalPts[i][0], canalPts[i][1]);
+    }
     ctx.stroke();
 
     const cityData = snap.cityData;
@@ -449,7 +472,37 @@ export function CataniaFullMapModal() {
     const minVisZ = topLeftWorld.z - 160;
     const maxVisZ = botRightWorld.z + 160;
 
-    // 3. Full-city OSM road network in visible AABB
+    const drawPoly = (poly: readonly (readonly [number, number])[]) => {
+      if (poly.length < 3) return;
+      ctx.beginPath();
+      ctx.moveTo(poly[0][0], poly[0][1]);
+      for (let i = 1; i < poly.length; i++) {
+        ctx.lineTo(poly[i][0], poly[i][1]);
+      }
+      ctx.closePath();
+    };
+
+    // 2D. Real-aligned open plaza paving pads (drawn beneath OSM streets so real Via Etnea & Corso Italia stay continuous)
+    for (let i = 0; i < FULLMAP_GROUND_SHAPES.length; i++) {
+      const item = FULLMAP_GROUND_SHAPES[i];
+      const { x, z } = item.spec;
+      if (
+        x + item.radius < minVisX ||
+        x - item.radius > maxVisX ||
+        z + item.radius < minVisZ ||
+        z - item.radius > maxVisZ
+      ) {
+        continue;
+      }
+      drawPoly(item.poly);
+      ctx.fillStyle = '#4e4b43';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 204, 174, 0.36)';
+      ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+
+    // 3. Single authoritative full-city 1:1 OSM road network in visible AABB
     if (cityData?.forEachOsmRoadInAABB) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -461,8 +514,8 @@ export function CataniaFullMapModal() {
         const major =
           rd.c === 'primary' || rd.c === 'secondary' || rd.c === 'trunk' || rd.c === 'motorway';
         if (!major && !showMinor) return;
-        ctx.strokeStyle = major ? '#b89b58' : 'rgba(118, 132, 152, 0.52)';
-        ctx.lineWidth = Math.max(major ? 2.2 / viewport.pxPerMeter : 1.0 / viewport.pxPerMeter, rd.w * 0.72);
+        ctx.strokeStyle = major ? '#c4a45c' : 'rgba(120, 136, 158, 0.56)';
+        ctx.lineWidth = Math.max(major ? 2.2 / viewport.pxPerMeter : 1.0 / viewport.pxPerMeter, rd.w * 0.74);
         ctx.beginPath();
         ctx.moveTo(pts[0][0], pts[0][1]);
         for (let p = 1; p < pts.length; p++) {
@@ -473,84 +526,61 @@ export function CataniaFullMapModal() {
       ctx.restore();
     }
 
-    // 4. Etnea Hero Corridor blocks, parks, plazas & streets (rotated frame)
-    if (cityData) {
-      ctx.save();
-      ctx.translate(ETNEA_CORRIDOR_FRAME.originX, ETNEA_CORRIDOR_FRAME.originZ);
-      ctx.rotate(-ETNEA_CORRIDOR_FRAME.yaw);
-
-      for (let i = 0; i < cityData.blocks.length; i++) {
-        const b = cityData.blocks[i];
-        if (b.type === 'park') {
-          ctx.fillStyle = '#255b3c';
-        } else if (b.type === 'plaza' || b.type === 'docks') {
-          ctx.fillStyle = '#4e4b43';
-        } else {
-          ctx.fillStyle = '#232b37';
-        }
-        ctx.fillRect(
-          b.x - b.w * 0.5 + 0.5,
-          b.z - b.d * 0.5 + 0.5,
-          Math.max(1, b.w - 1),
-          Math.max(1, b.d - 1),
-        );
+    // 4. Real-aligned standalone monuments, churches (including cruciform Cathedral), palazzi & parks from single registry
+    for (let i = 0; i < FULLMAP_SOLID_SHAPES.length; i++) {
+      const item = FULLMAP_SOLID_SHAPES[i];
+      const { x, z } = item.spec;
+      if (
+        x + item.radius < minVisX ||
+        x - item.radius > maxVisX ||
+        z + item.radius < minVisZ ||
+        z - item.radius > maxVisZ
+      ) {
+        continue;
       }
-
-      for (let i = 0; i < cityData.streetsEW.length; i++) {
-        const s = cityData.streetsEW[i];
-        ctx.fillStyle = isMajorStreet(s.name) ? '#cfa95c' : '#657082';
-        const spans = s.xs ?? [[-100, 100]];
-        for (let j = 0; j < spans.length; j++) {
-          const [x0, x1] = spans[j];
-          if (x1 > x0) ctx.fillRect(x0, s.z - s.w * 0.5, x1 - x0, s.w);
-        }
+      drawPoly(item.poly);
+      if (item.kind === 'park') {
+        ctx.fillStyle = '#255b3c';
+        ctx.strokeStyle = 'rgba(128, 206, 152, 0.55)';
+      } else if (item.kind === 'water') {
+        ctx.fillStyle = '#38a2c8';
+        ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
+      } else if (item.kind === 'church') {
+        ctx.fillStyle = '#5a4e3f';
+        ctx.strokeStyle = 'rgba(235, 208, 146, 0.78)';
+      } else if (item.kind === 'monument') {
+        ctx.fillStyle = '#4e473e';
+        ctx.strokeStyle = 'rgba(224, 194, 134, 0.70)';
+      } else {
+        ctx.fillStyle = '#313a49';
+        ctx.strokeStyle = 'rgba(202, 192, 168, 0.52)';
       }
-
-      for (let i = 0; i < cityData.streetsNS.length; i++) {
-        const s = cityData.streetsNS[i];
-        ctx.fillStyle = isMajorStreet(s.name) ? '#d6b162' : '#657082';
-        const spans = s.spans ?? [[CATANIA_Z.circonvallazione - 30, 92]];
-        for (let j = 0; j < spans.length; j++) {
-          const [z0, z1] = spans[j];
-          if (z1 > z0) ctx.fillRect(s.x - s.w * 0.5, z0, s.w, z1 - z0);
-        }
-      }
-
-      ctx.restore();
-
-      // 5. Villa Bellini Cavalcavia Monumentale passing OVER real OSM Via Sant'Euplio
-      ctx.fillStyle = 'rgba(54, 120, 76, 0.9)';
-      ctx.beginPath();
-      ctx.moveTo(VILLA_SANT_EUPLIO_BRIDGE_POLYGON[0][0], VILLA_SANT_EUPLIO_BRIDGE_POLYGON[0][1]);
-      for (let i = 1; i < VILLA_SANT_EUPLIO_BRIDGE_POLYGON.length; i++) {
-        ctx.lineTo(VILLA_SANT_EUPLIO_BRIDGE_POLYGON[i][0], VILLA_SANT_EUPLIO_BRIDGE_POLYGON[i][1]);
-      }
-      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(225, 200, 128, 0.85)';
-      ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
+      ctx.lineWidth = Math.max(0.85, 1.35 / viewport.pxPerMeter);
       ctx.stroke();
-
-      // 5B. Realigned Piazza Stesicoro plaza pad
-      ctx.save();
-      ctx.translate(STESICORO_WORLD_ANCHOR.x, STESICORO_WORLD_ANCHOR.z);
-      ctx.rotate(-ETNEA_CORRIDOR_FRAME.yaw);
-      ctx.fillStyle = '#5a564c';
-      ctx.fillRect(-42, -26, 84, 52);
-      ctx.restore();
-
-      // 6. Oriented Corso Italia focal plazas (exact 1:1 WGS84 anchors via uCenter)
-      for (let pi = 0; pi < CORSO_PLAZA_LIST.length; pi++) {
-        const pz = CORSO_PLAZA_LIST[pi];
-        const center = corsoPoint(pz.sCenter, pz.uCenter + (pz.uMin + pz.uMax) * 0.5);
-        ctx.save();
-        ctx.translate(center.x, center.z);
-        ctx.rotate(CORSO_ANGLE_RAD);
-        ctx.fillStyle = '#5a564c';
-        ctx.fillRect(-pz.halfS, -(pz.uMax - pz.uMin) * 0.5, pz.halfS * 2, pz.uMax - pz.uMin);
-        ctx.restore();
-      }
     }
+
+    // 5. Villa Bellini Cavalcavia & Curved Archi della Marina Viaduct passing OVER real OSM roads
+    ctx.fillStyle = 'rgba(54, 120, 76, 0.9)';
+    drawPoly(VILLA_SANT_EUPLIO_BRIDGE_POLYGON);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(225, 200, 128, 0.85)';
+    ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    const archiPts = FULLMAP_PACINI_GEO.archiPoints;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#c87c5d';
+    ctx.lineWidth = Math.max(2.4, 3.4);
+    ctx.beginPath();
+    ctx.moveTo(archiPts[0][0], archiPts[0][1]);
+    for (let i = 1; i < archiPts.length; i++) {
+      ctx.lineTo(archiPts[i][0], archiPts[i][1]);
+    }
+    ctx.stroke();
+    ctx.restore();
 
     // Exit world transform and draw crisp screen-space markers, entities & typography
     ctx.restore();

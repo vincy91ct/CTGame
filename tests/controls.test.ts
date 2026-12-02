@@ -105,13 +105,15 @@ test('mapStandardGamepad edge-triggers interact, reload, camera, and pause only 
     buttons: makeButtons({
       3: { pressed: true }, // Y interact
       2: { pressed: true }, // X reload
-      8: { pressed: true }, // Select camera
+      8: { pressed: true }, // Select map
+      11: { pressed: true }, // R3 camera
       9: { pressed: true }, // Start pause
     }),
   });
   mapStandardGamepad(pressedGp, prev, frame);
   assert.equal(frame.interactPressed, true);
   assert.equal(frame.reloadPressed, true);
+  assert.equal(frame.mapPressed, true);
   assert.equal(frame.cameraPressed, true);
   assert.equal(frame.pausePressed, true);
 
@@ -119,6 +121,7 @@ test('mapStandardGamepad edge-triggers interact, reload, camera, and pause only 
   mapStandardGamepad(pressedGp, prev, frame);
   assert.equal(frame.interactPressed, false);
   assert.equal(frame.reloadPressed, false);
+  assert.equal(frame.mapPressed, false);
   assert.equal(frame.cameraPressed, false);
   assert.equal(frame.pausePressed, false);
 

@@ -21,6 +21,11 @@ import {
   verifyLandmarkAnchors,
   verifyNoPrecinctOverlaps,
 } from './cataniaMasks';
+import {
+  CATANIA_STANDALONE_STRUCTURES,
+  STRUCTURE_BY_ID,
+  getStructureWorldPolygon,
+} from './cataniaRegistry';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from './geoProjection';
 import { CORSO_PLAZAS, corsoPoint } from './corsoItaliaLayout';
 import { STESICORO_FRAME, STESICORO_LANDMARKS, STESICORO_Z, stesicoroLocalToWorld } from './stesicoroLayout';
@@ -36,15 +41,23 @@ import {
   villaLocalToWorld,
 } from './sectors/villaBelliniLayout';
 import {
-  GIARDINO_PACINI_LAYOUT,
+  ARCHI_MARINA_SPLINE_POINTS,
+  GIARDINO_PACINI_BASE_Y,
+  GIARDINO_PACINI_POLYGON,
   GIARDINO_PACINI_SPAWN,
-  PACINI_ALCALA_ISLAND_OBB,
+  PIAZZA_BORSELLINO_BASE_Y,
+  PIAZZA_BORSELLINO_POLYGON,
   PIAZZA_BORSELLINO_SPAWN,
+  PONTICELLO_BRIDGE,
   giardinoPaciniGroundHeight,
   giardinoPaciniLocationName,
-  paciniLocalToWorld,
 } from './sectors/giardinoPaciniLayout';
-import { pointInOBB } from './orientedFrame';
+import {
+  PAVE_Y,
+  duomoEtneaGroundHeight,
+  duomoEtneaLocationName,
+} from './duomoEtneaLayout';
+import { pointInOBB, pointInPolygon2D } from './orientedFrame';
 
 interface RawOsmNetworkRoad {
   c: string;
@@ -151,8 +164,8 @@ test('ZERO OSM chunk buildings and ZERO OSM chunk roads lie on the sea side of t
   assert.equal(roadVertsInSea, 0, `OSM chunk roads in sea: ${roadVertsInSea} (${worst})`);
 });
 
-test('Monumental Islands & Iconic Landmarks have ZERO overlaps and match real 1:1 WGS84 anchors', () => {
-  assert.equal(HERO_CORRIDOR_OBBS.length, 8, 'should have 8 compact real-aligned Monumental Islands');
+test('Standalone Hero Structures & Iconic Landmarks have ZERO overlaps and match real 1:1 WGS84 anchors', () => {
+  assert.ok(HERO_CORRIDOR_OBBS.length >= 20, `should have >= 20 tight real-aligned standalone Hero OBBs, got ${HERO_CORRIDOR_OBBS.length}`);
   assert.equal(LANDMARK_ZONES.length, 10, 'should preserve all 10 Iconic Catania Landmarks');
 
   const overlaps = verifyNoPrecinctOverlaps();
@@ -261,16 +274,16 @@ test('Expanded Villa Bellini matches real ~8.5 ha Catania perimeter, masks OSM b
   assert.equal(isPointInMonumentalRoadMask(bridge.x, bridge.z), false, 'Via Sant\'Euplio underpass must NOT be masked');
   assert.equal(isPointInMonumentalRoadMask(collinaSud.x, collinaSud.z), true, 'Villa Bellini interior gardens MUST be masked');
 
-  // Polyline clipping removes segments crossing Piazza del Duomo while keeping outer segments
-  const duomoCrossLine: [number, number][] = [
-    [-180, -18],
-    [-110, -18],
-    [-10, -18],
-    [110, -18],
-    [180, -18],
+  // Polyline clipping removes segments crossing solid Cattedrale di Sant'Agata while keeping outer segments
+  const cathedralCrossLine: [number, number][] = [
+    [20, -34],
+    [45, -34],
+    [104.5, -34],
+    [165, -34],
+    [195, -34],
   ];
-  const clipped = clipPolylineOutsideMasks(duomoCrossLine, isPointInMonumentalRoadMask);
-  assert.equal(clipped.length, 2, 'clipPolylineOutsideMasks should keep both outer segments and drop the interior');
+  const clipped = clipPolylineOutsideMasks(cathedralCrossLine, isPointInMonumentalRoadMask);
+  assert.equal(clipped.length, 2, 'clipPolylineOutsideMasks should keep both outer segments and drop the solid interior');
   for (const seg of clipped) {
     for (const [x, z] of seg) {
       assert.equal(isPointInMonumentalRoadMask(x, z), false, 'Clipped output must not keep masked interior points');
@@ -306,18 +319,16 @@ test('STESICORO_FRAME group mount maps local STESICORO_Z exactly to STESICORO_WO
   assert.ok(places.some((p) => p.id === 'piazza_borsellino'), 'Catalog must include Piazza Paolo Borsellino (Alcalà)');
 });
 
-test('Real-aligned Giardino Pacini & Piazza Alcalà / Paolo Borsellino border directly, mask inner OSM stubs, keep outer roads open, and preserve walkable bridge height', () => {
-  const pk = GIARDINO_PACINI_LAYOUT.park;
-  const pa = GIARDINO_PACINI_LAYOUT.piazzaAlcala;
+test('Real-aligned Giardino Pacini, Piazza Paolo Borsellino, Archi della Marina & Duomo-South preserve real streets and walkable heights', () => {
+  assert.equal(GIARDINO_PACINI_POLYGON.length, 39, 'Giardino Pacini must match exact 39-vertex OSM WAY 5029615');
+  assert.equal(PIAZZA_BORSELLINO_POLYGON.length, 8, 'Piazza Borsellino must use its 8-vertex trapezoid');
+  assert.ok(ARCHI_MARINA_SPLINE_POINTS.length >= 6, 'Archi della Marina must follow a multi-point curved viaduct');
 
-  // Giardino Pacini South Gate opens directly onto Piazza Alcalà / Paolo Borsellino (continuous border at lz = +4.0)
-  assert.equal(pk.maxZ, pa.minZ, 'Giardino Pacini south border must directly adjoin Piazza Alcalà north border');
+  // Spawn points sit strictly inside their real OSM polygons
+  assert.equal(pointInPolygon2D(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z, GIARDINO_PACINI_POLYGON), true);
+  assert.equal(pointInPolygon2D(PIAZZA_BORSELLINO_SPAWN.x, PIAZZA_BORSELLINO_SPAWN.z, PIAZZA_BORSELLINO_POLYGON), true);
 
-  // Spawn points & real OSM garden polygons sit inside PACINI_ALCALA_ISLAND_OBB
-  assert.equal(pointInOBB(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z, PACINI_ALCALA_ISLAND_OBB, 0), true);
-  assert.equal(pointInOBB(PIAZZA_BORSELLINO_SPAWN.x, PIAZZA_BORSELLINO_SPAWN.z, PACINI_ALCALA_ISLAND_OBB, 0), true);
-
-  // Zero OSM chunk buildings leak inside PACINI_ALCALA_ISLAND_OBB
+  // Zero OSM chunk buildings leak inside real Giardino Pacini or Piazza Paolo Borsellino polygons
   const c00Path = path.join(DATA_ROOT, 'chunks', 'c_0_0.json');
   const c00 = JSON.parse(fs.readFileSync(c00Path, 'utf8')) as RawChunkFile;
   let leaked = 0;
@@ -325,32 +336,91 @@ test('Real-aligned Giardino Pacini & Piazza Alcalà / Paolo Borsellino border di
     if (b.fp.length < 3) continue;
     const cx = b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length;
     const cz = b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length;
-    if (pointInOBB(cx, cz, PACINI_ALCALA_ISLAND_OBB, 0) && !isPolygonExcludedFromOSM(b.fp, 4)) {
+    const inPaciniOrPlaza =
+      pointInPolygon2D(cx, cz, GIARDINO_PACINI_POLYGON) ||
+      pointInPolygon2D(cx, cz, PIAZZA_BORSELLINO_POLYGON);
+    if (inPaciniOrPlaza && !isPolygonExcludedFromOSM(b.fp, 4)) {
       leaked++;
     }
   }
   assert.equal(leaked, 0, 'Zero OSM buildings may leak inside Giardino Pacini or Piazza Paolo Borsellino');
 
-  // Surrounding arterial streets (Via Dusmet, Via Colombo, Via Alcalà) remain unmasked, while park interior is masked
+  // Surrounding arterial streets & Porta Uzeda remain unmasked, while Giardino Pacini interior is masked
   assert.equal(isPointInMonumentalRoadMask(56, 61), false, 'Via Cardinale Dusmet must remain unmasked');
-  assert.equal(isPointInMonumentalRoadMask(100, 231), false, 'Via Cristoforo Colombo / Via Alcalà corner must remain unmasked');
-  assert.equal(isPointInMonumentalRoadMask(142, 203), false, 'Via Alcalà south carriageway must remain unmasked');
-  assert.equal(isPointInMonumentalRoadMask(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z), true, 'Giardino Pacini interior must mask cross-cutting OSM roads');
+  assert.equal(isPointInMonumentalRoadMask(126, 95), false, 'Via Ionica must remain unmasked');
+  assert.equal(isPointInMonumentalRoadMask(142, 168), false, 'Via Alcalà must remain unmasked');
+  assert.equal(isPointInMonumentalRoadMask(185, 120), false, 'Rotatoria Porto (SS114) must remain unmasked');
+  assert.equal(isPointInMonumentalRoadMask(52.4, 43.9), false, 'Porta Uzeda road passage must remain unmasked');
+  assert.equal(isPointInMonumentalRoadMask(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z), true, 'Giardino Pacini interior must mask cross-cutting OSM stubs');
 
-  // Walkable elevation continuity across lawns, arched Ponticello sull'Amenano, South Gate, and Piazza Alcalà
-  const bridgeMid = paciniLocalToWorld((pk.bridgeMinX + pk.bridgeMaxX) * 0.5, (pk.bridgeMinZ + pk.bridgeMaxZ) * 0.5);
+  // Walkable elevation continuity across Giardino Pacini, Ponticello sull'Amenano, Piazza Borsellino, Pescheria & Chierici cortile
   const parkY = giardinoPaciniGroundHeight(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z);
-  const bridgeY = giardinoPaciniGroundHeight(bridgeMid.x, bridgeMid.z);
-  const southGate = paciniLocalToWorld(0, pk.maxZ);
-  const gateY = giardinoPaciniGroundHeight(southGate.x, southGate.z);
+  const bridgeY = giardinoPaciniGroundHeight(PONTICELLO_BRIDGE.x, PONTICELLO_BRIDGE.z);
   const plazaY = giardinoPaciniGroundHeight(PIAZZA_BORSELLINO_SPAWN.x, PIAZZA_BORSELLINO_SPAWN.z);
 
-  assert.ok(parkY !== null && Math.abs(parkY - pk.baseY) < 0.01);
+  assert.ok(parkY !== null && Math.abs(parkY - GIARDINO_PACINI_BASE_Y) < 0.01);
   assert.ok(bridgeY !== null && bridgeY > parkY + 0.45, `Ponticello peak must rise above park level: ${bridgeY}`);
-  assert.ok(gateY !== null && Math.abs(gateY - pa.baseY) < 0.02, `South Gate must meet Piazza Alcalà smoothly: ${gateY}`);
-  assert.ok(plazaY !== null && Math.abs(plazaY - pa.baseY) < 0.01);
+  assert.ok(plazaY !== null && Math.abs(plazaY - PIAZZA_BORSELLINO_BASE_Y) < 0.01);
 
-  // Location names resolve accurately for both halves
+  const chiericiY = duomoEtneaGroundHeight(STRUCTURE_BY_ID.palazzo_chierici.x, STRUCTURE_BY_ID.palazzo_chierici.z, 0.15);
+  const pescheriaY = duomoEtneaGroundHeight(-8.5, 25.0, 0.15);
+  const uzedaY = duomoEtneaGroundHeight(STRUCTURE_BY_ID.porta_uzeda.x, STRUCTURE_BY_ID.porta_uzeda.z, 0.15);
+  assert.ok(chiericiY !== null && Math.abs(chiericiY - PAVE_Y) < 0.01, `Chierici courtyard should be walkable at PAVE_Y: ${chiericiY}`);
+  assert.ok(pescheriaY !== null && Math.abs(pescheriaY - 0.08) < 0.01, `Pescheria basin should sit at 0.08m: ${pescheriaY}`);
+  assert.ok(uzedaY !== null && Math.abs(uzedaY - 0.045) < 0.01, `Porta Uzeda street pass should sit at 0.045m: ${uzedaY}`);
+
+  // Location names resolve accurately
   assert.equal(giardinoPaciniLocationName(GIARDINO_PACINI_SPAWN.x, GIARDINO_PACINI_SPAWN.z), 'Giardino Pacini');
   assert.equal(giardinoPaciniLocationName(PIAZZA_BORSELLINO_SPAWN.x, PIAZZA_BORSELLINO_SPAWN.z), 'Piazza Alcalà · Piazza Paolo Borsellino');
+  assert.equal(duomoEtneaLocationName(52.4, 43.9), 'Porta Uzeda');
+  assert.equal(duomoEtneaLocationName(-21.3, 8.3), 'Palazzo San Demetrio · Via Garibaldi');
+  assert.equal(duomoEtneaLocationName(22.7, 15.9), 'Palazzo del Seminario dei Chierici');
+  assert.equal(duomoEtneaLocationName(76.0, 22.0), 'Palazzo Arcivescovile · Museo Diocesano');
 });
+
+test('All standalone structures maintain 1:1 native proportions, keep real OSM Via Etnea 100% open, and match 2D map catalog parity', () => {
+  // 1. No structure may be stretched/distorted beyond 1.35x aspect ratio
+  for (const s of CATANIA_STANDALONE_STRUCTURES) {
+    const ratio = Math.max(s.scaleX / s.scaleZ, s.scaleZ / s.scaleX);
+    assert.ok(
+      ratio <= 1.35,
+      `Structure "${s.id}" has distorted aspect ratio ${ratio.toFixed(2)} (scaleX=${s.scaleX}, scaleZ=${s.scaleZ})`,
+    );
+  }
+
+  // 2. Cruciform Cathedral silhouette has 12 real-aligned vertices
+  const cathPoly = getStructureWorldPolygon(STRUCTURE_BY_ID.cattedrale_sant_agata);
+  assert.equal(cathPoly.length, 12, 'Cattedrale di Sant\'Agata should expose its 12-vertex cruciform world polygon');
+
+  // 3. Real OSM Via Etnea spine (u = 42.6 m across yaw = +0.1946 rad) stays 100% unmasked from Porta Uzeda to Quattro Canti
+  const cosY = Math.cos(0.1946);
+  const sinY = Math.sin(0.1946);
+  const viaEtneaU = 42.6;
+  for (let v = 45; v >= -315; v -= 15) {
+    const wx = viaEtneaU * cosY + v * sinY;
+    const wz = -viaEtneaU * sinY + v * cosY;
+    assert.equal(
+      isPointInMonumentalRoadMask(wx, wz),
+      false,
+      `Real OSM Via Etnea spine was unexpectedly masked at v=${v} (${wx.toFixed(1)}, ${wz.toFixed(1)})`,
+    );
+  }
+
+  // 4. 2D map catalog Duomo & Università places sit directly inside their real standalone OBBs
+  const places = buildCataniaPlaceCatalog([]);
+  const duomoPlace = places.find((p) => p.id === 'piazza_duomo');
+  const uniPlace = places.find((p) => p.id === 'piazza_universita');
+  assert.ok(duomoPlace, 'Catalog must contain piazza_duomo');
+  assert.ok(uniPlace, 'Catalog must contain piazza_universita');
+  assert.equal(
+    pointInOBB(duomoPlace.x, duomoPlace.z, STRUCTURE_BY_ID.piazza_duomo_plaza.obb, 0),
+    true,
+    'piazza_duomo teleport must lie inside real piazza_duomo_plaza OBB',
+  );
+  assert.equal(
+    pointInOBB(uniPlace.x, uniPlace.z, STRUCTURE_BY_ID.piazza_universita_plaza.obb, 0),
+    true,
+    'piazza_universita teleport must lie inside real piazza_universita_plaza OBB',
+  );
+});
+

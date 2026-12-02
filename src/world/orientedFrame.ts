@@ -199,6 +199,20 @@ export function obbToAABB(obb: OBBData, pad = 0): LocalBox {
   };
 }
 
+/** Return the 4 world-space XZ corners of an OBB in perimeter order. */
+export function obbCorners(obb: OBBData): [number, number][] {
+  const dxW = obb.halfW * obb.cos;
+  const dzW = -obb.halfW * obb.sin;
+  const dxD = obb.halfD * obb.sin;
+  const dzD = obb.halfD * obb.cos;
+  return [
+    [obb.cx - dxW - dxD, obb.cz - dzW - dzD],
+    [obb.cx + dxW - dxD, obb.cz + dzW - dzD],
+    [obb.cx + dxW + dxD, obb.cz + dzW + dzD],
+    [obb.cx - dxW + dxD, obb.cz - dzW + dzD],
+  ];
+}
+
 /** True if world point (x, z) lies inside OBB inflated by `pad`. */
 export function pointInOBB(x: number, z: number, obb: OBBData, pad = 0): boolean {
   const dx = x - obb.cx;
@@ -454,3 +468,179 @@ export function rayIntersectColliderXZ(
 
   return tMin;
 }
+
+export type Point2D = readonly [number, number];
+
+/** True if world point (x, z) lies inside 2D polygon `poly` (even-odd ray cast). */
+export function pointInPolygon2D(
+  x: number,
+  z: number,
+  poly: readonly Point2D[],
+): boolean {
+  const n = poly.length;
+  if (n < 3) return false;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = poly[i][0];
+    const zi = poly[i][1];
+    const xj = poly[j][0];
+    const zj = poly[j][1];
+    const intersect =
+      (zi > z) !== (zj > z) &&
+      x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/** Area-weighted centroid (falls back to vertex average if degenerate). */
+export function polygonCentroid2D(poly: readonly Point2D[]): [number, number] {
+  const n = poly.length;
+  if (n === 0) return [0, 0];
+  let area2 = 0;
+  let cx = 0;
+  let cz = 0;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = poly[i];
+    const [x1, z1] = poly[(i + 1) % n];
+    const cross = x0 * z1 - x1 * z0;
+    area2 += cross;
+    cx += (x0 + x1) * cross;
+    cz += (z0 + z1) * cross;
+  }
+  if (Math.abs(area2) > 1e-6) {
+    return [cx / (3 * area2), cz / (3 * area2)];
+  }
+  let sx = 0;
+  let sz = 0;
+  for (let i = 0; i < n; i++) {
+    sx += poly[i][0];
+    sz += poly[i][1];
+  }
+  return [sx / n, sz / n];
+}
+
+/** Scale polygon vertices radially about centroid (factor < 1 insets, > 1 expands). */
+export function scalePolygonAboutCenter(
+  poly: readonly Point2D[],
+  factor: number,
+  center?: readonly [number, number],
+): [number, number][] {
+  const [cx, cz] = center ?? polygonCentroid2D(poly);
+  return poly.map(([px, pz]) => [
+    cx + (px - cx) * factor,
+    cz + (pz - cz) * factor,
+  ]);
+}
+
+function segmentsIntersect2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number,
+): boolean {
+  const rX = bx - ax;
+  const rZ = bz - az;
+  const sX = dx - cx;
+  const sZ = dz - cz;
+  const denom = rX * sZ - rZ * sX;
+  const qpx = cx - ax;
+  const qpz = cz - az;
+  if (Math.abs(denom) < 1e-9) {
+    // Collinear check (exclude pure endpoint grazing with small 1e-4 slack)
+    if (Math.abs(qpx * rZ - qpz * rX) > 1e-5) return false;
+    const r2 = rX * rX + rZ * rZ;
+    if (r2 < 1e-9) return false;
+    const t0 = (qpx * rX + qpz * rZ) / r2;
+    const t1 = t0 + (sX * rX + sZ * rZ) / r2;
+    const lo = Math.min(t0, t1);
+    const hi = Math.max(t0, t1);
+    return hi > 1e-4 && lo < 1 - 1e-4;
+  }
+  const t = (qpx * sZ - qpz * sX) / denom;
+  const u = (qpx * rZ - qpz * rX) / denom;
+  return t > 1e-4 && t < 1 - 1e-4 && u > 1e-4 && u < 1 - 1e-4;
+}
+
+/** Exact 2D intersection check for arbitrary (including concave) simple polygons. */
+export function polygonsIntersect2D(
+  polyA: readonly Point2D[],
+  polyB: readonly Point2D[],
+): boolean {
+  if (polyA.length < 3 || polyB.length < 3) return false;
+  let minAX = Infinity, maxAX = -Infinity, minAZ = Infinity, maxAZ = -Infinity;
+  for (let i = 0; i < polyA.length; i++) {
+    const x = polyA[i][0], z = polyA[i][1];
+    if (x < minAX) minAX = x;
+    if (x > maxAX) maxAX = x;
+    if (z < minAZ) minAZ = z;
+    if (z > maxAZ) maxAZ = z;
+  }
+  let minBX = Infinity, maxBX = -Infinity, minBZ = Infinity, maxBZ = -Infinity;
+  for (let i = 0; i < polyB.length; i++) {
+    const x = polyB[i][0], z = polyB[i][1];
+    if (x < minBX) minBX = x;
+    if (x > maxBX) maxBX = x;
+    if (z < minBZ) minBZ = z;
+    if (z > maxBZ) maxBZ = z;
+  }
+  if (maxAX < minBX || maxBX < minAX || maxAZ < minBZ || maxBZ < minAZ) {
+    return false;
+  }
+
+  for (let i = 0; i < polyA.length; i++) {
+    const a1 = polyA[i];
+    const a2 = polyA[(i + 1) % polyA.length];
+    for (let j = 0; j < polyB.length; j++) {
+      const b1 = polyB[j];
+      const b2 = polyB[(j + 1) % polyB.length];
+      if (segmentsIntersect2D(a1[0], a1[1], a2[0], a2[1], b1[0], b1[1], b2[0], b2[1])) {
+        return true;
+      }
+    }
+  }
+
+  // Containment check using edge midpoints & vertices slightly pulled toward centroid
+  const [cax, caz] = polygonCentroid2D(polyA);
+  if (pointInPolygon2D(cax, caz, polyB)) return true;
+  const [cbx, cbz] = polygonCentroid2D(polyB);
+  if (pointInPolygon2D(cbx, cbz, polyA)) return true;
+
+  for (let i = 0; i < polyA.length; i++) {
+    const a1 = polyA[i];
+    const a2 = polyA[(i + 1) % polyA.length];
+    if (pointInPolygon2D((a1[0] + a2[0]) * 0.5, (a1[1] + a2[1]) * 0.5, polyB)) {
+      return true;
+    }
+  }
+  for (let j = 0; j < polyB.length; j++) {
+    const b1 = polyB[j];
+    const b2 = polyB[(j + 1) % polyB.length];
+    if (pointInPolygon2D((b1[0] + b2[0]) * 0.5, (b1[1] + b2[1]) * 0.5, polyA)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Exact test whether a world AABB overlaps a 2D polygon (optionally inflated around centroid). */
+export function aabbIntersectsPolygon2D(
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  poly: readonly Point2D[],
+): boolean {
+  const boxPoly: readonly Point2D[] = [
+    [minX, minZ],
+    [maxX, minZ],
+    [maxX, maxZ],
+    [minX, maxZ],
+  ];
+  return polygonsIntersect2D(boxPoly, poly);
+}
+

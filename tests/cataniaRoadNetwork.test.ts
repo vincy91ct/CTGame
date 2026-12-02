@@ -117,9 +117,9 @@ describe('Full Catania Stradario & Modular Road Network', () => {
   });
 
   it('gives Corso Italia authentic twin controviali, twin spartitraffico medians, and 35.2 m total width', () => {
-    const sXX = 220; // Viale XX Settembre (before Piazza Trento at s=670)
-    const sTrentoVerga = 860; // Corso Italia between Piazza Trento (670) and Piazza Verga (1075)
-    const sVergaEuropa = 1520; // Corso Italia between Piazza Verga (1075) and Piazza Europa (2084)
+    const sXX = 220; // Viale XX Settembre (before Piazza Trento at s=599)
+    const sTrentoVerga = 740; // Corso Italia between Piazza Trento (599) and Piazza Verga (885)
+    const sVergaEuropa = 1520; // Corso Italia between Piazza Verga (885) and Piazza Europa (2084)
 
     assert.equal(hasControvialiAt(sXX), false);
     assert.equal(hasControvialiAt(sTrentoVerga), true);

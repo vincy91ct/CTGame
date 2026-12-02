@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from './City';
 import { PAVE_Y } from './duomoEtneaLayout';
 import { STESICORO_LAYOUT, STESICORO_Z } from './stesicoroLayout';
+import { STRUCTURE_BY_ID } from './cataniaRegistry';
+import { mountStandaloneStructure } from './standaloneMount';
 import { mulberry32 } from '../utils';
 
 /* ─────────────────────────── procedural PBR textures & materials ─────────────────────────── */
@@ -1430,7 +1432,8 @@ function buildBelliniOperaFigure(
 function buildBelliniMonumentAndEastPlaza(
   group: THREE.Group,
   colliders: AABB[],
-  circles: CircleCollider[]
+  circles: CircleCollider[],
+  standalone = false,
 ): void {
   const { plaza, belliniMonument, viaEtneaPedestrian } = STESICORO_LAYOUT;
   const y0 = plaza.deckY;
@@ -1444,32 +1447,37 @@ function buildBelliniMonumentAndEastPlaza(
   const basalt = makeStoneMat('st_etnea_basalt', '#393b42', 'rgba(16,16,20,0.58)', 5, 5, 0.88, 402, 0.055, 3, 6);
   const limeTrim = solid(0xdfd4be, 0.78);
 
-  // Pedestrianized Via Etnea basalt promenade through Piazza Stesicoro
-  const pedLen = viaEtneaPedestrian.maxZ - viaEtneaPedestrian.minZ;
-  addBox(group, basalt, 11.0, viaEtneaPedestrian.deckY, pedLen, 0, 0, STESICORO_Z, false);
-  addBox(group, limeTrim, 0.38, viaEtneaPedestrian.deckY + 0.015, pedLen, -5.3, 0, STESICORO_Z, false);
-  addBox(group, limeTrim, 0.38, viaEtneaPedestrian.deckY + 0.015, pedLen, 5.3, 0, STESICORO_Z, false);
-  // Subtle transverse limestone paving ribs across pedestrian Via Etnea
-  for (let rz = viaEtneaPedestrian.minZ + 3; rz < viaEtneaPedestrian.maxZ; rz += 6.5) {
-    addBox(group, limeTrim, 10.3, viaEtneaPedestrian.deckY + 0.012, 0.24, 0, 0, rz, false);
-  }
+  if (standalone) {
+    // Clean standalone limestone & basalt salon slab directly under Monumento a Vincenzo Bellini
+    const limeDeck = makeStoneMat('st_lime_deck', '#dfd4be', 'rgba(110,98,78,0.35)', 4, 4, 0.84, 301, 0.035, 3, 3);
+    addBox(group, limeDeck, 31.0, y0, 39.0, bx, 0, bz, false);
+  } else {
+    // Legacy pedestrianized Via Etnea basalt promenade through Piazza Stesicoro
+    const pedLen = viaEtneaPedestrian.maxZ - viaEtneaPedestrian.minZ;
+    addBox(group, basalt, 11.0, viaEtneaPedestrian.deckY, pedLen, 0, 0, STESICORO_Z, false);
+    addBox(group, limeTrim, 0.38, viaEtneaPedestrian.deckY + 0.015, pedLen, -5.3, 0, STESICORO_Z, false);
+    addBox(group, limeTrim, 0.38, viaEtneaPedestrian.deckY + 0.015, pedLen, 5.3, 0, STESICORO_Z, false);
+    for (let rz = viaEtneaPedestrian.minZ + 3; rz < viaEtneaPedestrian.maxZ; rz += 6.5) {
+      addBox(group, limeTrim, 10.3, viaEtneaPedestrian.deckY + 0.012, 0.24, 0, 0, rz, false);
+    }
 
-  for (const dir of [-1, 1]) {
-    const rz =
-      dir === 1
-        ? viaEtneaPedestrian.maxZ + viaEtneaPedestrian.rampLen / 2
-        : viaEtneaPedestrian.minZ - viaEtneaPedestrian.rampLen / 2;
-    const ramp = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.14, viaEtneaPedestrian.rampLen), basalt);
-    ramp.position.set(0, 0.045, rz);
-    ramp.rotation.x = dir * Math.atan2(viaEtneaPedestrian.deckY - 0.045, viaEtneaPedestrian.rampLen);
-    ramp.receiveShadow = true;
-    group.add(ramp);
-  }
-  for (const bzEdge of [viaEtneaPedestrian.minZ + 0.4, viaEtneaPedestrian.maxZ - 0.4]) {
-    for (const px of [-4.2, -2.1, 0, 2.1, 4.2]) {
-      addCyl(group, solid(0x34363c, 0.86), 0.16, 0.21, 0.78, px, viaEtneaPedestrian.deckY, bzEdge, 10);
-      addCyl(group, limeTrim, 0.18, 0.18, 0.08, px, viaEtneaPedestrian.deckY + 0.78, bzEdge, 10);
-      circles.push({ x: px, z: bzEdge, r: 0.24 });
+    for (const dir of [-1, 1]) {
+      const rz =
+        dir === 1
+          ? viaEtneaPedestrian.maxZ + viaEtneaPedestrian.rampLen / 2
+          : viaEtneaPedestrian.minZ - viaEtneaPedestrian.rampLen / 2;
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.14, viaEtneaPedestrian.rampLen), basalt);
+      ramp.position.set(0, 0.045, rz);
+      ramp.rotation.x = dir * Math.atan2(viaEtneaPedestrian.deckY - 0.045, viaEtneaPedestrian.rampLen);
+      ramp.receiveShadow = true;
+      group.add(ramp);
+    }
+    for (const bzEdge of [viaEtneaPedestrian.minZ + 0.4, viaEtneaPedestrian.maxZ - 0.4]) {
+      for (const px of [-4.2, -2.1, 0, 2.1, 4.2]) {
+        addCyl(group, solid(0x34363c, 0.86), 0.16, 0.21, 0.78, px, viaEtneaPedestrian.deckY, bzEdge, 10);
+        addCyl(group, limeTrim, 0.18, 0.18, 0.08, px, viaEtneaPedestrian.deckY + 0.78, bzEdge, 10);
+        circles.push({ x: px, z: bzEdge, r: 0.24 });
+      }
     }
   }
 
@@ -2495,4 +2503,104 @@ export function buildPiazzaStesicoroEnsemble(
   buildWestAndNorthPalazzi(staticGroup, colliders);
   buildFeraOLuniCorner(staticGroup, colliders, circles);
   buildCorsoSiciliaGateway(staticGroup, colliders, circles);
+}
+
+/**
+ * Disassembled 1:1 Standalone Piazza Stesicoro Builder.
+ * Mounts ONLY the 4 independent focal monuments (Anfiteatro Romano, Monumento a Vincenzo Bellini,
+ * Metro Stesicoro FCE, and Fera 'o Luni) directly onto their exact real OSM perimeters while
+ * letting real 1:1 OSM palazzi (Palazzo Tezzano, San Biagio, Palazzo della Borsa, Corso Sicilia)
+ * and real OSM streets frame the square with zero overlaps.
+ */
+export function buildPiazzaStesicoroStandalone(
+  worldStaticGroup: THREE.Group,
+  worldColliders: AABB[],
+  worldCircles: CircleCollider[],
+): void {
+  const { anfiteatro, belliniMonument, metroStesicoro, feraOLuni } = STESICORO_LAYOUT;
+
+  const mountRecentered = (
+    specId: string,
+    cx: number,
+    cz: number,
+    builder: (g: THREE.Group, boxes: AABB[], circles: CircleCollider[]) => void,
+    innerRotY = 0,
+  ) => {
+    const spec = STRUCTURE_BY_ID[specId];
+    const localG = new THREE.Group();
+    const localBoxes: AABB[] = [];
+    const localCircles: CircleCollider[] = [];
+    builder(localG, localBoxes, localCircles);
+
+    const cosR = Math.cos(innerRotY);
+    const sinR = Math.sin(innerRotY);
+    const rotatePt = (dx: number, dz: number) => ({
+      x: dx * cosR + dz * sinR,
+      z: -dx * sinR + dz * cosR,
+    });
+
+    const rotBoxes: AABB[] = localBoxes.map((b) => {
+      const corners = [
+        rotatePt(b.minX - cx, b.minZ - cz),
+        rotatePt(b.maxX - cx, b.minZ - cz),
+        rotatePt(b.maxX - cx, b.maxZ - cz),
+        rotatePt(b.minX - cx, b.maxZ - cz),
+      ];
+      return {
+        minX: Math.min(corners[0].x, corners[1].x, corners[2].x, corners[3].x),
+        maxX: Math.max(corners[0].x, corners[1].x, corners[2].x, corners[3].x),
+        minZ: Math.min(corners[0].z, corners[1].z, corners[2].z, corners[3].z),
+        maxZ: Math.max(corners[0].z, corners[1].z, corners[2].z, corners[3].z),
+      };
+    });
+
+    const rotCircles: CircleCollider[] = localCircles.map((c) => {
+      const p = rotatePt(c.x - cx, c.z - cz);
+      return { x: p.x, z: p.z, r: c.r };
+    });
+
+    if (innerRotY !== 0) {
+      const pivot = new THREE.Group();
+      localG.position.set(-cx, 0, -cz);
+      pivot.rotation.y = innerRotY;
+      pivot.add(localG);
+      mountStandaloneStructure(worldStaticGroup, pivot, spec, {
+        localBoxes: rotBoxes,
+        localCircles: rotCircles,
+        worldColliders,
+        worldCircles,
+      });
+    } else {
+      mountStandaloneStructure(worldStaticGroup, localG, spec, {
+        innerOffsetX: -cx,
+        innerOffsetZ: -cz,
+        localBoxes: rotBoxes,
+        localCircles: rotCircles,
+        worldColliders,
+        worldCircles,
+      });
+    }
+  };
+
+  // 1. Anfiteatro Romano (Catania Vecchia) — rotated +90° so its 46m long axis aligns East-West with real OSM way[25380983]
+  mountRecentered(
+    'anfiteatro_romano',
+    anfiteatro.cx,
+    anfiteatro.cz,
+    buildAnfiteatroCataniaVecchia,
+    Math.PI / 2,
+  );
+
+  // 2. Monumento a Vincenzo Bellini & East Piazza Stesicoro Salon
+  mountRecentered('monumento_bellini_stesicoro', belliniMonument.x, belliniMonument.z, (g, boxes, circles) =>
+    buildBelliniMonumentAndEastPlaza(g, boxes, circles, true),
+  );
+
+  // 3. Metro Stesicoro (FCE) entrance canopy & red totem
+  mountRecentered('metro_stesicoro', metroStesicoro.x, metroStesicoro.z, buildMetroStesicoro);
+
+  // 4. Fera 'o Luni historic market stalls at Piazza Carlo Alberto
+  const feraCx = (feraOLuni.minX + feraOLuni.maxX) * 0.5;
+  const feraCz = (feraOLuni.minZ + feraOLuni.maxZ) * 0.5;
+  mountRecentered('fera_o_luni', feraCx, feraCz, buildFeraOLuniCorner);
 }

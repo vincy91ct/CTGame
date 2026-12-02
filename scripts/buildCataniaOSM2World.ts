@@ -30,11 +30,14 @@ import {
   latLonToWorld,
 } from '../src/world/geoProjection';
 import {
+  clipPolylineOutsideMasks,
   isBoxInHeroZone,
   isBoxInLandmarkZone,
   isPointInHeroZone,
   isPointInLandmarkZone,
+  isPointInMonumentalRoadMask,
 } from '../src/world/cataniaMasks';
+import { isPointInSea } from '../src/world/cataniaCoastline';
 import {
   LUNGOMARE_METRICS,
   lungomareWorldToLocal,
@@ -46,8 +49,6 @@ import { BORGO_NORD_JUNCTIONS } from '../src/world/borgoNord/borgoNordLayout';
 import { PORTO_SUD_JUNCTIONS } from '../src/world/portoSud/portoSudLayout';
 import { OVEST_NESIMA_JUNCTIONS } from '../src/world/ovestNesima/ovestNesimaLayout';
 import { CIBALI_LANDMARKS } from '../src/world/cibali/cibaliLayout';
-import { planCataniaCurtainLots } from '../src/world/urban/cataniaProceduralBuildings';
-import { aabbIntersectsOBB, makeOBB, type OBBData } from '../src/world/orientedFrame';
 
 const execFileAsync = promisify(execFile);
 
@@ -183,10 +184,6 @@ const ALL_HERO_JUNCTIONS = [
   { x: CIBALI_LANDMARKS.piazzaBonadies.x, z: CIBALI_LANDMARKS.piazzaBonadies.z, radius: 15.0 },
 ];
 
-const CURTAIN_OBBS: OBBData[] = planCataniaCurtainLots().map((c) =>
-  makeOBB(c.cx, c.cz, c.lotW * 0.5, c.lotD * 0.5, c.yaw),
-);
-
 function boxIntersectsHeroJunction(minX: number, maxX: number, minZ: number, maxZ: number): boolean {
   for (let i = 0; i < ALL_HERO_JUNCTIONS.length; i++) {
     const j = ALL_HERO_JUNCTIONS[i];
@@ -194,15 +191,6 @@ function boxIntersectsHeroJunction(minX: number, maxX: number, minZ: number, max
     const clampedX = Math.max(minX, Math.min(j.x, maxX));
     const clampedZ = Math.max(minZ, Math.min(j.z, maxZ));
     if ((clampedX - j.x) ** 2 + (clampedZ - j.z) ** 2 < r * r) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function boxIntersectsCurtainLot(minX: number, maxX: number, minZ: number, maxZ: number): boolean {
-  for (let i = 0; i < CURTAIN_OBBS.length; i++) {
-    if (aabbIntersectsOBB(minX, maxX, minZ, maxZ, CURTAIN_OBBS[i], 0.5)) {
       return true;
     }
   }
@@ -251,6 +239,7 @@ function polygonIntersectsHeroRoad(
 }
 
 function isInIonianSea(x: number, z: number, margin = 12): boolean {
+  if (isPointInSea(x, z)) return true;
   const lm = lungomareWorldToLocal(x, z);
   if (lm.x > LUNGOMARE_METRICS.coastX - margin) return true;
   if (x > 220 && z > 740 - margin) return true;
@@ -471,20 +460,34 @@ async function runOsm2WorldOnTile(tileName: string): Promise<{ originLat: number
   const osmPath = path.join(CACHE_DIR, `${tileName}.osm`);
   const objPath = path.join(CACHE_DIR, `${tileName}.obj`);
 
-  let needRun = true;
+  let hasObj = false;
   try {
     const st = await fs.stat(objPath);
-    if (st.size > 200) needRun = false;
+    if (st.size > 200) hasObj = true;
   } catch {
-    needRun = true;
+    hasObj = false;
   }
 
-  if (needRun) {
-    await execFileAsync(
-      'java',
-      ['-Xmx4g', '-jar', OSM2WORLD_JAR, 'convert', '-i', osmPath, '-o', objPath, '--lod', '1'],
-      { cwd: OSM2WORLD_DIR, maxBuffer: 64 * 1024 * 1024 },
-    );
+  if (!hasObj) {
+    let hasJar = false;
+    try {
+      await fs.access(OSM2WORLD_JAR);
+      hasJar = true;
+    } catch {
+      hasJar = false;
+    }
+    if (hasJar) {
+      await execFileAsync(
+        'java',
+        ['-Xmx4g', '-jar', OSM2WORLD_JAR, 'convert', '-i', osmPath, '-o', objPath, '--lod', '1'],
+        { cwd: OSM2WORLD_DIR, maxBuffer: 64 * 1024 * 1024 },
+      );
+      hasObj = true;
+    }
+  }
+
+  if (!hasObj) {
+    return { originLat: DUOMO_ORIGIN_GEO.lat, originLon: DUOMO_ORIGIN_GEO.lon, vertices: 0 };
   }
 
   // Read header & count vertices from OSM2World output
@@ -626,14 +629,16 @@ async function main() {
           const cz = (minZ + maxZ) * 0.5;
 
           if (
-            isBoxInHeroZone(minX, maxX, minZ, maxZ, 2.2) ||
-            isBoxInLandmarkZone(minX, maxX, minZ, maxZ, 2.2) ||
+            isBoxInHeroZone(minX, maxX, minZ, maxZ, 1.5) ||
+            isBoxInLandmarkZone(minX, maxX, minZ, maxZ, 1.5) ||
+            isPointInHeroZone(cx, cz, 1.5) ||
+            isPointInLandmarkZone(cx, cz, 1.5) ||
             isInIonianSea(cx, cz) ||
+            fp.some(([vx, vz]) => isPointInSea(vx, vz)) ||
             isInIonianSea(minX, minZ) ||
             isInIonianSea(maxX, maxZ) ||
             polygonIntersectsHeroRoad(fp, minX, maxX, minZ, maxZ) ||
-            boxIntersectsHeroJunction(minX, maxX, minZ, maxZ) ||
-            boxIntersectsCurtainLot(minX, maxX, minZ, maxZ)
+            boxIntersectsHeroJunction(minX, maxX, minZ, maxZ)
           ) {
             excludedBuildings++;
             continue;
@@ -663,24 +668,34 @@ async function main() {
           const name = tags.name;
           const hw = tags.highway;
 
-          // Add to full-city drivable/minimap network (skip pure service alleys without name unless useful)
+          // Add to full-city drivable/minimap network (clip out any Ionian Sea piers/vertices)
           if (hw !== 'service' && hw !== 'cycleway') {
-            networkRoads.push({
-              name: name || hw,
-              c: hw,
-              w: width,
-              pts: simplified,
-            });
+            const landPieces = clipPolylineOutsideMasks(simplified, isPointInSea);
+            for (const piece of landPieces) {
+              networkRoads.push({
+                name: name || hw,
+                c: hw,
+                w: width,
+                pts: piece,
+              });
+            }
           }
 
-          // Split road segments into chunks, skipping Hero Zones & Monument Precincts (which have bespoke 3D roads)
+          // Split road segments into chunks, keeping ALL real OSM through-roads open
+          // and excluding only segments cutting deep inside solid monument buildings/parks or the Ionian Sea
           for (let i = 0; i < simplified.length - 1; i++) {
             const a = simplified[i];
             const b = simplified[i + 1];
             const mx = (a[0] + b[0]) * 0.5;
             const mz = (a[1] + b[1]) * 0.5;
-            if (isInIonianSea(mx, mz, 2)) continue;
-            if (isPointInHeroZone(mx, mz, 1.0) || isPointInLandmarkZone(mx, mz, 1.0)) continue;
+            if (
+              isPointInSea(a[0], a[1]) ||
+              isPointInSea(b[0], b[1]) ||
+              isInIonianSea(mx, mz, 2)
+            ) {
+              continue;
+            }
+            if (isPointInMonumentalRoadMask(mx, mz)) continue;
 
             const chunkX = Math.floor(mx / CHUNK_SIZE);
             const chunkZ = Math.floor(mz / CHUNK_SIZE);

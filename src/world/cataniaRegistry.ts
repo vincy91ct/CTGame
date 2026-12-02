@@ -1,0 +1,1081 @@
+/**
+ * Single Source of Truth — Catania Standalone Structures & Monuments Registry (1:1 Real OSM).
+ *
+ * Every plaza monument, church, palazzo, fountain, triumphal arch, park, and stadium is
+ * registered here as an INDEPENDENT georeferenced entity with:
+ *   - Real WGS84 coordinates (lat, lon) & 1:1 Pure Geographic North world (x, z)
+ *   - True OpenStreetMap azimuth (`yaw` in radians, Three.js rotation.y)
+ *   - Native builder footprint (`nativeW`, `nativeD`) & real OSM target footprint (`targetW`, `targetD`)
+ *   - Automatic scale-fit factors (`scaleX`, `scaleY`, `scaleZ`) so each structure aligns
+ *     precisely to its real perimeter on the integrated Catania OSM map
+ *   - Tight per-structure OBB mask (`obb`, `box`) replacing legacy monolithic island rectangles
+ *   - Surgical road-mask policy (`'solid' | 'passable' | 'park'`) keeping real OSM streets continuous
+ *
+ * Kept strictly Three.js-free so it can be shared by 3D builders, spatial masks,
+ * build-time OSM chunk scripts, night lighting, and unit tests.
+ */
+
+import { latLonToWorld, worldToLatLon } from './geoProjection';
+import {
+  createOrientedFrame,
+  localToWorld,
+  makeOBB,
+  obbCorners,
+  obbIntersectsOBB,
+  obbToAABB,
+  polygonsIntersect2D,
+  worldToLocal,
+  type OBBData,
+  type OrientedAABB,
+  type OrientedFrame,
+} from './orientedFrame';
+
+export type StructureComplex =
+  | 'duomo'
+  | 'universita'
+  | 'stesicoro'
+  | 'pacini'
+  | 'villa_bellini'
+  | 'corso_italia'
+  | 'landmark';
+
+/**
+ * - `'solid'`: Solid building/arena interior — excludes OSM buildings inside tight OBB and
+ *   clips only OSM road stubs cutting deep inside the solid core (perimeter streets stay 100% open).
+ * - `'passable'`: Open plaza, triumphal arch, or focal fountain — excludes overlapping OSM buildings
+ *   directly on its pad, NEVER blocks real OSM through-roads (e.g. Via Garibaldi through Porta Garibaldi,
+ *   Via Etnea through Piazza Università & Porta Uzeda).
+ * - `'park'`: Landscaped historic park (Villa Bellini / Giardino Pacini) — excludes OSM buildings and
+ *   interior cross-cutting road stubs while keeping all perimeter avenues & Via Sant'Euplio open.
+ */
+export type RoadMaskMode = 'solid' | 'passable' | 'park';
+
+export interface StandaloneStructureSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly complex: StructureComplex;
+  readonly lat: number;
+  readonly lon: number;
+  readonly x: number;
+  readonly z: number;
+  /** Three.js rotation.y (CCW radians from Pure North / East local axes). */
+  readonly yaw: number;
+  /** Native unscaled X & Z dimensions of the 3D builder mesh (meters). */
+  readonly nativeW: number;
+  readonly nativeD: number;
+  /** Real OpenStreetMap target X & Z footprint dimensions (meters). */
+  readonly targetW: number;
+  readonly targetD: number;
+  /** Computed scale factors aligning native builder geometry to the real OSM footprint. */
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly scaleZ: number;
+  /** Tight per-structure OBB half-extents (meters). */
+  readonly halfW: number;
+  readonly halfD: number;
+  /** Oriented 2D mounting frame centered on (x, z) with rotation `yaw`. */
+  readonly frame: OrientedFrame;
+  /** Tight world-space OBB for OSM building exclusion & pairwise overlap audits. */
+  readonly obb: OBBData;
+  /** Broad-phase world AABB tightly enclosing `obb`. */
+  readonly box: OrientedAABB;
+  /** Optional exact world-space polygon (e.g. cruciform Cathedral) for 2D map parity & masking. */
+  readonly worldPolygon?: readonly (readonly [number, number])[];
+  /** Surgical road-masking behavior. */
+  readonly roadMaskMode: RoadMaskMode;
+  /** Optional inset factor (<1) for solid road masking so adjacent real streets are never clipped. */
+  readonly roadMaskInset: number;
+  /** True for ground-only plaza paving slabs (may underlie standalone focal fountains/monuments). */
+  readonly isGroundSurface?: boolean;
+  /** Optional legacy LandmarkZone ID when this structure is one of the 10 Iconic Landmarks. */
+  readonly landmarkId?: string;
+}
+
+interface StructureInput {
+  id: string;
+  name: string;
+  complex: StructureComplex;
+  /** Authoritative 1:1 world (x, z) calibrated directly to real integrated OSM footprints. */
+  x?: number;
+  z?: number;
+  /** Or real WGS84 (lat, lon) projected directly via latLonToWorld. */
+  lat?: number;
+  lon?: number;
+  yaw: number;
+  nativeW: number;
+  nativeD: number;
+  targetW: number;
+  targetD: number;
+  halfW?: number;
+  halfD?: number;
+  /** Optional local-space polygon (in scaled target meters) for non-rectangular silhouettes like a cruciform cathedral. */
+  localPolygon?: readonly (readonly [number, number])[];
+  /** Optional explicit 1:1 world-space polygon directly extracted from real OSM way nodes. */
+  worldPolygon?: readonly (readonly [number, number])[];
+  roadMaskMode: RoadMaskMode;
+  roadMaskInset?: number;
+  isGroundSurface?: boolean;
+  landmarkId?: string;
+  /** Optional uniform-scale lock when an architectural module should scale proportionally. */
+  uniformScale?: boolean;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+function defineStructure(input: StructureInput): StandaloneStructureSpec {
+  let x: number;
+  let z: number;
+  let lat: number;
+  let lon: number;
+
+  if (input.lat != null && input.lon != null) {
+    const p = latLonToWorld(input.lat, input.lon);
+    x = round1(p.x);
+    z = round1(p.z);
+    lat = Math.round(input.lat * 1e6) / 1e6;
+    lon = Math.round(input.lon * 1e6) / 1e6;
+  } else {
+    x = round1(input.x ?? 0);
+    z = round1(input.z ?? 0);
+    const geo = worldToLatLon(x, z);
+    lat = Math.round(geo.lat * 1e6) / 1e6;
+    lon = Math.round(geo.lon * 1e6) / 1e6;
+  }
+
+  const rawSX = input.nativeW > 0 ? input.targetW / input.nativeW : 1;
+  const rawSZ = input.nativeD > 0 ? input.targetD / input.nativeD : 1;
+  const scaleX = input.uniformScale ? (rawSX + rawSZ) * 0.5 : rawSX;
+  const scaleZ = input.uniformScale ? (rawSX + rawSZ) * 0.5 : rawSZ;
+  const scaleY = clamp((scaleX + scaleZ) * 0.5, 0.84, 1.18);
+
+  const halfW = round1(input.halfW ?? input.targetW * 0.5);
+  const halfD = round1(input.halfD ?? input.targetD * 0.5);
+  const obb = makeOBB(x, z, halfW, halfD, input.yaw);
+  const frame = createOrientedFrame(x, z, input.yaw, 0, 0);
+  const worldPolygon =
+    input.worldPolygon ??
+    (input.localPolygon
+      ? input.localPolygon.map(([lx, lz]) => {
+          const w = localToWorld(lx, lz, frame);
+          return [round1(w.x), round1(w.z)] as const;
+        })
+      : undefined);
+
+  return {
+    id: input.id,
+    name: input.name,
+    complex: input.complex,
+    lat,
+    lon,
+    x,
+    z,
+    yaw: input.yaw,
+    nativeW: input.nativeW,
+    nativeD: input.nativeD,
+    targetW: input.targetW,
+    targetD: input.targetD,
+    scaleX: Math.round(scaleX * 1000) / 1000,
+    scaleY: Math.round(scaleY * 1000) / 1000,
+    scaleZ: Math.round(scaleZ * 1000) / 1000,
+    halfW,
+    halfD,
+    frame,
+    obb,
+    box: obbToAABB(obb),
+    worldPolygon,
+    roadMaskMode: input.roadMaskMode,
+    roadMaskInset: input.roadMaskInset ?? (input.roadMaskMode === 'solid' ? 0.78 : 0.92),
+    isGroundSurface: input.isGroundSurface,
+    landmarkId: input.landmarkId,
+  };
+}
+
+/** Real OpenStreetMap Via Etnea azimuth (+11.15° CCW from True North = +0.1946 rad). */
+export const REAL_OSM_ETNEA_YAW = 0.1946;
+
+/**
+ * Complete catalog of EVERY disassembled & standalone Catania structure,
+ * calibrated directly against `public/data/catania/roads_network.json` and
+ * the real OpenStreetMap building footprints in `scripts/.osm2w-cache/catania_1_1.osm`.
+ */
+export const CATANIA_STANDALONE_STRUCTURES: readonly StandaloneStructureSpec[] = [
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 1. PIAZZA DEL DUOMO — Exact 1:1 OSM Polygons & Native Proportions
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'piazza_duomo_plaza',
+    name: 'Piazza del Duomo',
+    complex: 'duomo',
+    // Bounded flush by Palazzo Zappalà (u <= -12.4), Cattedrale sagrato (u=59.5),
+    // Via Vittorio Emanuele II (v=-62.5), and Seminario dei Chierici (v=-4.5).
+    x: 17.1,
+    z: -37.5,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 71.0,
+    nativeD: 58.0,
+    targetW: 71.0,
+    targetD: 58.0,
+    halfW: 35.5,
+    halfD: 29.0,
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+  defineStructure({
+    id: 'fontana_elefante',
+    name: "Fontana dell'Elefante (u Liotru)",
+    complex: 'duomo',
+    // Centered in open Piazza del Duomo (u=22.0, v=-33.5), 20.6 m west of Via Etnea spine (u=42.6)
+    x: 15.1,
+    z: -37.1,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 11.0,
+    nativeD: 11.0,
+    targetW: 11.0,
+    targetD: 11.0,
+    halfW: 6.2,
+    halfD: 6.2,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'fontana_amenano',
+    name: "Fontana dell'Amenano",
+    complex: 'duomo',
+    // Centered between real OSM ramps WAY 696182243 (u=-10.4) & WAY 696182241 (u=-1.1) at Piazza Duomo SW edge (u=-5.8, v=-4.6)
+    x: -6.6,
+    z: -3.4,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 8.4,
+    nativeD: 4.4,
+    targetW: 8.4,
+    targetD: 4.4,
+    halfW: 4.2,
+    halfD: 2.2,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'cattedrale_sant_agata',
+    name: "Cattedrale di Sant'Agata",
+    complex: 'duomo',
+    // Exact real OSM way[58102740]: yaw = +0.2233 rad (+12.8 deg), 102 m E-W nave x 68 m transept.
+    x: 107.6,
+    z: -34.8,
+    yaw: 0.2233,
+    nativeW: 102.0,
+    nativeD: 68.0,
+    targetW: 102.0,
+    targetD: 68.0,
+    halfW: 51.0,
+    halfD: 34.0,
+    // Exact 12-vertex cruciform silhouette calibrated directly to WAY 58102740
+    localPolygon: [
+      [-50.8, -17.9],
+      [-0.5, -18.5],
+      [-0.3, -39.0],
+      [35.3, -36.9],
+      [36.5, -21.5],
+      [50.6, -10.5],
+      [50.6, 10.5],
+      [38.7, 29.0],
+      [38.7, 32.1],
+      [11.4, 31.0],
+      [11.4, 24.5],
+      [-49.8, 17.9],
+    ],
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.86,
+  }),
+  defineStructure({
+    id: 'giardino_floretta',
+    name: 'Giardino della Cattedrale (La Floretta)',
+    complex: 'duomo',
+    // Exact real OSM way[58102763] polygon tucked cleanly between Via Vittorio Emanuele II and Cathedral north flank
+    x: 69.5,
+    z: -56.2,
+    yaw: 0.2233,
+    nativeW: 30.0,
+    nativeD: 18.0,
+    targetW: 30.0,
+    targetD: 18.0,
+    halfW: 15.0,
+    halfD: 9.0,
+    worldPolygon: [
+      [81.1, -67.1],
+      [74.6, -66.3],
+      [61.4, -64.5],
+      [63.7, -56.5],
+      [64.2, -54.7],
+      [65.1, -51.4],
+      [54.1, -48.5],
+      [54.8, -45.3],
+      [63.1, -47.5],
+      [82.5, -52.7],
+      [84.9, -53.3],
+    ],
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.82,
+  }),
+  defineStructure({
+    id: 'palazzo_duomo_ovest',
+    name: 'Palazzo Zappalà · Piazza del Duomo Ovest',
+    complex: 'duomo',
+    // Exact real OSM way[74451614]: cx=-31.0, cz=-31.6, yaw=+14.0°, 21.4 m × 48.9 m (east facade at u=-12.4 m)
+    x: -31.0,
+    z: -31.6,
+    yaw: 0.2443,
+    nativeW: 21.4,
+    nativeD: 48.9,
+    targetW: 21.4,
+    targetD: 48.9,
+    halfW: 10.7,
+    halfD: 24.45,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.84,
+  }),
+  defineStructure({
+    id: 'palazzo_san_demetrio',
+    name: 'Palazzo San Demetrio · Via Garibaldi / Amenano',
+    complex: 'duomo',
+    // Historic SW corner palazzo south of Via Garibaldi (v <= -5.0) & west of Amenano W ramp (u = -10.5..-9.2)
+    x: -21.3,
+    z: 8.3,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 20.0,
+    nativeD: 16.0,
+    targetW: 20.0,
+    targetD: 16.0,
+    halfW: 10.0,
+    halfD: 8.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.82,
+  }),
+  defineStructure({
+    id: 'palazzo_chierici',
+    name: 'Palazzo del Seminario dei Chierici',
+    complex: 'duomo',
+    // Full 4-wing open-courtyard (cortile) block (u ∈ [2.0, 36.4], v ∈ [-5.0, 45.0]) extending south to Via Dusmet
+    x: 22.7,
+    z: 15.9,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 34.4,
+    nativeD: 50.0,
+    targetW: 34.4,
+    targetD: 50.0,
+    halfW: 17.2,
+    halfD: 25.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.84,
+  }),
+  defineStructure({
+    id: 'porta_uzeda',
+    name: 'Porta Uzeda',
+    complex: 'duomo',
+    // Relocated south onto real OSM Porta Uzeda passage (WAY 74451611) along Via Dusmet (51.2,37.8)->(53.6,50.0)
+    x: 52.4,
+    z: 43.9,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 13.0,
+    nativeD: 12.4,
+    targetW: 13.0,
+    targetD: 12.4,
+    halfW: 6.2,
+    halfD: 6.2,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'palazzo_arcivescovile_sud',
+    name: 'Palazzo Arcivescovile Sud · Museo Diocesano',
+    complex: 'duomo',
+    // Real OSM way[58102747] south of Cattedrale / east of Piazza Duomo -> Via Dusmet & Porta Uzeda
+    x: 76.0,
+    z: 19.0,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 52.0,
+    nativeD: 48.0,
+    targetW: 52.0,
+    targetD: 48.0,
+    halfW: 26.0,
+    halfD: 24.0,
+    worldPolygon: [
+      [58.1, 36.4],
+      [57.5, 32.9],
+      [56.2, 25.9],
+      [54.9, 18.8],
+      [54.3, 15.3],
+      [53.0, 8.3],
+      [51.7, 1.2],
+      [51.0, -3.2],
+      [62.2, -5.8],
+      [63.3, -4.1],
+      [76.3, -6.6],
+      [79.0, 16.5],
+      [104.1, 1.1],
+      [112.5, 14.1],
+      [106.7, 17.8],
+      [101.6, 20.9],
+      [99.0, 22.6],
+      [96.4, 24.0],
+      [91.3, 27.2],
+      [86.2, 30.2],
+      [81.1, 33.4],
+      [75.9, 36.6],
+      [70.8, 39.6],
+      [65.8, 42.9],
+      [60.6, 45.9],
+    ],
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.84,
+  }),
+  defineStructure({
+    id: 'la_pescheria',
+    name: 'La Pescheria di Catania',
+    complex: 'duomo',
+    // L-shaped sunken market basin + 12-step Amenano staircase (WAY 553105926) + Piazza Alonzo di Benedetto
+    // Centered at u=-11.5, v=19.5; steps round south of Palazzo San Demetrio (v >= 14.0) and stop cleanly north of Via Pardo (58102755)
+    x: -7.6,
+    z: 21.4,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 25.0,
+    nativeD: 42.0,
+    targetW: 25.0,
+    targetD: 42.0,
+    halfW: 12.5,
+    halfD: 21.0,
+    localPolygon: [
+      [0.3, -21.0],
+      [12.5, -21.0],
+      [12.5, 21.0],
+      [-12.5, 21.0],
+      [-12.5, -5.5],
+      [0.3, -5.5],
+    ],
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'palazzo_elefanti',
+    name: 'Palazzo degli Elefanti (Municipio)',
+    complex: 'duomo',
+    // Exact real OSM city block bounded by Via Merletta (u=-9.0), Via Etnea (u=35.0),
+    // Via Vittorio Emanuele II (v=-72.0), and Via Roccaforte (v=-126.5) -> 44.0 m × 54.5 m native 1:1.
+    x: -6.4,
+    z: -99.9,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 44.0,
+    nativeD: 54.5,
+    targetW: 44.0,
+    targetD: 54.5,
+    halfW: 22.0,
+    halfD: 27.25,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.86,
+  }),
+  defineStructure({
+    id: 'palazzo_sammartino',
+    name: "Palazzo Sant'Alfano · Sammartino",
+    complex: 'duomo',
+    // Exact real OSM way[58722211]: u ∈ [50.5, 65.5], v ∈ [-127.0, -69.1] -> 15.0 m × 58.0 m native 1:1
+    x: 37.9,
+    z: -107.4,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 15.0,
+    nativeD: 58.0,
+    targetW: 15.0,
+    targetD: 58.0,
+    halfW: 7.5,
+    halfD: 29.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.82,
+  }),
+  defineStructure({
+    id: 'badia_sant_agata',
+    name: "Badia di Sant'Agata",
+    complex: 'duomo',
+    // Exact real OSM way[74454083]: cx=91.9, cz=-107.3, yaw=+8.0°, 26.5 m × 44.0 m native 1:1 (circular dome!)
+    x: 91.9,
+    z: -107.3,
+    yaw: 0.1396,
+    nativeW: 26.5,
+    nativeD: 44.0,
+    targetW: 26.5,
+    targetD: 44.0,
+    halfW: 13.25,
+    halfD: 22.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.84,
+  }),
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 2. PIAZZA UNIVERSITÀ & COLLEGIATA — Exact 1:1 Real OSM Blocks on Via Etnea
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'piazza_universita_plaza',
+    name: 'Piazza Università',
+    complex: 'universita',
+    // Exact real OSM curbs (HW/591027416/417, HW/1288375666): u ∈ [10.6, 74.6] (64.0 m wide!),
+    // v ∈ [-188.0, -132.0] (56.0 m deep), centered squarely on real Via Etnea spine u=42.6 m!
+    x: 10.9,
+    z: -165.2,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 64.0,
+    nativeD: 56.0,
+    targetW: 64.0,
+    targetD: 56.0,
+    halfW: 32.0,
+    halfD: 28.0,
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+  defineStructure({
+    id: 'palazzo_universita',
+    name: "Palazzo dell'Università",
+    complex: 'universita',
+    // Exact real OSM block bounded by Via Bicocca (u=-40.5), Piazza Università (u=10.0),
+    // Via Roccaforte (v=-135.5), and Via La Piana (v=-187.5) -> 50.5 m × 52.0 m native 1:1!
+    x: -46.2,
+    z: -155.5,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 50.5,
+    nativeD: 52.0,
+    targetW: 50.5,
+    targetD: 52.0,
+    halfW: 25.25,
+    halfD: 26.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.86,
+  }),
+  defineStructure({
+    id: 'palazzo_san_giuliano',
+    name: 'Palazzo San Giuliano',
+    complex: 'universita',
+    // Exact real OSM block bounded by Piazza Università (u=75.5), Via della Loggetta (u=130.5),
+    // Via Mons. Zito (v=-131.5), and Via Euplio Reina (v=-186.5) -> 55.0 m × 55.0 m native 1:1
+    // (courtyard centered at u=103.0 matching real OSM inner gardens W/475659818/9 at u=102.8!).
+    x: 70.3,
+    z: -175.9,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 55.0,
+    nativeD: 55.0,
+    targetW: 55.0,
+    targetD: 55.0,
+    halfW: 27.5,
+    halfD: 27.5,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.86,
+  }),
+  defineStructure({
+    id: 'basilica_collegiata',
+    name: 'Basilica della Collegiata',
+    complex: 'universita',
+    // Exact real OSM way[29333946]: cx=-51.0, cz=-228.1, yaw=+10.5°, 48.0 m × 20.9 m native 1:1 (no 3.03x stretch!)
+    x: -51.0,
+    z: -228.1,
+    yaw: 0.1833,
+    nativeW: 48.0,
+    nativeD: 20.9,
+    targetW: 48.0,
+    targetD: 20.9,
+    halfW: 24.0,
+    halfD: 10.45,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.84,
+  }),
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 3. PIAZZA STESICORO — Disassembled into standalone focal monuments (real OSM palazzi surround!)
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'anfiteatro_romano',
+    name: 'Anfiteatro Romano (Catania Vecchia)',
+    complex: 'stesicoro',
+    // Exact real OSM way[25380983]: cx=-142.2, cz=-582.5, yaw=+8.0°, 61.0 m × 25.4 m (rotated 90° natively to match!)
+    x: -142.2,
+    z: -582.5,
+    yaw: 0.1396,
+    nativeW: 46.0,
+    nativeD: 25.0,
+    targetW: 58.0,
+    targetD: 25.4,
+    halfW: 29.0,
+    halfD: 12.7,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.88,
+  }),
+  defineStructure({
+    id: 'monumento_bellini_stesicoro',
+    name: 'Monumento a Vincenzo Bellini · Piazza Stesicoro',
+    complex: 'stesicoro',
+    x: -48.0,
+    z: -594.0,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 32.0,
+    nativeD: 40.0,
+    targetW: 25.0,
+    targetD: 30.0,
+    halfW: 12.5,
+    halfD: 15.0,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'metro_stesicoro',
+    name: 'Metro Stesicoro (FCE)',
+    complex: 'stesicoro',
+    x: -28.0,
+    z: -579.0,
+    yaw: REAL_OSM_ETNEA_YAW,
+    nativeW: 5.0,
+    nativeD: 9.0,
+    targetW: 5.2,
+    targetD: 9.0,
+    halfW: 2.8,
+    halfD: 4.8,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'fera_o_luni',
+    name: "Fera 'o Luni · Piazza Carlo Alberto",
+    complex: 'stesicoro',
+    x: 114.0,
+    z: -764.0,
+    yaw: 0.168,
+    nativeW: 30.0,
+    nativeD: 8.0,
+    targetW: 28.0,
+    targetD: 10.0,
+    halfW: 14.0,
+    halfD: 5.5,
+    roadMaskMode: 'passable',
+  }),
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 4. GIARDINO PACINI & PIAZZA PAOLO BORSELLINO (Exact 1:1 OSM Coastal Geometry)
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'giardino_pacini',
+    name: 'Giardino Pacini (Villa Pacini)',
+    complex: 'pacini',
+    // Exact real OSM way[5029615] polygon flush against Via Cardinale Dusmet & Archi della Marina
+    x: 87.0,
+    z: 86.5,
+    yaw: 0.50,
+    nativeW: 110.0,
+    nativeD: 120.0,
+    targetW: 110.0,
+    targetD: 120.0,
+    halfW: 55.0,
+    halfD: 60.0,
+    worldPolygon: [
+      [69.9, 144.9],
+      [61.8, 142.3],
+      [53.6, 135.3],
+      [46.4, 130.0],
+      [44.9, 129.3],
+      [43.4, 128.5],
+      [39.4, 126.5],
+      [24.2, 106.8],
+      [20.6, 98.4],
+      [19.5, 95.9],
+      [42.5, 86.6],
+      [38.6, 75.7],
+      [54.0, 69.0],
+      [60.6, 66.1],
+      [63.6, 67.7],
+      [120.9, 36.3],
+      [131.8, 31.0],
+      [148.4, 27.8],
+      [152.8, 28.3],
+      [154.4, 30.3],
+      [154.0, 32.3],
+      [152.7, 34.4],
+      [147.3, 44.2],
+      [140.7, 56.2],
+      [139.2, 58.8],
+      [135.4, 60.5],
+      [136.1, 68.9],
+      [128.8, 77.6],
+      [106.4, 110.3],
+      [102.8, 118.8],
+      [103.0, 121.1],
+      [103.0, 122.7],
+      [104.3, 128.4],
+      [107.6, 132.4],
+      [108.8, 135.7],
+      [107.5, 138.5],
+      [104.2, 141.5],
+      [97.5, 144.2],
+      [91.0, 145.3],
+    ],
+    roadMaskMode: 'park',
+    roadMaskInset: 0.92,
+  }),
+  defineStructure({
+    id: 'piazza_borsellino',
+    name: 'Piazza Paolo Borsellino (Piazza Alcalà)',
+    complex: 'pacini',
+    // Trapezoidal transit hub strictly bounded by Via Ionica (W), Archi (N), Rotatoria Porto (E), Via Alcalà (S)
+    x: 144.0,
+    z: 123.5,
+    yaw: 0.50,
+    nativeW: 48.0,
+    nativeD: 82.0,
+    targetW: 48.0,
+    targetD: 82.0,
+    halfW: 24.0,
+    halfD: 41.0,
+    worldPolygon: [
+      [144.5, 72.5],
+      [163.5, 74.5],
+      [164.0, 124.0],
+      [163.2, 162.0],
+      [154.0, 174.5],
+      [140.5, 152.5],
+      [116.5, 124.5],
+      [117.5, 117.5],
+    ],
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 5. VILLA BELLINI (Giardino Bellini) & PIAZZA ROMA
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'villa_bellini',
+    name: 'Giardino Bellini (Villa Bellini)',
+    complex: 'villa_bellini',
+    // Exact VILLA_BELLINI_WORLD_CENTER = villaLocalToWorld(13.0, -1.0)
+    x: -273.4,
+    z: -1003.5,
+    yaw: 0.195,
+    nativeW: 218.0,
+    nativeD: 390.0,
+    targetW: 224.0,
+    targetD: 396.0,
+    halfW: 112.0,
+    halfD: 198.0,
+    roadMaskMode: 'park',
+    roadMaskInset: 0.97,
+  }),
+  defineStructure({
+    id: 'piazza_roma',
+    name: 'Piazza Roma (Ingresso Nord Villa Bellini)',
+    complex: 'villa_bellini',
+    lat: 37.51325,
+    lon: 15.08289,
+    yaw: 0.195,
+    nativeW: 64.0,
+    nativeD: 38.0,
+    targetW: 64.0,
+    targetD: 38.0,
+    halfW: 32.0,
+    halfD: 19.0,
+    roadMaskMode: 'passable',
+  }),
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 6. CORSO ITALIA FOCAL PLAZAS (tight focal pads; real OSM avenues & palazzi intact!)
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'piazza_trento',
+    name: 'Piazza Trento',
+    complex: 'corso_italia',
+    lat: 37.514055,
+    lon: 15.089599,
+    yaw: 0.19,
+    nativeW: 72.0,
+    nativeD: 56.0,
+    targetW: 72.0,
+    targetD: 56.0,
+    halfW: 36.0,
+    halfD: 28.0,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'piazza_verga',
+    name: 'Piazza Giovanni Verga · Fontana dei Malavoglia',
+    complex: 'corso_italia',
+    lat: 37.514169,
+    lon: 15.092868,
+    yaw: 0.19,
+    nativeW: 96.0,
+    nativeD: 76.0,
+    targetW: 96.0,
+    targetD: 76.0,
+    halfW: 48.0,
+    halfD: 38.0,
+    roadMaskMode: 'passable',
+  }),
+  defineStructure({
+    id: 'piazza_europa',
+    name: 'Piazza Europa · Borghetto Europa',
+    complex: 'corso_italia',
+    lat: 37.516953,
+    lon: 15.106179,
+    yaw: 0.19,
+    nativeW: 92.0,
+    nativeD: 76.0,
+    targetW: 92.0,
+    targetD: 76.0,
+    halfW: 46.0,
+    halfD: 38.0,
+    roadMaskMode: 'passable',
+  }),
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 7. ALL 10 ICONIC CATANIA LANDMARKS — Re-anchored in Pos, Yaw & Scale to Real OSM!
+  // ═══════════════════════════════════════════════════════════════════════════
+  defineStructure({
+    id: 'castello_ursino',
+    landmarkId: 'castello_ursino',
+    name: 'Castello Ursino · Piazza Federico di Svevia',
+    complex: 'landmark',
+    x: -208.5,
+    z: 356.1, // Real OSM Mura del Fossato / Piazza Federico di Svevia center!
+    yaw: 0.161, // +9.2° matching real castle & moat walls
+    nativeW: 58.0,
+    nativeD: 58.0,
+    targetW: 60.0,
+    targetD: 58.0,
+    halfW: 32.0,
+    halfD: 31.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.72, // Ring road Piazza Federico di Svevia stays 100% open!
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'benedettini',
+    landmarkId: 'benedettini',
+    name: 'Monastero dei Benedettini · San Nicolò l’Arena',
+    complex: 'landmark',
+    x: -613.2,
+    z: -232.9, // Real OSM Chiesa di San Nicolò l'Arena & Piazza Dante center!
+    yaw: 0.035, // +2.0° matching real Piazza Dante N-S axis
+    nativeW: 132.0,
+    nativeD: 98.0,
+    targetW: 132.0,
+    targetD: 118.0,
+    halfW: 66.0,
+    halfD: 64.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.76,
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'teatro_romano',
+    landmarkId: 'teatro_romano',
+    name: 'Teatro Romano e Odeon di Catania',
+    complex: 'landmark',
+    x: -308.6,
+    z: -81.9, // Real OSM Teatro Greco Romano way
+    yaw: 0.134, // +7.7° matching Via Vittorio Emanuele II / Via Teatro Greco
+    nativeW: 85.0,
+    nativeD: 50.0,
+    targetW: 85.0,
+    targetD: 50.0,
+    halfW: 43.0,
+    halfD: 25.5,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.76,
+  }),
+  defineStructure({
+    id: 'teatro_massimo',
+    landmarkId: 'teatro_massimo',
+    name: 'Teatro Massimo Bellini · Piazza Vincenzo Bellini',
+    complex: 'landmark',
+    x: 249.9,
+    z: -223.9, // Real OSM Teatro Massimo Bellini way[28399127]!
+    yaw: 0.255, // +14.6° aligned with real Piazza Vincenzo Bellini
+    nativeW: 65.0,
+    nativeD: 57.0,
+    targetW: 72.0,
+    targetD: 54.0,
+    halfW: 36.5,
+    halfD: 28.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.72,
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'porta_garibaldi',
+    landmarkId: 'porta_garibaldi',
+    name: 'Porta Garibaldi (Ferdinandea) · Piazza Palestro',
+    complex: 'landmark',
+    x: -1162.8,
+    z: 275.1, // Exact real OSM Porta Garibaldi way[65544231] right on Via Giuseppe Garibaldi!
+    yaw: 0.24, // +13.75° aligned directly with real Via Giuseppe Garibaldi (-103.7°)!
+    nativeW: 12.0,
+    nativeD: 24.0,
+    targetW: 12.3,
+    targetD: 22.0,
+    halfW: 10.0,
+    halfD: 14.0,
+    roadMaskMode: 'passable', // Via Garibaldi passes straight through the open central arch!
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'stazione_centrale',
+    landmarkId: 'stazione_centrale',
+    name: 'Stazione Catania Centrale · Piazza Papa Giovanni XXIII',
+    complex: 'landmark',
+    x: 1141.6,
+    z: -506.9, // Exact real OSM Stazione di Catania Centrale way[70971004]!
+    yaw: 0.571, // +32.7° parallel to real Via Sei Aprile & Viale Africa!
+    nativeW: 104.0,
+    nativeD: 66.0,
+    targetW: 114.0,
+    targetD: 64.0,
+    halfW: 58.0,
+    halfD: 33.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.65,
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'le_ciminiere',
+    landmarkId: 'le_ciminiere',
+    name: 'Centro Fieristico Le Ciminiere · Viale Africa',
+    complex: 'landmark',
+    x: 1335.0,
+    z: -765.0, // Real OSM Padiglione Fieristico F1 & Ciminiere complex east of Viale Africa!
+    yaw: 0.593, // +34.0° parallel to real Viale Africa!
+    nativeW: 88.0,
+    nativeD: 64.0,
+    targetW: 94.0,
+    targetD: 64.0,
+    halfW: 48.0,
+    halfD: 33.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.72,
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'porto_catania',
+    landmarkId: 'porto_catania',
+    name: 'Porto di Catania · Moli e Capitaneria',
+    complex: 'landmark',
+    lat: 37.49672,
+    lon: 15.0955,
+    yaw: 0.12,
+    nativeW: 224.0,
+    nativeD: 176.0,
+    targetW: 224.0,
+    targetD: 176.0,
+    halfW: 112.0,
+    halfD: 88.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.62,
+  }),
+  defineStructure({
+    id: 'stadio_massimino',
+    landmarkId: 'stadio_massimino',
+    name: 'Stadio Angelo Massimino · Cibali',
+    complex: 'landmark',
+    x: -1371.7,
+    z: -1513.3, // Exact real OSM pitch center way[566455243]!
+    yaw: -0.855, // -49.0° aligning Curva Nord (NW) <-> Curva Sud (SE) & Tribuna A/B!
+    nativeW: 136.0,
+    nativeD: 110.0,
+    targetW: 152.0,
+    targetD: 120.0,
+    halfW: 76.0,
+    halfD: 60.0,
+    roadMaskMode: 'solid',
+    roadMaskInset: 0.74, // Piazza Spedini & Via Cifali stay 100% open!
+    uniformScale: true,
+  }),
+  defineStructure({
+    id: 'ognina',
+    landmarkId: 'ognina',
+    name: 'Porticciolo di Ognina · Lungomare',
+    complex: 'landmark',
+    lat: 37.5266,
+    lon: 15.1142,
+    yaw: 0.15,
+    nativeW: 128.0,
+    nativeD: 108.0,
+    targetW: 128.0,
+    targetD: 108.0,
+    halfW: 64.0,
+    halfD: 54.0,
+    roadMaskMode: 'passable',
+  }),
+] as const;
+
+export const STRUCTURE_BY_ID: Readonly<Record<string, StandaloneStructureSpec>> = Object.fromEntries(
+  CATANIA_STANDALONE_STRUCTURES.map((s) => [s.id, s]),
+);
+
+export const STANDALONE_LANDMARK_SPECS: readonly StandaloneStructureSpec[] =
+  CATANIA_STANDALONE_STRUCTURES.filter((s) => s.landmarkId != null);
+
+export const STANDALONE_HERO_SPECS: readonly StandaloneStructureSpec[] =
+  CATANIA_STANDALONE_STRUCTURES.filter((s) => s.landmarkId == null);
+
+/**
+ * Audit pairwise OBB overlaps among all standalone solid/building/park structures
+ * (ground paving slabs such as Piazza del Duomo / Piazza Università are excluded from
+ * colliding with focal fountains standing directly on top of them).
+ */
+export function verifyNoStandaloneOverlaps(): { a: string; b: string }[] {
+  const solids = CATANIA_STANDALONE_STRUCTURES.filter((s) => !s.isGroundSurface);
+  const overlaps: { a: string; b: string }[] = [];
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      const sa = solids[i];
+      const sb = solids[j];
+      const hit =
+        sa.worldPolygon || sb.worldPolygon
+          ? polygonsIntersect2D(getStructureWorldPolygon(sa), getStructureWorldPolygon(sb))
+          : obbIntersectsOBB(sa.obb, sb.obb, 0);
+      if (hit) {
+        overlaps.push({ a: sa.id, b: sb.id });
+      }
+    }
+  }
+  return overlaps;
+}
+
+/**
+ * Pure Three.js-free transform from 1:1 Catania world (wx, wz) into a standalone
+ * structure's native unscaled builder coordinates (lx, lz).
+ */
+export function worldToSpecLocal(
+  wx: number,
+  wz: number,
+  spec: StandaloneStructureSpec,
+): { lx: number; lz: number } {
+  const { lx, lz } = worldToLocal(wx, wz, spec.frame);
+  return {
+    lx: lx / (spec.scaleX || 1),
+    lz: lz / (spec.scaleZ || 1),
+  };
+}
+
+/**
+ * Pure Three.js-free transform from a standalone structure's native unscaled builder
+ * coordinates (lx, lz) into 1:1 Catania world coordinates (x, z).
+ */
+export function specLocalToWorld(
+  lx: number,
+  lz: number,
+  spec: StandaloneStructureSpec,
+): { x: number; z: number } {
+  return localToWorld(lx * spec.scaleX, lz * spec.scaleZ, spec.frame);
+}
+
+/**
+ * Returns the authoritative 2D world-space polygon for a standalone structure
+ * (exact non-rectangular silhouette when provided, e.g. cruciform Cathedral,
+ * otherwise its tight oriented bounding box corners).
+ */
+export function getStructureWorldPolygon(
+  spec: StandaloneStructureSpec,
+): readonly (readonly [number, number])[] {
+  return spec.worldPolygon ?? obbCorners(spec.obb);
+}
+
+

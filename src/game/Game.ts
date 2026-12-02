@@ -29,6 +29,7 @@ import {
   lungomareWorldToLocal,
 } from '../world/lungomare/lungomareLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import {
   circleIntersectsCollider,
   rayIntersectColliderXZ,
@@ -381,12 +382,16 @@ export class Game {
       this.cars.push(car);
     }
 
-    // player — inside Piazza del Duomo (1:1 Pure Geographic North) facing Fontana dell'Elefante & Duomo Cathedral
-    const spawnW = etneaLocalToWorld(-17.5, -19.5);
+    // player — inside real-aligned Piazza del Duomo facing Fontana dell'Elefante & Cattedrale di Sant'Agata
+    const spawnW = specLocalToWorld(-12, 10, STRUCTURE_BY_ID.piazza_duomo_plaza);
     const spawnX = spawnW.x;
     const spawnZ = spawnW.z;
     const spawnY = this.city.getGroundHeight(spawnX, spawnZ);
-    this.player.place(spawnX, spawnZ, Math.PI - 0.50 + ETNEA_CORRIDOR_FRAME.yaw, spawnY);
+    const fountain = STRUCTURE_BY_ID.fontana_elefante;
+    const lookDx = fountain.x - spawnX;
+    const lookDz = fountain.z - spawnZ;
+    const duomoLookYaw = Math.atan2(-lookDx, -lookDz);
+    this.player.place(spawnX, spawnZ, duomoLookYaw + Math.PI, spawnY);
     this.scene.add(this.player.group);
 
     // fx
@@ -406,7 +411,7 @@ export class Game {
     }
     this.rig.snapTo(spawnX, spawnZ, spawnY);
     this.rig.setColliders(this.city.colliders);
-    this.rig.yaw = -0.50 + ETNEA_CORRIDOR_FRAME.yaw; this.rig.pitch = -0.02;
+    this.rig.yaw = duomoLookYaw; this.rig.pitch = -0.02;
     if (!this.rig.camera.parent) {
       this.scene.add(this.rig.camera);
     }

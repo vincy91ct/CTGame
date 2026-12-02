@@ -68,30 +68,27 @@ import {
   etneaWorldToLocal,
 } from './duomoEtneaLayout';
 import {
-  frameGroupPosition,
-  transformLocalCollider,
+  obbCorners,
   type OrientedAABB,
 } from './orientedFrame';
 import {
   STREET_POLYLINES,
   isPointOnPolylineRoad,
   polylineLocationName,
-  rectIntersectsAnyPolyline,
   type RoadClass,
   type StreetPolyline,
 } from './streetPolylines';
-import { buildDuomoAndEtneaEnsemble } from './duomoEtnea';
+import { buildDuomoAndUniversitaStandalone } from './duomoEtnea';
 import {
   STESICORO_FRAME,
   STESICORO_LANDMARKS,
-  STESICORO_LAYOUT,
   STESICORO_Z,
   stesicoroGroundHeight,
   stesicoroLocalToWorld,
   stesicoroLocationName,
 } from './stesicoroLayout';
 import { getCataniaLandPolygon } from './cataniaCoastline';
-import { buildPiazzaStesicoroEnsemble } from './piazzaStesicoro';
+import { buildPiazzaStesicoroStandalone } from './piazzaStesicoro';
 import {
   CORSO_ANGLE_RAD,
   CORSO_FULL_CORRIDOR_POINTS,
@@ -101,9 +98,13 @@ import {
   corsoItaliaLocationName,
   corsoPoint,
   isPointOnCorsoItaliaRoad,
-  rectIntersectsCorsoItaliaCorridor,
 } from './corsoItaliaLayout';
-import { isGenericLotInLandmark, LANDMARK_ZONES } from './cataniaMasks';
+import {
+  STRUCTURE_BY_ID,
+  CATANIA_STANDALONE_STRUCTURES,
+} from './cataniaRegistry';
+import { pointInOBB } from './orientedFrame';
+import { LANDMARK_ZONES } from './cataniaMasks';
 import { buildCataniaLandmarks } from './cataniaLandmarks';
 import { buildCataniaEtnaBackdrop } from './cataniaEtnaBackdrop';
 import { OsmCataniaStreamer } from './osmCataniaStreamer';
@@ -1272,86 +1273,13 @@ function getEtneaLocalGroundHeight(lx: number, lz: number, currentY?: number): n
 export function buildCity(isSoftwareGl = false): City {
   const group = new THREE.Group();
   const worldStaticGroup = new THREE.Group();
+  worldStaticGroup.name = 'catania-standalone-world-static';
   group.add(worldStaticGroup);
-
-  // Via Etnea Hero Spine mounted cleanly at its real Google Maps azimuth (~13.30° W of True North)
-  const etneaGroup = new THREE.Group();
-  etneaGroup.name = 'catania-etnea-corridor-frame';
-  const etneaPos = frameGroupPosition(ETNEA_CORRIDOR_FRAME);
-  etneaGroup.position.set(etneaPos.x, 0, etneaPos.z);
-  etneaGroup.rotation.y = ETNEA_CORRIDOR_FRAME.yaw;
-  const etneaStaticGroup = new THREE.Group();
-  etneaGroup.add(etneaStaticGroup);
-  group.add(etneaGroup);
 
   const colliders: AABB[] = [];
   const circles: CircleCollider[] = [];
-  const etneaColliders: AABB[] = [];
-  const etneaCircles: CircleCollider[] = [];
-  const blocks: CityBlock[] = [];
+  const blocks: CityBlock[] = [...BLOCKS, PLAZA_BLOCK];
   const landmarks: City['landmarks'] = [];
-
-  const sidewalkTex = makeSidewalkTexture(); sidewalkTex.repeat.set(3, 3);
-  const sidewalkRough = withRepeatTex(makeSidewalkRoughnessMap(), 3, 3);
-  const sidewalkNorm = withRepeatTex(makeSidewalkNormalMap(), 3, 3);
-  const grassTex = makeGrassTexture(); grassTex.repeat.set(2, 2);
-  const plazaTex = makePlazaTexture(); plazaTex.repeat.set(4, 4);
-  const plazaRough = withRepeatTex(makePlazaRoughnessMap(), 4, 4);
-  const plazaNorm = withRepeatTex(makePlazaNormalMap(), 4, 4);
-
-  const sidewalkMat = cachedMat('sidewalk_mat', () => new THREE.MeshStandardMaterial({
-    map: sidewalkTex,
-    roughnessMap: sidewalkRough,
-    normalMap: sidewalkNorm,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 1.0,
-  }));
-  const plazaSlabMat = cachedMat('plaza_slab_mat', () => new THREE.MeshStandardMaterial({
-    map: plazaTex,
-    roughnessMap: plazaRough,
-    normalMap: plazaNorm,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    roughness: 1.0,
-  }));
-  const lawnMat = cachedMat('lawn_mat', () => new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }));
-
-  // —— Etnea-local cutout plane helper for sunken Anfiteatro Romano ("Catania Vecchia") ——
-  const makeEtneaCutoutPlaneGeo = (
-    cx: number,
-    cz: number,
-    w: number,
-    d: number,
-    tileX: number,
-    tileZ: number
-  ) => {
-    const pit = STESICORO_LAYOUT.anfiteatro;
-    const x0 = cx - w / 2;
-    const x1 = cx + w / 2;
-    const z0 = cz - d / 2;
-    const z1 = cz + d / 2;
-    const sh = new THREE.Shape();
-    sh.moveTo(x0, -z1);
-    sh.lineTo(x1, -z1);
-    sh.lineTo(x1, -z0);
-    sh.lineTo(x0, -z0);
-    sh.closePath();
-
-    const hole = new THREE.Path();
-    hole.moveTo(pit.minX, -pit.maxZ);
-    hole.lineTo(pit.minX, -pit.minZ);
-    hole.lineTo(pit.maxX, -pit.minZ);
-    hole.lineTo(pit.maxX, -pit.maxZ);
-    hole.closePath();
-    sh.holes.push(hole);
-
-    const geo = new THREE.ShapeGeometry(sh);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, uv.getX(i) / tileX, uv.getY(i) / tileZ);
-    }
-    uv.needsUpdate = true;
-    return geo;
-  };
 
   // Extended 1:1 Pure Geographic North urban landmass apron strictly hugging Catania's real coastline (`cataniaCoastline.ts`)
   {
@@ -1363,17 +1291,14 @@ export function buildCity(isSoftwareGl = false): City {
     }
     landShape.closePath();
 
-    // World-space realigned Anfiteatro Romano archaeological pit cutout (exact STESICORO_FRAME)
-    const pit = STESICORO_LAYOUT.anfiteatro;
-    const p0 = stesicoroLocalToWorld(pit.minX, pit.maxZ);
-    const p1 = stesicoroLocalToWorld(pit.minX, pit.minZ);
-    const p2 = stesicoroLocalToWorld(pit.maxX, pit.minZ);
-    const p3 = stesicoroLocalToWorld(pit.maxX, pit.maxZ);
+    // Exact world-space cutout for sunken Anfiteatro Romano archaeological pit (STRUCTURE_BY_ID.anfiteatro_romano)
+    const anfiSpec = STRUCTURE_BY_ID.anfiteatro_romano;
+    const corners = obbCorners(anfiSpec.obb);
     const pitHole = new THREE.Path();
-    pitHole.moveTo(p0.x, -p0.z);
-    pitHole.lineTo(p1.x, -p1.z);
-    pitHole.lineTo(p2.x, -p2.z);
-    pitHole.lineTo(p3.x, -p3.z);
+    pitHole.moveTo(corners[0][0], -corners[0][1]);
+    pitHole.lineTo(corners[1][0], -corners[1][1]);
+    pitHole.lineTo(corners[2][0], -corners[2][1]);
+    pitHole.lineTo(corners[3][0], -corners[3][1]);
     pitHole.closePath();
     landShape.holes.push(pitHole);
 
@@ -1390,7 +1315,7 @@ export function buildCity(isSoftwareGl = false): City {
     group.add(extGround);
   }
 
-  // Preserved Historic Core asphalt pad (Duomo -> Università -> Quattro Canti: x ∈ [-101, +101], z ∈ [-352, +92])
+  // Shared rain-reactive asphalt material reference (roads themselves come directly from 1:1 real Catania OSM chunks)
   const asphaltTex = makeAsphaltTexture();
   asphaltTex.repeat.set(1, 1);
   const asphaltMat = new THREE.MeshStandardMaterial({
@@ -1403,279 +1328,19 @@ export function buildCity(isSoftwareGl = false): City {
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
-  const scalePlaneUv = (geo: THREE.PlaneGeometry, w: number, h: number, tile = 2.8) => {
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, (uv.getX(i) * w) / tile, (uv.getY(i) * h) / tile);
-    }
-    uv.needsUpdate = true;
-    return geo;
-  };
-  const coreAsphaltH = 444;
-  const etneaAsphalt = new THREE.Mesh(
-    scalePlaneUv(new THREE.PlaneGeometry(202, coreAsphaltH), 202, coreAsphaltH, 12.0),
-    asphaltMat,
-  );
-  etneaAsphalt.rotation.x = -Math.PI / 2;
-  etneaAsphalt.position.set(0, 0.02, -130);
-  etneaAsphalt.receiveShadow = true;
-  etneaGroup.add(etneaAsphalt);
-  void makeEtneaCutoutPlaneGeo;
-
-  // Preserved historic Basolato Lavico PBR strips on Via Etnea (Duomo -> Quattro Canti) & Via Sangiuliano
-  const historicBasolatoMat = getBasolatoLavicoMaterial(false);
-  const etneaCoreLen = Math.abs(SANGIULIANO_Z - 12) - 59.5;
-  const etneaW = VIA_ETNEA_HALF_W * 2 + 2.5;
-  const etneaStrip = new THREE.Mesh(
-    scalePlaneUv(new THREE.PlaneGeometry(etneaW, etneaCoreLen), etneaW, etneaCoreLen),
-    historicBasolatoMat,
-  );
-  etneaStrip.rotation.x = -Math.PI / 2;
-  etneaStrip.position.set(0, 0.045, -(59.5 + etneaCoreLen * 0.5));
-  etneaStrip.receiveShadow = true;
-  etneaStaticGroup.add(etneaStrip);
-
-  const sangiulianoStrip = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(106, 9.5), 106, 9.5), historicBasolatoMat);
-  sangiulianoStrip.rotation.x = -Math.PI / 2;
-  sangiulianoStrip.position.set(47, 0.045, SANGIULIANO_Z);
-  sangiulianoStrip.receiveShadow = true;
-  etneaStaticGroup.add(sangiulianoStrip);
-
-  // Outside the preserved Historic Core & Monumental Islands, real 1:1 OSM roads (OsmCataniaStreamer)
-  // are the single authoritative street network (retiring legacy STREET_POLYLINES road boxes & curbs).
-
-  // Etnea-local crosswalks at major intersections
-  const crossMat = cachedMat('crosswalk_mat', () => new THREE.MeshStandardMaterial({ map: makeCrosswalkTexture(), transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 }));
-  const inPlaza = (x: number, z: number) => x > PLAZA.x0 - 1 && x < PLAZA.x1 + 1 && z > PLAZA.z0 - 1 && z < PLAZA.z1 + 1;
-  for (const n of NS_STREETS) {
-    for (const e of EW_STREETS) {
-      if (inPlaza(n.x, e.z) || e.z === 18.0) continue;
-      const inSpan = (v: number, sp?: Span[]) => !sp || sp.some(([a, b]) => v >= a && v <= b);
-      if (!inSpan(e.z, n.spans) || !inSpan(n.x, e.xs)) continue;
-      for (const dz of [-e.w / 2 - 2.1, e.w / 2 + 2.1]) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(2.6, n.w - 1.4), 3.4), crossMat);
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(n.x, 0.065, e.z + dz);
-        m.receiveShadow = true; m.castShadow = false; etneaStaticGroup.add(m);
-      }
-    }
-  }
-
-  // —— Etnea Hero Spine blocks (authored in Etnea-local coordinates) ——
-  const coreY = sidewalk;
-  const lawnTop = sidewalk + 0.018;
-  for (const b of BLOCKS) {
-    const rng = mulberry32(Math.floor(Math.abs(b.x * 1001 + b.z * 771)) % 99991);
-    const eff = effectiveBlockDims(b);
-    const bWorld = etneaLocalToWorld(b.x, b.z);
-    const isSunkenBasin =
-      CUSTOM_PAVED_DUOMO_BLOCKS.has(b.name) ||
-      b.name.startsWith('La Pescheria') ||
-      b.name.startsWith('Giardino Pacini') ||
-      b.name.startsWith('Palazzo dei Chierici (Ala Sud)') ||
-      b.name.startsWith('Discesa di Porta Uzeda') ||
-      b.name.startsWith('Piazza Alcalà') ||
-      b.name === 'Anfiteatro romano' ||
-      b.name === 'Giardino Bellini (Villa Bellini)' ||
-      b.name === 'Piazza Roma (Ingresso Nord Villa Bellini)';
-    const blockCrossedByPolyline =
-      b.style !== 'bare' &&
-      (rectIntersectsAnyPolyline(bWorld.x, bWorld.z, eff.w, eff.d, 0.4) ||
-        rectIntersectsCorsoItaliaCorridor(bWorld.x, bWorld.z, eff.w, eff.d, 0.4));
-    const climbLift = sangiulianoClimbOffset(b.x, b.z);
-    const blkSidewalkY = coreY + climbLift;
-    const isSlab = (b.type === 'plaza' || b.type === 'docks') && !isSunkenBasin;
-    const propY = (isSlab ? PAVE_Y : coreY) + climbLift;
-    if (isSlab && !blockCrossedByPolyline) {
-      const slab = new THREE.Mesh(new RoundedBoxGeometry(eff.w, 0.42, eff.d, 2, 0.12), plazaSlabMat);
-      slab.position.set(b.x, 0.21 + climbLift, b.z); slab.receiveShadow = true; etneaStaticGroup.add(slab);
-    } else if (!isSunkenBasin && !blockCrossedByPolyline) {
-      addSidewalk(etneaStaticGroup, sidewalkMat, b.x, b.z, eff.w, eff.d);
-      if (climbLift > 0.05) {
-        const raisedWalk = new THREE.Mesh(new THREE.BoxGeometry(eff.w, sidewalk + climbLift, eff.d), sidewalkMat);
-        raisedWalk.position.set(b.x, (sidewalk + climbLift) * 0.5, b.z);
-        raisedWalk.receiveShadow = true;
-        etneaStaticGroup.add(raisedWalk);
-      }
-    }
-    const core = b.w - 5.5;
-
-    if (b.style === 'lots') {
-      const inset = 1.8;
-      const alongX = b.w >= b.d;
-      const len = (alongX ? b.w : b.d) - 2 * inset;
-      const dep = (alongX ? b.d : b.w) - 2 * inset;
-      const n = Math.max(1, Math.round(len / 12.0));
-      const raw = Array.from({ length: n }, () => 0.7 + rng() * 0.6);
-      const sum = raw.reduce((a, v) => a + v, 0);
-      let cur = -len / 2;
-      for (let i = 0; i < n; i++) {
-        const lotLen = (raw[i] / sum) * len;
-        const c = cur + lotLen / 2; cur += lotLen;
-        const w = alongX ? lotLen : dep;
-        const d = alongX ? dep : lotLen;
-        const px = b.x + (alongX ? c : 0), pz = b.z + (alongX ? 0 : c);
-        const pwWorld = etneaLocalToWorld(px, pz);
-        if (
-          rectIntersectsAnyPolyline(pwWorld.x, pwWorld.z, w, d, 1.4) ||
-          rectIntersectsCorsoItaliaCorridor(pwWorld.x, pwWorld.z, w, d, 1.2) ||
-          isGenericLotInLandmark(pwWorld.x, pwWorld.z, w, d, 2.0)
-        ) continue;
-        const lotY = coreY + sangiulianoClimbOffset(px, pz);
-        if (blockCrossedByPolyline) addSidewalk(etneaStaticGroup, sidewalkMat, px, pz, w + 1.4, d + 1.4);
-        const lot = makeBuilding(rng, w, d, randRange(rng, 10.5, 16.5), Math.floor(rng() * 8), true);
-        lot.position.set(px, lotY, pz); etneaStaticGroup.add(lot);
-        etneaColliders.push({ minX: px - w / 2, maxX: px + w / 2, minZ: pz - d / 2, maxZ: pz + d / 2 });
-      }
-    } else if (b.style === 'courtyard') {
-      const inset = 1.8, t = 6.2;
-      const W = b.w - 2 * inset, D = b.d - 2 * inset;
-      const hgt = randRange(rng, 12, 14.5), idx = Math.floor(rng() * 4);
-      const wings: [number, number, number, number][] = [
-        [0, -(D - t) / 2, W, t], [0, (D - t) / 2, W, t],
-        [-(W - t) / 2, 0, t, D - 2 * t], [(W - t) / 2, 0, t, D - 2 * t],
-      ];
-      for (const [cx, cz, w, d] of wings) {
-        const wing = makeBuilding(rng, w, d, hgt, idx, true);
-        wing.position.set(b.x + cx, blkSidewalkY, b.z + cz); etneaStaticGroup.add(wing);
-        etneaColliders.push({ minX: b.x + cx - w / 2, maxX: b.x + cx + w / 2, minZ: b.z + cz - d / 2, maxZ: b.z + cz + d / 2 });
-      }
-      const yard = new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * t, D - 2 * t), plazaSlabMat);
-      yard.rotation.x = -Math.PI / 2; yard.position.set(b.x, lawnTop + climbLift, b.z); yard.receiveShadow = true; etneaStaticGroup.add(yard);
-    } else if (b.style === 'bare' && b.type !== 'park') {
-      // Custom hero architecture placed by hand
-    } else if (b.type === 'buildings' || b.type === 'historic-buildings') {
-      const historic = b.type === 'historic-buildings' || b.z > -1350;
-      const inset = 2.4;
-      const availW = Math.max(8, b.w - inset * 2);
-      const availD = Math.max(8, b.d - inset * 2);
-      const colsN = availW >= 78 ? 4 : availW >= 46 ? 3 : availW >= 24 ? 2 : 1;
-      const rowsN = availD >= 90 ? 4 : availD >= 58 ? 3 : availD >= 26 ? 2 : 1;
-      const gap = 3.2;
-      const cellW = (availW - gap * (colsN - 1)) / colsN;
-      const cellD = (availD - gap * (rowsN - 1)) / rowsN;
-      if (colsN * rowsN > 1) {
-        for (let r = 0; r < rowsN; r++) {
-          for (let c = 0; c < colsN; c++) {
-            const bx = b.x - availW * 0.5 + c * (cellW + gap) + cellW * 0.5;
-            const bz = b.z - availD * 0.5 + r * (cellD + gap) + cellD * 0.5;
-            const pw = Math.max(7.5, Math.min(22, cellW - randRange(rng, 0.4, 1.8)));
-            const pd = Math.max(7.5, Math.min(24, cellD - randRange(rng, 0.4, 1.8)));
-            const bwWorld = etneaLocalToWorld(bx, bz);
-            if (
-              rectIntersectsAnyPolyline(bwWorld.x, bwWorld.z, pw, pd, 1.6) ||
-              rectIntersectsCorsoItaliaCorridor(bwWorld.x, bwWorld.z, pw, pd, 1.4) ||
-              isGenericLotInLandmark(bwWorld.x, bwWorld.z, pw, pd, 2.0)
-            ) continue;
-            const hgt = historic ? randRange(rng, 9.5, 16.5) : randRange(rng, 11.5, 22.0);
-            const paletteIdx = Math.floor(rng() * 8);
-            const bMesh = makeBuilding(rng, pw, pd, hgt, paletteIdx, historic);
-            const by = coreY + sangiulianoClimbOffset(bx, bz);
-            if (blockCrossedByPolyline) addSidewalk(etneaStaticGroup, sidewalkMat, bx, bz, pw + 1.6, pd + 1.6);
-            bMesh.position.set(bx, by, bz);
-            etneaStaticGroup.add(bMesh);
-            etneaColliders.push({ minX: bx - pw / 2, maxX: bx + pw / 2, minZ: bz - pd / 2, maxZ: bz + pd / 2 });
-          }
-        }
-      } else {
-        const w = Math.max(7.5, Math.min(b.w - 4.8, core));
-        const d = Math.max(7.5, Math.min(b.d - 4.8, availD));
-        if (
-          !rectIntersectsAnyPolyline(bWorld.x, bWorld.z, w, d, 1.6) &&
-          !rectIntersectsCorsoItaliaCorridor(bWorld.x, bWorld.z, w, d, 1.4) &&
-          !isGenericLotInLandmark(bWorld.x, bWorld.z, w, d, 2.0)
-        ) {
-          const hgt = historic ? randRange(rng, 9.5, 16.5) : randRange(rng, 12, 22);
-          const paletteIdx = Math.floor(rng() * 8);
-          const bMesh = makeBuilding(rng, w, d, hgt, paletteIdx, historic);
-          if (blockCrossedByPolyline) addSidewalk(etneaStaticGroup, sidewalkMat, b.x, b.z, w + 1.6, d + 1.6);
-          bMesh.position.set(b.x, coreY + sangiulianoClimbOffset(b.x, b.z), b.z);
-          etneaStaticGroup.add(bMesh);
-          etneaColliders.push({ minX: b.x - w / 2, maxX: b.x + w / 2, minZ: b.z - d / 2, maxZ: b.z + d / 2 });
-        }
-      }
-    } else if (b.type === 'park') {
-      if (b.name !== 'Giardino Bellini (Villa Bellini)') {
-        const lawn = new THREE.Mesh(new THREE.PlaneGeometry(b.w - 5.5, b.d - 5.5), lawnMat);
-        lawn.rotation.x = -Math.PI / 2; lawn.position.set(b.x, lawnTop, b.z); lawn.receiveShadow = true; etneaStaticGroup.add(lawn);
-      }
-      if (b.style !== 'bare') {
-        const treeCount = b.w > 30 ? 7 : 4;
-        for (let t = 0; t < treeCount; t++) {
-          const tx = b.x + (rng() - 0.5) * (b.w - 7);
-          const tz = b.z + (rng() - 0.5) * (b.d - 7);
-          const tree = makeTree(rng);
-          tree.position.set(tx, lawnTop, tz); tree.rotation.y = rng() * Math.PI * 2;
-          etneaStaticGroup.add(tree); etneaCircles.push({ x: tx, z: tz, r: 0.6 });
-        }
-        for (let t = 0; t < Math.floor(b.w / 16) + 1; t++) {
-          const bench = makeBench();
-          bench.position.set(b.x + (rng() - 0.5) * (b.w - 9), lawnTop, b.z + (rng() - 0.5) * (b.d - 9));
-          bench.rotation.y = rng() * Math.PI * 2;
-          etneaStaticGroup.add(bench);
-        }
-      }
-    } else if (b.type === 'plaza') {
-      const nLamps = Math.min(4, Math.floor(b.w / 9) + 1);
-      for (let i = 0; i < nLamps; i++) {
-        const lamp = makeLamp();
-        lamp.position.set(b.x + (rng() - 0.5) * (b.w - 7), propY, b.z + (rng() - 0.5) * (b.d - 7));
-        etneaStaticGroup.add(lamp); etneaCircles.push({ x: lamp.position.x, z: lamp.position.z, r: 0.35 });
-      }
-      if (b.w > 11) {
-        const planter = makePlanter(rng);
-        planter.position.set(b.x + (rng() - 0.5) * (b.w - 5), propY, b.z + (rng() - 0.5) * (b.d - 4));
-        etneaStaticGroup.add(planter); etneaCircles.push({ x: planter.position.x, z: planter.position.z, r: 1.1 });
-      }
-      if (b.d > 8) {
-        const bench = makeBench();
-        bench.position.set(b.x + (rng() - 0.5) * (b.w - 7), propY, b.z + (rng() - 0.5) * (b.d - 6));
-        bench.rotation.y = rng() * Math.PI * 2;
-        etneaStaticGroup.add(bench);
-      }
-    }
-
-    blocks.push({ ...b });
-  }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 1. PRESERVED HISTORIC CORE: PIAZZA DEL DUOMO, UNIVERSITÀ & SALITA SANGIULIANO
+  // 1. STANDALONE PIAZZA DEL DUOMO, UNIVERSITÀ & COLLEGIATA (16 independent structures)
+  //    Every church, fountain, palazzo, obelisk & arch is mounted directly in 1:1
+  //    world space at its exact OSM position, azimuth (yaw) and footprint scale!
   // ═══════════════════════════════════════════════════════════════════════════
-  buildDuomoAndEtneaEnsemble(etneaStaticGroup, etneaColliders, etneaCircles);
-  blocks.push(PLAZA_BLOCK);
-  buildSalitaSangiuliano(etneaStaticGroup, etneaColliders, etneaCircles, sidewalk);
-
-  // Transform all Duomo-core colliders & circles into exact 1:1 world-space OrientedAABBs / circles
-  for (const box of etneaColliders) {
-    colliders.push(transformLocalCollider(box, ETNEA_CORRIDOR_FRAME));
-  }
-  for (const c of etneaCircles) {
-    const w = etneaLocalToWorld(c.x, c.z);
-    circles.push({ x: w.x, z: w.z, r: c.r });
-  }
+  buildDuomoAndUniversitaStandalone(worldStaticGroup, colliders, circles);
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 2. REALIGNED PIAZZA STESICORO MONUMENTAL ISLAND (anchored on real WGS84!)
+  // 2. STANDALONE PIAZZA STESICORO (4 independent structures: Anfiteatro Romano,
+  //    Monumento a Vincenzo Bellini, Metro Stesicoro, Fera 'o Luni)
   // ═══════════════════════════════════════════════════════════════════════════
-  const stesicoroGroup = new THREE.Group();
-  stesicoroGroup.name = 'PiazzaStesicoroAligned';
-  const stesicoroPos = frameGroupPosition(STESICORO_FRAME);
-  stesicoroGroup.position.set(stesicoroPos.x, 0, stesicoroPos.z);
-  stesicoroGroup.rotation.y = STESICORO_FRAME.yaw;
-  const stesicoroStaticGroup = new THREE.Group();
-  const stesicoroColliders: AABB[] = [];
-  const stesicoroCircles: CircleCollider[] = [];
-  buildPiazzaStesicoroEnsemble(stesicoroStaticGroup, stesicoroColliders, stesicoroCircles);
-  for (const box of stesicoroColliders) {
-    colliders.push(transformLocalCollider(box, STESICORO_FRAME));
-  }
-  for (const c of stesicoroCircles) {
-    const w = stesicoroLocalToWorld(c.x, c.z);
-    circles.push({ x: w.x, z: w.z, r: c.r });
-  }
-  mergeStaticMeshes(stesicoroStaticGroup);
-  stesicoroGroup.add(stesicoroStaticGroup);
-  group.add(stesicoroGroup);
+  buildPiazzaStesicoroStandalone(worldStaticGroup, colliders, circles);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 3. EXPANDED REAL-PERIMETER VILLA / GIARDINO BELLINI & GIARDINO PACINI / PIAZZA ALCALÀ
@@ -1698,13 +1363,38 @@ export function buildCity(isSoftwareGl = false): City {
   const seenLampCells = new Set<string>();
   const lampPoolPositions: StreetlampAnchor[] = [];
   group.updateMatrixWorld(true);
-  collectStreetlampPoolPositions([etneaStaticGroup, stesicoroStaticGroup, worldStaticGroup], seenLampCells, lampPoolPositions);
+  collectStreetlampPoolPositions([worldStaticGroup], seenLampCells, lampPoolPositions);
 
-  // Detach etneaStaticGroup briefly so mergeStaticMeshes bakes local matrices without double-rotating ETNEA_CORRIDOR_FRAME
-  etneaGroup.remove(etneaStaticGroup);
-  mergeStaticMeshes(etneaStaticGroup);
-  etneaGroup.add(etneaStaticGroup);
   mergeStaticMeshes(worldStaticGroup);
+
+  // Keep retired legacy references voided cleanly until fully pruned
+  void buildSalitaSangiuliano;
+  void CUSTOM_PAVED_DUOMO_BLOCKS;
+  void ETNEA_CORRIDOR_FRAME;
+  void PLAZA;
+  void VIA_ETNEA_HALF_W;
+  void makeSidewalkTexture;
+  void makeSidewalkRoughnessMap;
+  void makeSidewalkNormalMap;
+  void makeGrassTexture;
+  void makePlazaTexture;
+  void makePlazaRoughnessMap;
+  void makePlazaNormalMap;
+  void makeCrosswalkTexture;
+  void RoundedBoxGeometry;
+  void getEtneaLocalGroundHeight;
+  void addSidewalk;
+  void makeBuilding;
+  void makeTree;
+  void makeBench;
+  void makeLamp;
+  void makePlanter;
+  void mulberry32;
+  void randRange;
+  void pick;
+  void withRepeatTex;
+  void cachedMat;
+  void getBasolatoLavicoMaterial;
 
   // —— Modular Piazza Europa & Complete 1:1 Lungomare di Catania ——
   const lungomareHandle = buildCataniaLungomareEnsemble(colliders, circles, isSoftwareGl);
@@ -1901,7 +1591,7 @@ export function buildCity(isSoftwareGl = false): City {
   };
 
   // —— parked vehicles (ZERO trucks in historic center; heavy freight trucks strictly at Zona Porto & Circonvallazione) ——
-  const parkedCars: CarSpawn[] = [
+  const rawParkedCars: CarSpawn[] = [
     etneaCar(-46.0, 0.0, Math.PI / 2, 'taxi'),
     etneaCar(-45.0, 16.2, -Math.PI / 2, 'sedan'),
     etneaCar(-24.5, 15.8, Math.PI / 2, 'sedan'),
@@ -1943,6 +1633,16 @@ export function buildCity(isSoftwareGl = false): City {
     // Quartiere Cibali & Stadio Angelo Massimino parked fleet
     ...CIBALI_PARKED_VEHICLES,
   ];
+  const parkedCars: CarSpawn[] = rawParkedCars.filter((car) => {
+    // Never spawn a parked car inside any solid standalone monument/palazzo OBB
+    for (let i = 0; i < CATANIA_STANDALONE_STRUCTURES.length; i++) {
+      const s = CATANIA_STANDALONE_STRUCTURES[i];
+      if (s.roadMaskMode === 'solid' && !s.isGroundSurface && pointInOBB(car.x, car.z, s.obb, 0.8)) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   const blockGrid = createBlockGrid(blocks);
   const onRoad = (x: number, z: number) => {
@@ -2149,6 +1849,16 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   const estName = estPicanelloLocationName(x, z);
   if (estName) return estName;
 
+  // 1a. Real-aligned standalone structures (solid monuments/palazzi/churches first, then open plazas)
+  let matchedGroundPlaza: string | null = null;
+  for (let i = 0; i < CATANIA_STANDALONE_STRUCTURES.length; i++) {
+    const s = CATANIA_STANDALONE_STRUCTURES[i];
+    if (!pointInOBB(x, z, s.obb, 1.5)) continue;
+    if (!s.isGroundSurface) return s.name;
+    if (!matchedGroundPlaza) matchedGroundPlaza = s.name;
+  }
+  if (matchedGroundPlaza) return matchedGroundPlaza;
+
   // Etnea-local check for Salita di Via Antonino di Sangiuliano, local streets & blocks
   const et = etneaWorldToLocal(x, z);
   if (Math.abs(et.z - SANGIULIANO_Z) <= 5.5) {
@@ -2247,55 +1957,18 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   const estY = estPicanelloGroundHeight(x, z, sidewalk);
   if (estY !== null) return estY;
 
-  const et = etneaWorldToLocal(x, z);
-  const climb = sangiulianoClimbOffset(et.x, et.z);
-
-  // Salita di Via Sangiuliano carriageway strip takes precedence over surrounding block gaps
-  if (et.x < SANGIULIANO_START_X && et.x >= -100 && Math.abs(et.z - SANGIULIANO_Z) <= 3.7) {
-    return 0.052 + climb;
-  }
-
-  // Curved/angled polyline street roadways sit cleanly at asphalt elevation (0.066)
-  if (isPointOnPolylineRoad(x, z, 0.25)) {
-    return 0.066 + climb;
-  }
-
-  // Etnea-local Hero Spine blocks
-  if (!_heightGrid) _heightGrid = createBlockGrid(BLOCKS);
-  const gx = Math.floor((et.x - ETNEA_LOCAL_BOUNDS.xMin) / GRID_CELL);
-  const gz = Math.floor((et.z - ETNEA_LOCAL_BOUNDS.zMin) / GRID_CELL);
-  if (gx >= 0 && gx < GRID_COLS && gz >= 0 && gz < GRID_ROWS) {
-    const cell = _heightGrid[gz * GRID_COLS + gx];
-    for (let i = 0; i < cell.length; i++) {
-      const b = cell[i];
-      const eff = effectiveBlockDims(b);
-      if (
-        et.x >= b.x - eff.w / 2 && et.x <= b.x + eff.w / 2 &&
-        et.z >= b.z - eff.d / 2 && et.z <= b.z + eff.d / 2
-      ) {
-        if (b.type === 'plaza' || b.type === 'docks') return PAVE_Y + climb;
-        if (b.type === 'park') {
-          if (Math.abs(et.x - b.x) <= (b.w - 5.5) / 2 && Math.abs(et.z - b.z) <= (b.d - 5.5) / 2) {
-            return sidewalk + 0.018 + climb;
-          }
-        } else if (b.style === 'courtyard') {
-          if (Math.abs(et.x - b.x) <= (b.w - 16) / 2 && Math.abs(et.z - b.z) <= (b.d - 16) / 2) {
-            return sidewalk + 0.018 + climb;
-          }
-        }
-        return sidewalk + climb;
-      }
-    }
-  }
-
-  // Preserved Historic Core avenue asphalt strips (Duomo -> Quattro Canti only)
-  if (Math.abs(et.x) <= 6.25 && et.z <= -59.5 && et.z >= SANGIULIANO_Z - 12) return 0.045;
-  if (Math.abs(et.z - SANGIULIANO_Z) <= 4.75 && Math.abs(et.x) <= 100) return 0.045 + climb;
-
-  // Outside preserved Historic Core & Monumental Islands: defer to 1:1 OSM Catania road/ground height
+  // Outside standalone monuments & plazas: defer directly to real 1:1 OSM Catania road/ground height!
   if (_activeOsmStreamer) {
     const osmY = _activeOsmStreamer.getOsmGroundHeight(x, z);
     if (osmY !== 0.02) return osmY;
   }
-  return 0.02 + climb;
+
+  // Fallback for curved/angled polyline street roadways when streamer chunks are not yet loaded
+  if (isPointOnPolylineRoad(x, z, 0.25)) {
+    return 0.066;
+  }
+
+  void _heightGrid;
+  void sangiulianoClimbOffset;
+  return 0.02;
 }

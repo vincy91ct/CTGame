@@ -669,6 +669,74 @@ export function makeFontanaElefanteHero(): THREE.Group {
     metalness: 0.1,
   });
 
+  /* ── 0. Iconic 4-Lobed White Sicilian Limestone Star Apron & Diagonal Globe Bollards ── */
+  {
+    const apronLimestone = new THREE.MeshStandardMaterial({
+      color: 0xe6dfd0,
+      roughness: 0.78,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const apronRimLava = new THREE.MeshStandardMaterial({
+      color: 0x3b3f46,
+      roughness: 0.84,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const apronIron = new THREE.MeshStandardMaterial({ color: 0x2a2f34, roughness: 0.45, metalness: 0.62 });
+    const apronGlobe = new THREE.MeshStandardMaterial({
+      color: 0xfff4d8,
+      roughness: 0.28,
+      emissive: 0xffd782,
+      emissiveIntensity: 0.9,
+    });
+
+    // Build crisp 4-lobed star silhouette in XY -> rotate -PI/2 into XZ
+    const makeStarApronShape = (baseR: number, lobeBoost: number) => {
+      const sh = new THREE.Shape();
+      const segs = 96;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        // Peak radial lobes at the 4 diagonal 45-deg corners (PI/4, 3PI/4, 5PI/4, 7PI/4)
+        const lobe = Math.pow(Math.max(0, -Math.cos(4 * a)), 2.4) * lobeBoost;
+        const r = baseR + lobe;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) sh.moveTo(px, py);
+        else sh.lineTo(px, py);
+      }
+      return sh;
+    };
+
+    const rimGeo = new THREE.ShapeGeometry(makeStarApronShape(9.15, 2.75));
+    rimGeo.rotateX(-Math.PI / 2);
+    g.add(makeMesh(rimGeo, apronRimLava, 0, 0.014, 0, false, true));
+
+    const apronGeo = new THREE.ShapeGeometry(makeStarApronShape(8.72, 2.68));
+    apronGeo.rotateX(-Math.PI / 2);
+    g.add(makeMesh(apronGeo, apronLimestone, 0, 0.022, 0, false, true));
+
+    // Inner inlaid lava compass collar around the first basalt step
+    const collarGeo = new THREE.RingGeometry(5.52, 6.08, 48);
+    collarGeo.rotateX(-Math.PI / 2);
+    g.add(makeMesh(collarGeo, apronRimLava, 0, 0.026, 0, false, true));
+
+    // 4 diagonal carved stone & cast-iron globe pedestals at each star lobe tip
+    for (let k = 0; k < 4; k++) {
+      const ang = (k + 0.5) * (Math.PI / 2);
+      const rBoll = 10.45;
+      const bx = Math.cos(ang) * rBoll;
+      const bz = Math.sin(ang) * rBoll;
+      g.add(makeMesh(new THREE.CylinderGeometry(0.62, 0.72, 0.24, 16), apronRimLava, bx, 0.12, bz));
+      g.add(makeMesh(new THREE.CylinderGeometry(0.16, 0.24, 1.45, 10), apronIron, bx, 0.96, bz));
+      g.add(makeMesh(new THREE.SphereGeometry(0.24, 12, 10), apronGlobe, bx, 1.82, bz, false, false));
+    }
+  }
+
   /* ── 1. Four Concentric Circular Dark Volcanic Basalt Steps (y = 0 .. 0.88) ── */
   const stepSpecs: [number, number, number][] = [
     [5.45, 0.00, 0.22],

@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { LANDMARK_BY_ID } from './cataniaMasks';
+import { STRUCTURE_BY_ID } from './cataniaRegistry';
+import {
+  applySpecTransform,
+  pushSpecLocalAABB,
+  pushSpecLocalCircle,
+} from './standaloneMount';
 import {
   makeCathedralMarbleTexture,
   makeLavaStoneTexture,
@@ -104,13 +109,10 @@ export function buildCataniaLandmarks(
     return mesh;
   };
 
+  const portoSpec = STRUCTURE_BY_ID.porto_catania;
+
   const pushAABB = (cx: number, cz: number, w: number, d: number) => {
-    colliders.push({
-      minX: cx - w * 0.5,
-      maxX: cx + w * 0.5,
-      minZ: cz - d * 0.5,
-      maxZ: cz + d * 0.5,
-    });
+    pushSpecLocalAABB(colliders, portoSpec, cx, cz, w, d);
   };
 
   let lighthouseBeam: THREE.Mesh | null = null;
@@ -124,10 +126,9 @@ export function buildCataniaLandmarks(
   // 2. PORTO DI CATANIA (Quays, Breakwater, Lighthouse, Maritime Station, 4 Cranes, Containers)
   // =========================================================================
   {
-    const lm = LANDMARK_BY_ID.porto_catania;
     const g = new THREE.Group();
     g.name = 'landmark-porto-catania';
-    g.position.set(lm.x, 0, lm.z);
+    applySpecTransform(g, portoSpec);
 
     // Main commercial quays (Molo Crispi + Sporgente Centrale) grounded down into Ionian Sea
     addBox(g, 240, 3.2, 62, -20, -0.75, -62, concreteMat); // North harbor apron connecting to Porto seawall
@@ -198,21 +199,21 @@ export function buildCataniaLandmarks(
     lighthouseBeam = new THREE.Mesh(beamGeo, beamMat);
     lighthouseBeam.position.set(lhX, 26.0, lhZ);
     g.add(lighthouseBeam);
-    circles.push({ x: lm.x + lhX, z: lm.z + lhZ, r: 5.5 });
+    pushSpecLocalCircle(circles, portoSpec, lhX, lhZ, 5.5);
 
     // Stazione Marittima (passenger terminal) + 2 port warehouses
     addBox(g, 52, 9.5, 22, 58, 5.6, -24, limestoneMat, true);
     addBox(g, 44, 5.2, 22.6, 58, 5.6, -24, glassMat);
     addBox(g, 56, 1.2, 25, 58, 10.6, -24, darkIronMat);
-    pushAABB(lm.x + 58, lm.z - 24, 53, 23);
+    pushAABB(58, -24, 53, 23);
 
     addBox(g, 48, 8.2, 20, -64, 4.9, -66, concreteMat, true);
     addBox(g, 50, 1.0, 21.5, -64, 9.4, -66, terracottaMat);
-    pushAABB(lm.x - 64, lm.z - 66, 49, 21);
+    pushAABB(-64, -66, 49, 21);
 
     addBox(g, 38, 7.6, 18, 4, 4.6, -68, concreteMat, true);
     addBox(g, 40, 0.9, 19.5, 4, 8.8, -68, darkIronMat);
-    pushAABB(lm.x + 4, lm.z - 68, 39, 19);
+    pushAABB(4, -68, 39, 19);
 
     // 4 Maritime Gantry Cranes (yellow & red portals + tall angled jibs)
     const craneSpecs: [number, number, number, THREE.Material][] = [
@@ -241,7 +242,7 @@ export function buildCataniaLandmarks(
       const stay = addBox(crane, 21.0, 0.38, 0.38, 6.5, 23.2, 0, darkIronMat);
       stay.rotation.z = -0.46;
       g.add(crane);
-      pushAABB(lm.x + cx, lm.z + cz, 9.5, 10.0);
+      pushAABB(cx, cz, 9.5, 10.0);
     }
 
     // Instanced Shipping Containers on Sporgente Centrale
@@ -275,7 +276,7 @@ export function buildCataniaLandmarks(
     contMesh.instanceMatrix.needsUpdate = true;
     if (contMesh.instanceColor) contMesh.instanceColor.needsUpdate = true;
     g.add(contMesh);
-    pushAABB(lm.x - 60, lm.z + 15, 42, 74);
+    pushAABB(-60, 15, 42, 74);
 
     root.add(g);
   }

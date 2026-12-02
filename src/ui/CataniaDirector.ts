@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
-import { CATANIA_Z, DUOMO_PLACEMENTS, etneaLocalToWorld } from '../world/duomoEtneaLayout';
+import { CATANIA_Z, etneaLocalToWorld } from '../world/duomoEtneaLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
+import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import {
   LUNGOMARE_CAMERA_PRESETS,
   LUNGOMARE_METRICS,
@@ -73,9 +74,12 @@ function buildBuiltInPresets(): CameraPreset[] {
   const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
   const porto = LANDMARK_BY_ID.porto_catania;
 
-  const duomoCam = etneaLocalToWorld(DUOMO_PLACEMENTS.elephantFountain.x - 16, DUOMO_PLACEMENTS.elephantFountain.z + 32);
-  const duomoTgt = etneaLocalToWorld(0, -160);
-  const duomoTp = etneaLocalToWorld(-17.5, -19.5);
+  const duomoCam = specLocalToWorld(-26, 22, STRUCTURE_BY_ID.piazza_duomo_plaza);
+  const duomoTgt = {
+    x: STRUCTURE_BY_ID.fontana_elefante.x + 18,
+    z: STRUCTURE_BY_ID.fontana_elefante.z - 8,
+  };
+  const duomoTp = specLocalToWorld(-12, 10, STRUCTURE_BY_ID.piazza_duomo_plaza);
 
   const vbCam = etneaLocalToWorld(28, CATANIA_Z.villaBelliniCenter + 75);
   const vbTgt = etneaLocalToWorld(-40, CATANIA_Z.villaBelliniCenter);
@@ -1011,10 +1015,19 @@ export class CataniaDirector {
         poly.major ? 1.4 : 0.9,
       );
     }
-    // Via Etnea (13.3° NNW spine)
-    const etS = etneaLocalToWorld(0, 74);
-    const etN = etneaLocalToWorld(0, CATANIA_Z.circonvallazione);
-    drawArtery([[etS.x, etS.z], [etN.x, etN.z]], 'rgba(255, 209, 102, 0.62)', 2.2);
+    // Via Etnea (real 1:1 OSM spine from Porta Uzeda through Università & Stesicoro to Tondo Gioeni)
+    const portaUzedaSpec = STRUCTURE_BY_ID.porta_uzeda;
+    const uniSpec = STRUCTURE_BY_ID.piazza_universita_plaza;
+    const gioeniPt = latLonToWorld(37.52364, 15.08095);
+    drawArtery(
+      [
+        [portaUzedaSpec.x, portaUzedaSpec.z],
+        [uniSpec.x, uniSpec.z],
+        [gioeniPt.x, gioeniPt.z],
+      ],
+      'rgba(255, 209, 102, 0.62)',
+      2.2,
+    );
     // Corso Italia (oblique Piazza Roma -> Piazza Europa)
     const pRoma = corsoPoint(0, 0);
     const pEur = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);

@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mulberry32 } from '../utils';
+import type { AABB, CircleCollider } from './City';
+import { STRUCTURE_BY_ID, type StandaloneStructureSpec } from './cataniaRegistry';
+import { worldToLocal } from './orientedFrame';
+import { mountStandaloneStructure } from './standaloneMount';
 import {
   makeCathedralMarbleTexture,
   makeCathedralPortalTexture,
@@ -28,6 +32,7 @@ import {
   buildViaGaribaldiCornerEnsemble,
   makeAmenanoFountainHero,
   makePalazzoAngoloGaribaldiHero,
+  makePalazzoChiericiCourtyardHero,
   makePalazzoChiericiHero,
 } from './duomo/amenanoGaribaldi';
 
@@ -863,228 +868,273 @@ function makeElephantFountainHero(): THREE.Group {
  * Placed at (27.6, PAVE_Y, -26.2), rotation.y = -Math.PI/2 (facade faces -x).
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-function makeCathedralMonument(): THREE.Group {
+function makeCathedralMonument(realScale = false): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = 21.0;
+  // Real OSM way[58102740]: 32 m Baroque facade (34 m sagrato), 102 m total E-W length (+5.5 to -96.5),
+  // 64 m cruciform transept at zc=-74.0, true circular octagonal dome & square 52 m bell tower.
+  const W = realScale ? 32.0 : 21.0;
   const Y0 = 0.72; // raised sagrato
-  const NAVE_W = 11.4;
-  const AISLE_W = 18.2;
-  const NAVE_TOP = 18.2;
-  const AISLE_TOP = 11.2;
-  const zEnd = -42.5;
-  const zc = -32.0; // transept crossing
+  const NAVE_W = realScale ? 15.6 : 11.4;
+  const AISLE_W = realScale ? 28.0 : 18.2;
+  const NAVE_TOP = realScale ? 21.5 : 18.2;
+  const AISLE_TOP = realScale ? 13.0 : 11.2;
+  const zEnd = realScale ? -91.0 : -42.5;
+  const zc = realScale ? -74.0 : -32.0; // transept crossing
+  const sagHalf = W * 0.5 + 1.2;
 
-  /* — Sagrato: wide marble forecourt, steps, balustrade, 4 patron saint statues — */
-  pBox(g, M.lavaTex, W + 1.2, Y0, 2.2, 0, 0, -0.6);
-  pBox(g, M.limeTex, W + 2.8, Y0, 4.0, 0, 0, 2.0);
+  /* — Sagrato: wide marble forecourt, steps, balustrade, patron saint statues — */
+  pBox(g, M.lavaTex, W + 1.4, Y0, 2.4, 0, 0, -0.6);
+  pBox(g, M.limeTex, W + 3.0, Y0, 4.4, 0, 0, 2.2);
   for (let k = 0; k < 3; k++) {
-    pBox(g, M.lime, 8.6 - k * 0.7, Y0 * (1 - (k + 1) * 0.25), 0.72, 0, 0, 4.35 + k * 0.72);
+    pBox(g, M.lime, (realScale ? 11.2 : 8.6) - k * 0.7, Y0 * (1 - (k + 1) * 0.25), 0.72, 0, 0, 4.55 + k * 0.72);
   }
-  const bz = 3.75;
-  for (const [a, b] of [[-11.2, -4.4], [4.4, 11.2]] as [number, number][]) {
+  const bz = 3.95;
+  const stepGap = realScale ? 5.8 : 4.4;
+  for (const [a, b] of [[-sagHalf, -stepGap], [stepGap, sagHalf]] as [number, number][]) {
     balustradeRun(g, M.marble, a, bz, b, bz, Y0, 1.08);
   }
-  for (const sx of [-1, 1]) balustradeRun(g, M.marble, sx * 11.2, 0.4, sx * 11.2, bz, Y0, 1.08);
-  for (const x of [-11.2, -4.4, 4.4, 11.2]) {
+  for (const sx of [-1, 1]) balustradeRun(g, M.marble, sx * sagHalf, 0.4, sx * sagHalf, bz, Y0, 1.08);
+  const saintXs = realScale
+    ? [-sagHalf, -sagHalf * 0.62, -stepGap, stepGap, sagHalf * 0.62, sagHalf]
+    : [-11.2, -4.4, 4.4, 11.2];
+  for (const x of saintXs) {
     pBox(g, M.lime, 0.65, 1.48, 0.65, x, Y0, bz);
     pBox(g, M.lime, 0.84, 0.16, 0.84, x, Y0 + 1.48, bz);
-    const st = makeSaint(2.45, M.marble, x < 0 ? -1 : 1);
+    const st = makeSaint(2.55, M.marble, x < 0 ? -1 : 1);
     st.position.set(x, Y0 + 1.64, bz);
     g.add(st);
   }
 
   /* — Order 1: 6 tall Roman granite columns, Vaccarini carved portal, niches — */
-  pBox(g, M.limeTex, W, 9.6, 2.4, 0, Y0, -1.7); // front face z = -0.5
+  const h1 = realScale ? 11.2 : 9.6;
+  pBox(g, M.limeTex, W, h1, 2.6, 0, Y0, -1.8); // front face z = -0.5
+  const s1 = W / 21.0;
   const cols1: [number, number][] = [
-    [-9.1, -0.1],
-    [-6.0, -0.1],
-    [-2.75, -0.35],
-    [2.75, -0.35],
-    [6.0, -0.1],
-    [9.1, -0.1],
+    [-9.1 * s1, -0.1],
+    [-6.0 * s1, -0.1],
+    [-2.75 * s1, -0.35],
+    [2.75 * s1, -0.35],
+    [6.0 * s1, -0.1],
+    [9.1 * s1, -0.1],
   ];
   for (const [x, z] of cols1) {
-    pBox(g, M.lime, 1.35, 1.25, 1.35, x, Y0, z);
-    addColumn(g, x, Y0 + 1.25, z, 6.2, 0.52, M.granite, M.lime); // top at 8.17
+    pBox(g, M.lime, 1.45, 1.35, 1.45, x, Y0, z);
+    addColumn(g, x, Y0 + 1.35, z, h1 - 2.6, realScale ? 0.6 : 0.52, M.granite, M.lime);
   }
-  pBox(g, M.lime, W + 0.6, 0.65, 2.1, 0, 8.18, -0.2);
-  pBox(g, M.limeTex, W + 0.3, 0.8, 1.8, 0, 8.83, -0.4);
-  pBox(g, M.lime, W + 1.4, 0.55, 2.7, 0, 9.63, 0.15);
+  const ent1 = Y0 + h1 - 1.25;
+  pBox(g, M.lime, W + 0.6, 0.68, 2.2, 0, ent1, -0.2);
+  pBox(g, M.limeTex, W + 0.3, 0.84, 1.9, 0, ent1 + 0.68, -0.4);
+  pBox(g, M.lime, W + 1.5, 0.58, 2.8, 0, ent1 + 1.52, 0.15);
 
   // Monumental central wooden portal
-  pBox(g, M.lime, 4.1, 6.8, 0.45, 0, Y0, -0.45);
-  pBox(g, M.cathedralPortal, 2.9, 5.2, 0.25, 0, Y0, -0.3);
-  g.add(mesh(new THREE.CircleGeometry(1.45, 22, 0, Math.PI), M.door, 0, Y0 + 5.2, -0.16));
-  pBox(g, M.lime, 4.6, 0.45, 0.7, 0, Y0 + 6.75, -0.2);
+  pBox(g, M.lime, 4.6, 7.4, 0.48, 0, Y0, -0.45);
+  pBox(g, M.cathedralPortal, 3.2, 5.6, 0.26, 0, Y0, -0.3);
+  g.add(mesh(new THREE.CircleGeometry(1.6, 22, 0, Math.PI), M.door, 0, Y0 + 5.6, -0.16));
+  pBox(g, M.lime, 5.1, 0.48, 0.72, 0, Y0 + 7.35, -0.2);
 
   for (const sx of [-1, 1]) {
-    pBox(g, M.lava, 1.6, 4.1, 0.16, sx * 4.4, Y0 + 1.4, -0.44);
-    pBox(g, M.lime, 1.45, 1.4, 0.9, sx * 4.4, Y0, -0.15);
-    const st = makeSaint(3.1, M.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 4.4, Y0 + 1.4, -0.1);
+    pBox(g, M.lava, 1.8, 4.4, 0.16, sx * 4.4 * s1, Y0 + 1.5, -0.44);
+    pBox(g, M.lime, 1.6, 1.5, 0.9, sx * 4.4 * s1, Y0, -0.15);
+    const st = makeSaint(3.3, M.marble, sx === -1 ? -1 : 1);
+    st.position.set(sx * 4.4 * s1, Y0 + 1.5, -0.1);
     g.add(st);
-    addWindow(g, sx * 7.55, Y0 + 2.5, -0.48, 1.45, 3.6, { ped: 'tri' });
+    addWindow(g, sx * 7.55 * s1, Y0 + 2.8, -0.48, 1.65, 4.0, { ped: 'tri' });
   }
 
   /* — Order 2: 4 granite columns, central arched choir window, niches & volutes — */
-  const W2 = 15.6;
-  pBox(g, M.limeTex, W2, 6.8, 2.0, 0, 10.18, -2.0); // front face z = -1.0
-  for (const x of [-5.5, -2.0, 2.0, 5.5]) {
-    pBox(g, M.lime, 1.05, 0.85, 1.05, x, 10.18, -0.65);
-    addColumn(g, x, 11.03, -0.65, 4.4, 0.42, M.granite, M.lime);
+  const y2 = ent1 + 2.1;
+  const W2 = W * 0.74;
+  const h2 = realScale ? 7.8 : 6.8;
+  pBox(g, M.limeTex, W2, h2, 2.2, 0, y2, -2.0);
+  for (const x of [-5.5 * s1, -2.0 * s1, 2.0 * s1, 5.5 * s1]) {
+    pBox(g, M.lime, 1.15, 0.9, 1.15, x, y2, -0.65);
+    addColumn(g, x, y2 + 0.9, -0.65, h2 - 2.3, realScale ? 0.48 : 0.42, M.granite, M.lime);
   }
-  pBox(g, M.lime, W2 + 0.6, 0.5, 1.8, 0, 15.45, -0.75);
-  pBox(g, M.limeTex, W2 + 0.3, 0.6, 1.5, 0, 15.95, -0.9);
-  pBox(g, M.lime, W2 + 1.2, 0.5, 2.2, 0, 16.55, -0.35);
-  addWindow(g, 0, 11.4, -1.0, 2.2, 3.3, { ped: 'seg', sill: false });
+  const ent2 = y2 + h2 - 1.4;
+  pBox(g, M.lime, W2 + 0.6, 0.55, 1.9, 0, ent2, -0.75);
+  pBox(g, M.limeTex, W2 + 0.3, 0.65, 1.6, 0, ent2 + 0.55, -0.9);
+  pBox(g, M.lime, W2 + 1.3, 0.55, 2.3, 0, ent2 + 1.2, -0.35);
+  addWindow(g, 0, y2 + 1.4, -1.0, 2.5, 3.8, { ped: 'seg', sill: false });
   for (const sx of [-1, 1]) {
-    pBox(g, M.lava, 1.5, 3.6, 0.15, sx * 3.75, 11.1, -0.98);
-    const st = makeSaint(2.6, M.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 3.75, 11.2, -0.72);
+    pBox(g, M.lava, 1.7, 4.0, 0.15, sx * 3.75 * s1, y2 + 1.0, -0.98);
+    const st = makeSaint(2.8, M.marble, sx === -1 ? -1 : 1);
+    st.position.set(sx * 3.75 * s1, y2 + 1.1, -0.72);
     g.add(st);
-    addWindow(g, sx * 6.8, 11.8, -1.0, 1.05, 2.6, { ped: 'none' });
+    addWindow(g, sx * 6.8 * s1, y2 + 1.8, -1.0, 1.25, 3.0, { ped: 'none' });
   }
 
   /* — Order 3 Attic, Pediment, Volutes & St. Agatha Statue — */
-  pBox(g, M.limeTex, 8.2, 3.6, 1.6, 0, 17.05, -2.4); // front face z = -1.6
-  for (const sx of [-1, 1]) pBox(g, M.lime, 0.65, 3.6, 0.45, sx * 3.6, 17.05, -1.4);
-  const rose = mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.16, 24), M.glass, 0, 18.85, -1.52);
+  const y3 = ent2 + 1.75;
+  const W3 = realScale ? 11.4 : 8.2;
+  const h3 = realScale ? 4.2 : 3.6;
+  pBox(g, M.limeTex, W3, h3, 1.8, 0, y3, -2.4);
+  for (const sx of [-1, 1]) pBox(g, M.lime, 0.72, h3, 0.5, sx * (W3 * 0.44), y3, -1.4);
+  const rose = mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.18, 24), M.glass, 0, y3 + h3 * 0.5, -1.5);
   rose.rotation.x = Math.PI / 2;
   g.add(rose);
-  g.add(mesh(new THREE.TorusGeometry(1.18, 0.14, 8, 26), M.lime, 0, 18.85, -1.48));
-  pBox(g, M.lime, 9.2, 0.45, 1.8, 0, 20.65, -1.35);
-  triPrism(g, M.lime, 9.2, 2.2, 1.5, 0, 21.1, -1.35);
-  pBox(g, M.lime, 0.85, 0.9, 0.85, 0, 23.3, -1.35);
-  const agata = makeSaint(3.1, M.marble, 1);
-  agata.position.set(0, 24.2, -1.35);
+  g.add(mesh(new THREE.TorusGeometry(1.4, 0.15, 8, 26), M.lime, 0, y3 + h3 * 0.5, -1.46));
+  pBox(g, M.lime, W3 + 1.2, 0.48, 1.9, 0, y3 + h3, -1.35);
+  triPrism(g, M.lime, W3 + 1.2, 2.5, 1.6, 0, y3 + h3 + 0.48, -1.35);
+  pBox(g, M.lime, 0.95, 0.95, 0.95, 0, y3 + h3 + 2.98, -1.35);
+  const agata = makeSaint(3.4, M.marble, 1);
+  agata.position.set(0, y3 + h3 + 3.93, -1.35);
   g.add(agata);
   for (const sx of [-1, 1]) {
-    pBox(g, M.lime, 0.7, 0.75, 0.7, sx * 4.1, 21.1, -1.35);
-    const an = makeSaint(1.9, M.marble, sx === -1 ? -1 : 1);
-    an.position.set(sx * 4.1, 21.85, -1.35);
+    pBox(g, M.lime, 0.75, 0.8, 0.75, sx * (W3 * 0.5), y3 + h3 + 0.48, -1.35);
+    const an = makeSaint(2.1, M.marble, sx === -1 ? -1 : 1);
+    an.position.set(sx * (W3 * 0.5), y3 + h3 + 1.28, -1.35);
     g.add(an);
-    wedge(g, M.lime, 3.6, 2.8, 1.5, sx * 4.1, 17.05, -2.4, sx === -1);
-    wedge(g, M.lime, 2.6, 2.1, 1.8, sx * 7.8, 10.18, -2.0, sx === -1);
+    wedge(g, M.lime, (W2 - W3) * 0.5, 3.2, 1.6, sx * (W3 * 0.5), y3, -2.4, sx === -1);
+    wedge(g, M.lime, (W - W2) * 0.5, 2.6, 1.9, sx * (W2 * 0.5), y2, -2.0, sx === -1);
   }
 
   /* — Nave, Side Aisles, Transept & Clerestory — */
-  const naveLen = 38.0;
-  const naveCZ = -21.8;
-  // Side aisles (lower flanking wings)
+  const naveLen = realScale ? 86.0 : 38.0;
+  const naveCZ = realScale ? -46.0 : -21.8;
   pBox(g, M.plasterWarm, AISLE_W, AISLE_TOP - Y0, naveLen, 0, Y0, naveCZ);
-  pBox(g, M.lavaTex, AISLE_W + 0.2, 3.2, naveLen + 0.2, 0, Y0, naveCZ);
-  // Sloped aisle roofs
+  pBox(g, M.lavaTex, AISLE_W + 0.25, 3.6, naveLen + 0.25, 0, Y0, naveCZ);
   for (const sx of [-1, 1]) {
-    wedge(g, M.terracotta, (AISLE_W - NAVE_W) / 2 + 0.5, 1.9, naveLen + 0.4, sx * (NAVE_W / 2 - 0.1), AISLE_TOP, naveCZ, sx === -1);
+    wedge(g, M.terracotta, (AISLE_W - NAVE_W) / 2 + 0.6, 2.2, naveLen + 0.4, sx * (NAVE_W / 2 - 0.1), AISLE_TOP, naveCZ, sx === -1);
   }
-  // Central clerestory nave
   pBox(g, M.plasterWarm, NAVE_W, NAVE_TOP - Y0, naveLen, 0, Y0, naveCZ);
-  gableRoof(g, M.terracotta, NAVE_W + 1.0, 3.4, naveLen + 0.6, 0, NAVE_TOP, naveCZ);
+  gableRoof(g, M.terracotta, NAVE_W + 1.2, 3.8, naveLen + 0.6, 0, NAVE_TOP, naveCZ);
 
-  // Transept
-  const tranW = 28.0;
-  const tranD = 10.5;
+  // Monumental Cruciform Transept (authentic ~64 m N-S width at crossing zc = -74.0)
+  const tranW = realScale ? 64.0 : 28.0;
+  const tranD = realScale ? 21.0 : 10.5;
   pBox(g, M.plasterWarm, tranW, NAVE_TOP - Y0, tranD, 0, Y0, zc);
-  pBox(g, M.lavaTex, tranW + 0.22, 3.2, tranD + 0.22, 0, Y0, zc);
-  gableRoof(g, M.terracotta, tranD + 1.0, 3.3, tranW + 0.6, 0, NAVE_TOP, zc, 'x');
+  pBox(g, M.lavaTex, tranW + 0.25, 3.6, tranD + 0.25, 0, Y0, zc);
+  gableRoof(g, M.terracotta, tranD + 1.2, 3.8, tranW + 0.6, 0, NAVE_TOP, zc, 'x');
 
+  const bayZs = realScale ? [-10, -20, -30, -40, -50, -60] : [-8.0, -15.5, -23.0];
   for (const sx of [-1, 1]) {
     const ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-    for (const wz of [-8.0, -15.5, -23.0]) {
-      addWindow(onWall(g, sx * (NAVE_W / 2), 0, wz, ry), 0, 12.8, 0, 1.35, 3.3, { ped: 'seg' });
-      addWindow(onWall(g, sx * (AISLE_W / 2), 0, wz, ry), 0, 5.2, 0, 1.25, 3.1, { ped: 'tri' });
+    for (const wz of bayZs) {
+      addWindow(onWall(g, sx * (NAVE_W / 2), 0, wz, ry), 0, NAVE_TOP - 5.2, 0, 1.5, 3.5, { ped: 'seg' });
+      addWindow(onWall(g, sx * (AISLE_W / 2), 0, wz, ry), 0, 5.8, 0, 1.4, 3.4, { ped: 'tri' });
     }
     const te = onWall(g, sx * (tranW / 2), 0, zc, ry);
-    for (const wx of [-2.4, 2.4]) addWindow(te, wx, 9.2, 0, 1.35, 4.2, { ped: 'tri' });
+    for (const wx of realScale ? [-5.5, 0, 5.5] : [-2.4, 2.4]) {
+      addWindow(te, wx, 10.2, 0, 1.55, 4.6, { ped: 'tri' });
+    }
   }
 
-  /* — 3 Norman Lava-Stone Apses (easternmost medieval core) — */
+  /* — 3 Norman Lava-Stone Apses (easternmost medieval core at zEnd = -91.0 -> -96.5) — */
   const apse = (x: number, r: number, h: number) => {
-    const cg = new THREE.CylinderGeometry(r, r + 0.18, h, 20, 1, false, Math.PI / 2, Math.PI);
+    const cg = new THREE.CylinderGeometry(r, r + 0.2, h, 20, 1, false, Math.PI / 2, Math.PI);
     g.add(mesh(cg, M.lavaTex, x, Y0 + h / 2, zEnd));
-    g.add(mesh(new THREE.ConeGeometry(r + 0.26, 2.9, 20, 1, false, Math.PI / 2, Math.PI), M.terracotta, x, Y0 + h + 1.45, zEnd));
+    g.add(mesh(new THREE.ConeGeometry(r + 0.3, 3.4, 20, 1, false, Math.PI / 2, Math.PI), M.terracotta, x, Y0 + h + 1.7, zEnd));
   };
-  apse(0, 4.5, 14.8);
-  apse(-6.2, 2.8, 10.8);
-  apse(6.2, 2.8, 10.8);
+  apse(0, realScale ? 6.2 : 4.5, realScale ? 18.0 : 14.8);
+  apse(realScale ? -9.5 : -6.2, realScale ? 3.8 : 2.8, realScale ? 13.5 : 10.8);
+  apse(realScale ? 9.5 : 6.2, realScale ? 3.8 : 2.8, realScale ? 13.5 : 10.8);
 
-  /* — Tall Octagonal Drum, Leaden Ribbed Dome, Lantern & Cross (~35.8 m) — */
-  const drumH = 5.4;
-  g.add(mesh(new THREE.CylinderGeometry(5.2, 5.4, drumH, 8), M.plasterWarm, 0, NAVE_TOP + drumH / 2, zc));
+  /* — Tall Octagonal Drum, Leaden Ribbed Dome, Lantern & Cross (1:1 Circular) — */
+  const drumR = realScale ? 7.4 : 5.2;
+  const drumH = realScale ? 6.8 : 5.4;
+  g.add(mesh(new THREE.CylinderGeometry(drumR, drumR + 0.25, drumH, 8), M.plasterWarm, 0, NAVE_TOP + drumH / 2, zc));
   for (let k = 0; k < 8; k++) {
     const a = ((k + 0.5) * Math.PI) / 4;
-    addWindow(onWall(g, Math.sin(a) * 4.95, NAVE_TOP + 1.1, zc + Math.cos(a) * 4.95, a), 0, 0, 0, 1.25, 2.7, { ped: 'seg', sill: false });
+    addWindow(onWall(g, Math.sin(a) * (drumR - 0.3), NAVE_TOP + 1.3, zc + Math.cos(a) * (drumR - 0.3), a), 0, 0, 0, 1.45, 3.2, { ped: 'seg', sill: false });
   }
-  pCyl(g, M.lime, 5.9, 5.9, 0.45, 0, NAVE_TOP + drumH, zc, 24);
+  pCyl(g, M.lime, drumR + 0.7, drumR + 0.7, 0.5, 0, NAVE_TOP + drumH, zc, 24);
+  const ringR = drumR + 0.35;
   const ring: [number, number][] = [];
   for (let i = 0; i < 40; i++) {
     const a = (i / 40) * Math.PI * 2;
-    ring.push([Math.sin(a) * 5.55, zc + Math.cos(a) * 5.55]);
+    ring.push([Math.sin(a) * ringR, zc + Math.cos(a) * ringR]);
   }
-  addBalusters(g, ring, NAVE_TOP + drumH + 0.45, 1.05, M.marble);
-  const rail = mesh(new THREE.TorusGeometry(5.55, 0.1, 6, 48), M.marble, 0, NAVE_TOP + drumH + 1.55, zc);
+  addBalusters(g, ring, NAVE_TOP + drumH + 0.5, 1.1, M.marble);
+  const rail = mesh(new THREE.TorusGeometry(ringR, 0.11, 6, 48), M.marble, 0, NAVE_TOP + drumH + 1.65, zc);
   rail.rotation.x = Math.PI / 2;
   g.add(rail);
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4;
-    const st = makeSaint(1.7, M.marble, 0);
-    st.position.set(Math.sin(a) * 5.55, NAVE_TOP + drumH + 0.45, zc + Math.cos(a) * 5.55);
+    const st = makeSaint(1.85, M.marble, 0);
+    st.position.set(Math.sin(a) * ringR, NAVE_TOP + drumH + 0.5, zc + Math.cos(a) * ringR);
     g.add(st);
   }
-  const dBase = NAVE_TOP + drumH + 0.45;
-  const dome = mesh(new THREE.SphereGeometry(5.1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, dBase, zc);
-  dome.scale.y = 0.96;
+  const dBase = NAVE_TOP + drumH + 0.5;
+  const domeR = drumR - 0.15;
+  const dome = mesh(new THREE.SphereGeometry(domeR, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, dBase, zc);
+  dome.scale.y = 0.98;
   g.add(dome);
   for (let k = 0; k < 4; k++) {
-    const rib = mesh(new THREE.TorusGeometry(5.16, 0.1, 6, 28, Math.PI), M.lime, 0, dBase, zc);
+    const rib = mesh(new THREE.TorusGeometry(domeR + 0.08, 0.12, 6, 28, Math.PI), M.lime, 0, dBase, zc);
     rib.rotation.y = (k * Math.PI) / 4;
-    rib.scale.y = 0.96;
+    rib.scale.y = 0.98;
     g.add(rib);
   }
-  const ly = dBase + 4.9;
-  pCyl(g, M.lime, 1.65, 1.9, 0.7, 0, ly - 0.3, zc, 12);
-  pCyl(g, M.iron, 1.25, 1.25, 2.2, 0, ly + 0.4, zc, 12);
+  const ly = dBase + domeR * 0.96;
+  pCyl(g, M.lime, 2.0, 2.3, 0.8, 0, ly - 0.3, zc, 12);
+  pCyl(g, M.iron, 1.5, 1.5, 2.6, 0, ly + 0.5, zc, 12);
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4;
-    pCyl(g, M.lime, 0.13, 0.13, 2.2, Math.sin(a) * 1.4, ly + 0.4, zc + Math.cos(a) * 1.4, 8);
+    pCyl(g, M.lime, 0.15, 0.15, 2.6, Math.sin(a) * 1.7, ly + 0.5, zc + Math.cos(a) * 1.7, 8);
   }
-  pCyl(g, M.lime, 1.7, 1.7, 0.45, 0, ly + 2.6, zc, 12);
-  g.add(mesh(new THREE.SphereGeometry(1.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, ly + 3.05, zc));
-  g.add(mesh(new THREE.SphereGeometry(0.28, 10, 8), M.gold, 0, ly + 4.6, zc));
-  pBox(g, M.gold, 0.12, 1.35, 0.12, 0, ly + 4.8, zc);
-  pBox(g, M.gold, 0.78, 0.12, 0.12, 0, ly + 5.6, zc);
+  pCyl(g, M.lime, 2.1, 2.1, 0.5, 0, ly + 3.1, zc, 12);
+  g.add(mesh(new THREE.SphereGeometry(1.65, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, ly + 3.6, zc));
+  g.add(mesh(new THREE.SphereGeometry(0.32, 10, 8), M.gold, 0, ly + 5.4, zc));
+  pBox(g, M.gold, 0.14, 1.6, 0.14, 0, ly + 5.6, zc);
+  pBox(g, M.gold, 0.9, 0.14, 0.14, 0, ly + 6.5, zc);
 
-  /* — Monumental South Bell Tower (Campanile Sciuto-Patti, ~42 m) — */
-  const tx = 13.0;
-  const tz = -15.5;
-  pBox(g, M.lavaTex, 4.8, 13.5, 4.8, tx, Y0, tz);
-  pBox(g, M.limeTex, 4.4, 8.8, 4.4, tx, Y0 + 13.5, tz);
-  pBox(g, M.lime, 4.8, 0.48, 4.8, tx, Y0 + 22.3, tz);
-  pBox(g, M.limeTex, 3.8, 5.5, 3.8, tx, Y0 + 22.78, tz);
+  /* — Monumental South Bell Tower (Campanile Sciuto-Patti, 1:1 Square ~52 m) — */
+  const tx = realScale ? 17.0 : 13.0;
+  const tz = realScale ? -58.0 : -15.5;
+  const tw = realScale ? 6.2 : 4.8;
+  const th1 = realScale ? 16.5 : 13.5;
+  const th2 = realScale ? 10.5 : 8.8;
+  const th3 = realScale ? 6.8 : 5.5;
+  pBox(g, M.lavaTex, tw, th1, tw, tx, Y0, tz);
+  pBox(g, M.limeTex, tw - 0.5, th2, tw - 0.5, tx, Y0 + th1, tz);
+  pBox(g, M.lime, tw + 0.1, 0.55, tw + 0.1, tx, Y0 + th1 + th2, tz);
+  pBox(g, M.limeTex, tw - 1.2, th3, tw - 1.2, tx, Y0 + th1 + th2 + 0.55, tz);
+  const hw2 = (tw - 0.5) * 0.5;
   for (const [dx, dz, ry] of [
-    [2.2, 0, Math.PI / 2],
-    [-2.2, 0, -Math.PI / 2],
-    [0, 2.2, 0],
-    [0, -2.2, Math.PI],
+    [hw2, 0, Math.PI / 2],
+    [-hw2, 0, -Math.PI / 2],
+    [0, hw2, 0],
+    [0, -hw2, Math.PI],
   ] as [number, number, number][]) {
-    addWindow(onWall(g, tx + dx, Y0 + 15.0, tz + dz, ry), 0, 0.6, 0, 1.45, 3.2, { ped: 'seg', sill: false });
+    addWindow(onWall(g, tx + dx, Y0 + th1 + 1.8, tz + dz, ry), 0, 0.6, 0, 1.7, 3.8, { ped: 'seg', sill: false });
   }
+  const hw3 = (tw - 1.2) * 0.5;
   for (const [dx, dz, ry] of [
-    [1.9, 0, Math.PI / 2],
-    [-1.9, 0, -Math.PI / 2],
-    [0, 1.9, 0],
-    [0, -1.9, Math.PI],
+    [hw3, 0, Math.PI / 2],
+    [-hw3, 0, -Math.PI / 2],
+    [0, hw3, 0],
+    [0, -hw3, Math.PI],
   ] as [number, number, number][]) {
-    addWindow(onWall(g, tx + dx, Y0 + 23.4, tz + dz, ry), 0, 0.4, 0, 1.25, 2.6, { ped: 'tri', sill: false });
+    addWindow(onWall(g, tx + dx, Y0 + th1 + th2 + 1.2, tz + dz, ry), 0, 0.4, 0, 1.45, 3.0, { ped: 'tri', sill: false });
   }
-  pBox(g, M.lime, 4.3, 0.45, 4.3, tx, Y0 + 28.28, tz);
-  const cap = mesh(new THREE.ConeGeometry(3.2, 10.8, 8), M.copper, tx, Y0 + 28.73 + 5.4, tz);
+  const spireBase = Y0 + th1 + th2 + 0.55 + th3;
+  pBox(g, M.lime, tw - 0.6, 0.5, tw - 0.6, tx, spireBase, tz);
+  const spireH = realScale ? 13.5 : 10.8;
+  const cap = mesh(new THREE.ConeGeometry(tw * 0.66, spireH, 8), M.copper, tx, spireBase + 0.5 + spireH * 0.5, tz);
   cap.rotation.y = Math.PI / 8;
   g.add(cap);
-  g.add(mesh(new THREE.SphereGeometry(0.28, 10, 8), M.gold, tx, Y0 + 39.7, tz));
-  pBox(g, M.gold, 0.1, 1.1, 0.1, tx, Y0 + 39.9, tz);
-  pBox(g, M.gold, 0.6, 0.1, 0.1, tx, Y0 + 40.5, tz);
+  const tipY = spireBase + 0.5 + spireH;
+  g.add(mesh(new THREE.SphereGeometry(0.32, 10, 8), M.gold, tx, tipY + 0.25, tz));
+  pBox(g, M.gold, 0.12, 1.3, 0.12, tx, tipY + 0.45, tz);
+  pBox(g, M.gold, 0.72, 0.12, 0.12, tx, tipY + 1.15, tz);
+
+  /* — Terme Achilliane Archaeological Roman Bath Entrance on SW Sagrato Flank — */
+  if (realScale) {
+    const ax = sagHalf - 2.3;
+    const az = -1.8;
+    // Recessed dark volcanic Roman masonry surround + carved Carrara balustrade & descending steps
+    pBox(g, M.lavaTex, 4.6, 0.48, 7.2, ax, 0.02, az);
+    pBox(g, M.lava, 3.4, 0.12, 5.8, ax, 0.4, az);
+    balustradeRun(g, M.marble, ax - 2.1, az - 3.4, ax + 2.1, az - 3.4, 0.48, 0.96);
+    balustradeRun(g, M.marble, ax + 2.1, az - 3.4, ax + 2.1, az + 3.4, 0.48, 0.96);
+    balustradeRun(g, M.marble, ax - 2.1, az + 3.4, ax + 2.1, az + 3.4, 0.48, 0.96);
+    for (let s = 0; s < 5; s++) {
+      pBox(g, M.lavaTex, 2.6, 0.1, 0.55, ax - 0.1, 0.42 - s * 0.08, az - 1.8 + s * 0.55);
+    }
+    pBox(g, M.limeTex, 2.8, 1.8, 0.5, ax, 0.48, az - 2.8);
+    pBox(g, M.lime, 3.1, 0.24, 0.7, ax, 2.28, az - 2.8);
+  }
 
   return g;
 }
@@ -1198,10 +1248,10 @@ function addWallFenceSegment(
   }
 }
 
-function makeCathedralFlorettaGarden(): THREE.Group {
+function makeCathedralFlorettaGarden(customBounds?: { minX: number; maxX: number; minZ: number; maxZ: number; gateZ: number }): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const F = DUOMO_PLACEMENTS.floretta;
+  const F = customBounds ?? DUOMO_PLACEMENTS.floretta;
   const baseY = PAVE_Y;
   const rng = mulberry32(4242);
 
@@ -1226,7 +1276,6 @@ function makeCathedralFlorettaGarden(): THREE.Group {
   // 1) West front facing Piazza Duomo (x = F.minX), split by ornate wrought-iron entrance gate at F.gateZ
   addWallFenceSegment(g, F.minX, F.minZ, F.minX, F.gateZ - 1.8, baseY, true);
   addWallFenceSegment(g, F.minX, F.gateZ + 1.8, F.minX, F.maxZ, baseY, true);
-  // Gate pillars & ajar wrought-iron double gates
   for (const gz of [F.gateZ - 1.85, F.gateZ + 1.85]) {
     pBox(g, M.limeTex, 0.85, 3.6, 0.85, F.minX, baseY, gz);
     pBox(g, M.lime, 1.04, 0.22, 1.04, F.minX, baseY + 3.6, gz);
@@ -1243,11 +1292,11 @@ function makeCathedralFlorettaGarden(): THREE.Group {
 
   // 2) Long north wall along Via Vittorio Emanuele II (z = F.minZ)
   addWallFenceSegment(g, F.minX, F.minZ, F.maxX, F.minZ, baseY, true);
-  // 3) East return wall closing garden behind the Norman apses
+  // 3) East return wall closing garden
   addWallFenceSegment(g, F.maxX, F.minZ, F.maxX, F.maxZ, baseY, false);
 
   // Garden monument (pedestal + statue) visible through the gate & Via Vittorio Emanuele II fence
-  const statX = F.minX + 10.0;
+  const statX = F.minX + Math.min(10.0, gw * 0.28);
   pBox(g, M.lime, 2.2, 0.35, 2.2, statX, baseY + 0.16, F.gateZ);
   pBox(g, M.limeTex, 1.35, 1.9, 1.35, statX, baseY + 0.51, F.gateZ);
   const faith = makeSaint(2.4, M.marble, 1);
@@ -1255,30 +1304,140 @@ function makeCathedralFlorettaGarden(): THREE.Group {
   faith.rotation.y = -Math.PI / 2;
   g.add(faith);
 
-  // Mediterranean Garden Trees clearly rising over the wall along Piazza Duomo & Via Vittorio Emanuele II
+  // Mediterranean Garden Trees dynamically distributed inside garden width
   const northRowZ = F.minZ + 2.8;
   const southRowZ = F.maxZ - 2.6;
-  const trees: Array<{ x: number; z: number; kind: 'ficus' | 'cypress' | 'citrus' }> = [
-    { x: F.minX + 4.5, z: northRowZ, kind: 'ficus' },
-    { x: F.minX + 14.5, z: northRowZ - 0.2, kind: 'ficus' },
-    { x: F.minX + 25.5, z: northRowZ + 0.2, kind: 'ficus' },
-    { x: F.minX + 37.0, z: northRowZ, kind: 'ficus' },
-    { x: F.minX + 48.0, z: northRowZ + 0.4, kind: 'cypress' },
-    { x: F.maxX - 4.0, z: F.gateZ + 1.0, kind: 'cypress' },
-    { x: F.minX + 5.0, z: southRowZ, kind: 'citrus' },
-    { x: F.minX + 18.5, z: southRowZ, kind: 'citrus' },
-    { x: F.minX + 31.0, z: southRowZ - 1.2, kind: 'citrus' },
-    { x: F.minX + 44.0, z: northRowZ + 1.6, kind: 'ficus' },
-    { x: F.maxX - 5.5, z: southRowZ - 0.4, kind: 'citrus' },
-  ];
-  for (const t of trees) {
-    const tr = makeGardenTree(rng, t.kind);
-    tr.position.set(t.x, baseY + 0.16, t.z);
+  const spanX = Math.max(12, F.maxX - F.minX - 8.5);
+  const nNorth = Math.max(3, Math.round(spanX / 9.5));
+  for (let i = 0; i <= nNorth; i++) {
+    const tx = F.minX + 4.2 + (i / nNorth) * spanX;
+    const kind: 'ficus' | 'cypress' = i === nNorth ? 'cypress' : 'ficus';
+    const tr = makeGardenTree(rng, kind);
+    tr.position.set(tx, baseY + 0.16, northRowZ + ((i % 2) - 0.5) * 0.4);
+    tr.rotation.y = rng() * Math.PI * 2;
+    g.add(tr);
+  }
+  const nSouth = Math.max(2, Math.round(spanX / 11.5));
+  for (let i = 0; i <= nSouth; i++) {
+    const tx = F.minX + 5.0 + (i / nSouth) * (spanX - 1.5);
+    const tr = makeGardenTree(rng, 'citrus');
+    tr.position.set(tx, baseY + 0.16, southRowZ);
     tr.rotation.y = rng() * Math.PI * 2;
     g.add(tr);
   }
 
   return g;
+}
+
+/** Tall Italian umbrella pine (Pinus pinea) matching Piazza del Duomo / La Floretta aerial canopy. */
+function makeUmbrellaPine(rng: () => number): THREE.Group {
+  const g = new THREE.Group();
+  const M = mats();
+  const trunkH = 7.4 + rng() * 1.4;
+  pCyl(g, M.bark, 0.28, 0.42, trunkH, 0, 0, 0, 9);
+  const pineLeaf = solidMat(0x2d5e31, 0.9);
+  const pineHighlight = solidMat(0x3a723d, 0.88);
+  for (const [bx, by, bz, r, h] of [
+    [0, trunkH + 0.9, 0, 3.1, 1.9],
+    [-1.4, trunkH + 0.5, 0.9, 2.1, 1.5],
+    [1.5, trunkH + 0.6, -0.7, 2.2, 1.5],
+    [0.3, trunkH + 1.4, 1.1, 1.9, 1.4],
+  ] as [number, number, number, number, number][]) {
+    const cap = mesh(new THREE.SphereGeometry(r, 12, 8), bx === 0 ? pineLeaf : pineHighlight, bx, by, bz);
+    cap.scale.set(1.15, h / (r * 2), 1.15);
+    g.add(cap);
+  }
+  return g;
+}
+
+/** Standalone exact-polygon builder for La Floretta (WAY 58102763) + Fortes in Fide stele & pines. */
+function makeCathedralFlorettaGardenPolygon(spec: StandaloneStructureSpec): {
+  group: THREE.Group;
+  localBoxes: LayoutAABB[];
+  localCircles: LayoutCircle[];
+} {
+  const g = new THREE.Group();
+  const M = mats();
+  const baseY = PAVE_Y;
+  const rng = mulberry32(4242);
+  const poly = spec.worldPolygon ?? [];
+  const localPts: [number, number][] = poly.map(([wx, wz]) => {
+    const lp = worldToLocal(wx, wz, spec.frame);
+    return [lp.lx / spec.scaleX, lp.lz / spec.scaleZ];
+  });
+
+  // Exact extruded grass lawn matching WAY 58102763
+  if (localPts.length >= 3) {
+    const shape = new THREE.Shape();
+    localPts.forEach(([x, z], idx) => {
+      if (idx === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+    });
+    shape.closePath();
+    const bedGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false });
+    bedGeo.rotateX(-Math.PI / 2);
+    const bed = new THREE.Mesh(bedGeo, M.grass);
+    bed.position.y = baseY;
+    bed.receiveShadow = true;
+    g.add(bed);
+  }
+
+  // Gravel walkway across the garden toward Fortes in Fide stele
+  pBox(g, M.gravel, 24.0, 0.04, 2.8, -1.0, baseY + 0.16, 1.5);
+
+  // Perimeter stone wall + wrought-iron palisade along exterior edges (with wrought-iron gate opening at west Piazza edge)
+  const localBoxes: LayoutAABB[] = [];
+  for (let i = 0; i < localPts.length; i++) {
+    const a = localPts[i];
+    const b = localPts[(i + 1) % localPts.length];
+    const mx = (a[0] + b[0]) * 0.5;
+    const mz = (a[1] + b[1]) * 0.5;
+    // Leave gate gap open on west edge facing Piazza Duomo
+    if (mx < -10.5 && mz > -1.5 && mz < 3.0) continue;
+    addWallFenceSegment(g, a[0], a[1], b[0], b[1], baseY, i < 5);
+    const minX = Math.min(a[0], b[0]) - 0.3;
+    const maxX = Math.max(a[0], b[0]) + 0.3;
+    const minZ = Math.min(a[1], b[1]) - 0.3;
+    const maxZ = Math.max(a[1], b[1]) + 0.3;
+    localBoxes.push({ minX, maxX, minZ, maxZ });
+  }
+
+  // "Fortes in Fide" stepped octagonal marble pedestal & stele visible from Piazza del Duomo (image_8a2d01ec.png)
+  const fx = -5.5;
+  const fz = 1.6;
+  pBox(g, M.lime, 2.4, 0.36, 2.4, fx, baseY + 0.16, fz);
+  pBox(g, M.limeTex, 1.5, 2.1, 1.5, fx, baseY + 0.52, fz);
+  const faith = makeSaint(2.5, M.marble, 1);
+  faith.position.set(fx, baseY + 2.62, fz);
+  faith.rotation.y = -Math.PI / 2;
+  g.add(faith);
+
+  // Tall Italian umbrella pines + cypress & citrus along Via Vittorio Emanuele II flank
+  const pineSpots: [number, number][] = [
+    [-9.2, -3.5],
+    [-1.2, -3.2],
+    [6.5, -2.5],
+    [11.8, 1.2],
+  ];
+  const localCircles: LayoutCircle[] = [{ x: fx, z: fz, r: 1.5 }];
+  for (const [px, pz] of pineSpots) {
+    const pine = makeUmbrellaPine(rng);
+    pine.position.set(px, baseY + 0.16, pz);
+    pine.rotation.y = rng() * Math.PI * 2;
+    g.add(pine);
+    localCircles.push({ x: px, z: pz, r: 0.65 });
+  }
+  for (const [cx, cz] of [
+    [-11.0, 4.2],
+    [-4.2, 4.6],
+    [4.0, 3.8],
+  ] as [number, number][]) {
+    const citrus = makeGardenTree(rng, 'citrus');
+    citrus.position.set(cx, baseY + 0.16, cz);
+    g.add(citrus);
+  }
+
+  return { group: g, localBoxes, localCircles };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1389,11 +1548,11 @@ function addCafeUmbrella(
   }
 }
 
-function makePalazzoDuomoOvest(): THREE.Group {
+function makePalazzoDuomoOvest(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = DUOMO_PLACEMENTS.palazzoDuomoOvest.w; // 31.0 (E-W)
-  const D = DUOMO_PLACEMENTS.palazzoDuomoOvest.d; // 43.0 (N-S)
+  const W = customW ?? DUOMO_PLACEMENTS.palazzoDuomoOvest.w;
+  const D = customD ?? DUOMO_PLACEMENTS.palazzoDuomoOvest.d;
   const H1 = 4.9;
   const H2 = 4.5;
   const H3 = 4.6;
@@ -1456,32 +1615,31 @@ function makePalazzoDuomoOvest(): THREE.Group {
   // Hipped terracotta roof + subtle rooftop chimneys matching historic skyline
   pBox(g, M.terracotta, W - 0.6, 0.45, D - 0.6, 0, top + 0.06, 0);
   gableRoof(g, M.terracotta, W - 1.2, 2.2, D - 3.6, 0, top + 0.45, 0, 'z');
-  for (const [cx, cz] of [[-7, -14], [6, -6], [-4, 8], [7, 15]] as [number, number][]) {
+  for (const [cx, cz] of [[-W * 0.25, -14], [W * 0.22, -6], [-W * 0.18, 8], [W * 0.24, 15]] as [number, number][]) {
     pBox(g, M.plasterWarm, 0.85, 1.4, 0.85, cx, top + 1.1, cz).castShadow = false;
   }
 
-  // ——— East Facade facing Piazza del Duomo (+x): 11 monumental bays spanning D = 51.0 ———
-  // Note: for ry = +Math.PI/2, local -x is South (+z, Via Garibaldi), local +x is North (-z, Via Vitt. Emanuele).
+  // ——— East Facade facing Piazza del Duomo (+x): dynamically spans D ———
   const ef = onWall(g, W / 2, 0, 0, Math.PI / 2);
-  const eBays = [-22.5, -18.0, -13.5, -9.0, -4.5, 0, 4.5, 9.0, 13.5, 18.0, 22.5];
-  const ePilasters = [-24.9, -20.25, -15.75, -11.25, -6.75, -2.25, 2.25, 6.75, 11.25, 15.75, 20.25, 24.9];
-
-  // Full-height continuous limestone pilasters (lesene) dividing the dark lava bays
-  for (const px of ePilasters) {
-    pBox(ef, M.limeTex, 0.96, top - 0.55, 0.26, px, 0, 0.06);
-    pBox(ef, M.lime, 1.12, 0.34, 0.32, px, top - 0.95, 0.08);
+  const nEBays = Math.max(7, Math.round((D - 2.0) / 4.4));
+  const eStep = (D - 3.6) / nEBays;
+  const eStart = -(D - 3.6) / 2;
+  const eBays: number[] = [];
+  for (let i = 0; i < nEBays; i++) eBays.push(eStart + (i + 0.5) * eStep);
+  for (let i = 0; i <= nEBays; i++) {
+    const px = eStart + i * eStep;
+    pBox(ef, M.limeTex, 0.92, top - 0.55, 0.26, px, 0, 0.06);
+    pBox(ef, M.lime, 1.08, 0.34, 0.32, px, top - 0.95, 0.08);
   }
 
   eBays.forEach((bx, idx) => {
-    const isNorthWing = idx >= 6; // right 5 bays (maroon awnings & Farmacia)
-    const sign = idx === 7 || idx === 8 ? farmaciaSign : idx === 2 || idx === 4 ? barSign : undefined;
-    addRoundArchBay(ef, bx, 2.85, 2.55, M.limeTex, darkArchGlassMat, sign);
+    const isNorthWing = idx >= Math.floor(nEBays * 0.55);
+    const sign = idx === Math.floor(nEBays * 0.7) || idx === Math.floor(nEBays * 0.8) ? farmaciaSign : idx === 2 || idx === 4 ? barSign : undefined;
+    addRoundArchBay(ef, bx, 2.85, 2.45, M.limeTex, darkArchGlassMat, sign);
 
-    // 1st Floor (Piano Nobile 1)
     addWindow(ef, bx, H1 + 0.88, 0, 1.4, 2.95, { ped: 'none', sill: false, frame: M.limeTex });
-    addBalcony(ef, bx, H1 + 0.58, 0, 2.3, 0.72);
+    addBalcony(ef, bx, H1 + 0.58, 0, 2.25, 0.72);
 
-    // 2nd Floor (Piano Nobile 2): Baroque stone pediments on south bays, arched burgundy awnings on north bays
     addWindow(ef, bx, H1 + H2 + 0.85, 0, 1.42, 3.05, {
       ped: isNorthWing ? 'none' : idx % 2 === 1 ? 'tri' : 'seg',
       sill: false,
@@ -1504,31 +1662,31 @@ function makePalazzoDuomoOvest(): THREE.Group {
       aw.castShadow = false;
       ef.add(aw);
     }
-    addBalcony(ef, bx, H1 + H2 + 0.56, 0, 2.3, 0.72);
-
-    // Attic Floor: signature square attic windows
+    addBalcony(ef, bx, H1 + H2 + 0.56, 0, 2.25, 0.72);
     addWindow(ef, bx, H1 + H2 + H3 + 0.68, 0, 1.15, 1.15, { ped: 'none', sill: true, frame: M.limeTex });
   });
 
   // ——— South Elevation (Via Garibaldi, +z) & North Elevation (Via Vitt. Emanuele, -z) ———
   const dressSideElevation = (face: THREE.Group, _isSouth: boolean) => {
-    const sBays = [-10.4, -6.2, -2.0, 2.0, 6.2, 10.4];
-    const sPil = [-12.9, -8.3, -4.1, 0, 4.1, 8.3, 12.9];
-    for (const px of sPil) {
-      pBox(face, M.limeTex, 0.92, top - 0.55, 0.24, px, 0, 0.05);
+    const nS = Math.max(4, Math.round((W - 2.0) / 4.0));
+    const sStep = (W - 2.2) / nS;
+    const sStart = -(W - 2.2) / 2;
+    for (let i = 0; i <= nS; i++) {
+      pBox(face, M.limeTex, 0.86, top - 0.55, 0.24, sStart + i * sStep, 0, 0.05);
     }
-    sBays.forEach((bx, idx) => {
-      addRoundArchBay(face, bx, 2.8, 2.35, M.limeTex, darkArchGlassMat);
+    for (let idx = 0; idx < nS; idx++) {
+      const bx = sStart + (idx + 0.5) * sStep;
+      addRoundArchBay(face, bx, 2.8, Math.min(2.35, sStep * 0.58), M.limeTex, darkArchGlassMat);
       addWindow(face, bx, H1 + 0.88, 0, 1.32, 2.9, { ped: 'none', sill: false, frame: M.limeTex });
-      addBalcony(face, bx, H1 + 0.58, 0, 2.15, 0.68);
+      addBalcony(face, bx, H1 + 0.58, 0, 2.1, 0.68);
       addWindow(face, bx, H1 + H2 + 0.85, 0, 1.32, 2.95, {
         ped: idx % 2 === 0 ? 'seg' : 'tri',
         sill: false,
         frame: M.limeTex,
       });
-      addBalcony(face, bx, H1 + H2 + 0.56, 0, 2.15, 0.68);
+      addBalcony(face, bx, H1 + H2 + 0.56, 0, 2.1, 0.68);
       addWindow(face, bx, H1 + H2 + H3 + 0.68, 0, 1.1, 1.1, { ped: 'none', sill: true, frame: M.limeTex });
-    });
+    }
   };
   dressSideElevation(onWall(g, 0, 0, D / 2, 0), true);
   dressSideElevation(onWall(g, 0, 0, -D / 2, Math.PI), false);
@@ -1600,12 +1758,12 @@ function makePalazzoDuomoOvest(): THREE.Group {
  * East facade flanks the start of Via Etnea.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-function makePalazzoDegliElefanti(): THREE.Group {
+function makePalazzoDegliElefanti(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = DUOMO_PLACEMENTS.palazzoElefanti.w; // 40.0
-  const D = DUOMO_PLACEMENTS.palazzoElefanti.d; // 31.0
-  const T = 9.0; // wing thickness -> inner courtyard ~22 x 13
+  const W = customW ?? DUOMO_PLACEMENTS.palazzoElefanti.w;
+  const D = customD ?? DUOMO_PLACEMENTS.palazzoElefanti.d;
+  const T = 9.0; // wing thickness -> grand Baroque inner courtyard
   const H1 = 5.4;
   const H2 = 5.0;
   const H3 = 4.0;
@@ -1621,7 +1779,7 @@ function makePalazzoDegliElefanti(): THREE.Group {
     [0, (D - T) / 2, W, T],                  // South wing (facing Piazza Duomo)
     [0, -(D - T) / 2, W, T],                 // North wing (facing Via Roccaforte)
     [(W - T) / 2, 0, T, D - 2 * T],          // East wing (flanking Via Etnea)
-    [-(W - T) / 2, 0, T, D - 2 * T],         // West wing
+    [-(W - T) / 2, 0, T, D - 2 * T],         // West wing (flanking Via Merletta)
   ];
   for (const [wx, wz, ww, wd] of wings) {
     pBox(g, M.lavaTex, ww, H1, wd, wx, 0, wz);
@@ -1650,14 +1808,18 @@ function makePalazzoDegliElefanti(): THREE.Group {
     }
   }
 
-  // South Facade (local +z, facing Piazza del Duomo)
+  // South Facade (local +z, facing Piazza del Duomo / Via Vittorio Emanuele II) — dynamically spaced across W
   const sf = onWall(g, 0, 0, D / 2, 0);
-  const sBays = [-16.2, -12.4, -8.6, -4.8, 4.8, 8.6, 12.4, 16.2];
-  for (const x of sBays) {
-    addWindow(sf, x, 1.4, 0, 1.35, 2.8, { ped: 'none' });
-    addWindow(sf, x, H1 + 0.95, 0, 1.4, 3.1, { ped: Math.abs(x) < 10 ? 'tri' : 'seg', sill: false });
-    addBalcony(sf, x, H1 + 0.65, 0, 2.3, 0.75);
-    addWindow(sf, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none' });
+  const sHalfSpan = W / 2 - 2.6;
+  const sPerSide = Math.max(4, Math.round((sHalfSpan - 4.8) / 3.9) + 1);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < sPerSide; i++) {
+      const x = side * (4.8 + (i / Math.max(1, sPerSide - 1)) * (sHalfSpan - 4.8));
+      addWindow(sf, x, 1.4, 0, 1.35, 2.8, { ped: 'none' });
+      addWindow(sf, x, H1 + 0.95, 0, 1.4, 3.1, { ped: Math.abs(x) < 11 ? 'tri' : 'seg', sill: false });
+      addBalcony(sf, x, H1 + 0.65, 0, 2.3, 0.75);
+      addWindow(sf, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none' });
+    }
   }
   // Central Vaccarini Portal + Balcony + Faith/Justice + Coat of Arms
   for (const sx of [-1, 1]) addColumn(sf, sx * 2.15, 0, 0.7, 4.6, 0.4, M.lime, M.lime);
@@ -1694,18 +1856,20 @@ function makePalazzoDegliElefanti(): THREE.Group {
     sf.add(el);
   }
 
-  // East Facade (flanking Via Etnea — dynamically spaced bays across full N-S depth D)
-  const ef = onWall(g, W / 2, 0, 0, Math.PI / 2);
-  const bayHalfSpan = D / 2 - 4.2;
-  const bayCount = Math.max(6, Math.round((bayHalfSpan * 2) / 4.6) + 1);
-  for (let i = 0; i < bayCount; i++) {
-    const zBay = -bayHalfSpan + (i / (bayCount - 1)) * (bayHalfSpan * 2);
-    addWindow(ef, zBay, 1.4, 0, 1.35, 2.8, { ped: 'none' });
-    addWindow(ef, zBay, H1 + 0.95, 0, 1.35, 3.0, { ped: Math.abs(zBay) < 8 ? 'tri' : 'seg', sill: false });
-    addBalcony(ef, zBay, H1 + 0.65, 0, 2.2, 0.72);
-    addWindow(ef, zBay, H1 + H2 + 0.75, 0, 1.1, 2.1, { ped: 'none' });
+  // East Facade (flanking Via Etnea) & West Facade (Via Merletta) — dynamically spaced bays across full N-S depth D
+  const bayHalfSpan = D / 2 - 4.0;
+  const bayCount = Math.max(6, Math.round((bayHalfSpan * 2) / 4.4) + 1);
+  for (const side of [1, -1]) {
+    const face = onWall(g, side * (W / 2), 0, 0, side > 0 ? Math.PI / 2 : -Math.PI / 2);
+    for (let i = 0; i < bayCount; i++) {
+      const zBay = -bayHalfSpan + (i / (bayCount - 1)) * (bayHalfSpan * 2);
+      addWindow(face, zBay, 1.4, 0, 1.35, 2.8, { ped: 'none' });
+      addWindow(face, zBay, H1 + 0.95, 0, 1.35, 3.0, { ped: Math.abs(zBay) < 8 ? 'tri' : 'seg', sill: false });
+      addBalcony(face, zBay, H1 + 0.65, 0, 2.2, 0.72);
+      addWindow(face, zBay, H1 + H2 + 0.75, 0, 1.1, 2.1, { ped: 'none' });
+    }
+    balustradeRun(face, M.lime, -D / 2 - 0.1, 0.5, D / 2 + 0.1, 0.5, top, 1.05);
   }
-  balustradeRun(ef, M.lime, -D / 2 - 0.1, 0.5, D / 2 + 0.1, 0.5, top, 1.05);
 
   return g;
 }
@@ -1715,29 +1879,41 @@ function makePalazzoDegliElefanti(): THREE.Group {
  * Faces South onto Via Vittorio Emanuele II opposite Cathedral Floretta
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-function makeBadiaSantAgata(): THREE.Group {
+function makeBadiaSantAgata(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = 28.0;
-  const D = 24.0;
+  const W = customW ?? 28.0;
+  const D = customD ?? 24.0;
+  const domeZ = D * 0.5 - 11.0; // Dome centered over southern church rotunda overlooking Via Vittorio Emanuele II
 
-  // Main monastic body & church hall
+  // Main monastic body & church hall spanning full exact OSM footprint (26.5 m × 44.0 m)
   pBox(g, M.lavaTex, W, 4.8, D, 0, 0, 0);
   pBox(g, M.plasterWarm, W, 11.8, D, 0, 4.8, 0);
   pBox(g, M.lime, W + 0.7, 0.55, D + 0.7, 0, 16.6, 0);
 
+  // Side monastery elevations along Via Raddusa & Via Sant'Agata
+  const nSideBays = Math.max(4, Math.round((D - 6.0) / 5.2));
+  for (const sx of [-1, 1]) {
+    const face = onWall(g, sx * (W / 2), 0, 0, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
+    for (let i = 0; i < nSideBays; i++) {
+      const bz = -(D * 0.5 - 4.0) + (i / Math.max(1, nSideBays - 1)) * (D - 8.0);
+      addWindow(face, bz, 2.0, 0, 1.25, 2.6, { ped: 'none' });
+      addWindow(face, bz, 8.8, 0, 1.3, 3.0, { ped: i % 2 === 0 ? 'seg' : 'tri', sill: false });
+      addBalcony(face, bz, 8.4, 0, 2.1, 0.68);
+    }
+  }
+
   // Vaccarini convex-concave sculpted front facing +z (South onto Via Vittorio Emanuele II)
   const sf = onWall(g, 0, 0, D / 2, 0);
-  // Central projecting curved/chamfered bay
   pCyl(sf, M.limeTex, 4.6, 4.7, 17.2, 0, 0, -1.6, 20);
   for (const sx of [-1, 1]) {
     addColumn(sf, sx * 2.4, 0.4, 2.5, 6.2, 0.44, M.lime, M.lime);
     addColumn(sf, sx * 4.5, 0.4, 1.8, 6.2, 0.4, M.lime, M.lime);
-    addWindow(sf, sx * 7.8, 2.2, 0, 1.35, 3.0, { ped: 'tri' });
-    addWindow(sf, sx * 7.8, 8.8, 0, 1.35, 3.2, { ped: 'seg', sill: false });
-    addBalcony(sf, sx * 7.8, 8.4, 0, 2.2, 0.75);
-    addWindow(sf, sx * 11.4, 2.2, 0, 1.25, 2.8, { ped: 'none' });
-    addWindow(sf, sx * 11.4, 8.8, 0, 1.25, 3.0, { ped: 'none' });
+    addWindow(sf, sx * 7.6, 2.2, 0, 1.35, 3.0, { ped: 'tri' });
+    addWindow(sf, sx * 7.6, 8.8, 0, 1.35, 3.2, { ped: 'seg', sill: false });
+    addBalcony(sf, sx * 7.6, 8.4, 0, 2.2, 0.75);
+    addWindow(sf, sx * (W * 0.5 - 2.2), 2.2, 0, 1.25, 2.8, { ped: 'none' });
+    addWindow(sf, sx * (W * 0.5 - 2.2), 8.8, 0, 1.25, 3.0, { ped: 'none' });
   }
   pBox(sf, M.cathedralPortal, 2.6, 4.6, 0.3, 0, 0, 2.9);
   addBalcony(sf, 0, 7.0, 2.8, 4.8, 1.2);
@@ -1746,27 +1922,27 @@ function makeBadiaSantAgata(): THREE.Group {
   triPrism(sf, M.lime, 9.0, 2.4, 1.4, 0, 17.75, 1.0);
   balustradeRun(sf, M.lime, -W / 2, 0.25, W / 2, 0.25, 17.15, 1.05);
 
-  // Famous Tall Octagonal Dome overlooking Via Vittorio Emanuele II & Piazza Duomo (~33.5 m)
+  // Famous Tall Octagonal Dome overlooking Via Vittorio Emanuele II & Piazza Duomo (~33.5 m, 1:1 circular!)
   const drumH = 6.5;
-  g.add(mesh(new THREE.CylinderGeometry(6.1, 6.4, drumH, 8), M.limeTex, 0, 17.15 + drumH / 2, 1.0));
+  g.add(mesh(new THREE.CylinderGeometry(6.1, 6.4, drumH, 8), M.limeTex, 0, 17.15 + drumH / 2, domeZ));
   for (let k = 0; k < 8; k++) {
     const a = ((k + 0.5) * Math.PI) / 4;
-    addWindow(onWall(g, Math.sin(a) * 5.8, 17.8, 1.0 + Math.cos(a) * 5.8, a), 0, 0, 0, 1.5, 3.4, { ped: 'seg', sill: false });
+    addWindow(onWall(g, Math.sin(a) * 5.8, 17.8, domeZ + Math.cos(a) * 5.8, a), 0, 0, 0, 1.5, 3.4, { ped: 'seg', sill: false });
   }
-  pCyl(g, M.lime, 6.7, 6.7, 0.5, 0, 17.15 + drumH, 1.0, 16);
+  pCyl(g, M.lime, 6.7, 6.7, 0.5, 0, 17.15 + drumH, domeZ, 16);
   const dBase = 17.15 + drumH + 0.5;
-  const dome = mesh(new THREE.SphereGeometry(5.9, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, dBase, 1.0);
+  const dome = mesh(new THREE.SphereGeometry(5.9, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, dBase, domeZ);
   dome.scale.y = 1.08;
   g.add(dome);
   for (let k = 0; k < 4; k++) {
-    const rib = mesh(new THREE.TorusGeometry(5.96, 0.11, 6, 24, Math.PI), M.lime, 0, dBase, 1.0);
+    const rib = mesh(new THREE.TorusGeometry(5.96, 0.11, 6, 24, Math.PI), M.lime, 0, dBase, domeZ);
     rib.rotation.y = (k * Math.PI) / 4;
     rib.scale.y = 1.08;
     g.add(rib);
   }
-  pCyl(g, M.lime, 1.35, 1.55, 2.6, 0, dBase + 6.0, 1.0, 8);
-  g.add(mesh(new THREE.ConeGeometry(1.45, 2.2, 8), M.lead, 0, dBase + 9.7, 1.0));
-  g.add(mesh(new THREE.SphereGeometry(0.24, 8, 6), M.gold, 0, dBase + 10.9, 1.0));
+  pCyl(g, M.lime, 1.35, 1.55, 2.6, 0, dBase + 6.0, domeZ, 8);
+  g.add(mesh(new THREE.ConeGeometry(1.45, 2.2, 8), M.lead, 0, dBase + 9.7, domeZ));
+  g.add(mesh(new THREE.SphereGeometry(0.24, 8, 6), M.gold, 0, dBase + 10.9, domeZ));
 
   return g;
 }
@@ -1794,11 +1970,11 @@ function addBugnatoPilaster(
   pBox(face, M.lime, w * 1.24, 0.28, 0.26, x, y0 + h - 0.28, 0.11);
 }
 
-function makePalazzoSeminario(): THREE.Group {
+function makePalazzoSeminario(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = DUOMO_PLACEMENTS.palazzoChierici.w; // 19.6
-  const D = DUOMO_PLACEMENTS.palazzoChierici.d; // 9.2
+  const W = customW ?? DUOMO_PLACEMENTS.palazzoChierici.w;
+  const D = customD ?? DUOMO_PLACEMENTS.palazzoChierici.d;
   const H1 = 5.1;
   const H2 = 5.2;
   const H3 = 4.9;
@@ -1814,32 +1990,39 @@ function makePalazzoSeminario(): THREE.Group {
   pBox(g, M.lime, W + 0.46, 0.34, D + 0.46, 0, H1 - 0.16, 0);
   pBox(g, M.lime, W + 0.42, 0.3, D + 0.42, 0, H1 + H2 - 0.14, 0);
   pBox(g, M.lime, W + 1.05, 0.62, D + 1.05, 0, top - 0.56, 0);
-  // Warm terracotta hipped roof (matches reference photo roofline)
+  // Warm terracotta hipped roof
   pBox(g, M.terracotta, W - 0.5, 0.4, D - 0.5, 0, top + 0.04, 0);
-  gableRoof(g, M.terracotta, D - 0.8, 2.0, W - 2.2, 0, top + 0.4, 0, 'x');
+  gableRoof(g, M.terracotta, D - 0.8, 2.2, W - 2.2, 0, top + 0.4, 0, 'x');
 
   // ——— North Piazza Facade (local +z, rotated Math.PI -> faces Piazza del Duomo) ———
   const nf = onWall(g, 0, 0, D / 2, 0);
-  const pilasters = [-9.25, -5.45, -1.85, 1.85, 5.45, 9.25];
+  const nPerSide = Math.max(2, Math.round((W * 0.5 - 3.6) / 3.9));
+  const bayHalfW = W * 0.5 - 1.9;
+  const sideBays: number[] = [];
+  const pilasters: number[] = [-W * 0.5 + 0.6, W * 0.5 - 0.6, -2.1, 2.1];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < nPerSide; i++) {
+      const bx = side * (4.1 + (i / Math.max(1, nPerSide - 1)) * Math.max(0.1, bayHalfW - 4.1));
+      sideBays.push(bx);
+      if (i < nPerSide - 1) {
+        const nextBx = side * (4.1 + ((i + 1) / Math.max(1, nPerSide - 1)) * Math.max(0.1, bayHalfW - 4.1));
+        pilasters.push((bx + nextBx) * 0.5);
+      }
+    }
+  }
   for (const px of pilasters) {
     addBugnatoPilaster(nf, px, 0, top - 0.56, 0.84);
   }
 
-  const sideBays = [-7.35, -3.65, 3.65, 7.35];
   for (const x of sideBays) {
-    // Ground floor: tall dark framed openings with limestone architraves
     pBox(nf, M.limeTex, 2.15, 3.65, 0.22, x, 0, 0.06);
     pBox(nf, darkArchGlass, 1.65, 3.2, 0.14, x, 0.15, 0.12);
     pBox(nf, M.lime, 2.45, 0.26, 0.32, x, 3.62, 0.1);
-
-    // 1st Floor (Piano Nobile 1): Baroque omega-scroll curved pediments + wrought-iron balconies
     addWindow(nf, x, H1 + 0.86, 0, 1.42, 2.95, { ped: 'seg', sill: false, frame: M.limeTex });
     for (const sx of [-1, 1]) {
       pBox(nf, M.lime, 0.22, 3.35, 0.22, x + sx * 0.98, H1 + 0.78, 0.06);
     }
     addBalcony(nf, x, H1 + 0.56, 0, 2.3, 0.74);
-
-    // 2nd Floor (Piano Nobile 2): 5 full-size tall rectangular windows with limestone pediments
     addWindow(nf, x, H1 + H2 + 0.95, 0, 1.38, 2.85, { ped: 'tri', sill: true, frame: M.limeTex });
   }
 
@@ -1856,35 +2039,31 @@ function makePalazzoSeminario(): THREE.Group {
   addFlag(nf, 1.6, H1 + 1.25, 0.88, 'eu', 2.4);
   addWindow(nf, 0, H1 + H2 + 0.95, 0, 1.42, 2.85, { ped: 'seg', sill: true, frame: M.limeTex });
 
-  // 3 Wide Beige Café Umbrellas on the left/east half of Palazzo dei Chierici (local -x -> world +x)
-  for (const ux of [-7.6, -4.6, -1.6]) {
+  // Café Umbrellas on the east half of Palazzo dei Chierici
+  for (const ux of [-W * 0.38, -W * 0.24, -W * 0.1]) {
     addCafeUmbrella(g, ux, D / 2 + 1.85, 2.95, beigeCanopy, true);
   }
 
-  // ——— West Side Elevation (facing Fontana dell'Amenano & Pescheria steps) ———
-  const wf = onWall(g, W / 2, 0, 0, Math.PI / 2);
-  for (const px of [-4.15, 0, 4.15]) addBugnatoPilaster(wf, px, 0, top - 0.56, 0.78);
-  for (const x of [-2.1, 2.1]) {
-    addWindow(wf, x, 1.2, 0, 1.25, 2.5, { ped: 'none', frame: M.limeTex });
-    addWindow(wf, x, H1 + 0.88, 0, 1.35, 2.85, { ped: 'seg', sill: false, frame: M.limeTex });
-    addBalcony(wf, x, H1 + 0.58, 0, 2.0, 0.65);
-    addWindow(wf, x, H1 + H2 + 0.95, 0, 1.3, 2.7, { ped: 'tri', sill: true, frame: M.limeTex });
+  // ——— West & East Side Elevations (dynamically spaced across D) ———
+  const nSide = Math.max(2, Math.round((D - 2.0) / 4.2));
+  const dStep = (D - 2.0) / nSide;
+  const dStart = -(D - 2.0) / 2;
+  for (const side of [1, -1]) {
+    const face = onWall(g, side * (W / 2), 0, 0, side > 0 ? Math.PI / 2 : -Math.PI / 2);
+    for (let i = 0; i <= nSide; i++) addBugnatoPilaster(face, dStart + i * dStep, 0, top - 0.56, 0.78);
+    for (let i = 0; i < nSide; i++) {
+      const x = dStart + (i + 0.5) * dStep;
+      addWindow(face, x, 1.2, 0, 1.25, 2.5, { ped: 'none', frame: M.limeTex });
+      addWindow(face, x, H1 + 0.88, 0, 1.35, 2.85, { ped: 'seg', sill: false, frame: M.limeTex });
+      addBalcony(face, x, H1 + 0.58, 0, 2.0, 0.65);
+      addWindow(face, x, H1 + H2 + 0.95, 0, 1.3, 2.7, { ped: 'tri', sill: true, frame: M.limeTex });
+    }
   }
 
-  // ——— East Side Elevation (facing Porta Uzeda recess) ———
-  const ef = onWall(g, -W / 2, 0, 0, -Math.PI / 2);
-  for (const px of [-4.15, 0, 4.15]) addBugnatoPilaster(ef, px, 0, top - 0.56, 0.78);
-  for (const x of [-2.1, 2.1]) {
-    addWindow(ef, x, 1.2, 0, 1.25, 2.5, { ped: 'none', frame: M.limeTex });
-    addWindow(ef, x, H1 + 0.88, 0, 1.35, 2.85, { ped: 'seg', sill: false, frame: M.limeTex });
-    addBalcony(ef, x, H1 + 0.58, 0, 2.0, 0.65);
-    addWindow(ef, x, H1 + H2 + 0.95, 0, 1.3, 2.7, { ped: 'tri', sill: true, frame: M.limeTex });
-  }
-
-  // ——— South Rear Elevation (facing La Pescheria / Carlo V Bastion Arches) ———
+  // ——— South Rear Elevation (facing Carlo V Bastion Arches / Via Dusmet) ———
   const sf = onWall(g, 0, 0, -D / 2, Math.PI);
   for (const px of pilasters) addBugnatoPilaster(sf, px, 0, top - 0.56, 0.8);
-  for (const x of [-7.35, -3.65, 0, 3.65, 7.35]) {
+  for (const x of [0, ...sideBays]) {
     addRoundArchBay(sf, x, 2.8, 2.4, M.limeTex, darkArchGlass);
     addWindow(sf, x, H1 + 0.9, 0, 1.35, 2.85, { ped: 'none', sill: false, frame: M.limeTex });
     addBalcony(sf, x, H1 + 0.6, 0, 2.1, 0.65);
@@ -1894,13 +2073,13 @@ function makePalazzoSeminario(): THREE.Group {
   return g;
 }
 
-function makeWidePortaUzeda(): THREE.Group {
+function makeWidePortaUzeda(customArchHalfW?: number, customPierW?: number, customDepth?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const R = DUOMO_PLACEMENTS.portaUzeda.archHalfW; // 2.6 -> 5.2 m wide clear opening
-  const PW = DUOMO_PLACEMENTS.portaUzeda.pierW;    // 3.6
-  const D = DUOMO_PLACEMENTS.portaUzeda.depth;     // 3.8
-  const fullW = (R + PW) * 2;                      // 12.4 m bridging Chierici -> Diocesan wing!
+  const R = customArchHalfW ?? DUOMO_PLACEMENTS.portaUzeda.archHalfW; // 3.1 -> 6.2 m clear passable arch
+  const PW = customPierW ?? DUOMO_PLACEMENTS.portaUzeda.pierW;        // 3.6
+  const D = customDepth ?? DUOMO_PLACEMENTS.portaUzeda.depth;         // 4.8
+  const fullW = (R + PW) * 2;
   const spring = 4.5;
   const volcanicPlaster = solidMat(0x4c4f56, 0.9);
   const H_TOP = 14.8;
@@ -1918,7 +2097,7 @@ function makeWidePortaUzeda(): THREE.Group {
     }
   }
 
-  // Semicircular limestone & lava voussoir arch
+  // Semicircular limestone & lava voussoir arch + deep coffered barrel-vault soffit ribs (WAY 74451611)
   const nV = 15;
   for (let i = 0; i < nV; i++) {
     const phi = (Math.PI * (i + 0.5)) / nV;
@@ -1934,8 +2113,19 @@ function makeWidePortaUzeda(): THREE.Group {
     vs.rotation.z = phi - Math.PI / 2;
     g.add(vs);
   }
+  if (D > 6.5) {
+    for (const rz of [-D * 0.28, 0, D * 0.28]) {
+      for (let i = 1; i < nV - 1; i += 2) {
+        const phi = (Math.PI * (i + 0.5)) / nV;
+        const rr = R + 0.12;
+        const rib = mesh(new THREE.BoxGeometry(0.36, 0.28, 0.62), M.lime, Math.cos(phi) * rr, spring + Math.sin(phi) * rr, rz);
+        rib.rotation.z = phi - Math.PI / 2;
+        g.add(rib);
+      }
+    }
+  }
 
-  // Upper gallery (Sovrappassaggio) spanning over the arch to match Palazzo dei Chierici height
+  // Upper gallery (Sovrappassaggio) spanning over the arch to match Palazzo dei Chierici & Curia height
   pBox(g, volcanicPlaster, fullW, H_TOP - 7.6, D, 0, 7.6, 0);
   pBox(g, M.lime, fullW + 0.45, 0.34, D + 0.45, 0, 7.45, 0);
   pBox(g, M.lime, fullW + 0.45, 0.3, D + 0.45, 0, 11.4, 0);
@@ -1943,16 +2133,12 @@ function makeWidePortaUzeda(): THREE.Group {
 
   for (const sz of [-1, 1]) {
     const f = onWall(g, 0, 0, sz * (D / 2), sz > 0 ? 0 : Math.PI);
-    // 1st-floor ceremonial Baroque balcony window over the arch
     addBalcony(f, 0, 7.82, 0, 3.0, 0.95);
     addWindow(f, 0, 8.15, 0, 1.5, 2.7, { ped: 'seg', sill: false, frame: M.limeTex });
-    // 2nd-floor gallery window
     addWindow(f, 0, 11.95, 0, 1.25, 2.1, { ped: 'none', sill: true, frame: M.limeTex });
-    // Roofline balustrades flanking the central Baroque arched fastigio medallion crest
     balustradeRun(f, M.lime, -fullW / 2 + 0.25, 0.35, -2.1, 0.35, H_TOP, 1.05);
     balustradeRun(f, M.lime, 2.1, 0.35, fullW / 2 - 0.25, 0.35, H_TOP, 1.05);
 
-    // Central arched fastigio gable + round medallion coat of arms + urn finials
     pBox(f, M.limeTex, 3.8, 2.1, 0.48, 0, H_TOP, 0.14);
     const crestShape = new THREE.Shape();
     crestShape.moveTo(-1.9, 0);
@@ -1973,6 +2159,264 @@ function makeWidePortaUzeda(): THREE.Group {
   }
 
   return g;
+}
+
+/**
+ * Palazzo Arcivescovile Sud / Museo Diocesano (`WAY 58102747`) extruded directly
+ * to its real 25-vertex OSM courtyard-U footprint along Via Dusmet & Porta Uzeda.
+ */
+function makePalazzoArcivescovileSudHero(spec: StandaloneStructureSpec): {
+  group: THREE.Group;
+  localBoxes: LayoutAABB[];
+} {
+  const g = new THREE.Group();
+  const M = mats();
+  const H = 15.2;
+  const poly = spec.worldPolygon ?? [];
+  const localPts: [number, number][] = poly.map(([wx, wz]) => {
+    const lp = worldToLocal(wx, wz, spec.frame);
+    return [lp.lx / spec.scaleX, lp.lz / spec.scaleZ];
+  });
+
+  if (localPts.length >= 3) {
+    const makePolyGeo = (h: number, inset = 1.0) => {
+      const sh = new THREE.Shape();
+      localPts.forEach(([x, z], idx) => {
+        const sx = x * inset;
+        const sz = z * inset;
+        if (idx === 0) sh.moveTo(sx, -sz);
+        else sh.lineTo(sx, -sz);
+      });
+      sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      return geo;
+    };
+
+    const body = new THREE.Mesh(makePolyGeo(H - 0.5, 1.0), M.plasterWarm);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    // Dark volcanic plinth band, mid stringcourse, cornice & warm terracotta roof cap
+    const plinth = new THREE.Mesh(makePolyGeo(1.1, 1.01), M.lavaTex);
+    plinth.receiveShadow = true;
+    g.add(plinth);
+
+    const midBand = new THREE.Mesh(makePolyGeo(0.32, 1.015), M.lime);
+    midBand.position.y = 5.1;
+    g.add(midBand);
+
+    const topBand = new THREE.Mesh(makePolyGeo(0.3, 1.015), M.lime);
+    topBand.position.y = 10.3;
+    g.add(topBand);
+
+    const cornice = new THREE.Mesh(makePolyGeo(0.55, 1.03), M.lime);
+    cornice.position.y = H - 0.55;
+    g.add(cornice);
+
+    const roof = new THREE.Mesh(makePolyGeo(0.75, 0.985), M.terracotta);
+    roof.position.y = H;
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    g.add(roof);
+  }
+
+  // Detail major perimeter elevations with Catania Baroque windows, balconies & pilasters
+  for (let i = 0; i < localPts.length; i++) {
+    const a = localPts[i];
+    const b = localPts[(i + 1) % localPts.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 4.5) continue;
+    const mx = (a[0] + b[0]) * 0.5;
+    const mz = (a[1] + b[1]) * 0.5;
+    // Outward normal angle for clockwise/CCW perimeter edge
+    const rotY = Math.atan2(dx, dz) - Math.PI / 2;
+    const face = onWall(g, mx, 0, mz, rotY);
+    const bays = Math.max(1, Math.floor((len - 1.5) / 4.2));
+    const step = (len - 1.2) / bays;
+    for (let k = 0; k < bays; k++) {
+      const bx = -(len - 1.2) * 0.5 + (k + 0.5) * step;
+      addWindow(face, bx, 1.25, 0, 1.28, 2.4, { ped: 'none', frame: M.limeTex });
+      addWindow(face, bx, 6.0, 0, 1.35, 2.75, { ped: 'seg', sill: false, frame: M.limeTex });
+      addBalcony(face, bx, 5.7, 0, 2.0, 0.65);
+      addWindow(face, bx, 11.2, 0, 1.25, 2.5, { ped: 'tri', sill: true, frame: M.limeTex });
+    }
+  }
+
+  // Tight structural colliders matching the West wing (facing Porta Uzeda/Piazza) & South-East wing (facing Via Dusmet)
+  const localBoxes: LayoutAABB[] = [
+    { minX: -23.0, maxX: -14.5, minZ: -25.0, maxZ: 21.0 },
+    { minX: -15.5, maxX: 0.5, minZ: -25.0, maxZ: -5.0 },
+    { minX: -16.0, maxX: 35.0, minZ: 1.0, maxZ: 22.0 },
+  ];
+
+  return { group: g, localBoxes };
+}
+
+/**
+ * Standalone L-shaped 1:1 La Pescheria di Catania ensemble:
+ *   - Exact L-shaped cobblestone Piazza Alonzo di Benedetto & Amenano throat
+ *   - North 12-step Amenano staircase + Fontana dei Sette Canali
+ *   - East 12-step basalt staircase (WAY 553105926) along Palazzo dei Chierici
+ *   - Sunken fish stalls & hanging multicolored market umbrella canopy
+ */
+function buildLaPescheriaStandalone(spec: StandaloneStructureSpec): {
+  group: THREE.Group;
+  localBoxes: LayoutAABB[];
+  localCircles: LayoutCircle[];
+} {
+  const g = new THREE.Group();
+  const M = mats();
+  const cobbleMat = cachedMat(
+    'de_pescheria_cobbles',
+    () => new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeDuomoPavingTexture(), roughness: 0.92 }),
+  );
+
+  // Exact L-shaped cobblestone slab matching spec.worldPolygon / localPolygon
+  const poly = spec.worldPolygon ?? [];
+  const localPts: [number, number][] = poly.map(([wx, wz]) => {
+    const lp = worldToLocal(wx, wz, spec.frame);
+    return [lp.lx / spec.scaleX, lp.lz / spec.scaleZ];
+  });
+  if (localPts.length >= 3) {
+    const sh = new THREE.Shape();
+    localPts.forEach(([x, z], idx) => {
+      if (idx === 0) sh.moveTo(x, -z);
+      else sh.lineTo(x, -z);
+    });
+    sh.closePath();
+    const floorGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.16, bevelEnabled: false });
+    floorGeo.rotateX(-Math.PI / 2);
+    const floor = new THREE.Mesh(floorGeo, cobbleMat);
+    floor.position.y = -0.08;
+    floor.receiveShadow = true;
+    g.add(floor);
+  }
+
+  // 1. North 12-step volcanic basalt staircases descending behind Fontana dell'Amenano (lz = -21.0 .. -14.5)
+  const buildNorthSteps = (x0: number, x1: number) => {
+    const sw = x1 - x0;
+    const cx = (x0 + x1) * 0.5;
+    const steps = 12;
+    const flightD = 6.5;
+    for (let i = 0; i < steps; i++) {
+      const f = i / steps;
+      const topY = PAVE_Y * (1 - f) + 0.08 * f;
+      const sz = -21.0 + (i + 0.5) * (flightD / steps);
+      const step = mesh(new THREE.BoxGeometry(sw, topY, flightD / steps + 0.06), M.lavaTex, cx, topY * 0.5, sz);
+      step.castShadow = false;
+      g.add(step);
+    }
+  };
+  buildNorthSteps(0.6, 3.2);
+  buildNorthSteps(9.8, 12.2);
+
+  // Historic Fontana dei Sette Canali wall & 7 stone water spouts centered in the Amenano throat
+  const archWall = new THREE.Group();
+  archWall.position.set(6.5, 0.08, -19.2);
+  pBox(archWall, M.lavaTex, 6.4, PAVE_Y + 0.45, 0.72, 0, 0, 0);
+  pBox(archWall, M.lime, 6.6, 0.16, 0.82, 0, PAVE_Y + 0.45, 0);
+  for (let i = -3; i <= 3; i++) {
+    pBox(archWall, M.lime, 0.2, 0.35, 0.28, i * 0.82, 0.72, 0.35);
+    pBox(archWall, M.water, 0.08, 0.72, 0.08, i * 0.82, 0.12, 0.48);
+  }
+  pBox(archWall, M.marble, 5.8, 0.32, 0.82, 0, 0, 0.55);
+  g.add(archWall);
+
+  // 2. East 12-step volcanic basalt staircase (WAY 553105926) along Piazza Alonzo di Benedetto (lx: 12.5 -> 8.5, lz: 0.0 .. 11.0)
+  {
+    const steps = 12;
+    const flightW = 4.0;
+    const runLen = 11.0;
+    for (let i = 0; i < steps; i++) {
+      const f = i / steps;
+      const topY = PAVE_Y * (1 - f) + 0.08 * f;
+      const sx = 12.5 - (i + 0.5) * (flightW / steps);
+      const step = mesh(
+        new THREE.BoxGeometry(flightW / steps + 0.06, topY, runLen),
+        M.lavaTex,
+        sx,
+        topY * 0.5,
+        5.5,
+      );
+      step.castShadow = false;
+      g.add(step);
+    }
+    // Wrought-iron stair handrails
+    for (const hz of [0.2, 10.8]) {
+      pBox(g, M.iron, 4.1, 0.06, 0.06, 10.5, PAVE_Y + 0.72, hz).castShadow = false;
+      pCyl(g, M.iron, 0.035, 0.035, 0.9, 8.6, 0.08, hz, 6).castShadow = false;
+      pCyl(g, M.iron, 0.035, 0.035, 0.9, 12.3, PAVE_Y, hz, 6).castShadow = false;
+    }
+  }
+
+  // 3. Fish Market Stalls framing Piazza Alonzo di Benedetto leaving central promenade wide open
+  const localBoxes: LayoutAABB[] = [];
+  const localCircles: LayoutCircle[] = [];
+  const stalls: [number, number, number][] = [
+    [-9.5, -1.5, Math.PI / 2],
+    [-9.5, 4.2, Math.PI / 2],
+    [-9.5, 10.0, Math.PI / 2],
+    [-9.5, 15.6, Math.PI / 2],
+    [5.8, -1.5, -Math.PI / 2],
+    [5.8, 14.5, -Math.PI / 2],
+  ];
+  stalls.forEach(([sx, sz, rot], idx) => {
+    const st = makeFishStall(idx);
+    st.position.set(sx, 0.08, sz);
+    st.rotation.y = rot;
+    g.add(st);
+    localBoxes.push({ minX: sx - 1.0, maxX: sx + 1.0, minZ: sz - 1.6, maxZ: sz + 1.6 });
+  });
+
+  // 4. Iconic Colorful Hanging Umbrellas Canopy over Piazza Alonzo di Benedetto
+  const umbCols = [0xd63b2f, 0xe8a828, 0x2d7ab8, 0x3a9455, 0xd96236, 0xc74278, 0x7b42b8];
+  const umbGeo = new THREE.ConeGeometry(0.68, 0.32, 8);
+  const stemGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.42, 5);
+  for (let row = 0; row < 5; row++) {
+    const wz = -2.0 + row * 4.4;
+    const wire = mesh(new THREE.CylinderGeometry(0.018, 0.018, 16.5, 4), M.iron, -1.5, 4.3, wz);
+    wire.rotation.z = Math.PI / 2;
+    wire.castShadow = false;
+    g.add(wire);
+    for (let col = 0; col < 6; col++) {
+      const ux = -7.2 + col * 2.2 + (row % 2) * 0.4;
+      const uz = wz + ((col % 2) - 0.5) * 0.48;
+      const uy = 4.06 + ((col + row) % 3) * 0.14;
+      const um = new THREE.Mesh(
+        umbGeo,
+        solidMat(umbCols[(row * 5 + col) % umbCols.length], 0.72, 0, { side: THREE.DoubleSide }),
+      );
+      um.position.set(ux, uy, uz);
+      um.rotation.z = ((col % 3) - 1) * 0.16;
+      um.castShadow = false;
+      g.add(um);
+      const stem = new THREE.Mesh(stemGeo, M.bark);
+      stem.position.set(ux, uy - 0.2, uz);
+      stem.rotation.z = um.rotation.z;
+      stem.castShadow = false;
+      g.add(stem);
+    }
+  }
+
+  // Market lanterns
+  for (const [lx, lz, ly] of [
+    [1.6, -18.5, PAVE_Y],
+    [11.2, -18.5, PAVE_Y],
+    [-10.8, 18.5, 0.08],
+    [7.2, 18.5, 0.08],
+  ] as [number, number, number][]) {
+    const lamp = makeDuomoLamp();
+    lamp.position.set(lx, ly, lz);
+    lamp.scale.setScalar(0.84);
+    g.add(lamp);
+    localCircles.push({ x: lx, z: lz, r: 0.38 });
+  }
+
+  return { group: g, localBoxes, localCircles };
 }
 
 function makeAmenanoFountain(): THREE.Group {
@@ -3228,11 +3672,11 @@ function makeUniversitaLampione(): THREE.Group {
   return g;
 }
 
-function makePalazzoUniversita(): THREE.Group {
+function makePalazzoUniversita(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = DUOMO_PLACEMENTS.palazzoUniversita.w; // 38.0 (E-W)
-  const D = DUOMO_PLACEMENTS.palazzoUniversita.d; // 52.0 (N-S)
+  const W = customW ?? DUOMO_PLACEMENTS.palazzoUniversita.w;
+  const D = customD ?? DUOMO_PLACEMENTS.palazzoUniversita.d;
   const T = 9.0;
   const H1 = 5.4;
   const H2 = 5.2;
@@ -3257,19 +3701,24 @@ function makePalazzoUniversita(): THREE.Group {
     pBox(g, M.lime, ww + 0.45, 0.3, wd + 0.45, wx, H1 + H2 - 0.15, wz);
     pBox(g, M.lime, ww + 0.9, 0.6, wd + 0.9, wx, top - 0.6, wz);
   }
-  // Courtyard Tuscan colonnade
+  // Courtyard Tuscan colonnade dynamically matching courtyard width
+  const colHalfX = W * 0.5 - T - 1.2;
   for (const cz of [-14, -9, -4, 4, 9, 14]) {
-    for (const cx of [-8.8, 8.8]) addColumn(g, cx, 0, cz, 4.8, 0.34, M.marble, M.lime);
+    for (const cx of [-colHalfX, colHalfX]) addColumn(g, cx, 0, cz, 4.8, 0.34, M.marble, M.lime);
   }
 
   // East Facade facing Piazza Università (+x)
   const ef = onWall(g, W / 2, 0, 0, Math.PI / 2);
-  const bays = [-21.5, -17.0, -12.5, -8.0, 8.0, 12.5, 17.0, 21.5];
-  for (const x of bays) {
-    addWindow(ef, x, 1.4, 0, 1.35, 2.9, { ped: 'none' });
-    addWindow(ef, x, H1 + 0.95, 0, 1.4, 3.1, { ped: Math.abs(x) < 14 ? 'tri' : 'seg', sill: false });
-    addBalcony(ef, x, H1 + 0.65, 0, 2.25, 0.78);
-    addWindow(ef, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none' });
+  const bayHalfD = D * 0.5 - 4.0;
+  const nPerSide = Math.max(4, Math.round((bayHalfD - 8.0) / 4.4) + 1);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < nPerSide; i++) {
+      const x = side * (8.0 + (i / Math.max(1, nPerSide - 1)) * (bayHalfD - 8.0));
+      addWindow(ef, x, 1.4, 0, 1.35, 2.9, { ped: 'none' });
+      addWindow(ef, x, H1 + 0.95, 0, 1.4, 3.1, { ped: Math.abs(x) < 14 ? 'tri' : 'seg', sill: false });
+      addBalcony(ef, x, H1 + 0.65, 0, 2.25, 0.78);
+      addWindow(ef, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none' });
+    }
   }
   // Grand 3-bay central portico & ceremonial balcony
   for (const bx of [-3.2, 0, 3.2]) {
@@ -3281,19 +3730,32 @@ function makePalazzoUniversita(): THREE.Group {
   addBalcony(ef, 0, 5.1, 0, 9.8, 1.5);
   addCoatOfArms(ef, 0, H1 + H2 + 1.4, 0.18, 1.8);
   balustradeRun(ef, M.lime, -D / 2 - 0.1, 0.5, D / 2 + 0.1, 0.5, top, 1.05);
-  for (const ux of [-24, -12, 0, 12, 24]) {
+  for (const ux of [-D * 0.46, -D * 0.23, 0, D * 0.23, D * 0.46]) {
     pBox(ef, M.lime, 0.5, 0.7, 0.5, ux, top + 0.9, 0.5);
-    g.add(mesh(new THREE.SphereGeometry(0.28, 10, 8), M.marble, ux, top + 1.8, 0.5));
+    g.add(mesh(new THREE.SphereGeometry(0.28, 10, 8), M.marble, W / 2 + 0.5, top + 1.8, -ux));
+  }
+
+  // Dress North (Via La Piana) & South (Via Roccaforte) side wings
+  const nW = Math.max(6, Math.round((W - 6.0) / 4.8));
+  for (const sz of [-1, 1]) {
+    const face = onWall(g, 0, 0, sz * (D / 2), sz > 0 ? 0 : Math.PI);
+    for (let i = 0; i < nW; i++) {
+      const bx = -(W * 0.5 - 3.6) + (i / Math.max(1, nW - 1)) * (W - 7.2);
+      addWindow(face, bx, 1.4, 0, 1.3, 2.7, { ped: 'none' });
+      addWindow(face, bx, H1 + 0.95, 0, 1.35, 3.0, { ped: i % 2 === 0 ? 'tri' : 'seg', sill: false });
+      addBalcony(face, bx, H1 + 0.65, 0, 2.1, 0.7);
+      addWindow(face, bx, H1 + H2 + 0.75, 0, 1.1, 2.1, { ped: 'none' });
+    }
   }
 
   return g;
 }
 
-function makePalazzoSanGiuliano(): THREE.Group {
+function makePalazzoSanGiuliano(customW?: number, customD?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const W = DUOMO_PLACEMENTS.palazzoSanGiuliano.w; // 36.0
-  const D = DUOMO_PLACEMENTS.palazzoSanGiuliano.d; // 52.0
+  const W = customW ?? DUOMO_PLACEMENTS.palazzoSanGiuliano.w;
+  const D = customD ?? DUOMO_PLACEMENTS.palazzoSanGiuliano.d;
   const T = 8.8;
   const H1 = 5.4;
   const H2 = 5.2;
@@ -3310,7 +3772,6 @@ function makePalazzoSanGiuliano(): THREE.Group {
     [-(W - T) / 2, 0, T, D - 2 * T],
     [(W - T) / 2, 0, T, D - 2 * T],
   ];
-  // Distinctive polychrome Catania Baroque: dark basalt lava + warm terracotta-ochre plaster + white limestone
   for (const [wx, wz, ww, wd] of wings) {
     pBox(g, M.lavaTex, ww, H1, wd, wx, 0, wz);
     pBox(g, M.plasterTerra, ww, H2 + H3, wd, wx, H1, wz);
@@ -3319,18 +3780,20 @@ function makePalazzoSanGiuliano(): THREE.Group {
     pBox(g, M.lime, ww + 0.9, 0.65, wd + 0.9, wx, top - 0.65, wz);
   }
 
-  // West Facade facing Piazza Università (-x)
+  // West Facade facing Piazza Università (-x) — dynamically spaced across D
   const wf = onWall(g, -W / 2, 0, 0, -Math.PI / 2);
-  const bays = [-21.5, -17.0, -12.5, -8.0, 8.0, 12.5, 17.0, 21.5];
-  for (const x of bays) {
-    // Ground floor basalt pilasters framing windows
-    pBox(wf, M.lava, 0.55, H1, 0.25, x - 1.4, 0, 0.04);
-    addWindow(wf, x, 1.4, 0, 1.35, 2.8, { ped: 'none', frame: M.marble });
-    addWindow(wf, x, H1 + 1.0, 0, 1.4, 3.1, { ped: Math.abs(x) < 14 ? 'seg' : 'tri', sill: false, frame: M.marble });
-    addBalcony(wf, x, H1 + 0.68, 0, 2.25, 0.78);
-    addWindow(wf, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none', frame: M.marble });
+  const bayHalfD = D * 0.5 - 4.0;
+  const nPerSide = Math.max(4, Math.round((bayHalfD - 8.0) / 4.4) + 1);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < nPerSide; i++) {
+      const x = side * (8.0 + (i / Math.max(1, nPerSide - 1)) * (bayHalfD - 8.0));
+      pBox(wf, M.lava, 0.55, H1, 0.25, x - 1.4, 0, 0.04);
+      addWindow(wf, x, 1.4, 0, 1.35, 2.8, { ped: 'none', frame: M.marble });
+      addWindow(wf, x, H1 + 1.0, 0, 1.4, 3.1, { ped: Math.abs(x) < 14 ? 'seg' : 'tri', sill: false, frame: M.marble });
+      addBalcony(wf, x, H1 + 0.68, 0, 2.25, 0.78);
+      addWindow(wf, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none', frame: M.marble });
+    }
   }
-  // Central arched portal & balcony
   for (const sx of [-1, 1]) addColumn(wf, sx * 2.2, 0, 0.6, 4.7, 0.38, M.marble, M.lime);
   pBox(wf, M.door, 2.7, 3.8, 0.25, 0, 0, 0.05);
   wf.add(mesh(new THREE.CircleGeometry(1.35, 20, 0, Math.PI), M.door, 0, 3.8, 0.18));
@@ -3340,6 +3803,19 @@ function makePalazzoSanGiuliano(): THREE.Group {
   }
   addCoatOfArms(wf, 0, H1 + H2 + 1.35, 0.18, 1.75);
   balustradeRun(wf, M.lime, -D / 2 - 0.1, 0.5, D / 2 + 0.1, 0.5, top, 1.05);
+
+  // Dress North (Via Euplio Reina) & South (Via Mons. Zito) side wings
+  const nW = Math.max(6, Math.round((W - 6.0) / 4.8));
+  for (const sz of [-1, 1]) {
+    const face = onWall(g, 0, 0, sz * (D / 2), sz > 0 ? 0 : Math.PI);
+    for (let i = 0; i < nW; i++) {
+      const bx = -(W * 0.5 - 3.6) + (i / Math.max(1, nW - 1)) * (W - 7.2);
+      addWindow(face, bx, 1.4, 0, 1.3, 2.7, { ped: 'none', frame: M.marble });
+      addWindow(face, bx, H1 + 1.0, 0, 1.35, 3.0, { ped: i % 2 === 0 ? 'seg' : 'tri', sill: false, frame: M.marble });
+      addBalcony(face, bx, H1 + 0.68, 0, 2.1, 0.7);
+      addWindow(face, bx, H1 + H2 + 0.75, 0, 1.1, 2.1, { ped: 'none', frame: M.marble });
+    }
+  }
 
   return g;
 }
@@ -3850,4 +4326,381 @@ export function buildDuomoAndEtneaEnsemble(
     minZ: plp.z - (plp.d - 3.0) / 2,
     maxZ: plp.z + (plp.d - 3.0) / 2,
   });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * DISASSEMBLED 1:1 STANDALONE BUILDER — Piazza del Duomo & Piazza Università
+ *
+ * Mounts every monument, fountain, church, palazzo, arch, and plaza as an
+ * INDEPENDENT georeferenced Three.js entity directly in 1:1 Catania world space,
+ * fitted in position, yaw, and scale to its real OSM perimeter in cataniaRegistry.ts.
+ * Surrounding historic streets & palazzi come directly from the real OSM map.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+export function buildDuomoAndUniversitaStandalone(
+  worldStaticGroup: THREE.Group,
+  worldColliders: AABB[],
+  worldCircles: CircleCollider[],
+): void {
+  const M = mats();
+
+  // 1. Piazza del Duomo — standalone paving slab + candelabra quartet & perimeter benches
+  {
+    const spec = STRUCTURE_BY_ID.piazza_duomo_plaza;
+    const g = new THREE.Group();
+    const duomoPavingMat = cachedMat(
+      'de_duomo_paving',
+      () => new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeDuomoPavingTexture(), roughness: 0.76 }),
+    );
+    const w = spec.nativeW;
+    const d = spec.nativeD;
+    const paving = new THREE.Mesh(new RoundedBoxGeometry(w, PAVE_Y, d, 2, 0.2), duomoPavingMat);
+    paving.position.set(0, PAVE_Y / 2, 0);
+    paving.receiveShadow = true;
+    g.add(paving);
+
+    for (const [x, z, bw, bd] of [
+      [0, -d * 0.5 + 0.2, w, 0.55],
+      [0, d * 0.5 - 0.2, w, 0.55],
+      [-w * 0.5 + 0.25, 0, 0.55, d],
+      [w * 0.5 - 0.25, 0, 0.55, d],
+    ] as [number, number, number, number][]) {
+      const course = mesh(new THREE.BoxGeometry(bw, 0.08, bd), M.lime, x, PAVE_Y + 0.04, z);
+      course.castShadow = false;
+      g.add(course);
+    }
+
+    // Perimeter stone benches & 5-globe Baroque candelabra lamps around Piazza del Duomo
+    for (const [bx, bz, rot] of [
+      [-21.0, -22.0, 0.15],
+      [18.0, -22.0, -0.15],
+      [24.0, 11.0, -1.55],
+    ] as [number, number, number][]) {
+      const bench = makeStoneBench();
+      bench.position.set(bx, PAVE_Y, bz);
+      bench.rotation.y = rot;
+      g.add(bench);
+    }
+
+    const lampCircles: CircleCollider[] = [];
+    for (const [lx, lz] of [
+      [10.2, 8.8],
+      [-10.2, 8.8],
+      [10.2, -8.8],
+      [-10.2, -8.8],
+      [-28.0, -24.0],
+      [-10.0, -24.0],
+      [16.0, -24.0],
+      [27.0, -24.0],
+      [-28.5, -2.0],
+      [-28.0, 15.0],
+      [26.5, 15.0],
+    ] as [number, number][]) {
+      const lamp = makeDuomoLamp();
+      lamp.position.set(lx, PAVE_Y, lz);
+      g.add(lamp);
+      lampCircles.push({ x: lx, z: lz, r: 0.48 });
+    }
+
+    mountStandaloneStructure(worldStaticGroup, g, spec, {
+      localCircles: lampCircles,
+      worldCircles,
+    });
+  }
+
+  // 2. Fontana dell'Elefante ("u Liotru") — standalone focal fountain
+  {
+    const spec = STRUCTURE_BY_ID.fontana_elefante;
+    const eleFountain = makeFontanaElefanteHero();
+    mountStandaloneStructure(worldStaticGroup, eleFountain, spec, {
+      yBase: PAVE_Y,
+      localCircles: [{ x: 0, z: 0, r: 5.5 }],
+      worldCircles,
+    });
+  }
+
+  // 3. Fontana dell'Amenano ("acqua a linzolu") — standalone south-edge marble fountain
+  {
+    const spec = STRUCTURE_BY_ID.fontana_amenano;
+    const amenano = makeAmenanoFountainHero();
+    mountStandaloneStructure(worldStaticGroup, amenano, spec, {
+      yBase: PAVE_Y,
+      innerRotY: Math.PI,
+      localBoxes: [{ minX: -4.6, maxX: 4.6, minZ: -1.3, maxZ: 3.3 }],
+      worldColliders,
+    });
+  }
+
+  // 4. Cattedrale di Sant'Agata — standalone east monument natively built 1:1 to exact real OSM way[58102740]
+  {
+    const spec = STRUCTURE_BY_ID.cattedrale_sant_agata;
+    const holder = new THREE.Group();
+    const cathedral = makeCathedralMonument(true);
+    // Native realScale facade sagrato sits at z=+5.5, eastern apses at z=-96.5 (length 102 m).
+    // After rotation.y = -PI/2, local -Z -> +X so x ∈ [-5.5, +96.5] (mid = +45.5).
+    cathedral.rotation.y = -Math.PI / 2;
+    cathedral.position.set(-45.5, 0, 0);
+    holder.add(cathedral);
+    mountStandaloneStructure(worldStaticGroup, holder, spec, {
+      yBase: PAVE_Y,
+      localBoxes: [
+        { minX: -50.8, maxX: 50.8, minZ: -16.5, maxZ: 16.5 }, // sagrato, facade, nave & apses
+        { minX: 18.0, maxX: 39.0, minZ: -32.2, maxZ: 32.2 },  // monumental cruciform transept
+        { minX: 9.4, maxX: 15.6, minZ: 13.8, maxZ: 20.2 },    // south bell tower (Campanile)
+      ],
+      worldColliders,
+    });
+  }
+
+  // 5. Giardino della Cattedrale ("La Floretta") — exact 1:1 OSM WAY 58102763 polygon
+  {
+    const spec = STRUCTURE_BY_ID.giardino_floretta;
+    const { group: floretta, localBoxes, localCircles } = makeCathedralFlorettaGardenPolygon(spec);
+    mountStandaloneStructure(worldStaticGroup, floretta, spec, {
+      localBoxes,
+      localCircles,
+      worldColliders,
+      worldCircles,
+    });
+  }
+
+  // 6. Palazzo Zappalà / Palazzo del Duomo Ovest — standalone west facade natively 21.4 m × 48.9 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_duomo_ovest;
+    const palDuomoOvest = makePalazzoDuomoOvest(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    mountStandaloneStructure(worldStaticGroup, palDuomoOvest, spec, {
+      yBase: PAVE_Y,
+      localBoxes: [{ minX: -hw, maxX: hw, minZ: -hd, maxZ: hd }],
+      worldColliders,
+    });
+  }
+
+  // 6b. Palazzo San Demetrio — standalone Via Garibaldi / Amenano SW corner natively 20.0 m × 16.0 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_san_demetrio;
+    const sanDemetrio = makePalazzoAngoloGaribaldiHero(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    mountStandaloneStructure(worldStaticGroup, sanDemetrio, spec, {
+      yBase: 0.06,
+      localBoxes: [{ minX: -hw, maxX: hw, minZ: -hd, maxZ: hd }],
+      worldColliders,
+    });
+  }
+
+  // 7. Palazzo del Seminario dei Chierici — standalone 4-wing open-courtyard (cortile) palazzo 34.4 m × 50.0 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_chierici;
+    const seminario = makePalazzoChiericiCourtyardHero(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    const t = 7.5;
+    mountStandaloneStructure(worldStaticGroup, seminario, spec, {
+      yBase: PAVE_Y,
+      localBoxes: [
+        { minX: -hw, maxX: hw, minZ: -hd, maxZ: -hd + t },
+        { minX: -hw, maxX: hw, minZ: hd - t, maxZ: hd },
+        { minX: -hw, maxX: -hw + t, minZ: -hd + t, maxZ: hd - t },
+        { minX: hw - t, maxX: hw, minZ: -hd + t, maxZ: hd - t },
+      ],
+      localCircles: [{ x: 0, z: 0, r: 1.7 }],
+      worldColliders,
+      worldCircles,
+    });
+  }
+
+  // 8. Porta Uzeda — standalone passable barrel-vaulted arch over real OSM WAY 74451611 (Via Dusmet)
+  {
+    const spec = STRUCTURE_BY_ID.porta_uzeda;
+    const archHalfW = 3.2;
+    const pierW = 3.3;
+    const depth = spec.nativeD;
+    const porta = makeWidePortaUzeda(archHalfW, pierW, depth);
+    mountStandaloneStructure(worldStaticGroup, porta, spec, {
+      yBase: 0.04,
+      localBoxes: [
+        { minX: -archHalfW - pierW - 0.1, maxX: -archHalfW, minZ: -depth * 0.5 - 0.2, maxZ: depth * 0.5 + 0.2 },
+        { minX: archHalfW, maxX: archHalfW + pierW + 0.1, minZ: -depth * 0.5 - 0.2, maxZ: depth * 0.5 + 0.2 },
+      ],
+      worldColliders,
+    });
+  }
+
+  // 8b. Palazzo Arcivescovile Sud / Museo Diocesano — exact 1:1 OSM WAY 58102747 footprint
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_arcivescovile_sud;
+    const { group: curiaSud, localBoxes } = makePalazzoArcivescovileSudHero(spec);
+    mountStandaloneStructure(worldStaticGroup, curiaSud, spec, {
+      yBase: 0.06,
+      localBoxes,
+      worldColliders,
+    });
+  }
+
+  // 9. La Pescheria di Catania — L-shaped sunken market, Sette Canali & 12-step staircases
+  {
+    const spec = STRUCTURE_BY_ID.la_pescheria;
+    const { group: pescheriaGrp, localBoxes, localCircles } = buildLaPescheriaStandalone(spec);
+    mountStandaloneStructure(worldStaticGroup, pescheriaGrp, spec, {
+      localBoxes,
+      localCircles,
+      worldColliders,
+      worldCircles,
+    });
+  }
+
+  // 10. Palazzo degli Elefanti (Municipio) — standalone 4-wing courtyard palazzo natively 44.0 m × 54.5 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_elefanti;
+    const palEle = makePalazzoDegliElefanti(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    const t = 9.0;
+    mountStandaloneStructure(worldStaticGroup, palEle, spec, {
+      yBase: 0.06,
+      localBoxes: [
+        { minX: -hw, maxX: hw, minZ: hd - t, maxZ: hd },
+        { minX: -hw, maxX: hw, minZ: -hd, maxZ: -hd + t },
+        { minX: -hw, maxX: -hw + t, minZ: -hd + t, maxZ: hd - t },
+        { minX: hw - t, maxX: hw, minZ: -hd + t, maxZ: hd - t },
+      ],
+      worldColliders,
+    });
+  }
+
+  // 11. Palazzo Sant'Alfano / Sammartino — standalone east Via Etnea block natively 15.0 m × 58.0 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_sammartino;
+    const sammartino = makeViaEtneaPalazzoBlock(spec.nativeW, spec.nativeD, 202, M.plasterOchre, false);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    mountStandaloneStructure(worldStaticGroup, sammartino, spec, {
+      yBase: 0.06,
+      localBoxes: [{ minX: -hw, maxX: hw, minZ: -hd, maxZ: hd }],
+      worldColliders,
+    });
+  }
+
+  // 12. Badia di Sant'Agata — standalone Vaccarini Baroque church natively 26.5 m × 44.0 m (circular dome!)
+  {
+    const spec = STRUCTURE_BY_ID.badia_sant_agata;
+    const badia = makeBadiaSantAgata(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    mountStandaloneStructure(worldStaticGroup, badia, spec, {
+      yBase: 0.06,
+      localBoxes: [{ minX: -hw, maxX: hw, minZ: -hd, maxZ: hd }],
+      worldColliders,
+    });
+  }
+
+  // 13. Piazza Università — standalone paved square (64.0 m × 56.0 m), Catania medallion & 4 bronze lampioni
+  {
+    const spec = STRUCTURE_BY_ID.piazza_universita_plaza;
+    const g = new THREE.Group();
+    const uniPavingMat = cachedMat(
+      'de_uni_paving',
+      () => new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeUniversitaPavingTexture(), roughness: 0.88 }),
+    );
+    const w = spec.nativeW;
+    const d = spec.nativeD;
+    const uniSlab = new THREE.Mesh(new RoundedBoxGeometry(w, PAVE_Y, d, 2, 0.16), uniPavingMat);
+    uniSlab.position.set(0, PAVE_Y / 2, 0);
+    uniSlab.receiveShadow = true;
+    g.add(uniSlab);
+
+    for (const sx of [-1, 1]) {
+      const laneBand = mesh(new THREE.BoxGeometry(0.32, 0.03, d - 0.6), M.lime, sx * VIA_ETNEA_HALF_W, PAVE_Y + 0.025, 0);
+      laneBand.castShadow = false;
+      g.add(laneBand);
+    }
+    const crestRing = mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.03, 32), M.lime, 0, PAVE_Y + 0.025, 0);
+    crestRing.castShadow = false;
+    g.add(crestRing);
+    const crestRed = mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.035, 32), M.red, 0, PAVE_Y + 0.035, 0);
+    crestRed.castShadow = false;
+    g.add(crestRed);
+
+    const lampCircles: CircleCollider[] = [];
+    for (const [lx, lz] of [
+      [-21.5, 19.0],
+      [21.5, 19.0],
+      [-21.5, -19.0],
+      [21.5, -19.0],
+    ] as [number, number][]) {
+      const lp = makeUniversitaLampione();
+      lp.position.set(lx, PAVE_Y, lz);
+      g.add(lp);
+      lampCircles.push({ x: lx, z: lz, r: 1.05 });
+    }
+    for (const [bx, bz, rot] of [
+      [-27.5, 8.5, Math.PI / 2],
+      [-27.5, -8.5, Math.PI / 2],
+      [27.5, 8.5, -Math.PI / 2],
+      [27.5, -8.5, -Math.PI / 2],
+    ] as [number, number, number][]) {
+      const bench = makeStoneBench();
+      bench.position.set(bx, PAVE_Y, bz);
+      bench.rotation.y = rot;
+      g.add(bench);
+    }
+
+    mountStandaloneStructure(worldStaticGroup, g, spec, {
+      localCircles: lampCircles,
+      worldCircles,
+    });
+  }
+
+  // 14. Palazzo dell'Università — standalone west Baroque courtyard palace natively 50.5 m × 52.0 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_universita;
+    const palUni = makePalazzoUniversita(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    const t = 9.0;
+    mountStandaloneStructure(worldStaticGroup, palUni, spec, {
+      yBase: 0.06,
+      localBoxes: [
+        { minX: -hw, maxX: hw, minZ: -hd, maxZ: -hd + t },
+        { minX: -hw, maxX: hw, minZ: hd - t, maxZ: hd },
+        { minX: -hw, maxX: -hw + t, minZ: -hd + t, maxZ: hd - t },
+        { minX: hw - t, maxX: hw, minZ: -hd + t, maxZ: hd - t },
+      ],
+      worldColliders,
+    });
+  }
+
+  // 15. Palazzo San Giuliano — standalone east Baroque courtyard palace natively 55.0 m × 55.0 m
+  {
+    const spec = STRUCTURE_BY_ID.palazzo_san_giuliano;
+    const palSG = makePalazzoSanGiuliano(spec.nativeW, spec.nativeD);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    const t = 8.8;
+    mountStandaloneStructure(worldStaticGroup, palSG, spec, {
+      yBase: 0.06,
+      localBoxes: [
+        { minX: -hw, maxX: hw, minZ: -hd, maxZ: -hd + t },
+        { minX: -hw, maxX: hw, minZ: hd - t, maxZ: hd },
+        { minX: -hw, maxX: -hw + t, minZ: -hd + t, maxZ: hd - t },
+        { minX: hw - t, maxX: hw, minZ: -hd + t, maxZ: hd - t },
+      ],
+      worldColliders,
+    });
+  }
+
+  // 16. Basilica della Collegiata — standalone concave Baroque church natively 48.0 m × 20.9 m
+  {
+    const spec = STRUCTURE_BY_ID.basilica_collegiata;
+    const collegiata = makeViaEtneaPalazzoBlock(spec.nativeW, spec.nativeD, 505, M.plasterWarm, true);
+    const hw = spec.nativeW * 0.5;
+    const hd = spec.nativeD * 0.5;
+    mountStandaloneStructure(worldStaticGroup, collegiata, spec, {
+      yBase: 0.06,
+      localBoxes: [{ minX: -hw, maxX: hw, minZ: -hd, maxZ: hd }],
+      worldColliders,
+    });
+  }
 }

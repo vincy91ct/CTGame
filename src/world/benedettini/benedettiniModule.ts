@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
-import { BENEDETTINI_METRICS, BENEDETTINI_ORIGIN } from './benedettiniLayout';
+import { BENEDETTINI_METRICS } from './benedettiniLayout';
+import { STRUCTURE_BY_ID } from '../cataniaRegistry';
+import {
+  applySpecTransform,
+  pushSpecLocalAABB,
+  pushSpecLocalCircle,
+} from '../standaloneMount';
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * PIAZZA DANTE ALIGHIERI & MONASTERO DEI BENEDETTINI DI SAN NICOLÒ L'ARENA
@@ -863,25 +869,19 @@ export function buildBenedettiniModule(
   circles: CircleCollider[],
   isSoftwareGl = false,
 ): THREE.Group {
+  const spec = STRUCTURE_BY_ID.benedettini;
   const M = getBenedettiniMats();
   const root = new THREE.Group();
   root.name = 'benedettini-piazza-dante-module';
-  root.position.set(BENEDETTINI_ORIGIN.x, 0, BENEDETTINI_ORIGIN.z);
+  applySpecTransform(root, spec);
 
   const BM = BENEDETTINI_METRICS;
-  const OX = BENEDETTINI_ORIGIN.x;
-  const OZ = BENEDETTINI_ORIGIN.z;
 
   const pushLocalAABB = (cx: number, cz: number, w: number, d: number) => {
-    colliders.push({
-      minX: OX + cx - w * 0.5,
-      maxX: OX + cx + w * 0.5,
-      minZ: OZ + cz - d * 0.5,
-      maxZ: OZ + cz + d * 0.5,
-    });
+    pushSpecLocalAABB(colliders, spec, cx, cz, w, d);
   };
   const pushLocalCircle = (cx: number, cz: number, r: number) => {
-    circles.push({ x: OX + cx, z: OZ + cz, r });
+    pushSpecLocalCircle(circles, spec, cx, cz, r);
   };
 
   /* ─────────────────────────────────────────────────────────────────────────
