@@ -27,9 +27,4 @@ export {
   benedettiniLocationName,
   type BenedettiniCameraPreset,
 } from './benedettiniLayout';
-export {
-  getBenedettiniMats,
-  disposeBenedettiniMats,
-  type BenedettiniMats,
-} from './benedettiniMaterials';
 export { buildBenedettiniModule } from './benedettiniModule';
