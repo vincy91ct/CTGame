@@ -415,6 +415,23 @@ function parseOsmBuildingHeight(
     // Historic Borgo western & northern residential palazzi (3-4 floors)
     return { h: round1(11.8 + u * 4.2), est: 1 };
   }
+  // Calibrated 1:1 Viale Africa (SS114), Via Raffineria, Via Scuto Costarelli, Via Simeto, Via D'Amico, Piazza Galatea & North Viale Africa up to Deposito FS
+  if (cx >= 940 && cx <= 1780 && cz >= -1620 && cz <= -420) {
+    if (cz >= -1040 && cz <= -540 && cx <= 1345) {
+      // Historic sulfur-refinery & residential blocks west of Viale Africa (Via D'Amico / Simeto / Scuto Costarelli / Raffineria: 2-4 floors)
+      return { h: round1(10.8 + u * 4.8), est: 1 };
+    }
+    if (cz >= -1340 && cz < -1040 && cx <= 1525) {
+      // Modern commercial/residential blocks around Via Pietro Mascagni, Via Umberto East & Piazza Galatea (5-7 floors)
+      return { h: round1(17.5 + u * 5.8), est: 1 };
+    }
+    if (cz >= -1610 && cz < -1340 && cx <= 1610) {
+      // Tall modernist blocks flanking North Viale Africa toward Corso Italia / Piazza Europa (6-8 floors)
+      return { h: round1(20.0 + u * 6.2), est: 1 };
+    }
+    // Low industrial/railway service sheds on east side of Viale Africa north of Zō toward Deposito FS (1-2 floors)
+    return { h: round1(7.8 + u * 3.2), est: 1 };
+  }
   // Calibrated 1:1 Piazza Dante / Benedettini / Via Teatro Greco / Antico Corso historic Baroque perimeter (3-4 floors)
   if (cx >= -815 && cx <= -445 && cz >= -390 && cz <= -75) {
     if (cz >= -112 && cx >= -760 && cx <= -545) {
@@ -740,6 +757,14 @@ async function main() {
           const cz = (minZ + maxZ) * 0.5;
 
           if (
+            // Replaced by bespoke 1:1 Stazione Catania Centrale, curved platform canopies, Chiosco della Stazione & Le Ciminiere
+            way.id === 70971004 ||
+            way.id === 1018837406 ||
+            way.id === 1018827803 ||
+            way.id === 1018824991 ||
+            way.id === 1018752374 ||
+            way.id === 57708193 ||
+            way.id === 1391110870 ||
             isPolygonExcludedFromOSM(fp, 1.5) ||
             isInIonianSea(cx, cz, 4) ||
             fp.some(([vx, vz]) => isPointInSea(vx, vz)) ||

@@ -167,8 +167,12 @@ export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
     distance: 74,
   },
   structFlood('porta_garibaldi', 'porta_garibaldi', 0, 0, 10.5, 64, 76, 0xffcf84),
-  structFlood('stazione_centrale', 'stazione_centrale', 0, -18, 12.5, 64, 82, 0xffe0b0),
-  structFlood('le_ciminiere', 'le_ciminiere', -14, 0, 13.0, 56, 76, 0xffd694),
+  { id: 'stazione_centrale', name: 'Stazione Catania Centrale', x: 1132.0, y: 14.5, z: -518.0, color: 0xffe0b0, intensity: 68, distance: 92 },
+  { id: 'proserpina_fountain', name: 'Fontana del Ratto di Proserpina', x: 1098.0, y: 10.5, z: -535.0, color: 0xffe8be, intensity: 58, distance: 74 },
+  { id: 'metro_giovanni_xxiii', name: 'Metro Giovanni XXIII', x: 1084.5, y: 9.5, z: -632.0, color: 0xfff0d4, intensity: 48, distance: 66 },
+  { id: 'le_ciminiere', name: 'Le Ciminiere · Padiglioni e Ciminiere', x: 1344.0, y: 18.0, z: -805.0, color: 0xffd28c, intensity: 68, distance: 96 },
+  { id: 'teatro_ciminiere', name: 'Teatro & Auditorium Le Ciminiere', x: 1425.0, y: 16.5, z: -825.0, color: 0xffe2b8, intensity: 60, distance: 84 },
+  { id: 'zo_ciminiere', name: 'Zō Centro Culture Contemporanee', x: 1384.0, y: 12.5, z: -880.0, color: 0xffd89e, intensity: 54, distance: 72 },
   structFlood('stadio_massimino', 'stadio_massimino', 0, -24, 16.0, 62, 88, 0xffe8c4),
 
   // Corso Italia & Piazza Europa / Lungomare 1:1 landmarks

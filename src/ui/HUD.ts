@@ -43,6 +43,15 @@ import {
   SCAVI_ROMANI_SUD_RECT,
   SOUTHERN_PINES_RECT,
 } from '../world/benedettini/benedettiniLayout';
+import {
+  CIMINIERE_CHIMNEYS,
+  COASTAL_RAIL_MASTER_SPINE,
+  PIAZZA_GALATEA_ROUNDABOUT,
+  PIAZZA_GIOVANNI_XXIII_CENTER,
+  PROSERPINA_FOUNTAIN_CENTER,
+  TEATRO_CIMINIERE_DOME,
+  VIALE_AFRICA_MEDIAN_SEGMENTS,
+} from '../world/monuments/vialeAfricaLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
 import {
   isRealOsmStreetName,
@@ -895,6 +904,64 @@ export class HUD {
       ctx.beginPath();
       ctx.arc(PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.x, PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.z, 2.3, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Real 1:1 Viale Africa, Stazione Centrale coastal rail fan, Proserpina fountain & Le Ciminiere Teatro dome + chimneys
+    if (state.x > 820 && state.z < -260 && state.z > -1760) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(128, 138, 150, 0.55)';
+      ctx.lineWidth = 18.0;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(COASTAL_RAIL_MASTER_SPINE[0][0], COASTAL_RAIL_MASTER_SPINE[0][1]);
+      for (let i = 1; i < COASTAL_RAIL_MASTER_SPINE.length; i++) {
+        ctx.lineTo(COASTAL_RAIL_MASTER_SPINE[i][0], COASTAL_RAIL_MASTER_SPINE[i][1]);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#2d6e43';
+      ctx.lineWidth = 2.4;
+      for (const seg of VIALE_AFRICA_MEDIAN_SEGMENTS) {
+        ctx.beginPath();
+        ctx.moveTo(seg[0][0], seg[0][1]);
+        for (let i = 1; i < seg.length; i++) ctx.lineTo(seg[i][0], seg[i][1]);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = '#2b6140';
+      ctx.beginPath();
+      ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 20.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(
+        PIAZZA_GALATEA_ROUNDABOUT.cx,
+        PIAZZA_GALATEA_ROUNDABOUT.cz,
+        PIAZZA_GALATEA_ROUNDABOUT.rx * 0.72,
+        PIAZZA_GALATEA_ROUNDABOUT.rz * 0.72,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, PROSERPINA_FOUNTAIN_CENTER.outerRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#232b38';
+      ctx.beginPath();
+      ctx.ellipse(TEATRO_CIMINIERE_DOME.cx, TEATRO_CIMINIERE_DOME.cz, TEATRO_CIMINIERE_DOME.rx, TEATRO_CIMINIERE_DOME.rz, -TEATRO_CIMINIERE_DOME.yaw, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const ch of CIMINIERE_CHIMNEYS) {
+        ctx.fillStyle = '#c8583c';
+        ctx.beginPath();
+        ctx.arc(ch.x, ch.z, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Real-Aligned Giardino Pacini & Piazza Alcalà / Piazza Paolo Borsellino (south of Via Dusmet)
