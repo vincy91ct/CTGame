@@ -10,6 +10,15 @@ export default defineConfig(({ command }) => ({
   preview: { port: 4173, host: true },
   build: {
     target: 'es2022',
-    chunkSizeWarningLimit: 4000,
+    chunkSizeWarningLimit: 2500,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.replace(/\\/g, '/').includes('/node_modules/')) {
+            return 'vendor';
+          }
+        },
+      },
+    },
   },
 }));

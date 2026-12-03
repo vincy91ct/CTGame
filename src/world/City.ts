@@ -1,21 +1,12 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { StreetlampAnchor } from '../graphics/CataniaNightLighting';
 import { CONFIG } from '../config';
-import { mulberry32, randRange, pick } from '../utils';
 import {
   makeAsphaltTexture, makeAsphaltRoughnessMap, makeAsphaltNormalMap,
-  makeCrosswalkTexture,
-  makeSidewalkTexture, makeSidewalkRoughnessMap, makeSidewalkNormalMap,
-  makeGrassTexture,
-  makePlazaTexture, makePlazaRoughnessMap, makePlazaNormalMap,
-  makeFacadeTexture, makeFacadeRoughnessMap, makeFacadeNormalMap, makeFacadeEmissiveMap,
-  makeRoofTexture, makeRoofRoughnessMap, makeRoofNormalMap,
-  makeFoliageAlphaTexture,
   makeLampPoolTexture,
 } from './Textures';
-import { applyFoliageWindShader, updateFoliageWind } from '../graphics/FoliageWind';
+import { updateFoliageWind } from '../graphics/FoliageWind';
 import type { CarType } from './CarFactory';
 import {
   VILLA_BELLINI_LANDMARKS,
@@ -32,18 +23,13 @@ import {
   giardinoPaciniGroundHeight,
   giardinoPaciniLocationName,
 } from './sectors/giardinoPaciniLayout';
-import {
-  CATANIA_NORTH_LANDMARKS,
-  buildCataniaNorthLandmarks,
-} from './sectors/cataniaNorth';
+import { CATANIA_NORTH_LANDMARKS } from './sectors/cataniaNorth';
 import {
   SANGIULIANO_Z,
   sangiulianoClimbOffset,
-  buildSalitaSangiuliano,
 } from './sangiulianoSlope';
 import {
   CATANIA_Z,
-  CUSTOM_PAVED_DUOMO_BLOCKS,
   DUOMO_ETNEA_BLOCKS,
   DUOMO_ETNEA_EW_STREETS,
   DUOMO_ETNEA_LANDMARKS,
@@ -137,7 +123,6 @@ import {
   monumentsLocationName,
 } from './monuments/index';
 import {
-  buildCibaliModule,
   CIBALI_BOUNDS,
   CIBALI_LANDMARKS,
   CIBALI_PARKED_VEHICLES,
@@ -145,44 +130,35 @@ import {
   cibaliGroundHeight,
 } from './cibali/index';
 import {
-  buildPlebiscitoModule,
   PLEBISCITO_BOUNDS,
   PLEBISCITO_LANDMARKS,
   PLEBISCITO_POLYLINES,
   plebiscitoGroundHeight,
 } from './plebiscito/index';
 import {
-  buildPortoSudModule,
   PORTO_SUD_BOUNDS,
   PORTO_SUD_LANDMARKS,
   PORTO_SUD_POLYLINES,
   portoSudGroundHeight,
 } from './portoSud/index';
 import {
-  buildOvestNesimaModule,
   OVEST_NESIMA_BOUNDS,
   OVEST_NESIMA_LANDMARKS,
   OVEST_NESIMA_POLYLINES,
   ovestNesimaGroundHeight,
 } from './ovestNesima/index';
 import {
-  buildBorgoNordModule,
   BORGO_NORD_BOUNDS,
   BORGO_NORD_LANDMARKS,
   BORGO_NORD_POLYLINES,
   borgoNordGroundHeight,
 } from './borgoNord/index';
 import {
-  buildEstPicanelloModule,
   EST_PICANELLO_BOUNDS,
   EST_PICANELLO_LANDMARKS,
   EST_PICANELLO_POLYLINES,
   estPicanelloGroundHeight,
 } from './estPicanello/index';
-import { getBasolatoLavicoMaterial } from './urban/cataniaMaterials';
-import { buildCataniaSidewalksAndRoads } from './urban/cataniaSidewalksAndRoads';
-import { buildCataniaProceduralBuildings } from './urban/cataniaProceduralBuildings';
-import { buildCataniaStreetProps } from './urban/cataniaStreetProps';
 
 export type AABB = OrientedAABB;
 export interface CircleCollider { x: number; z: number; r: number }
@@ -245,6 +221,13 @@ export interface City {
 /** Active runtime OSM streamer reference (null in headless Node unit tests). */
 let _activeOsmStreamer: OsmCataniaStreamer | null = null;
 
+/** Release global active streamer reference when Game disposes. */
+export function clearActiveOsmStreamer(streamer?: OsmCataniaStreamer): void {
+  if (!streamer || _activeOsmStreamer === streamer) {
+    _activeOsmStreamer = null;
+  }
+}
+
 /* Catania — TRUE 1:1 Pure Geographic North reconstruction (1 world unit = 1 real meter).
  * The Via Etnea Hero Spine below is authored in Etnea-local coordinates (local -Z = up Via Etnea
  * from Piazza del Duomo at z = -31.125 to Circonvallazione / Tondo Gioeni at z = -2695) and
@@ -272,269 +255,6 @@ const EW_STREETS: { z: number; w: number; name: string; xs?: Span[] }[] = [
 ];
 
 const sidewalk = CONFIG.city.sidewalkThickness;
-
-/* ───────────────────────────── shared material cache ───────────────────────────── */
-
-const _stdMatCache = new Map<string, THREE.MeshStandardMaterial>();
-function cachedMat(
-  key: string,
-  create: () => THREE.MeshStandardMaterial
-): THREE.MeshStandardMaterial {
-  let m = _stdMatCache.get(key);
-  if (!m) {
-    m = create();
-    _stdMatCache.set(key, m);
-  }
-  return m;
-}
-
-function solidMat(
-  color: number,
-  roughness = 0.85,
-  metalness = 0,
-  extra?: { flatShading?: boolean; side?: THREE.Side; emissive?: number; emissiveIntensity?: number }
-): THREE.MeshStandardMaterial {
-  const key = `solid|${color}|${roughness}|${metalness}|${extra?.flatShading ? 1 : 0}|${extra?.side ?? THREE.FrontSide}|${extra?.emissive ?? -1}|${extra?.emissiveIntensity ?? 0}`;
-  return cachedMat(key, () => new THREE.MeshStandardMaterial({
-    color,
-    roughness,
-    metalness,
-    ...(extra ?? {}),
-  }));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
- * REST OF CATANIA — generic props, other landmarks & city blocks
- * ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ═══════════════════════════ PIAZZA STESICORO ═══════════════════════════
- * Built via modular buildPiazzaStesicoroEnsemble() in ./piazzaStesicoro.ts
- * ════════════════════════════════════════════════════════════════════════ */
-
-const _treeTrunkGeo = new THREE.CylinderGeometry(0.26, 0.36, 1.8, 7);
-const _lampPoleGeo = new THREE.CylinderGeometry(0.11, 0.16, 4.6, 8);
-const _lampHeadGeo = new THREE.SphereGeometry(0.27, 10, 8);
-const _benchSeatGeo = new RoundedBoxGeometry(1.9, 0.16, 0.62, 2, 0.07);
-const _benchBackGeo = new RoundedBoxGeometry(1.9, 0.5, 0.14, 2, 0.06);
-const _benchLegGeo = new THREE.BoxGeometry(0.12, 0.55, 0.5);
-const _potGeo = new RoundedBoxGeometry(1.7, 0.85, 1.7, 2, 0.16);
-const _shrubGeo = new THREE.IcosahedronGeometry(0.78, 1);
-
-const _treeCoreGeo = new THREE.IcosahedronGeometry(0.78, 1);
-let _treeSprigClusterGeo: THREE.BufferGeometry | null = null;
-function getTreeSprigClusterGeo(): THREE.BufferGeometry {
-  if (_treeSprigClusterGeo) return _treeSprigClusterGeo;
-  const specs = [
-    { w: 1.7, h: 1.55, rx: 0.24, ry: 0 },
-    { w: 1.7, h: 1.55, rx: -0.22, ry: Math.PI / 3 },
-    { w: 1.7, h: 1.55, rx: 0.2, ry: -Math.PI / 3 },
-    { w: 1.65, h: 1.65, rx: -1.1, ry: 0.35 },
-  ];
-  const parts: THREE.BufferGeometry[] = [];
-  const rotM = new THREE.Matrix4();
-  const rotE = new THREE.Euler();
-  for (const s of specs) {
-    const p = new THREE.PlaneGeometry(s.w, s.h);
-    rotE.set(s.rx, s.ry, 0, 'YXZ');
-    rotM.makeRotationFromEuler(rotE);
-    p.applyMatrix4(rotM);
-    parts.push(p);
-  }
-  _treeSprigClusterGeo = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  _treeSprigClusterGeo.computeBoundingSphere();
-  return _treeSprigClusterGeo;
-}
-
-const _treeLeafTints = [0xeaf8de, 0xf4fce8, 0xd8efc4, 0xe2f5d2];
-const _treeLeafMats = new Map<number, THREE.MeshStandardMaterial>();
-let _treeCoreMat: THREE.MeshStandardMaterial | null = null;
-
-function getTreeCoreMat(): THREE.MeshStandardMaterial {
-  if (_treeCoreMat) return _treeCoreMat;
-  _treeCoreMat = new THREE.MeshStandardMaterial({
-    color: 0x2b5930,
-    roughness: 0.92,
-    metalness: 0,
-  });
-  applyFoliageWindShader(_treeCoreMat, 0.09, 1.5);
-  return _treeCoreMat;
-}
-
-function getTreeLeafMat(tintHex: number): THREE.MeshStandardMaterial {
-  let m = _treeLeafMats.get(tintHex);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({
-      map: makeFoliageAlphaTexture(),
-      color: tintHex,
-      alphaTest: 0.45,
-      side: THREE.DoubleSide,
-      roughness: 0.85,
-      metalness: 0,
-    });
-    applyFoliageWindShader(m, 0.12, 1.5);
-    _treeLeafMats.set(tintHex, m);
-  }
-  return m;
-}
-
-function makeTree(rng: () => number) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(_treeTrunkGeo, solidMat(0x8a6547, 0.85));
-  trunk.position.y = 0.9; trunk.castShadow = true; trunk.receiveShadow = true; g.add(trunk);
-
-  const core = new THREE.Mesh(_treeCoreGeo, getTreeCoreMat());
-  core.position.set(0, 2.45, 0);
-  core.scale.set(1.12, 0.95, 1.12);
-  core.castShadow = true; core.receiveShadow = true;
-  g.add(core);
-
-  const sprigGeo = getTreeSprigClusterGeo();
-  const leafMat = getTreeLeafMat(pick(rng, _treeLeafTints));
-  const offsets: [number, number, number, number][] = [
-    [0, 2.85, 0, 1.15],
-    [0.52, 2.35, 0.35, 0.92],
-    [-0.5, 2.45, -0.32, 0.9],
-    [0.12, 3.38, -0.25, 0.85],
-  ];
-  for (const [ox, oy, oz, baseScale] of offsets) {
-    const cluster = new THREE.Mesh(sprigGeo, leafMat);
-    const sc = baseScale * (0.9 + rng() * 0.24);
-    cluster.position.set(
-      ox + (rng() - 0.5) * 0.25,
-      oy + (rng() - 0.5) * 0.22,
-      oz + (rng() - 0.5) * 0.25,
-    );
-    cluster.rotation.y = rng() * Math.PI * 2;
-    cluster.scale.setScalar(sc);
-    cluster.castShadow = true;
-    cluster.receiveShadow = true;
-    g.add(cluster);
-  }
-  return g;
-}
-
-function makeLamp() {
-  const g = new THREE.Group();
-  const pole = new THREE.Mesh(_lampPoleGeo, solidMat(0x34383f, 0.5, 0.25));
-  pole.position.y = 2.3; pole.castShadow = true; g.add(pole);
-  const head = new THREE.Mesh(_lampHeadGeo, solidMat(0xffe3b0, 0.4, 0, { emissive: 0xffc978, emissiveIntensity: 1.6 }));
-  head.position.y = 4.82; head.castShadow = false; g.add(head);
-  return g;
-}
-
-function makeBench() {
-  const g = new THREE.Group();
-  const wood = solidMat(0xa9704a, 0.8);
-  const seat = new THREE.Mesh(_benchSeatGeo, wood);
-  seat.position.y = 0.55; seat.castShadow = true; seat.receiveShadow = true; g.add(seat);
-  const back = new THREE.Mesh(_benchBackGeo, wood);
-  back.position.set(0, 1.0, -0.27); back.castShadow = true; back.receiveShadow = true; g.add(back);
-  const legMat = solidMat(0x3f444b, 0.5, 0.2);
-  for (const sx of [-0.75, 0.75]) {
-    const leg = new THREE.Mesh(_benchLegGeo, legMat);
-    leg.position.set(sx, 0.28, 0); g.add(leg);
-  }
-  return g;
-}
-
-function makePlanter(rng: () => number) {
-  const g = new THREE.Group();
-  const pot = new THREE.Mesh(_potGeo, solidMat(0xc4703f, 0.8));
-  pot.position.y = 0.43; pot.castShadow = true; pot.receiveShadow = true; g.add(pot);
-  const shrub = new THREE.Mesh(_shrubGeo, solidMat(pick(rng, [0x5aa25a, 0x4c9453, 0x6fb464]), 0.9));
-  shrub.position.y = 1.15; shrub.castShadow = true; g.add(shrub);
-  return g;
-}
-
-const _facadeMatCache = new Map<THREE.Texture, THREE.MeshStandardMaterial>();
-const _roofMatCache = new Map<THREE.Texture, THREE.MeshStandardMaterial>();
-
-function makeBuilding(rng: () => number, w: number, d: number, hgt: number, paletteIdx: number, historic = false) {
-  const g = new THREE.Group();
-  const pal = historic ? ['#c9a26e', '#b8905e', '#d3b385', '#c49360'] : ['#c9a26e', '#9fb6c6', '#e4c88a', '#a9bd8e', '#c49ab4', '#e0ab80', '#88b8a2', '#e8ddb0'];
-  const baseCss = pal[paletteIdx % pal.length];
-
-  const floors = Math.max(3, Math.round(hgt / 3.4));
-  const cols = Math.max(2, Math.round(Math.max(w, d) / 3.4));
-  const litRatio = historic ? 0.24 : 0.32;
-  const facadeTex = makeFacadeTexture(baseCss, cols, floors, litRatio);
-  let facadeMat = _facadeMatCache.get(facadeTex);
-  if (!facadeMat) {
-    facadeMat = new THREE.MeshStandardMaterial({
-      map: facadeTex,
-      roughnessMap: makeFacadeRoughnessMap(baseCss, cols, floors, litRatio),
-      normalMap: makeFacadeNormalMap(baseCss, cols, floors, litRatio),
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      emissiveMap: makeFacadeEmissiveMap(baseCss, cols, floors, litRatio),
-      emissive: new THREE.Color(0xffd28a),
-      emissiveIntensity: 0,
-      roughness: 1.0,
-      metalness: 0,
-    });
-    _facadeMatCache.set(facadeTex, facadeMat);
-  }
-
-  const body = new THREE.Mesh(new RoundedBoxGeometry(w, hgt, d, 2, 0.65), facadeMat);
-  body.position.y = hgt / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
-
-  const stoneTrim = solidMat(historic ? 0xe0c79e : 0xd6d0c3, 0.82);
-  const floorCount = Math.max(2, Math.floor(hgt / 4));
-  for (let floor = 1; floor < floorCount; floor++) {
-    const y = (hgt / floorCount) * floor;
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, 0.12, d + 0.22), stoneTrim);
-    belt.position.y = y; belt.receiveShadow = true; g.add(belt);
-    if (floor % 2 === 1 && w > 7) {
-      const bw = Math.min(2.4, w * 0.32);
-      const balcony = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.18, 0.62), stoneTrim);
-      balcony.position.set(0, y + 0.48, d / 2 + 0.18); balcony.castShadow = true; balcony.receiveShadow = true; g.add(balcony);
-      for (const bx of [-0.75, 0, 0.75]) {
-        const baluster = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.48, 6), stoneTrim);
-        baluster.position.set(bx, y + 0.78, d / 2 + 0.39); g.add(baluster);
-      }
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.1, 0.1), stoneTrim);
-      rail.position.set(0, y + 1.02, d / 2 + 0.39); g.add(rail);
-    }
-  }
-
-  const roofBase = historic ? '#8a6f4d' : '#8a7f74';
-  const roofTex = makeRoofTexture(roofBase);
-  let roofMat = _roofMatCache.get(roofTex);
-  if (!roofMat) {
-    roofMat = new THREE.MeshStandardMaterial({
-      map: roofTex,
-      roughnessMap: makeRoofRoughnessMap(roofBase),
-      normalMap: makeRoofNormalMap(roofBase),
-      normalScale: new THREE.Vector2(0.5, 0.5),
-      roughness: 1.0,
-    });
-    _roofMatCache.set(roofTex, roofMat);
-  }
-  const roofLip = new THREE.Mesh(new RoundedBoxGeometry(w + 0.9, 0.55, d + 0.9, 2, 0.22), roofMat);
-  roofLip.position.y = hgt + 0.26; roofLip.castShadow = true; roofLip.receiveShadow = true; g.add(roofLip);
-
-  if (historic && rng() < 0.8) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.5, d + 0.5), solidMat(0xe6dcc0, 0.8));
-    band.position.y = hgt - 1.1; band.receiveShadow = true; g.add(band);
-    const chimMat = solidMat(0x8a6f4d, 0.85);
-    for (let i = 0; i < 2; i++) {
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.6, 0.55), chimMat);
-      chimney.position.set((rng() - 0.5) * (w - 2.5), hgt + 0.8, (rng() - 0.5) * (d - 2.5));
-      chimney.castShadow = true; g.add(chimney);
-    }
-  }
-
-  if (rng() < 0.45 && w > 8 && d > 8) {
-    const sky = new THREE.Mesh(
-      new RoundedBoxGeometry(2.2, 0.4, 1.3, 2, 0.1),
-      solidMat(0x9fd3e8, 0.15, 0.32, { emissive: 0x2c4a5a, emissiveIntensity: 0.3 })
-    );
-    sky.position.set((rng() - 0.5) * (w - 4.5), hgt + 0.5, (rng() - 0.5) * (d - 4.5));
-    g.add(sky);
-  }
-
-  return g;
-}
 
 export const BLOCKS: CityBlock[] = [
   ...DUOMO_ETNEA_BLOCKS,
@@ -570,12 +290,6 @@ const LANDMARKS: City['landmarks'] = [
   ...CATANIA_NORTH_LANDMARKS,
 ];
 
-function addSidewalk(group: THREE.Group, mat: THREE.Material, x: number, z: number, w: number, d: number) {
-  const walk = new THREE.Mesh(new RoundedBoxGeometry(w, sidewalk, d, 2, 0.14), mat);
-  walk.position.set(x, sidewalk / 2, z); walk.receiveShadow = true; walk.castShadow = false;
-  group.add(walk);
-}
-
 function effectiveBlockDims(b: CityBlock): { w: number; d: number } {
   if (
     (b.type === 'buildings' || b.type === 'historic-buildings' || b.type === 'park') &&
@@ -586,17 +300,6 @@ function effectiveBlockDims(b: CityBlock): { w: number; d: number } {
     return { w: b.w - 1.8, d: b.d - 1.8 };
   }
   return { w: b.w, d: b.d };
-}
-
-function withRepeatTex(tex: THREE.CanvasTexture, rx: number, ry: number): THREE.CanvasTexture {
-  if (rx === 1 && ry === 1) return tex;
-  const cloned = tex.clone();
-  cloned.colorSpace = tex.colorSpace;
-  cloned.wrapS = THREE.RepeatWrapping;
-  cloned.wrapT = THREE.RepeatWrapping;
-  cloned.repeat.set(rx, ry);
-  cloned.needsUpdate = true;
-  return cloned;
 }
 
 /** Merge static single-material meshes in a root group by (material, castShadow, receiveShadow, hasUv, excludeGtao) to drastically reduce draw calls */
@@ -610,11 +313,15 @@ function mergeStaticMeshes(root: THREE.Group) {
     meshes: THREE.Mesh[];
   };
   const buckets = new Map<string, Bucket>();
+  const geoRefCounts = new Map<THREE.BufferGeometry, number>();
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
-    if (Array.isArray(obj.material)) return;
     const geo = obj.geometry;
+    if (geo) {
+      geoRefCounts.set(geo, (geoRefCounts.get(geo) ?? 0) + 1);
+    }
+    if (Array.isArray(obj.material)) return;
     if (!geo || !geo.attributes.position || !geo.attributes.normal) return;
     const hasUv = !!geo.attributes.uv ? 1 : 0;
     const excludeGtao =
@@ -634,6 +341,10 @@ function mergeStaticMeshes(root: THREE.Group) {
     b.meshes.push(obj);
   });
 
+  // Compute inverse root world matrix so merged geometries stay in root-local coordinates
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const relMatrix = new THREE.Matrix4();
+
   for (const b of buckets.values()) {
     if (b.meshes.length < 2) continue;
     const geos: THREE.BufferGeometry[] = [];
@@ -644,7 +355,8 @@ function mergeStaticMeshes(root: THREE.Group) {
           g.deleteAttribute(attr);
         }
       }
-      g.applyMatrix4(m.matrixWorld);
+      relMatrix.multiplyMatrices(invRoot, m.matrixWorld);
+      g.applyMatrix4(relMatrix);
       geos.push(g);
     }
     const merged = mergeGeometries(geos, false);
@@ -654,7 +366,10 @@ function mergeStaticMeshes(root: THREE.Group) {
 
     for (const m of b.meshes) {
       m.parent?.remove(m);
-      m.geometry.dispose();
+      // Only dispose geometries unique to this single mesh (never dispose shared/module-cached geometries like UNIT_BOX)
+      if ((geoRefCounts.get(m.geometry) ?? 0) <= 1) {
+        m.geometry.dispose();
+      }
     }
     const combined = new THREE.Mesh(merged, b.mat);
     combined.castShadow = b.castShadow;
@@ -735,12 +450,6 @@ function createBlockGrid(list: readonly CityBlock[]): CityBlock[][] {
   return cells;
 }
 
-/** Local-space ground height wrapper for 3D builders authored inside ETNEA_CORRIDOR_FRAME. */
-function getEtneaLocalGroundHeight(lx: number, lz: number, currentY?: number): number {
-  const w = etneaLocalToWorld(lx, lz);
-  return getGroundHeight(w.x, w.z, currentY);
-}
-
 export function buildCity(isSoftwareGl = false): City {
   const group = new THREE.Group();
   const worldStaticGroup = new THREE.Group();
@@ -818,7 +527,10 @@ export function buildCity(isSoftwareGl = false): City {
   // ═══════════════════════════════════════════════════════════════════════════
   const villaLampMats: THREE.MeshStandardMaterial[] = [];
   buildVillaBelliniLandmark(worldStaticGroup, colliders, circles, villaLampMats, sidewalk, isSoftwareGl);
-  buildGiardinoPaciniAndAlcalaEnsemble(group, colliders, circles);
+  const giardinoPaciniGroup = new THREE.Group();
+  giardinoPaciniGroup.name = 'GiardinoPaciniPiazzaBorsellinoEnsemble';
+  buildGiardinoPaciniAndAlcalaEnsemble(giardinoPaciniGroup, colliders, circles);
+  group.add(giardinoPaciniGroup);
 
   // Piazza Trento & Piazza Giovanni Verga plazas (Corso Italia roads & palazzi come from 1:1 OSM chunks)
   const corsoHandle = buildCorsoItaliaCorridor(worldStaticGroup, colliders, circles, sidewalk);
@@ -847,35 +559,6 @@ export function buildCity(isSoftwareGl = false): City {
   collectStreetlampPoolPositions([worldStaticGroup], seenLampCells, lampPoolPositions);
 
   mergeStaticMeshes(worldStaticGroup);
-
-  // Keep retired legacy references voided cleanly until fully pruned
-  void buildSalitaSangiuliano;
-  void CUSTOM_PAVED_DUOMO_BLOCKS;
-  void ETNEA_CORRIDOR_FRAME;
-  void PLAZA;
-  void VIA_ETNEA_HALF_W;
-  void makeSidewalkTexture;
-  void makeSidewalkRoughnessMap;
-  void makeSidewalkNormalMap;
-  void makeGrassTexture;
-  void makePlazaTexture;
-  void makePlazaRoughnessMap;
-  void makePlazaNormalMap;
-  void makeCrosswalkTexture;
-  void RoundedBoxGeometry;
-  void getEtneaLocalGroundHeight;
-  void addSidewalk;
-  void makeBuilding;
-  void makeTree;
-  void makeBench;
-  void makeLamp;
-  void makePlanter;
-  void mulberry32;
-  void randRange;
-  void pick;
-  void withRepeatTex;
-  void cachedMat;
-  void getBasolatoLavicoMaterial;
 
   // —— Modular Piazza Europa & Complete 1:1 Lungomare di Catania ——
   const lungomareHandle = buildCataniaLungomareEnsemble(colliders, circles, isSoftwareGl);
@@ -923,20 +606,7 @@ export function buildCity(isSoftwareGl = false): City {
     landmarks.push({ name: lz.name, x: lz.x, z: lz.z });
   }
 
-  // Legacy duplicate district/corridor road & building overlays retired so real 1:1 OSM chunks
-  // provide the single clean street & palazzo network outside our Monumental Islands.
-  void buildCataniaNorthLandmarks;
-  void buildCibaliModule;
-  void buildPlebiscitoModule;
-  void buildPortoSudModule;
-  void buildOvestNesimaModule;
-  void buildBorgoNordModule;
-  void buildEstPicanelloModule;
-  void buildCataniaSidewalksAndRoads;
-  void buildCataniaProceduralBuildings;
-  void buildCataniaStreetProps;
-
-  // Collect streetlamp positions from modular landmark/district ensembles & build single InstancedMesh decals
+  // Collect streetlamp positions from modular landmark/district ensembles BEFORE static merging
   collectStreetlampPoolPositions(
     [
       lungomareHandle.group,
@@ -946,10 +616,16 @@ export function buildCity(isSoftwareGl = false): City {
       benedettiniGroup,
       monumentPlazasHandle.group,
       piazzaCavourHandle.group,
+      giardinoPaciniGroup,
     ],
     seenLampCells,
     lampPoolPositions,
   );
+
+  // Merge static unmerged ensembles by material to eliminate thousands of redundant draw calls
+  mergeStaticMeshes(giardinoPaciniGroup);
+  mergeStaticMeshes(piazzaCavourHandle.group);
+  mergeStaticMeshes(cibaliDistrictGroup);
 
   let lampPoolMat: THREE.MeshBasicMaterial | undefined;
   if (lampPoolPositions.length > 0) {
@@ -1255,7 +931,6 @@ export function buildCity(isSoftwareGl = false): City {
   const lampMats = Array.from(lampMatSet);
   const facadeMats = Array.from(
     new Set<THREE.MeshStandardMaterial>([
-      ..._facadeMatCache.values(),
       ...corsoHandle.facadeMats,
       ...streamer.getWallMaterials(),
     ]),

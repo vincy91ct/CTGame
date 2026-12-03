@@ -957,6 +957,149 @@ export class Pedestrian {
 
     // ---- PASSEGGINO ----
     if (isStroller) this.buildStroller(rng, hairMat);
+
+    this.batchRigidPivots();
+  }
+
+  /** Merge static sub-meshes within each rigid articulated pivot to cut per-pedestrian draw calls ~65-75% */
+  private batchRigidPivots() {
+    this.group.updateMatrixWorld(true);
+
+    const pivots: THREE.Object3D[] = [
+      this.pelvisPivot,
+      this.torsoPivot,
+      this.headPivot,
+      this.leftShoulder,
+      this.leftElbow,
+      this.rightShoulder,
+      this.rightElbow,
+      this.leftHip,
+      this.leftKnee,
+      this.rightHip,
+      this.rightKnee,
+    ];
+    if (this.handItem) pivots.push(this.handItem);
+    for (const w of this.wheels) pivots.push(w);
+
+    const stopSet = new Set<THREE.Object3D>(pivots);
+    const excludeSet = new Set<THREE.Object3D>(this.eyelids);
+
+    const vcMatte = cachedMat('ped_vc_matte', () => new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.04,
+    }));
+    const vcMetal = cachedMat('ped_vc_metal', () => new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.38,
+      metalness: 0.62,
+    }));
+
+    const invPivot = new THREE.Matrix4();
+    const relMat = new THREE.Matrix4();
+
+    const mergeOnePivot = (pivot: THREE.Object3D) => {
+      invPivot.copy(pivot.matrixWorld).invert();
+      type Bucket = {
+        mat: THREE.Material;
+        castShadow: boolean;
+        receiveShadow: boolean;
+        vertexColor: boolean;
+        meshes: THREE.Mesh[];
+      };
+      const buckets = new Map<string, Bucket>();
+
+      const collect = (node: THREE.Object3D) => {
+        for (let i = 0; i < node.children.length; i++) {
+          const ch = node.children[i];
+          if (stopSet.has(ch) || excludeSet.has(ch)) continue;
+          if (ch instanceof THREE.Mesh && !(ch instanceof THREE.InstancedMesh) && !Array.isArray(ch.material)) {
+            const mat = ch.material;
+            const geo = ch.geometry;
+            if (geo && geo.attributes.position && geo.attributes.normal) {
+              const isPlainStd =
+                mat instanceof THREE.MeshStandardMaterial &&
+                !mat.map &&
+                !mat.bumpMap &&
+                !mat.normalMap &&
+                !mat.roughnessMap &&
+                !mat.metalnessMap &&
+                !mat.emissiveMap &&
+                !mat.transparent &&
+                mat.emissiveIntensity === 0 &&
+                mat.side === THREE.FrontSide;
+              const cast = ch.castShadow ? 1 : 0;
+              const recv = ch.receiveShadow ? 1 : 0;
+              if (isPlainStd) {
+                const isMetal = mat.metalness > 0.35 ? 1 : 0;
+                const key = `vc|${cast}|${recv}|${isMetal}`;
+                let b = buckets.get(key);
+                if (!b) {
+                  b = { mat: isMetal ? vcMetal : vcMatte, castShadow: ch.castShadow, receiveShadow: ch.receiveShadow, vertexColor: true, meshes: [] };
+                  buckets.set(key, b);
+                }
+                b.meshes.push(ch);
+              } else {
+                const hasUv = geo.attributes.uv ? 1 : 0;
+                const key = `m|${mat.uuid}|${cast}|${recv}|${hasUv}`;
+                let b = buckets.get(key);
+                if (!b) {
+                  b = { mat, castShadow: ch.castShadow, receiveShadow: ch.receiveShadow, vertexColor: false, meshes: [] };
+                  buckets.set(key, b);
+                }
+                b.meshes.push(ch);
+              }
+            }
+          }
+          if (ch.children.length > 0) collect(ch);
+        }
+      };
+      collect(pivot);
+
+      for (const b of buckets.values()) {
+        if (b.meshes.length < 2) continue;
+        const geos: THREE.BufferGeometry[] = [];
+        for (let i = 0; i < b.meshes.length; i++) {
+          const m = b.meshes[i];
+          const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+          for (const attr of Object.keys(g.attributes)) {
+            if (b.vertexColor) {
+              if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
+            } else {
+              if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') g.deleteAttribute(attr);
+            }
+          }
+          relMat.multiplyMatrices(invPivot, m.matrixWorld);
+          g.applyMatrix4(relMat);
+          if (b.vertexColor) {
+            const col = (m.material as THREE.MeshStandardMaterial).color;
+            const vCount = g.attributes.position.count;
+            const colors = new Float32Array(vCount * 3);
+            for (let v = 0; v < vCount; v++) {
+              colors[v * 3] = col.r;
+              colors[v * 3 + 1] = col.g;
+              colors[v * 3 + 2] = col.b;
+            }
+            g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+          }
+          geos.push(g);
+        }
+        const merged = mergeGeometries(geos, false);
+        for (const g of geos) g.dispose();
+        if (!merged) continue;
+        merged.computeBoundingSphere();
+
+        for (let i = 0; i < b.meshes.length; i++) {
+          b.meshes[i].parent?.remove(b.meshes[i]);
+        }
+        const combined = new THREE.Mesh(merged, b.mat);
+        combined.castShadow = b.castShadow;
+        combined.receiveShadow = b.receiveShadow;
+        pivot.add(combined);
+      }
+    };
+
+    for (const p of pivots) mergeOnePivot(p);
   }
 
   /** Passeggino con neonato; origine = punto delle impugnature, il corpo si estende verso +Z. */

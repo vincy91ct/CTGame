@@ -8,7 +8,7 @@ import { PostFXPipeline } from '../graphics/PostFXPipeline';
 import { setFoliageWindEnabled } from '../graphics/FoliageWind';
 import { AdaptiveQualityController } from '../graphics/AdaptiveQualityController';
 import { runPreBootHardwareProbe, type HardwareProfile } from '../graphics/HardwareProbe';
-import { buildCity, type City } from '../world/City';
+import { buildCity, clearActiveOsmStreamer, type City } from '../world/City';
 import {
   CATANIA_Z,
   PIAZZA_UNIVERSITA,
@@ -1278,6 +1278,7 @@ export class Game {
     this.cleanupAmbientFootballMatch();
     this.cleanupFootballMatchScene();
     this.city.streamer?.dispose();
+    clearActiveOsmStreamer(this.city.streamer);
     this.postFX?.dispose();
     this.csmManager?.dispose();
     this.atmosphereManager?.dispose();
