@@ -1,5 +1,6 @@
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
 import { TRENTO_CENTER, TRENTO_VERGA_TELEPORTS } from '../world/sectors/trentoVergaLayout';
+import { PIAZZA_CAVOUR_TELEPORTS } from '../world/sectors/piazzaCavourLayout';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import { coastXAtZ, isPointInSea } from '../world/cataniaCoastline';
@@ -147,7 +148,7 @@ export function buildCataniaPlaceCatalog(
   const stesicoroTp = { x: STESICORO_WORLD_ANCHOR.x + 12, z: STESICORO_WORLD_ANCHOR.z + 6 };
   const vbTp = VILLA_BELLINI_MONUMENTS.scaloneBottom; // Piazzale Scalone Monumentale Via Etnea
   const romaTp = { x: -370.0, z: PIAZZA_ROMA_CENTER.z + 16.4 }; // Viale centrale Piazza Roma (a sud della fontana)
-  const borgoTp = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
+  const borgoTp = PIAZZA_CAVOUR_TELEPORTS.cerere;
   const gioeniTp = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
   const trentoTp = TRENTO_CENTER;
   const vergaTp = TRENTO_VERGA_TELEPORTS.vergaMalavoglia;
@@ -383,13 +384,43 @@ export function buildCataniaPlaceCatalog(
   // Nord, Borgo, Stadio & Cibali
   add({
     id: 'piazza_cavour_borgo',
-    name: 'Piazza Cavour · Borgo',
-    shortName: 'Borgo',
+    name: 'Piazza Cavour · Fontana di Cerere (Il Borgo)',
+    shortName: 'P. Cavour',
     category: 'Nord',
-    subtitle: 'Via Etnea Alta · Tondo Gioeni',
+    subtitle: 'Fontana di Cerere · Giardino Jacaranda · Via Etnea',
     x: borgoTp.x,
     z: borgoTp.z,
-    keywords: ['borgo', 'cavour', 'via etnea'],
+    keywords: ['borgo', 'cavour', 'cerere', 'tapallara', 'fontana', 'jacaranda', 'via etnea'],
+  });
+  add({
+    id: 'chiosco_del_borgo',
+    name: 'Chiosco Bar del Borgo · Piazza Cavour',
+    shortName: 'Chiosco Borgo',
+    category: 'Nord',
+    subtitle: 'Chiosco Storico Liberty · Seltz Limone e Sale',
+    x: PIAZZA_CAVOUR_TELEPORTS.chioscoBorgo.x,
+    z: PIAZZA_CAVOUR_TELEPORTS.chioscoBorgo.z,
+    keywords: ['chiosco', 'borgo', 'seltz', 'consolo', 'cavour', 'via etnea'],
+  });
+  add({
+    id: 'chiesa_sant_agata_borgo',
+    name: "Chiesa di Sant'Agata al Borgo",
+    shortName: "S. Agata Borgo",
+    category: 'Monumenti',
+    subtitle: 'Piazza Cavour Nord · Campanile e Orologio',
+    x: PIAZZA_CAVOUR_TELEPORTS.santAgataBorgo.x,
+    z: PIAZZA_CAVOUR_TELEPORTS.santAgataBorgo.z,
+    keywords: ['chiesa', 'sant agata', 'borgo', 'cavour', 'campanile'],
+  });
+  add({
+    id: 'chiesa_ss_sacramento_borgo',
+    name: 'Chiesa del SS. Sacramento al Borgo',
+    shortName: 'SS. Sacramento',
+    category: 'Monumenti',
+    subtitle: 'Via Etnea · Piazza Cavour Sud',
+    x: PIAZZA_CAVOUR_TELEPORTS.ssSacramentoBorgo.x,
+    z: PIAZZA_CAVOUR_TELEPORTS.ssSacramentoBorgo.z,
+    keywords: ['chiesa', 'sacramento', 'borgo', 'cavour', 'via etnea'],
   });
   add({
     id: 'tondo_gioeni',

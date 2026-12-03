@@ -100,6 +100,15 @@ import {
   isPointOnCorsoItaliaRoad,
 } from './corsoItaliaLayout';
 import { TRENTO_CENTER, VERGA_CENTER } from './sectors/trentoVergaLayout';
+import { buildPiazzaCavour } from './sectors/piazzaCavour';
+import {
+  CHIESA_SANT_AGATA_BORGO_CENTER,
+  CHIESA_SS_SACRAMENTO_BORGO_CENTER,
+  CHIOSCO_BORGO_CENTER,
+  FONTANA_CERERE_CENTER,
+  piazzaCavourGroundHeight,
+  piazzaCavourLocationName,
+} from './sectors/piazzaCavourLayout';
 import {
   STRUCTURE_BY_ID,
   CATANIA_STANDALONE_STRUCTURES,
@@ -1356,11 +1365,21 @@ export function buildCity(isSoftwareGl = false): City {
   // Piazza Trento & Piazza Giovanni Verga plazas (Corso Italia roads & palazzi come from 1:1 OSM chunks)
   const corsoHandle = buildCorsoItaliaCorridor(worldStaticGroup, colliders, circles, sidewalk);
 
+  // Piazza Cavour (Il Borgo) 1:1 — Fontana di Cerere, historic Chiosco, Jacaranda/Ficus/Palms & 2 Hero Churches
+  const piazzaCavourHandle = buildPiazzaCavour();
+  group.add(piazzaCavourHandle.group);
+  colliders.push(...piazzaCavourHandle.colliders);
+  circles.push(...piazzaCavourHandle.circleColliders);
+
   landmarks.push(
     ...LANDMARKS,
     ...GIARDINO_PACINI_LANDMARKS,
     ...VILLA_BELLINI_LANDMARKS,
     ...CORSO_ITALIA_LANDMARKS,
+    { name: 'Piazza Cavour · Fontana di Cerere (Il Borgo)', x: FONTANA_CERERE_CENTER.x, z: FONTANA_CERERE_CENTER.z },
+    { name: 'Chiosco Bar del Borgo · Piazza Cavour', x: CHIOSCO_BORGO_CENTER.x, z: CHIOSCO_BORGO_CENTER.z },
+    { name: "Chiesa di Sant'Agata al Borgo", x: CHIESA_SANT_AGATA_BORGO_CENTER.x, z: CHIESA_SANT_AGATA_BORGO_CENTER.z },
+    { name: 'Chiesa del SS. Sacramento al Borgo', x: CHIESA_SS_SACRAMENTO_BORGO_CENTER.x, z: CHIESA_SS_SACRAMENTO_BORGO_CENTER.z },
   );
 
   // Collect streetlamp positions in world space BEFORE merging static meshes
@@ -1468,6 +1487,7 @@ export function buildCity(isSoftwareGl = false): City {
       cibaliDistrictGroup,
       benedettiniGroup,
       monumentPlazasHandle.group,
+      piazzaCavourHandle.group,
     ],
     seenLampCells,
     lampPoolPositions,
@@ -1830,9 +1850,10 @@ const REAL_CATANIA_SQUARES: readonly { name: string; x: number; z: number; r: nu
   { name: 'Piazza Giovanni Verga', x: VERGA_CENTER.x, z: VERGA_CENTER.z, r: 42.0 },
   { name: 'Piazza Europa', ...latLonToWorld(37.51660, 15.10455), r: 40.0 },
   {
-    name: 'Piazza Cavour (Borgo)',
-    ...latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon),
-    r: 40.0,
+    name: 'Piazza Cavour (Il Borgo)',
+    x: FONTANA_CERERE_CENTER.x,
+    z: FONTANA_CERERE_CENTER.z,
+    r: 48.0,
   },
   {
     name: 'Tondo Gioeni · Circonvallazione',
@@ -1855,6 +1876,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (stName) return stName;
   const vbName = villaBelliniLocationName(x, z, currentY);
   if (vbName) return vbName;
+  const cavourName = piazzaCavourLocationName(x, z);
+  if (cavourName) return cavourName;
   const stadioName = stadioLocationName(x, z);
   if (stadioName) return stadioName;
   const cibaliModName = cibaliDistrictLocationName(x, z);
@@ -1935,6 +1958,8 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (stY !== null) return stY;
   const vbY = villaBelliniGroundHeight(x, z, sidewalk, currentY);
   if (vbY !== null) return vbY;
+  const cavourY = piazzaCavourGroundHeight(x, z, sidewalk);
+  if (cavourY !== null) return cavourY;
   const lmY = lungomareGroundHeight(x, z, sidewalk, currentY);
   if (lmY !== null) return lmY;
   const stadioY = stadioGroundHeight(x, z, sidewalk);

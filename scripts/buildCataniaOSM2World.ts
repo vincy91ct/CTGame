@@ -41,6 +41,7 @@ import {
 import { isPointInSea } from '../src/world/cataniaCoastline';
 import { pointInPolygon2D } from '../src/world/orientedFrame';
 import { PIAZZA_VERGA_INNER_ROAD_MASK } from '../src/world/sectors/trentoVergaLayout';
+import { PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK } from '../src/world/sectors/piazzaCavourLayout';
 import { STREET_POLYLINES } from '../src/world/streetPolylines';
 import { PLEBISCITO_JUNCTIONS } from '../src/world/plebiscito/plebiscitoLayout';
 import { EST_PICANELLO_JUNCTIONS } from '../src/world/estPicanello/estPicanelloLayout';
@@ -347,6 +348,19 @@ function parseOsmBuildingHeight(
   if (id === 59031765) return { h: 22.5, est: 0 }; // Dipartimento di Economia e Imprese (Palazzo delle Scienze)
   if (id === 59031815) return { h: 25.5, est: 0 }; // Corso Italia south modernist block opposite Economia
   if (id === 162657471) return { h: 8.5, est: 0 }; // Lidl commercial hall near Metro Italia
+  // Explicit 1:1 heights around Piazza Cavour (Il Borgo): Via Etnea, Via Borgo, Via Consolazione, Via Caronda, Via Monserrato
+  if (id === 88291604 || id === 970496316 || id === 88291607) return { h: 27.5, est: 0 }; // Supermercato Decò-Motta 8-story modernist tower
+  if (id === 88291605) return { h: 21.0, est: 0 }; // Suite Caronda / Via Bruca 6-story corner block
+  if (id === 88291618) return { h: 16.5, est: 0 }; // Via Etnea / Via Monserrato / Via Fondaco historic 4-story courtyard palazzo
+  if (id === 207521594) return { h: 23.5, est: 0 }; // Condominio moderno 7 piani su Via Borgo
+  if (id === 89809866) return { h: 11.8, est: 0 }; // Clinica / Casa Vagliasindi (F. Fichera, 1911 — B&B Ca' De Andreas)
+  if (id === 207521445) return { h: 12.8, est: 0 }; // Palazzo Scandurra (Via Borgo / Terra Gelata)
+  if (id === 89448764) return { h: 16.5, est: 0 }; // Palazzo Porto Sollima (SW Piazza Cavour)
+  if (id === 88136821) return { h: 11.2, est: 0 }; // Istituto / Palazzo NE su Via Bertuccio
+  if (id === 180048226) return { h: 10.5, est: 0 }; // Confraternita del SS. Sacramento al Borgo
+  if (id === 89448765 || id === 89448766) return { h: 10.2, est: 0 }; // Case storiche Via S. Nicolò al Borgo (fronte parcheggio sud)
+  if (id === 87543397) return { h: 15.5, est: 0 }; // Isolato Via Bruca / Via Caronda
+  if (id === 88136743) return { h: 14.5, est: 0 }; // Isolato Via Caronda Nord / Istituto Maria Ausiliatrice
   if (
     cx >= 1880 &&
     cx <= 2310 &&
@@ -382,6 +396,19 @@ function parseOsmBuildingHeight(
     }
     return { h: round1(11.5 + u * 4.5), est: 1 };
   }
+  // Calibrated 1:1 Piazza Cavour (Il Borgo) surrounding historic blocks (3-5 floors, low historic south frontage)
+  if (cx >= -445 && cx <= -205 && cz >= -1825 && cz <= -1580) {
+    if (cz >= -1635 && cx >= -360 && cx <= -302) {
+      // Historic low 2-3 story townhouses along Via S. Nicolò al Borgo framing the south parking apron
+      return { h: round1(9.2 + u * 2.8), est: 1 };
+    }
+    if (cx >= -270 && cz <= -1660) {
+      // East side of Via Etnea / Via Caronda (5-6 story blocks)
+      return { h: round1(16.5 + u * 5.0), est: 1 };
+    }
+    // Historic Borgo western & northern residential palazzi (3-4 floors)
+    return { h: round1(11.8 + u * 4.2), est: 1 };
+  }
   if (bType === 'apartments' || bType === 'residential') {
     const areaBoost = areaSqm > 420 ? 5.5 : areaSqm > 240 ? 2.8 : 0;
     return { h: round1(15.2 + areaBoost + u * 7.8), est: 1 };
@@ -392,14 +419,16 @@ function parseOsmBuildingHeight(
 }
 
 function classifyOsmStyle(tags: Record<string, string>, cx: number, cz: number, id = 0): number {
-  if (id === 59031736 || id === 59031765) return 2; // Fichera Palazzina & Economia palazzo
-  if (id === 176356443 || id === 34307179 || id === 59031808) return 0; // Historic Cataniote courtyards
+  if (id === 59031736 || id === 59031765 || id === 89809866) return 2; // Fichera Palazzina, Economia, Casa Vagliasindi
+  if (id === 176356443 || id === 34307179 || id === 59031808 || id === 207521445 || id === 88291618 || id === 89448764) return 0;
   if (id === 162657471) return 3; // Lidl commercial
+  if (id === 88291604 || id === 207521594) return 1; // Decò-Motta & Via Borgo modernist blocks
   const bType = tags.building ?? 'yes';
   if (bType === 'industrial' || bType === 'warehouse' || bType === 'commercial') return 3;
   if (bType === 'public' || bType === 'civic' || bType === 'school' || bType === 'university' || bType === 'church' || bType === 'hospital') return 2;
   if (Math.hypot(cx, cz) < 950) return 0;
   if (cx >= 75 && cx <= 445 && cz >= -1540 && cz <= -1210) return 0; // Viale XX Settembre & Piazza Trento historic blocks
+  if (cx >= -445 && cx <= -245 && cz >= -1820 && cz <= -1585) return 0; // Historic Borgo facades
   return 1;
 }
 
@@ -733,23 +762,31 @@ async function main() {
           const width = roadWidthFromTags(hw, tags);
           const name = tags.name;
 
-          // Redundant 6 internal parking grid lines inside Piazza Giovanni Verga Sud (all 4 perimeter streets remain open)
+          // Redundant internal parking grid lines inside Piazza Giovanni Verga Sud & Piazza Cavour Sud
+          // (all perimeter carriageways including Via Etnea & south transverse street remain 100% open)
           if (
             way.id === 30069012 ||
             way.id === 30069013 ||
             way.id === 30069090 ||
             way.id === 30069094 ||
             way.id === 30069096 ||
-            way.id === 30069099
+            way.id === 30069099 ||
+            way.id === 25924386 ||
+            way.id === 815495672 ||
+            way.id === 815495673 ||
+            way.id === 815495674
           ) {
             continue;
           }
 
-          // Add to full-city drivable/minimap network (clip out Ionian Sea piers and Piazza Verga interior mask)
+          // Add to full-city drivable/minimap network (clip out Ionian Sea piers and interior parking masks)
           if (hw !== 'service' && hw !== 'cycleway') {
             const landPieces = clipPolylineOutsideMasks(
               simplified,
-              (x, z) => isPointInSea(x, z) || pointInPolygon2D(x, z, PIAZZA_VERGA_INNER_ROAD_MASK),
+              (x, z) =>
+                isPointInSea(x, z) ||
+                pointInPolygon2D(x, z, PIAZZA_VERGA_INNER_ROAD_MASK) ||
+                pointInPolygon2D(x, z, PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK),
             );
             for (const piece of landPieces) {
               networkRoads.push({

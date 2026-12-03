@@ -27,6 +27,10 @@ import {
 } from './sectors/villaBelliniLayout';
 import { GIARDINO_PACINI_POLYGON } from './sectors/giardinoPaciniLayout';
 import { PIAZZA_VERGA_INNER_ROAD_MASK } from './sectors/trentoVergaLayout';
+import {
+  PIAZZA_CAVOUR_GARDEN_POLYGON,
+  PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK,
+} from './sectors/piazzaCavourLayout';
 
 /**
  * Pure Three.js-free Spatial Registry & Tight Per-Structure Masking System for 1:1 Catania.
@@ -289,6 +293,15 @@ export function isPointInMonumentalRoadMask(x: number, z: number): boolean {
 
   // Interior parking-aisle stubs inside Piazza Giovanni Verga Sud esplanade (perimeter roads stay 100% open!)
   if (pointInPolygon2D(x, z, PIAZZA_VERGA_INNER_ROAD_MASK)) {
+    return true;
+  }
+
+  // Interior garden & raw south parking grid stubs inside Piazza Cavour (perimeter roads & Via Etnea stay 100% open!)
+  if (
+    pointInPolygon2D(x, z, PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK) ||
+    (pointInPolygon2D(x, z, PIAZZA_CAVOUR_GARDEN_POLYGON) &&
+      distanceToPolygonEdge2D(x, z, PIAZZA_CAVOUR_GARDEN_POLYGON) >= 1.8)
+  ) {
     return true;
   }
 

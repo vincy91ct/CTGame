@@ -25,6 +25,13 @@ import {
   PIAZZA_VERGA_GARDEN_BEDS,
 } from '../world/sectors/trentoVergaLayout';
 import {
+  FONTANA_CERERE_CENTER,
+  PIAZZA_CAVOUR_GARDEN_BEDS,
+  PIAZZA_CAVOUR_GARDEN_POLYGON,
+  PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER,
+  PIAZZA_CAVOUR_SOUTH_PARKING_POLYGON,
+} from '../world/sectors/piazzaCavourLayout';
+import {
   LIDO_COCOA_POOL,
   LI_CUTI_BEACH_POLYGON,
   LI_CUTI_MOLO_POINTS,
@@ -741,6 +748,42 @@ export function CataniaFullMapModal() {
     ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
     ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
     ctx.stroke();
+
+    // 2G. Piazza Cavour (Il Borgo): travertine garden, 8 OSM beds, Fontana di Cerere, south fountain & ordered parking apron
+    drawPoly(PIAZZA_CAVOUR_SOUTH_PARKING_POLYGON);
+    ctx.fillStyle = '#2d323a';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(170, 180, 196, 0.35)';
+    ctx.lineWidth = Math.max(0.7, 0.9 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    drawPoly(PIAZZA_CAVOUR_GARDEN_POLYGON);
+    ctx.fillStyle = '#474640';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 206, 180, 0.45)';
+    ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    for (let bi = 0; bi < PIAZZA_CAVOUR_GARDEN_BEDS.length; bi++) {
+      drawPoly(PIAZZA_CAVOUR_GARDEN_BEDS[bi]);
+      ctx.fillStyle = '#255b3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.48)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#38a2c8';
+    ctx.beginPath();
+    ctx.arc(FONTANA_CERERE_CENTER.x, FONTANA_CERERE_CENTER.z, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(220, 240, 250, 0.78)';
+    ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    ctx.fillStyle = '#38a2c8';
+    ctx.beginPath();
+    ctx.arc(PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.x, PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.z, 2.3, 0, Math.PI * 2);
+    ctx.fill();
 
     // 3. Single authoritative full-city 1:1 OSM road network in visible AABB
     if (cityData?.forEachOsmRoadInAABB) {

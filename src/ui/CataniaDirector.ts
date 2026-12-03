@@ -5,6 +5,10 @@ import {
   TRENTO_VERGA_TELEPORTS,
   VERGA_CENTER,
 } from '../world/sectors/trentoVergaLayout';
+import {
+  FONTANA_CERERE_CENTER,
+  PIAZZA_CAVOUR_TELEPORTS,
+} from '../world/sectors/piazzaCavourLayout';
 import { CATANIA_Z, etneaLocalToWorld } from '../world/duomoEtneaLayout';
 import { VILLA_BELLINI_MONUMENTS } from '../world/sectors/villaBelliniLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
@@ -119,6 +123,15 @@ function buildBuiltInPresets(): CameraPreset[] {
       pos: [vbCam.x, 34, vbCam.z],
       target: [vbTgt.x, 10, vbTgt.z],
       teleportPos: [vbTp.x, vbTp.z],
+    },
+    {
+      id: 'piazza_cavour_borgo',
+      name: 'Piazza Cavour · Fontana di Cerere & Chiosco',
+      shortName: 'P. Cavour',
+      category: 'Stadio & Nord',
+      pos: [FONTANA_CERERE_CENTER.x + 36, 22, FONTANA_CERERE_CENTER.z + 44],
+      target: [FONTANA_CERERE_CENTER.x, 4, FONTANA_CERERE_CENTER.z - 6],
+      teleportPos: [PIAZZA_CAVOUR_TELEPORTS.cerere.x, PIAZZA_CAVOUR_TELEPORTS.cerere.z],
     },
     {
       id: 'piazza_trento',

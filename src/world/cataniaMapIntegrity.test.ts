@@ -122,6 +122,16 @@ import {
   TRENTO_VERGA_TELEPORTS,
   trentoVergaGroundHeight,
 } from './sectors/trentoVergaLayout';
+import {
+  CHIESA_SANT_AGATA_BORGO_CENTER,
+  CHIESA_SS_SACRAMENTO_BORGO_CENTER,
+  CHIOSCO_BORGO_CENTER,
+  FONTANA_CERERE_CENTER,
+  PIAZZA_CAVOUR_GARDEN_BEDS,
+  PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK,
+  PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER,
+  piazzaCavourGroundHeight,
+} from './sectors/piazzaCavourLayout';
 
 interface RawOsmNetworkRoad {
   c: string;
@@ -1017,3 +1027,77 @@ test('1:1 Piazza Trento, Piazza Giovanni Verga (Malavoglia & Tribunale), Palazzo
   assert.ok(vergaCat && Math.hypot(vergaCat.x - FONTANA_MALAVOGLIA_CENTER.x, vergaCat.z - FONTANA_MALAVOGLIA_CENTER.z) < 20.0);
   assert.ok(tribCat && tribCat.z < -1395, 'Palazzo di Giustizia catalog teleport must be north of Corso Italia');
 });
+
+test('1:1 Piazza Cavour (Il Borgo): Fontana di Cerere, 8 OSM beds, Chiosco del Borgo, 2 Hero churches & calibrated Borgo heights', () => {
+  // 1. Toponymy and ground elevations match exact 1:1 OSM footprints
+  assert.equal(
+    getLocationName(FONTANA_CERERE_CENTER.x, FONTANA_CERERE_CENTER.z),
+    'Piazza Cavour · Fontana di Cerere (Il Borgo)',
+  );
+  assert.equal(
+    getLocationName(CHIOSCO_BORGO_CENTER.x, CHIOSCO_BORGO_CENTER.z),
+    'Chiosco Bar del Borgo · Piazza Cavour',
+  );
+  assert.equal(
+    getLocationName(CHIESA_SANT_AGATA_BORGO_CENTER.x, CHIESA_SANT_AGATA_BORGO_CENTER.z),
+    "Chiesa di Sant'Agata al Borgo · Piazza Cavour",
+  );
+  assert.equal(
+    getLocationName(CHIESA_SS_SACRAMENTO_BORGO_CENTER.x, CHIESA_SS_SACRAMENTO_BORGO_CENTER.z),
+    'Chiesa del SS. Sacramento al Borgo · Via Etnea',
+  );
+  assert.equal(PIAZZA_CAVOUR_GARDEN_BEDS.length, 8);
+  assert.equal(piazzaCavourGroundHeight(FONTANA_CERERE_CENTER.x, FONTANA_CERERE_CENTER.z, 0.24), PAVE_Y + 0.06);
+  assert.equal(piazzaCavourGroundHeight(PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.x, PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.z, 0.24), PAVE_Y + 0.06);
+  assert.equal(piazzaCavourGroundHeight(-332.5, -1636.5, 0.24), PAVE_Y - 0.02);
+
+  // 2. Interior garden & raw south parking stubs are masked while perimeter roads & Via Etnea stay 100% open
+  assert.equal(isPointInMonumentalRoadMask(FONTANA_CERERE_CENTER.x, FONTANA_CERERE_CENTER.z), true);
+  assert.equal(isPointInMonumentalRoadMask(-334.0, -1636.0), true);
+  assert.equal(isPointInMonumentalRoadMask(-285.3, -1677.7), false, 'Via Etnea east of Piazza Cavour must remain open');
+  assert.equal(isPointInMonumentalRoadMask(-356.0, -1699.7), false, 'Piazza Cavour Ovest main street must remain open');
+  assert.equal(isPointInMonumentalRoadMask(-320.0, -1653.1), false, 'Piazza Cavour south transverse street must remain open');
+  assert.equal(isPointInMonumentalRoadMask(-327.6, -1757.3), false, 'Piazza Cavour Nord street must remain open');
+
+  const rawNet = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'roads_network.json'), 'utf8')) as {
+    roads?: RawOsmNetworkRoad[];
+  };
+  let cavourInnerParkingSegments = 0;
+  for (const r of rawNet.roads ?? []) {
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const mx = (r.pts[i][0] + r.pts[i + 1][0]) * 0.5;
+      const mz = (r.pts[i][1] + r.pts[i + 1][1]) * 0.5;
+      if (pointInPolygon2D(mx, mz, PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK)) cavourInnerParkingSegments++;
+    }
+  }
+  assert.equal(cavourInnerParkingSegments, 0, 'roads_network.json must contain zero raw interior Piazza Cavour parking stubs');
+
+  // 3. Borgo OSM chunks exclude both Hero churches & Chiosco del Borgo while calibrating 1:1 surrounding building heights
+  const borgoChunks = ['c_-2_-7.json', 'c_-2_-6.json', 'c_-1_-7.json', 'c_-1_-6.json'];
+  const byId = new Map<number, { id?: number; h: number }>();
+  for (const fname of borgoChunks) {
+    const chunkPath = path.join(DATA_ROOT, 'chunks', fname);
+    if (!fs.existsSync(chunkPath)) continue;
+    const chunk = JSON.parse(fs.readFileSync(chunkPath, 'utf8')) as {
+      b?: Array<{ id?: number; h: number }>;
+    };
+    for (const b of chunk.b ?? []) {
+      if (b.id != null) byId.set(b.id, b);
+    }
+  }
+  assert.equal(byId.has(122664308), false, "Chiesa di Sant'Agata al Borgo OSM way must be excluded for 3D Hero church");
+  assert.equal(byId.has(89448759), false, 'Chiesa del SS. Sacramento al Borgo OSM way must be excluded for 3D Hero church');
+  assert.equal(byId.has(696182240), false, 'Chiosco del Borgo OSM way must be excluded for 3D Hero kiosk');
+  assert.equal(byId.get(88291604)?.h, 27.5, 'Supermercato Decò-Motta 8-story block must be calibrated to 27.5m');
+  assert.equal(byId.get(207521594)?.h, 23.5, 'Via Borgo 7-story modernist building must be calibrated to 23.5m');
+  assert.equal(byId.get(89809866)?.h, 11.8, 'Clinica Casa Vagliasindi historic villa must be calibrated to 11.8m');
+  assert.equal(byId.get(207521445)?.h, 12.8, 'Palazzo Scandurra must be calibrated to 12.8m');
+
+  // 4. Full-map search catalog resolves Piazza Cavour, Chiosco del Borgo & both churches
+  const catalog = buildCataniaPlaceCatalog([]);
+  assert.ok(catalog.some((p) => p.id === 'piazza_cavour_borgo'));
+  assert.ok(catalog.some((p) => p.id === 'chiosco_del_borgo'));
+  assert.ok(catalog.some((p) => p.id === 'chiesa_sant_agata_borgo'));
+  assert.ok(catalog.some((p) => p.id === 'chiesa_ss_sacramento_borgo'));
+});
+

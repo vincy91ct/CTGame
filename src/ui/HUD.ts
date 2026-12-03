@@ -27,6 +27,12 @@ import {
   TRENTO_CENTER,
   VERGA_CENTER,
 } from '../world/sectors/trentoVergaLayout';
+import {
+  FONTANA_CERERE_CENTER,
+  PIAZZA_CAVOUR_GARDEN_BEDS,
+  PIAZZA_CAVOUR_GARDEN_POLYGON,
+  PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER,
+} from '../world/sectors/piazzaCavourLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
 import {
   isRealOsmStreetName,
@@ -843,6 +849,37 @@ export class HUD {
       ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
       ctx.lineWidth = 1.1;
       ctx.stroke();
+    }
+
+    // Real 1:1 Piazza Cavour (Il Borgo): travertine garden, 8 OSM beds, Fontana di Cerere & south fountain
+    if (Math.hypot(FONTANA_CERERE_CENTER.x - state.x, FONTANA_CERERE_CENTER.z - state.z) < visRadiusM + 140) {
+      drawRadarPoly(PIAZZA_CAVOUR_GARDEN_POLYGON);
+      ctx.fillStyle = '#4e4c45';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 206, 180, 0.42)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      for (let bi = 0; bi < PIAZZA_CAVOUR_GARDEN_BEDS.length; bi++) {
+        drawRadarPoly(PIAZZA_CAVOUR_GARDEN_BEDS[bi]);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.52)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(FONTANA_CERERE_CENTER.x, FONTANA_CERERE_CENTER.z, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 240, 250, 0.78)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.x, PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER.z, 2.3, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Real-Aligned Giardino Pacini & Piazza Alcalà / Piazza Paolo Borsellino (south of Via Dusmet)
