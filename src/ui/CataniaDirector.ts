@@ -6,9 +6,7 @@ import { LANDMARK_BY_ID } from '../world/cataniaMasks';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import {
   LUNGOMARE_CAMERA_PRESETS,
-  LUNGOMARE_METRICS,
-  LUNGOMARE_STATIONS,
-  lungomareLocalToWorld,
+  LUNGOMARE_ROAD_WORLD_POINTS,
 } from '../world/lungomare/lungomareLayout';
 import { getCataniaSeaPolygon } from '../world/cataniaCoastline';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
@@ -89,20 +87,10 @@ function buildBuiltInPresets(): CameraPreset[] {
 
   const etnaTp = etneaLocalToWorld(0, CATANIA_Z.piazzaCavourBorgo);
 
-  const liCutiTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter);
-  const nettunoTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
-  const ogninaTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 18);
-
-  const lungomareTeleports: Record<string, [number, number]> = {
-    piazza_europa: [europa.x - 16, europa.z + 12],
-    san_giovanni_li_cuti: [liCutiTp.x, liCutiTp.z],
-    piazza_nettuno_solarium: [nettunoTp.x, nettunoTp.z],
-    ognina: [ogninaTp.x, ogninaTp.z],
-  };
-
   const lungomareShort: Record<string, string> = {
     piazza_europa: 'P. Europa',
     san_giovanni_li_cuti: 'Li Cuti',
+    monumento_caduti: 'Caduti',
     piazza_nettuno_solarium: 'P. Nettuno',
     ognina: 'Ognina',
   };
@@ -160,7 +148,10 @@ function buildBuiltInPresets(): CameraPreset[] {
       category: 'Lungomare' as const,
       pos: [...p.pos] as [number, number, number],
       target: [...p.target] as [number, number, number],
-      teleportPos: lungomareTeleports[p.id] ?? [p.target[0], p.target[2]],
+      teleportPos:
+        p.id === 'piazza_europa'
+          ? ([europa.x - 16, europa.z + 12] as [number, number])
+          : ([...p.teleportPos] as [number, number]),
     })),
     ...STADIO_CAMERA_PRESETS.map((p) => ({
       id: p.id,
@@ -1025,10 +1016,8 @@ export class CataniaDirector {
     const pRoma = corsoPoint(0, 0);
     const pEur = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
     drawArtery([[pRoma.x, pRoma.z], [pEur.x, pEur.z]], 'rgba(255, 209, 102, 0.56)', 2.0);
-    // Lungomare coastal boulevard (angled Li Cuti -> Europa -> Nettuno -> Ognina -> Scogliera)
-    const lmS = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd);
-    const lmN = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zNorthEnd);
-    drawArtery([[lmS.x, lmS.z], [lmN.x, lmN.z]], 'rgba(76, 201, 240, 0.62)', 2.0);
+    // Lungomare coastal boulevard (real curved 1:1 OSM spine: Europa -> Li Cuti -> Caduti -> Nettuno -> Ognina -> Scogliera)
+    drawArtery(LUNGOMARE_ROAD_WORLD_POINTS as [number, number][], 'rgba(76, 201, 240, 0.62)', 2.0);
 
     // 2B. Street Scanner Coverage Layer (rendered when "Copertura Vie" mode is active)
     if (this.mapViewMode === 'coverage' && this.coverageData) {

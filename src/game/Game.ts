@@ -22,12 +22,6 @@ import {
 import { isPointInSea, signedCoastDistance } from '../world/cataniaCoastline';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { CIBALI_PEDESTRIAN_LOOPS } from '../world/cibali/cibaliLayout';
-import {
-  LUNGOMARE_METRICS,
-  LUNGOMARE_STATIONS,
-  lungomareLocalToWorld,
-  lungomareWorldToLocal,
-} from '../world/lungomare/lungomareLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import {
@@ -719,7 +713,6 @@ export class Game {
 
     const etPt = (lx: number, lz: number) => etneaLocalToWorld(lx, lz);
     const etLoop = (pts: Array<{ x: number; z: number }>) => pts.map((p) => etneaLocalToWorld(p.x, p.z));
-    const lmLoop = (pts: Array<{ x: number; z: number }>) => pts.map((p) => lungomareLocalToWorld(p.x, p.z));
 
     const a1 = etPt(-7.5, -14.5);
     const a2 = etPt(8.0, -21.0);
@@ -862,25 +855,31 @@ export class Game {
         { x: europaPt.x + 14, z: europaPt.z + 24 },
         { x: europaPt.x - 18, z: europaPt.z + 24 },
       ],
-      // Complete 1:1 angled Lungomare di Catania waterfront promenade (San Giovanni Li Cuti, Piazza Nettuno, Ognina)
-      lmLoop([
-        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 45 },
-        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 55 },
-        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 55 },
-        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 45 },
-      ]),
-      lmLoop([
-        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 65 },
-        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 65 },
-        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 65 },
-        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 65 },
-      ]),
-      lmLoop([
-        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 55 },
-        { x: LUNGOMARE_METRICS.promenadeX, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 48 },
-        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter - 48 },
-        { x: LUNGOMARE_METRICS.promenadeX + 1.8, z: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 55 },
-      ]),
+      // Complete 1:1 Lungomare di Catania waterfront promenades (San Giovanni Li Cuti, Monumento ai Caduti, Piazza Nettuno, Ognina)
+      [
+        { x: 1892, z: -1923 },
+        { x: 1938, z: -1954 },
+        { x: 1972, z: -1964 },
+        { x: 1936, z: -1948 },
+      ],
+      [
+        { x: 2156, z: -2054 },
+        { x: 2222, z: -2068 },
+        { x: 2218, z: -2042 },
+        { x: 2166, z: -2032 },
+      ],
+      [
+        { x: 2558, z: -2454 },
+        { x: 2580, z: -2452 },
+        { x: 2578, z: -2368 },
+        { x: 2554, z: -2372 },
+      ],
+      [
+        { x: 2345, z: -2950 },
+        { x: 2385, z: -3006 },
+        { x: 2445, z: -3006 },
+        { x: 2382, z: -3000 },
+      ],
     ];
     for (let i = 0; i < promenadeLoops.length; i++) {
       const loop = promenadeLoops[i];

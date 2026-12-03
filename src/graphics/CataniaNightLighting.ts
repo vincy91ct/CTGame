@@ -7,7 +7,11 @@ import {
 } from '../world/duomoEtneaLayout';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { coastXAtZ } from '../world/cataniaCoastline';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS, lungomareLocalToWorld } from '../world/lungomare/lungomareLayout';
+import {
+  MONUMENTO_EXEDRA,
+  OGNINA_SPECS,
+  PIAZZA_NETTUNO_CENTER,
+} from '../world/lungomare/lungomareLayout';
 import {
   STRUCTURE_BY_ID,
   specLocalToWorld,
@@ -81,7 +85,6 @@ function structFlood(
 }
 
 const EUROPA_CENTER = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
-const CADUTI_WORLD = lungomareLocalToWorld(924, LUNGOMARE_STATIONS.monumentoCaduti.zCenter);
 
 /**
  * Authoritative architectural night floodlights illuminating Catania's iconic
@@ -129,9 +132,12 @@ export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
   structFlood('le_ciminiere', 'le_ciminiere', -14, 0, 13.0, 56, 76, 0xffd694),
   structFlood('stadio_massimino', 'stadio_massimino', 0, -24, 16.0, 62, 88, 0xffe8c4),
 
-  // Corso Italia & Piazza Europa / Monumento ai Caduti
+  // Corso Italia & Piazza Europa / Lungomare 1:1 landmarks
   { id: 'piazza_europa', name: 'Piazza Europa', x: EUROPA_CENTER.x, y: 11.5, z: EUROPA_CENTER.z, color: 0xffdeb0, intensity: 56, distance: 76 },
-  { id: 'monumento_caduti', name: 'Monumento ai Caduti', x: CADUTI_WORLD.x, y: 11.0, z: CADUTI_WORLD.z, color: 0xffd496, intensity: 52, distance: 68 },
+  { id: 'li_cuti_molo', name: 'Borgo & Molo San Giovanni Li Cuti', x: 2066.5, y: 8.5, z: -1953.5, color: 0xffcf88, intensity: 46, distance: 66 },
+  { id: 'monumento_caduti', name: 'Monumento ai Caduti', x: MONUMENTO_EXEDRA.x, y: 11.0, z: MONUMENTO_EXEDRA.z, color: 0xffd496, intensity: 58, distance: 74 },
+  { id: 'piazza_nettuno', name: 'Piazza Nettuno', x: PIAZZA_NETTUNO_CENTER.x, y: 11.0, z: PIAZZA_NETTUNO_CENTER.z, color: 0xffe0b2, intensity: 54, distance: 72 },
+  { id: 'santuario_ognina', name: 'Santuario di Santa Maria di Ognina', x: OGNINA_SPECS.santuario.x, y: 13.0, z: OGNINA_SPECS.santuario.z, color: 0xffd28c, intensity: 56, distance: 74 },
 ];
 
 /**

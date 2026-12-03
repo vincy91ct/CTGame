@@ -26,10 +26,7 @@ import {
   isPointInHeroZone,
   isPointInLandmarkZone,
 } from '../src/world/cataniaMasks';
-import {
-  LUNGOMARE_METRICS,
-  lungomareWorldToLocal,
-} from '../src/world/lungomare/lungomareLayout';
+import { isPointInSea } from '../src/world/cataniaCoastline';
 import { STREET_POLYLINES } from '../src/world/streetPolylines';
 import { CIBALI_POLYLINES } from '../src/world/cibali/cibaliLayout';
 
@@ -144,9 +141,7 @@ function boxIntersectsAnyRoad(
 
 /** True if point (x, z) lies inside the Ionian Sea or Port water basin. */
 function isInIonianSea(x: number, z: number, margin = 12): boolean {
-  // East of angled Lungomare lava coast
-  const lm = lungomareWorldToLocal(x, z);
-  if (lm.x > LUNGOMARE_METRICS.coastX - margin) return true;
+  if (isPointInSea(x, z, margin)) return true;
   // South-East Port & Ionian gulf waters (Porto coastline south of z = 740 east of Playa x = 220)
   if (x > 220 && z > 740 - margin) return true;
   // Open sea south of Porto breakwater / eastern gulf

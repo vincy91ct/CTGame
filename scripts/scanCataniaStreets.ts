@@ -4,9 +4,7 @@ import { latLonToWorld, worldToLatLon } from '../src/world/geoProjection';
 import { CATANIA_Z, etneaLocalToWorld } from '../src/world/duomoEtneaLayout';
 import { CORSO_PLAZAS, corsoPoint } from '../src/world/corsoItaliaLayout';
 import {
-  LUNGOMARE_METRICS,
-  LUNGOMARE_STATIONS,
-  lungomareLocalToWorld,
+  LUNGOMARE_ROAD_WORLD_POINTS,
 } from '../src/world/lungomare/lungomareLayout';
 import { CIBALI_POLYLINES } from '../src/world/cibali/cibaliLayout';
 import { STREET_POLYLINES } from '../src/world/streetPolylines';
@@ -39,11 +37,6 @@ function geo(lat: number, lon: number): [number, number] {
 
 function etneaPt(lx: number, lz: number): [number, number] {
   const p = etneaLocalToWorld(lx, lz);
-  return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
-}
-
-function lungoPt(lx: number, lz: number): [number, number] {
-  const p = lungomareLocalToWorld(lx, lz);
   return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10];
 }
 
@@ -83,13 +76,7 @@ function collectExistingGameSegments(): ExistingNetworkSegment[] {
     {
       name: 'Lungomare di Catania (Viale Ruggero di Lauria · Viale Artale Alagona)',
       width: 15.0,
-      pts: [
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaEuropa.zCenter),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.scoglieraNord.zMin),
-      ],
+      pts: LUNGOMARE_ROAD_WORLD_POINTS.map(([x, z]) => [x, z] as [number, number]),
     },
   ];
   for (const hp of heroPolys) {
@@ -155,14 +142,8 @@ function buildCalibratedStradarioCatalog(): RawScannedStreet[] {
       name: 'Lungomare di Catania (Viale Ruggero di Lauria · Ognina)',
       category: 'arteria',
       district: 'est_picanello',
-      pts: [
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_METRICS.zSouthEnd),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaEuropa.zCenter),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.manciniZ),
-        lungoPt(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.scoglieraNord.zMin),
-      ],
-      note: 'San Giovanni Li Cuti -> Piazza Europa -> Piazza Nettuno -> Porticciolo di Ognina',
+      pts: LUNGOMARE_ROAD_WORLD_POINTS.map(([x, z]) => [x, z] as [number, number]),
+      note: 'Piazza Europa -> San Giovanni Li Cuti -> Monumento ai Caduti -> Piazza Nettuno -> Porticciolo di Ognina',
     },
   ];
 

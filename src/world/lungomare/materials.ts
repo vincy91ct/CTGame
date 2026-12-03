@@ -42,6 +42,8 @@ export interface LungomareMaterials {
   umbrellaStripes: THREE.MeshStandardMaterial[];
   poseidoneMural: THREE.MeshStandardMaterial;
   chioscoAwning: THREE.MeshStandardMaterial;
+  monumentoConcrete: THREE.MeshStandardMaterial;
+  safetyOrange: THREE.MeshStandardMaterial;
 }
 
 function makeWoodPlankTexture(): THREE.CanvasTexture {
@@ -274,5 +276,7 @@ export function createLungomareMaterials(): LungomareMaterials {
     umbrellaStripes: umbrellaHexes.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 })),
     poseidoneMural: new THREE.MeshStandardMaterial({ map: muralTex, color: 0xffffff, roughness: 0.85 }),
     chioscoAwning: new THREE.MeshStandardMaterial({ color: 0x1e5c82, roughness: 0.75 }),
+    monumentoConcrete: new THREE.MeshStandardMaterial({ color: 0xdad4c8, roughness: 0.82, metalness: 0.04 }),
+    safetyOrange: new THREE.MeshStandardMaterial({ color: 0xe05428, roughness: 0.74, metalness: 0.05 }),
   };
 }

@@ -1,7 +1,14 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS } from './lungomareLayout';
+import { coastXAtZ } from '../cataniaCoastline';
+import {
+  LUNGOMARE_METRICS,
+  LUNGOMARE_STATIONS,
+  OGNINA_SPECS,
+  polylineLength,
+  samplePolylineAtArcLength,
+} from './lungomareLayout';
 import type { LungomareMaterials } from './materials';
 
 interface OgninaBoat {
@@ -13,13 +20,47 @@ interface OgninaBoat {
   scale: number;
 }
 
+function addPolyRibbonSegment(
+  parent: THREE.Group,
+  pts: readonly (readonly [number, number])[],
+  width: number,
+  yBottom: number,
+  yTop: number,
+  mat: THREE.Material,
+  cast: boolean,
+  receive: boolean,
+): void {
+  const step = 7.5;
+  const len = polylineLength(pts);
+  const count = Math.max(2, Math.ceil(len / step));
+  for (let i = 0; i < count; i++) {
+    const s0 = (i / count) * len;
+    const s1 = ((i + 1) / count) * len;
+    const a = samplePolylineAtArcLength(pts, s0);
+    const b = samplePolylineAtArcLength(pts, s1);
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    if (segLen < 0.2) continue;
+    const cx = (a.x + b.x) * 0.5;
+    const cz = (a.z + b.z) * 0.5;
+    const yaw = -Math.atan2(b.x - a.x, -(b.z - a.z));
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(width, yTop - yBottom, segLen + 1.2),
+      mat,
+    );
+    mesh.position.set(cx, (yBottom + yTop) * 0.5, cz);
+    mesh.rotation.y = yaw;
+    mesh.castShadow = cast;
+    mesh.receiveShadow = receive;
+    parent.add(mesh);
+  }
+}
+
 /**
- * Builds the northern Catania waterfront ensemble:
- * - Piazza Mancini Battaglia (Circonvallazione / Viale Ulisse roundabout & palm square)
- * - Santuario di Santa Maria di Ognina (Sicilian limestone baroque facade, arched portal, rose window & belltower)
- * - Porticciolo di Ognina (curved black-basalt breakwater pier, harbor beacon lighthouse, stone quay,
- *   waterfront seafood trattorie, 2 wooden floating jetties & 28 animated bobbing Sicilian boats)
- * - Scogliera Lavica Nord (dramatic volcanic cliff shelves & sea-view lookouts extending north toward Cannizzaro)
+ * Builds the real 1:1 northern Catania waterfront ensemble directly in Pure North world coordinates:
+ * - Piazza Mancini Battaglia roundabout & coastal palms (2231.6, -3089.6)
+ * - Santuario di Santa Maria in Ognina (2336.4, -2929.3), Torre di Lognina, Garitta Spagnola & Chiosco Santa Maria
+ * - Porticciolo di Ognina (curved basalt quay, breakwater arm, lighthouse beacon, floating jetties & 28 boats)
+ * - Scogliera Lavica Nord (dramatic volcanic sea cliffs & 2 lookouts north to z = -3415)
  */
 export function buildOgninaScoglieraModule(
   mats: LungomareMaterials,
@@ -33,188 +74,216 @@ export function buildOgninaScoglieraModule(
   const rng = mulberry32(1178952);
   const og = LUNGOMARE_STATIONS.porticcioloOgnina;
 
-  // 1. PIAZZA MANCINI BATTAGLIA & SANTUARIO DI SANTA MARIA DI OGNINA WATERFRONT
+  // 1. PIAZZA MANCINI BATTAGLIA ROUNDABOUT
   {
-    const pW = og.plazaMaxX - og.plazaMinX;
-    const pD = og.zMax - og.zMin;
-    const pCx = (og.plazaMinX + og.plazaMaxX) * 0.5;
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(pW, 0.34, pD), mats.lavaBasalt);
-    apron.position.set(pCx, 0.17, og.zCenter);
-    apron.receiveShadow = true;
-    group.add(apron);
-
-    // Piazza Mancini Battaglia roundabout island at Circonvallazione junction (z = -1245)
-    const rX = LUNGOMARE_METRICS.roadX - 9.0;
-    const rBase = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 0.42, 24), mats.travertine);
-    rBase.position.set(rX, 0.21, og.manciniZ);
+    const pm = OGNINA_SPECS.piazzaMancini;
+    const rBase = new THREE.Mesh(new THREE.CylinderGeometry(pm.r, pm.r + 0.5, 0.42, 24), mats.travertine);
+    rBase.position.set(pm.x, 0.21, pm.z);
     rBase.receiveShadow = true;
     group.add(rBase);
-    const rLawn = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.14, 24), mats.grass);
-    rLawn.position.set(rX, 0.43, og.manciniZ);
+
+    const rLawn = new THREE.Mesh(new THREE.CylinderGeometry(pm.r - 1.1, pm.r - 1.1, 0.14, 24), mats.grass);
+    rLawn.position.set(pm.x, 0.43, pm.z);
     group.add(rLawn);
-    // Decorative coastal palms in Piazza Mancini Battaglia
+
     for (let pi = 0; pi < 5; pi++) {
       const ang = (pi / 5) * Math.PI * 2;
-      const px = rX + Math.cos(ang) * 4.2;
-      const pz = og.manciniZ + Math.sin(ang) * 4.2;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 7), mats.woodDark);
+      const px = pm.x + Math.cos(ang) * 4.4;
+      const pz = pm.z + Math.sin(ang) * 4.4;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 7), mats.pineTrunk);
       trunk.position.set(px, 3.5, pz);
       trunk.castShadow = cast;
       group.add(trunk);
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), mats.hedge);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), mats.pineCrown);
       crown.scale.set(1.25, 0.62, 1.25);
       crown.position.set(px, 6.8, pz);
       group.add(crown);
     }
-    circles.push({ x: rX, z: og.manciniZ, r: 8.8 });
-
-    // SANTUARIO DI SANTA MARIA DI OGNINA (historic seaside church with belltower)
-    const chX = og.plazaMinX + 16.5;
-    const chZ = og.zCenter - 14.0;
-    // Nave body
-    const nave = new THREE.Mesh(new THREE.BoxGeometry(22.0, 12.6, 17.5), mats.limestone);
-    nave.position.set(chX, 0.34 + 6.3, chZ);
-    nave.castShadow = cast;
-    nave.receiveShadow = true;
-    group.add(nave);
-    // Gabled Sicilian baroque front facade facing the sea (+X)
-    const pediment = new THREE.Mesh(new THREE.ConeGeometry(12.2, 4.4, 4), mats.limestone);
-    pediment.position.set(chX + 9.2, 0.34 + 14.2, chZ);
-    pediment.rotation.y = Math.PI * 0.25;
-    pediment.scale.set(0.28, 1.0, 1.0);
-    group.add(pediment);
-    // Terracotta pitched roof
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(22.6, 1.15, 18.2), mats.terracottaRoof);
-    roof.position.set(chX, 0.34 + 13.15, chZ);
-    roof.castShadow = cast;
-    group.add(roof);
-    // Recessed arched stone portal & circular rose window on sea-facing facade
-    const portalFrame = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 4.4), mats.travertine);
-    portalFrame.position.set(chX + 11.1, 0.34 + 2.6, chZ);
-    group.add(portalFrame);
-    const portalDoor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.3, 3.0), mats.woodDark);
-    portalDoor.position.set(chX + 11.45, 0.34 + 2.15, chZ);
-    group.add(portalDoor);
-    const rose = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.65, 0.4, 16), mats.glassShop);
-    rose.rotation.z = Math.PI * 0.5;
-    rose.position.set(chX + 11.15, 0.34 + 9.2, chZ);
-    group.add(rose);
-
-    // Tall square belltower (campanile) flanking the Sanctuary
-    const campX = chX + 6.5;
-    const campZ = chZ + 11.8;
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(5.4, 21.5, 5.4), mats.limestone);
-    tower.position.set(campX, 0.34 + 10.75, campZ);
-    tower.castShadow = cast;
-    tower.receiveShadow = true;
-    group.add(tower);
-    const belfryCap = new THREE.Mesh(new THREE.ConeGeometry(4.2, 3.4, 4), mats.terracottaRoof);
-    belfryCap.position.set(campX, 0.34 + 23.2, campZ);
-    belfryCap.rotation.y = Math.PI * 0.25;
-    group.add(belfryCap);
-    // Belfry arches (dark recess accents)
-    const archH = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.8, 2.1), mats.lavaDark);
-    archH.position.set(campX, 0.34 + 18.2, campZ);
-    group.add(archH);
-    const archV = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.8, 5.6), mats.lavaDark);
-    archV.position.set(campX, 0.34 + 18.2, campZ);
-    group.add(archV);
-
-    colliders.push({ minX: chX - 11.5, maxX: chX + 11.8, minZ: chZ - 9.2, maxZ: chZ + 14.6 });
-
-    // Waterfront fish restaurants & fishermen boathouses south of the Sanctuary
-    for (let i = 0; i < 3; i++) {
-      const bz = og.zCenter + 22 + i * 19;
-      const bx = og.plazaMinX + 14.5;
-      const stucco = mats.stuccoPastels[(i + 1) % mats.stuccoPastels.length];
-      const h = 7.4 + (i % 2) * 1.8;
-      const house = new THREE.Mesh(new THREE.BoxGeometry(15.0, h, 14.8), stucco);
-      house.position.set(bx, 0.34 + h * 0.5, bz);
-      house.castShadow = cast;
-      house.receiveShadow = true;
-      group.add(house);
-      const rCap = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.7, 15.2), mats.terracottaRoof);
-      rCap.position.set(bx, 0.34 + h + 0.35, bz);
-      group.add(rCap);
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.18, 12.6), mats.chioscoAwning);
-      awning.position.set(bx + 9.2, 0.34 + 3.1, bz);
-      awning.rotation.z = -0.18;
-      group.add(awning);
-      const shopWin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.4, 11.0), mats.glassShop);
-      shopWin.position.set(bx + 7.55, 0.34 + 1.5, bz);
-      group.add(shopWin);
-      colliders.push({ minX: bx - 7.6, maxX: bx + 7.6, minZ: bz - 7.5, maxZ: bz + 7.5 });
-    }
+    circles.push({ x: pm.x, z: pm.z, r: pm.r + 0.4 });
   }
 
-  // 2. PORTICCIOLO DI OGNINA — Stone quay, curved basalt breakwater, harbor beacon & floating wooden jetties
+  // 2. SANTUARIO DI SANTA MARIA IN OGNINA, TORRE DI LOGNINA, GARITTA & CHIOSCO SANTA MARIA
   {
-    // Main waterfront stone quay
-    const quayLen = og.harborSouthZ - og.harborNorthZ + 28;
-    const quayW = og.quayX1 - og.quayX0;
-    const quay = new THREE.Mesh(new THREE.BoxGeometry(quayW, 3.0, quayLen), mats.lavaBasalt);
-    quay.position.set((og.quayX0 + og.quayX1) * 0.5, og.quayY - 1.5, og.zCenter);
-    quay.receiveShadow = true;
-    group.add(quay);
+    const san = OGNINA_SPECS.santuario;
+    const chGrp = new THREE.Group();
+    chGrp.position.set(san.x, 0, san.z);
+    chGrp.rotation.y = san.yaw;
 
-    // North protective basalt breakwater arm projecting out into the Ionian Sea
-    const northArmLen = og.harborOuterX - og.quayX1;
-    const northArm = new THREE.Mesh(new THREE.BoxGeometry(northArmLen, 3.2, 11.6), mats.lavaDark);
-    northArm.position.set(og.quayX1 + northArmLen * 0.5, og.breakwaterY - 1.6, og.harborNorthZ);
-    northArm.castShadow = cast;
-    northArm.receiveShadow = true;
-    group.add(northArm);
-    const northWalk = new THREE.Mesh(new THREE.BoxGeometry(northArmLen - 1.0, 0.16, 9.6), mats.lavaBasalt);
-    northWalk.position.set(og.quayX1 + northArmLen * 0.5, og.breakwaterY + 0.04, og.harborNorthZ);
-    northWalk.receiveShadow = true;
-    group.add(northWalk);
+    const sagrato = new THREE.Mesh(new THREE.BoxGeometry(28.0, 0.36, 28.0), mats.travertine);
+    sagrato.position.y = 0.18;
+    sagrato.receiveShadow = true;
+    chGrp.add(sagrato);
 
-    // Outer eastern seawall arm embracing the sheltered basin
-    const eastArmLen = og.harborSouthZ - og.harborNorthZ + 11.6;
-    const eastArm = new THREE.Mesh(new THREE.BoxGeometry(12.2, 3.4, eastArmLen), mats.lavaDark);
-    eastArm.position.set(og.harborOuterX - 5.5, og.breakwaterY - 1.65, og.zCenter);
-    eastArm.castShadow = cast;
-    eastArm.receiveShadow = true;
-    group.add(eastArm);
+    // Main church nave
+    const nave = new THREE.Mesh(new THREE.BoxGeometry(21.5, 12.6, 17.0), mats.limestone);
+    nave.position.set(0, 0.36 + 6.3, 0);
+    nave.castShadow = cast;
+    nave.receiveShadow = true;
+    chGrp.add(nave);
 
-    // South breakwater return arm (leaving a wide navigable marina mouth on the SW corner)
-    const southArmLen = og.harborOuterX - (og.quayX1 + 26);
-    const southArm = new THREE.Mesh(new THREE.BoxGeometry(southArmLen, 3.2, 11.2), mats.lavaDark);
-    southArm.position.set(og.quayX1 + 26 + southArmLen * 0.5, og.breakwaterY - 1.6, og.harborSouthZ);
-    southArm.castShadow = cast;
-    southArm.receiveShadow = true;
-    group.add(southArm);
+    // Gabled baroque pediment facing south-east toward the harbor
+    const pediment = new THREE.Mesh(new THREE.ConeGeometry(11.8, 4.4, 4), mats.limestone);
+    pediment.position.set(9.0, 0.36 + 14.2, 0);
+    pediment.rotation.y = Math.PI * 0.25;
+    pediment.scale.set(0.28, 1.0, 1.0);
+    chGrp.add(pediment);
 
-    // Striped red-and-white Ognina harbor lighthouse beacon at the pier entrance
-    const bX = og.quayX1 + 28.5;
-    const bZ = og.harborSouthZ;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(22.2, 1.15, 17.6), mats.terracottaRoof);
+    roof.position.set(0, 0.36 + 13.15, 0);
+    roof.castShadow = cast;
+    chGrp.add(roof);
+
+    // Arched portal & rose window
+    const portalFrame = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 4.4), mats.travertine);
+    portalFrame.position.set(10.85, 0.36 + 2.6, 0);
+    chGrp.add(portalFrame);
+    const portalDoor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.3, 3.0), mats.woodDark);
+    portalDoor.position.set(11.2, 0.36 + 2.15, 0);
+    chGrp.add(portalDoor);
+    const rose = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.65, 0.4, 16), mats.glassShop);
+    rose.rotation.z = Math.PI * 0.5;
+    rose.position.set(10.9, 0.36 + 9.2, 0);
+    chGrp.add(rose);
+
+    // Tall square belltower (campanile)
+    const campX = 6.5;
+    const campZ = 11.4;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(5.2, 21.5, 5.2), mats.limestone);
+    tower.position.set(campX, 0.36 + 10.75, campZ);
+    tower.castShadow = cast;
+    tower.receiveShadow = true;
+    chGrp.add(tower);
+    const belfryCap = new THREE.Mesh(new THREE.ConeGeometry(4.1, 3.4, 4), mats.terracottaRoof);
+    belfryCap.position.set(campX, 0.36 + 23.2, campZ);
+    belfryCap.rotation.y = Math.PI * 0.25;
+    chGrp.add(belfryCap);
+    const archH = new THREE.Mesh(new THREE.BoxGeometry(5.4, 2.8, 2.0), mats.lavaDark);
+    archH.position.set(campX, 0.36 + 18.2, campZ);
+    chGrp.add(archH);
+    const archV = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.8, 5.4), mats.lavaDark);
+    archV.position.set(campX, 0.36 + 18.2, campZ);
+    chGrp.add(archV);
+
+    group.add(chGrp);
+    colliders.push({ minX: san.x - 13, maxX: san.x + 13, minZ: san.z - 12, maxZ: san.z + 15 });
+
+    // Torre di Lognina (medieval cylindrical volcanic-stone watchtower right east of Santuario)
+    const tl = OGNINA_SPECS.torreLognina;
+    const tlWall = new THREE.Mesh(new THREE.CylinderGeometry(tl.r - 0.3, tl.r + 0.25, 12.2, 16), mats.lavaBasalt);
+    tlWall.position.set(tl.x, 6.1, tl.z);
+    tlWall.castShadow = cast;
+    tlWall.receiveShadow = true;
+    group.add(tlWall);
+    const tlRim = new THREE.Mesh(new THREE.CylinderGeometry(tl.r, tl.r - 0.2, 1.1, 16), mats.limestone);
+    tlRim.position.set(tl.x, 12.5, tl.z);
+    group.add(tlRim);
+    circles.push({ x: tl.x, z: tl.z, r: tl.r + 0.5 });
+
+    // Historic Spanish coastal watchbox ("Garitta Militare Spagnola") perched on NE cape
+    const ga = OGNINA_SPECS.garittaSpagnola;
+    const gaPlinth = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.4, 5.8), mats.lavaDark);
+    gaPlinth.position.set(ga.x, 0.4, ga.z);
+    gaPlinth.rotation.y = ga.yaw;
+    group.add(gaPlinth);
+    const gaBody = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.9, 4.2, 12), mats.limestone);
+    gaBody.position.set(ga.x, 3.1, ga.z);
+    gaBody.castShadow = cast;
+    group.add(gaBody);
+    const gaDome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.82, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      mats.travertine,
+    );
+    gaDome.position.set(ga.x, 5.2, ga.z);
+    group.add(gaDome);
+    circles.push({ x: ga.x, z: ga.z, r: 2.6 });
+
+    // Chiosco Santa Maria in Ognina along the seaside boulevard
+    const cs = OGNINA_SPECS.chioscoSantaMaria;
+    const csGroup = new THREE.Group();
+    csGroup.position.set(cs.x, 0.24, cs.z);
+    const cCounter = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.5, 1.1, 8), mats.travertine);
+    cCounter.position.y = 0.55;
+    csGroup.add(cCounter);
+    const cCore = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 1.85, 2.6, 8), mats.glassShop);
+    cCore.position.y = 1.9;
+    csGroup.add(cCore);
+    const cCanopy = new THREE.Mesh(new THREE.ConeGeometry(3.25, 1.4, 8), mats.chioscoAwning);
+    cCanopy.position.y = 3.7;
+    cCanopy.castShadow = cast;
+    csGroup.add(cCanopy);
+    group.add(csGroup);
+    colliders.push({ minX: cs.x - 2.6, maxX: cs.x + 2.6, minZ: cs.z - 2.6, maxZ: cs.z + 2.6 });
+  }
+
+  // 3. PORTICCIOLO DI OGNINA — Curved stone quay, basalt breakwater, lighthouse beacon & floating jetties
+  {
+    addPolyRibbonSegment(
+      group,
+      OGNINA_SPECS.innerQuayLine,
+      11.5,
+      -1.75,
+      og.quayY,
+      mats.lavaBasalt,
+      false,
+      true,
+    );
+
+    addPolyRibbonSegment(
+      group,
+      OGNINA_SPECS.breakwaterArm,
+      11.2,
+      -1.85,
+      og.breakwaterY,
+      mats.lavaDark,
+      cast,
+      true,
+    );
+
+    addPolyRibbonSegment(
+      group,
+      OGNINA_SPECS.breakwaterArm,
+      9.4,
+      og.breakwaterY,
+      og.breakwaterY + 0.14,
+      mats.lavaBasalt,
+      false,
+      true,
+    );
+
+    // Striped red-and-white Ognina harbor lighthouse beacon at outer tip
+    const bX = 2440.0;
+    const bZ = -3138.0;
     const towerLower = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 3.6, 12), mats.beaconWhite);
-    towerLower.position.set(bX, og.breakwaterY + 1.8, bZ);
+    towerLower.position.set(bX, og.breakwaterY + 1.9, bZ);
     towerLower.castShadow = cast;
     group.add(towerLower);
     const towerBand = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.15, 1.9, 12), mats.beaconRed);
-    towerBand.position.set(bX, og.breakwaterY + 4.5, bZ);
+    towerBand.position.set(bX, og.breakwaterY + 4.6, bZ);
     group.add(towerBand);
     const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 10), mats.lampGlow);
-    lantern.position.set(bX, og.breakwaterY + 6.0, bZ);
+    lantern.position.set(bX, og.breakwaterY + 6.1, bZ);
     group.add(lantern);
 
-    // Two wooden floating marina jetties inside the sheltered basin
-    for (const jz of [og.zCenter - 16, og.zCenter + 16]) {
+    // Two floating wooden marina jetties inside the sheltered Ognina basin
+    for (const jz of [-3042, -3084]) {
+      const jx = 2450.0;
+      const jettyGrp = new THREE.Group();
+      jettyGrp.position.set(jx, og.jettyY, jz);
+      jettyGrp.rotation.y = 0.08;
+
       const jetty = new THREE.Mesh(new THREE.BoxGeometry(36.0, 0.36, 3.4), mats.woodDeck);
-      jetty.position.set(og.quayX1 + 18.0, og.jettyY, jz);
       jetty.receiveShadow = true;
-      group.add(jetty);
-      // Mooring cleats & timber posts along each jetty
-      for (let px = og.quayX1 + 4; px <= og.quayX1 + 34; px += 7.5) {
+      jettyGrp.add(jetty);
+      for (let px = -15; px <= 15; px += 7.5) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.65, 6), mats.woodDark);
-        post.position.set(px, og.jettyY + 0.45, jz);
-        group.add(post);
+        post.position.set(px, 0.45, 0);
+        jettyGrp.add(post);
       }
+      group.add(jettyGrp);
     }
   }
 
-  // 3. ANIMATED INSTANCED FLEET OF 28 SICILIAN FISHING BOATS & PLEASURE CRAFT IN OGNINA HARBOR
+  // 4. ANIMATED INSTANCED FLEET OF 28 SICILIAN FISHING BOATS & PLEASURE CRAFT IN OGNINA HARBOR
   const boatCount = 28;
   const hullGeo = new THREE.BoxGeometry(2.15, 0.92, 5.8);
   const cabinGeo = new THREE.BoxGeometry(1.35, 0.85, 1.95);
@@ -244,9 +313,9 @@ export function buildOgninaScoglieraModule(
     const jettyIdx = i < 14 ? 0 : 1;
     const side = i % 2 === 0 ? -1 : 1;
     const slot = Math.floor((i % 14) / 2);
-    const bx = og.quayX1 + 5.5 + slot * 4.9 + (rng() - 0.5) * 0.6;
-    const bz = (jettyIdx === 0 ? og.zCenter - 16 : og.zCenter + 16) + side * 5.2;
-    const yaw = (side > 0 ? 0 : Math.PI) + (rng() - 0.5) * 0.14;
+    const bx = 2426.0 + slot * 5.2 + (rng() - 0.5) * 0.7;
+    const bz = (jettyIdx === 0 ? -3042 : -3084) + side * 5.4;
+    const yaw = (side > 0 ? 0.08 : Math.PI + 0.08) + (rng() - 0.5) * 0.14;
     const sc = 0.82 + rng() * 0.28;
     boats.push({ x: bx, y: -0.94, z: bz, yaw, phase: i * 0.72, scale: sc });
     hullsInst.setColorAt(i, boatPalette[i % boatPalette.length]);
@@ -254,33 +323,40 @@ export function buildOgninaScoglieraModule(
   if (hullsInst.instanceColor) hullsInst.instanceColor.needsUpdate = true;
   group.add(hullsInst, cabinsInst);
 
-  // 4. SCOGLIERA LAVICA NORD — Dramatic volcanic sea cliffs & panoramic lookout balconies (z = -1264..-1485)
+  // 5. SCOGLIERA LAVICA NORD — Dramatic volcanic sea cliffs & lookouts (z = -3135..-3415)
   {
-    const sc = LUNGOMARE_STATIONS.scoglieraNord;
-    // Two cantilevered basalt panoramic lookout balconies overlooking the Ionian reef
-    for (const lz of [-1328, -1425]) {
-      const balcony = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.2, 2.8, 16, 1, false, 0, Math.PI), mats.lavaDark);
-      balcony.position.set(LUNGOMARE_METRICS.coastX + 1.8, LUNGOMARE_METRICS.promenadeY - 1.35, lz);
+    const lookoutPts: [number, number][] = [
+      [coastXAtZ(-3220) - 1.5, -3220],
+      [coastXAtZ(-3355) - 1.5, -3355],
+    ];
+    for (const [lx, lz] of lookoutPts) {
+      const balcony = new THREE.Mesh(
+        new THREE.CylinderGeometry(8.5, 9.2, 2.8, 16, 1, false, 0, Math.PI),
+        mats.lavaDark,
+      );
+      balcony.position.set(lx, LUNGOMARE_METRICS.promenadeY - 1.35, lz);
       balcony.receiveShadow = true;
       group.add(balcony);
-      const deck = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 7.8, 0.14, 16, 1, false, 0, Math.PI), mats.travertine);
-      deck.position.set(LUNGOMARE_METRICS.coastX + 1.8, LUNGOMARE_METRICS.promenadeY + 0.06, lz);
+      const deck = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.8, 7.8, 0.14, 16, 1, false, 0, Math.PI),
+        mats.travertine,
+      );
+      deck.position.set(lx, LUNGOMARE_METRICS.promenadeY + 0.06, lz);
       deck.receiveShadow = true;
       group.add(deck);
     }
 
-    // Dramatic stepped volcanic basalt lava shelves jutting into the surf along Scogliera Nord
-    const cliffCount = 34;
-    const cliffGeo = new THREE.DodecahedronGeometry(4.6, 1);
+    const cliffCount = 38;
+    const cliffGeo = new THREE.DodecahedronGeometry(4.4, 1);
     const cliffInst = new THREE.InstancedMesh(cliffGeo, mats.lavaDark, cliffCount);
     cliffInst.frustumCulled = false;
     for (let i = 0; i < cliffCount; i++) {
-      const cz = sc.zMax - 8 - (i / cliffCount) * (sc.zMax - sc.zMin - 16) + (rng() - 0.5) * 6;
-      const cx = LUNGOMARE_METRICS.coastX + 5.5 + rng() * 24.0;
+      const cz = -3150 - (i / cliffCount) * 265 + (rng() - 0.5) * 6;
+      const cx = coastXAtZ(cz) + 5.0 + rng() * 24.0;
       pos.set(cx, -1.0 + rng() * 1.15, cz);
       eul.set(rng() * 0.5, rng() * Math.PI * 2, rng() * 0.5);
       quat.setFromEuler(eul);
-      scl.set(1.0 + rng() * 1.6, 0.4 + rng() * 0.65, 1.0 + rng() * 1.6);
+      scl.set(1.0 + rng() * 1.55, 0.4 + rng() * 0.65, 1.0 + rng() * 1.55);
       m4.compose(pos, quat, scl);
       cliffInst.setMatrixAt(i, m4);
     }
@@ -301,7 +377,6 @@ export function buildOgninaScoglieraModule(
       m4.compose(pos, quat, scl);
       hullsInst.setMatrixAt(i, m4);
 
-      // Matching small white wheelhouse/cabin seated on each hull
       pos.set(b.x, b.y + bob + 0.68 * b.scale, b.z);
       m4.compose(pos, quat, scl);
       cabinsInst.setMatrixAt(i, m4);
@@ -310,6 +385,8 @@ export function buildOgninaScoglieraModule(
     cabinsInst.instanceMatrix.needsUpdate = true;
   };
   updateBoats(0);
+  hullsInst.computeBoundingSphere();
+  cabinsInst.computeBoundingSphere();
 
   return {
     group,

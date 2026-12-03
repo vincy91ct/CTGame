@@ -103,7 +103,13 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
   ) {
     return 'park';
   }
-  if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
+  if (
+    spec.isGroundSurface ||
+    spec.id.startsWith('piazza_') ||
+    spec.id === 'monumento_bellini_stesicoro' ||
+    spec.id === 'san_giovanni_li_cuti' ||
+    spec.id === 'lido_cocoa_bikini'
+  ) {
     return 'plaza';
   }
   if (spec.id === 'fontana_elefante' || spec.id === 'fontana_amenano') {
@@ -125,6 +131,8 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
     spec.id === 'porta_uzeda' ||
     spec.id === 'porta_garibaldi' ||
     spec.id === 'stadio_massimino' ||
+    spec.id === 'monumento_caduti' ||
+    spec.id === 'ognina' ||
     spec.id.startsWith('deposito_')
   ) {
     return 'monument';
@@ -171,7 +179,10 @@ const MINIMAP_CORSO_LABEL_PTS = [
   { pt: latLonToWorld(37.51346, 15.09060), text: 'P. Trento', color: '#ffe3a8' },
   { pt: latLonToWorld(37.51417, 15.09287), text: 'P. Giovanni Verga', color: '#ffe3a8' },
   { pt: latLonToWorld(37.51660, 15.10455), text: 'Piazza Europa', color: '#ffe3a8' },
-  { pt: { x: 2320.0, z: -2121.5 }, text: 'Lungomare', color: '#9cd4f5' },
+  { pt: { x: 1922.0, z: -1924.0 }, text: 'Spiaggia Li Cuti', color: '#9cd4f5' },
+  { pt: { x: 2198.4, z: -2054.5 }, text: 'M. ai Caduti', color: '#ffe3a8' },
+  { pt: { x: 2568.5, z: -2414.5 }, text: 'P. Nettuno', color: '#ffe3a8' },
+  { pt: { x: 2360.0, z: -2140.0 }, text: 'Lungomare', color: '#9cd4f5' },
 ] as const;
 
 /** Flat / vector HUD (GTA2-inspired, modernized) */

@@ -19,6 +19,18 @@ import {
   TORRE_SARACENA_CENTER,
 } from '../world/lungomare/piazzaEuropaLayout';
 import {
+  LIDO_COCOA_POOL,
+  LI_CUTI_BEACH_POLYGON,
+  LI_CUTI_MOLO_POINTS,
+  LUNGOMARE_SOLARIUMS,
+  MONUMENTO_EXEDRA,
+  MONUMENTO_RIBBON_SPINE,
+  MONUMENTO_VELE_FOOTPRINT,
+  OGNINA_SPECS,
+  PIAZZA_NETTUNO_CENTER,
+  PIAZZA_NETTUNO_PARTERRES,
+} from '../world/lungomare/lungomareLayout';
+import {
   CATANIA_MAP_BOUNDS,
   computeDistanceMeters,
   filterMapPlaces,
@@ -78,7 +90,13 @@ function classifyStructureKind(spec: StandaloneStructureSpec): MapStructureShape
   ) {
     return 'park';
   }
-  if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
+  if (
+    spec.isGroundSurface ||
+    spec.id.startsWith('piazza_') ||
+    spec.id === 'monumento_bellini_stesicoro' ||
+    spec.id === 'san_giovanni_li_cuti' ||
+    spec.id === 'lido_cocoa_bikini'
+  ) {
     return 'plaza';
   }
   if (spec.id === 'fontana_elefante' || spec.id === 'fontana_amenano') {
@@ -100,6 +118,8 @@ function classifyStructureKind(spec: StandaloneStructureSpec): MapStructureShape
     spec.id === 'porta_uzeda' ||
     spec.id === 'porta_garibaldi' ||
     spec.id === 'stadio_massimino' ||
+    spec.id === 'monumento_caduti' ||
+    spec.id === 'ognina' ||
     spec.id.startsWith('deposito_')
   ) {
     return 'monument';
@@ -548,6 +568,130 @@ export function CataniaFullMapModal() {
       ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
       ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
       ctx.stroke();
+    }
+
+    // 2D-ter. Lungomare 1:1 waterfront sub-landmarks: Li Cuti cove & jetty, Monumento ai Caduti, Cocoa Pool, Piazza Nettuno, Solariums & Ognina
+    if (maxVisX >= 1840 && minVisZ <= -1860 && maxVisZ >= -3440) {
+      // Spiaggia nera & Molo L-shape di San Giovanni Li Cuti
+      drawPoly(LI_CUTI_BEACH_POLYGON);
+      ctx.fillStyle = '#23272e';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(138, 152, 168, 0.52)';
+      ctx.lineWidth = Math.max(0.8, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#5a606c';
+      ctx.lineWidth = Math.max(2.0, 4.6);
+      ctx.beginPath();
+      ctx.moveTo(LI_CUTI_MOLO_POINTS[0][0], LI_CUTI_MOLO_POINTS[0][1]);
+      for (let i = 1; i < LI_CUTI_MOLO_POINTS.length; i++) {
+        ctx.lineTo(LI_CUTI_MOLO_POINTS[i][0], LI_CUTI_MOLO_POINTS[i][1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Monumento ai Caduti: 3-ring sunken exedra, concrete Vele & wavy arcade ribbon
+      ctx.fillStyle = '#333b44';
+      ctx.beginPath();
+      ctx.arc(MONUMENTO_EXEDRA.x, MONUMENTO_EXEDRA.z, MONUMENTO_EXEDRA.rOuter, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d6cfc2';
+      ctx.lineWidth = Math.max(0.9, 1.4 / viewport.pxPerMeter);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(MONUMENTO_EXEDRA.x, MONUMENTO_EXEDRA.z, MONUMENTO_EXEDRA.rMid, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(214, 207, 194, 0.72)';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(MONUMENTO_EXEDRA.x, MONUMENTO_EXEDRA.z, MONUMENTO_EXEDRA.rInner, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawPoly(MONUMENTO_VELE_FOOTPRINT);
+      ctx.fillStyle = '#dad4c8';
+      ctx.fill();
+      ctx.strokeStyle = '#f2ede4';
+      ctx.stroke();
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#dad4c8';
+      ctx.lineWidth = Math.max(1.8, 3.0);
+      ctx.beginPath();
+      ctx.moveTo(MONUMENTO_RIBBON_SPINE[0][0], MONUMENTO_RIBBON_SPINE[0][1]);
+      for (let i = 1; i < MONUMENTO_RIBBON_SPINE.length; i++) {
+        ctx.lineTo(MONUMENTO_RIBBON_SPINE[i][0], MONUMENTO_RIBBON_SPINE[i][1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Lido Cocoa Beach pool
+      ctx.save();
+      ctx.translate(LIDO_COCOA_POOL.x, LIDO_COCOA_POOL.z);
+      ctx.rotate(-LIDO_COCOA_POOL.yaw);
+      ctx.fillStyle = '#38a2c8';
+      ctx.fillRect(-LIDO_COCOA_POOL.w * 0.5, -LIDO_COCOA_POOL.d * 0.5, LIDO_COCOA_POOL.w, LIDO_COCOA_POOL.d);
+      ctx.restore();
+
+      // Piazza Nettuno: 7 green parterres, Fontana del Nettuno & semicircular sea belvedere
+      for (let pi = 0; pi < PIAZZA_NETTUNO_PARTERRES.length; pi++) {
+        drawPoly(PIAZZA_NETTUNO_PARTERRES[pi]);
+        ctx.fillStyle = '#255b3c';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+        ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#4e4b43';
+      ctx.beginPath();
+      ctx.arc(PIAZZA_NETTUNO_CENTER.belvedereX, PIAZZA_NETTUNO_CENTER.belvedereZ, PIAZZA_NETTUNO_CENTER.belvedereRadius, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#38a2c8';
+      ctx.beginPath();
+      ctx.arc(PIAZZA_NETTUNO_CENTER.fountainX, PIAZZA_NETTUNO_CENTER.fountainZ, 6.0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Solariums (Lauria & Nautico)
+      for (const sol of LUNGOMARE_SOLARIUMS) {
+        ctx.save();
+        ctx.translate(sol.wx, sol.wz);
+        ctx.rotate(-sol.yaw);
+        ctx.fillStyle = '#8b6340';
+        ctx.fillRect(-sol.depthSea * 0.5, -sol.lengthAlong * 0.5, sol.depthSea, sol.lengthAlong);
+        ctx.restore();
+      }
+
+      // Porticciolo di Ognina: curved basalt breakwater arm, Santuario & Torre di Lognina
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#5a606c';
+      ctx.lineWidth = Math.max(2.4, 7.0);
+      ctx.beginPath();
+      ctx.moveTo(OGNINA_SPECS.northPierTips[0][0], OGNINA_SPECS.northPierTips[0][1]);
+      for (let i = 1; i < OGNINA_SPECS.northPierTips.length; i++) {
+        ctx.lineTo(OGNINA_SPECS.northPierTips[i][0], OGNINA_SPECS.northPierTips[i][1]);
+      }
+      for (let i = 0; i < OGNINA_SPECS.breakwaterArm.length; i++) {
+        ctx.lineTo(OGNINA_SPECS.breakwaterArm[i][0], OGNINA_SPECS.breakwaterArm[i][1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(OGNINA_SPECS.santuario.x, OGNINA_SPECS.santuario.z);
+      ctx.rotate(-OGNINA_SPECS.santuario.yaw);
+      ctx.fillStyle = '#5a4e3f';
+      ctx.fillRect(-10, -14, 20, 28);
+      ctx.restore();
+
+      ctx.fillStyle = '#6f6556';
+      ctx.beginPath();
+      ctx.arc(OGNINA_SPECS.torreLognina.x, OGNINA_SPECS.torreLognina.z, OGNINA_SPECS.torreLognina.r, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // 2E. Piazza Roma 4 garden parterres & central octagonal fountain

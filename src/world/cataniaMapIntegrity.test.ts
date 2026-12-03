@@ -98,6 +98,18 @@ import {
   TORRE_SARACENA_CENTER,
   piazzaEuropaGroundHeight,
 } from './lungomare/piazzaEuropaLayout';
+import {
+  LI_CUTI_BEACH_CENTER,
+  LI_CUTI_WOOD_DECK,
+  MONUMENTO_CADUTI_POLYGON,
+  MONUMENTO_EXEDRA,
+  OGNINA_SPECS,
+  PIAZZA_NETTUNO_CENTER,
+  VIALE_ARTALE_ALAGONA_POINTS,
+  VIALE_RUGGERO_LAURIA_POINTS,
+  lungomareGroundHeight,
+  lungomareLocationName,
+} from './lungomare/lungomareLayout';
 
 interface RawOsmNetworkRoad {
   c: string;
@@ -842,6 +854,72 @@ test('1:1 Piazza Europa, Borghetto Europa (-1), Torre Saracena, Piazza Sciascia,
   assert.equal(leaked, 0, 'Zero OSM chunk buildings may leak inside Parco Ovest or Borghetto (-1) well');
 });
 
+test('1:1 Curved Lungomare: Spiaggia Li Cuti, Monumento ai Caduti, Piazza Nettuno, Ognina, Viale Artale Alagona & real coastal building heights', () => {
+  // 1. Curved Viale Ruggero di Lauria & Viale Artale Alagona follow real OSM geometry (not straight lines)
+  const lauriaStart = VIALE_RUGGERO_LAURIA_POINTS[0];
+  const lauriaEnd = VIALE_RUGGERO_LAURIA_POINTS[VIALE_RUGGERO_LAURIA_POINTS.length - 1];
+  const lauriaMid = VIALE_RUGGERO_LAURIA_POINTS[Math.floor(VIALE_RUGGERO_LAURIA_POINTS.length / 2)];
+  const lauriaChordDist = Math.abs(
+    (lauriaEnd[1] - lauriaStart[1]) * lauriaMid[0] -
+      (lauriaEnd[0] - lauriaStart[0]) * lauriaMid[1] +
+      lauriaEnd[0] * lauriaStart[1] -
+      lauriaEnd[1] * lauriaStart[0],
+  ) / Math.hypot(lauriaEnd[0] - lauriaStart[0], lauriaEnd[1] - lauriaStart[1]);
+  assert.ok(lauriaChordDist > 80, `Expected genuinely curved Viale Ruggero di Lauria (> 80m chord sagitta), got ${lauriaChordDist.toFixed(1)}m`);
+  assert.ok(VIALE_ARTALE_ALAGONA_POINTS.length >= 10, 'Expected real curved Viale Artale Alagona polyline');
 
+  // 2. Landmark anchors, walkable elevations, and location names resolve accurately across the entire Lungomare
+  assert.equal(verifyNoPrecinctOverlaps().length, 0);
+  const badAnchors = verifyLandmarkAnchors().filter((a) => a.errorMeters >= 1.0);
+  assert.equal(badAnchors.length, 0, `Expected 0 landmark anchor errors >= 1m, got ${JSON.stringify(badAnchors)}`);
 
+  assert.equal(lungomareGroundHeight(LI_CUTI_WOOD_DECK.cx, LI_CUTI_WOOD_DECK.cz, 0.24), LI_CUTI_WOOD_DECK.y + 0.14);
+  assert.equal(lungomareGroundHeight(MONUMENTO_EXEDRA.x, MONUMENTO_EXEDRA.z, 0.24), MONUMENTO_EXEDRA.pitY);
+  assert.equal(lungomareGroundHeight(PIAZZA_NETTUNO_CENTER.x, PIAZZA_NETTUNO_CENTER.z, 0.24), 0.36);
+  assert.equal(lungomareLocationName(LI_CUTI_BEACH_CENTER.x, LI_CUTI_BEACH_CENTER.z), 'Spiaggia Nera e Molo di San Giovanni Li Cuti');
+  assert.equal(lungomareLocationName(MONUMENTO_EXEDRA.x, MONUMENTO_EXEDRA.z), 'Monumento ai Caduti · Lungomare');
+  assert.equal(lungomareLocationName(PIAZZA_NETTUNO_CENTER.x, PIAZZA_NETTUNO_CENTER.z), 'Piazza Nettuno · Lungomare');
+  assert.equal(lungomareLocationName(OGNINA_SPECS.santuario.x, OGNINA_SPECS.santuario.z), 'Santuario di Santa Maria di Ognina');
+  assert.equal(lungomareLocationName(OGNINA_SPECS.piazzaMancini.x, OGNINA_SPECS.piazzaMancini.z), 'Piazza Mancini Battaglia · Ognina');
 
+  // 3. Regenerated chunks preserve low Borgo Li Cuti houses vs tall coastal hotels, zero Monumento leaks, and continuous Viale Artale Alagona roads
+  const c67 = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', 'c_6_-7.json'), 'utf8')) as RawChunkFile & {
+    b?: Array<{ id?: number; fp: [number, number][]; h: number }>;
+  };
+  const c77 = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', 'c_7_-7.json'), 'utf8')) as RawChunkFile & {
+    b?: Array<{ id?: number; fp: [number, number][]; h: number }>;
+  };
+  const c78 = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', 'c_7_-8.json'), 'utf8')) as RawChunkFile & {
+    b?: Array<{ id?: number; fp: [number, number][]; h: number }>;
+  };
+  const c88 = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', 'c_8_-8.json'), 'utf8')) as RawChunkFile;
+
+  const borgoCottages = (c67.b ?? []).filter((b) => {
+    const cx = b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length;
+    const cz = b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length;
+    return cx >= 1880 && cx <= 2310 && cz <= -1920 && cz >= -2045;
+  });
+  assert.ok(borgoCottages.length >= 25, `Expected >= 25 Borgo Li Cuti cottages in c_6_-7.json, got ${borgoCottages.length}`);
+  assert.ok(
+    borgoCottages.every((b) => b.h <= 10.5),
+    'All Borgo Li Cuti fishermen cottages should stay authentic 1-2 story height (<= 10.5m)',
+  );
+
+  const plazaHotel = (c77.b ?? []).find((b) => b.id === 417425073);
+  const hotelNettuno = (c78.b ?? []).find((b) => b.id === 354415744);
+  const barMagri = (c67.b ?? []).find((b) => b.id === 354414879);
+  assert.ok(plazaHotel && plazaHotel.h >= 20, `Expected Plaza Hotel Catania (~20.5m), got ${plazaHotel?.h}`);
+  assert.ok(hotelNettuno && hotelNettuno.h >= 18, `Expected Hotel Nettuno (~18.5m), got ${hotelNettuno?.h}`);
+  assert.ok(barMagri && barMagri.h >= 18, `Expected Bar Magri block (~19.0m), got ${barMagri?.h}`);
+
+  const monumentLeaks = [...(c67.b ?? []), ...(c77.b ?? [])].filter((b) => {
+    const cx = b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length;
+    const cz = b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length;
+    return pointInPolygon2D(cx, cz, MONUMENTO_CADUTI_POLYGON);
+  });
+  assert.equal(monumentLeaks.length, 0, 'Zero OSM chunk buildings (including OSM monument ways) may leak inside Monumento ai Caduti');
+
+  // Viale Artale Alagona continuous roads are present in coastal chunks
+  const hasAlagona = [...(c78.r ?? []), ...(c88.r ?? [])].some((r) => (r.n ?? '').includes('Artale Alagona'));
+  assert.equal(hasAlagona, true, 'Expected continuous Viale Artale Alagona OSM road segments in coastal chunks');
+});

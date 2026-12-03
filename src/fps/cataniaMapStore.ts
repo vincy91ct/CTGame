@@ -9,9 +9,8 @@ import {
   PIAZZA_BORSELLINO_SPAWN,
 } from '../world/sectors/giardinoPaciniLayout';
 import {
-  LUNGOMARE_METRICS,
+  LUNGOMARE_CAMERA_PRESETS,
   LUNGOMARE_STATIONS,
-  lungomareLocalToWorld,
 } from '../world/lungomare/lungomareLayout';
 import { PIAZZA_EUROPA_TELEPORTS } from '../world/lungomare/piazzaEuropaLayout';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
@@ -153,9 +152,10 @@ export function buildCataniaPlaceCatalog(
   const vergaTp = latLonToWorld(37.51417, 15.09287);
   const metroItaliaTp = latLonToWorld(37.51575, 15.10085);
   const europaTp = latLonToWorld(37.51660, 15.10455);
-  const liCutiTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter);
-  const nettunoTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
-  const ogninaTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 18);
+  const liCutiTp = { x: LUNGOMARE_STATIONS.sanGiovanniLiCuti.x, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.z };
+  const cadutiTp = LUNGOMARE_CAMERA_PRESETS.find((p) => p.id === 'monumento_caduti')?.teleportPos ?? [2182, -2062];
+  const nettunoTp = LUNGOMARE_CAMERA_PRESETS.find((p) => p.id === 'piazza_nettuno_solarium')?.teleportPos ?? [2560, -2415];
+  const ogninaTp = LUNGOMARE_CAMERA_PRESETS.find((p) => p.id === 'ognina')?.teleportPos ?? [2368, -2992];
   const porto = LANDMARK_BY_ID.porto_catania;
 
   // Core historic center & Via Etnea
@@ -332,30 +332,40 @@ export function buildCataniaPlaceCatalog(
     name: 'San Giovanni Li Cuti',
     shortName: 'Li Cuti',
     category: 'Lungomare',
-    subtitle: 'Spiaggia lavica · Borgo marinaro',
+    subtitle: 'Spiaggia lavica · Molo · Borgo marinaro',
     x: liCutiTp.x,
     z: liCutiTp.z,
-    keywords: ['spiaggia', 'mare', 'lava', 'lungomare'],
+    keywords: ['spiaggia', 'mare', 'lava', 'lungomare', 'cutilisci', 'molo'],
+  });
+  add({
+    id: 'monumento_caduti',
+    name: 'Monumento ai Caduti · Lungomare',
+    shortName: 'M. ai Caduti',
+    category: 'Lungomare',
+    subtitle: 'Esedra · Vele · Viale Ruggero di Lauria',
+    x: cadutiTp[0],
+    z: cadutiTp[1],
+    keywords: ['monumento caduti', 'ruggerro di lauria', 'esedra', 'vele', 'lido bikini'],
   });
   add({
     id: 'piazza_nettuno',
     name: 'Piazza Nettuno & Lungomare',
     shortName: 'P. Nettuno',
     category: 'Lungomare',
-    subtitle: 'Viale Ruggero di Lauria',
-    x: nettunoTp.x,
-    z: nettunoTp.z,
-    keywords: ['solarium', 'mare', 'ruggerro di lauria', 'viale artale alagona'],
+    subtitle: 'Fontana del Nettuno · Viale Ruggero di Lauria',
+    x: nettunoTp[0],
+    z: nettunoTp[1],
+    keywords: ['solarium', 'mare', 'ruggero di lauria', 'viale artale alagona'],
   });
   add({
     id: 'ognina',
     name: 'Porticciolo di Ognina',
     shortName: 'Ognina',
     category: 'Lungomare',
-    subtitle: 'Lungomare Nord · Porto Ulisse',
-    x: ogninaTp.x,
-    z: ogninaTp.z,
-    keywords: ['porto ulisse', 'mare', 'nord', 'lungomare'],
+    subtitle: 'Santuario · Torre · Piazza Mancini Battaglia',
+    x: ogninaTp[0],
+    z: ogninaTp[1],
+    keywords: ['porto ulisse', 'mare', 'nord', 'lungomare', 'scogliera', 'santuario'],
   });
 
   // Nord, Borgo, Stadio & Cibali

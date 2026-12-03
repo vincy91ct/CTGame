@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS } from './lungomareLayout';
+import {
+  CUTILISCI_PERGOLA,
+  LI_CUTI_BEACH_POLYGON,
+  LI_CUTI_MOLO_POINTS,
+  LI_CUTI_WOOD_DECK,
+  LUNGOMARE_STATIONS,
+} from './lungomareLayout';
 import type { LungomareMaterials } from './materials';
 
 interface MooredBoat {
@@ -13,13 +19,44 @@ interface MooredBoat {
   scale: number;
 }
 
+function extrudeWorldPoly(
+  pts: readonly (readonly [number, number])[],
+  yBottom: number,
+  yTop: number,
+  mat: THREE.Material,
+  cast: boolean,
+  receive: boolean,
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], -pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], -pts[i][1]);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.05, yTop - yBottom),
+    bevelEnabled: false,
+    curveSegments: 1,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, yBottom, 0);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  return mesh;
+}
+
 /**
- * Builds the iconic Borgo Marinaro di San Giovanni Li Cuti just south of Piazza Europa:
- * - Black volcanic-sand beach ("spiaggia nera") sloping smoothly into the Ionian Sea
- * - Protective basalt stone jetty / molo with Poseidone maritime mural wall
- * - Stone steps descending from Viale Ruggero di Lauria to the cove
- * - Low pastel Sicilian fishermen houses with shuttered windows, balconies & seaside trattoria pergola
- * - Moored wooden Sicilian fishing "gozzi" gently pitching in the cove
+ * Builds the real 1:1 Borgo Marinaro di San Giovanni Li Cuti waterfront directly in world coordinates:
+ * - Crescent volcanic black-sand beach ("spiaggia nera") framed by sculpted lava reef "cuti" boulders
+ * - Diagonal timber beach solarium deck with orange safety fencing matching street photography
+ * - Stepped travertine stairway descending from Via San Giovanni Li Cuti to the cove
+ * - Real 1:1 L-shaped basalt jetty / Molo di San Giovanni Li Cuti + beacon + double-sided Poseidone mural
+ * - Cutilisci seaside timber pergola & 8 animated Sicilian "gozzi" moored inside the harbor pocket
+ *
+ * (The historic fishermen's houses of Borgo Li Cuti themselves render directly from 1:1 OSM chunks.)
  */
 export function buildSanGiovanniLiCutiModule(
   mats: LungomareMaterials,
@@ -33,22 +70,43 @@ export function buildSanGiovanniLiCutiModule(
   const rng = mulberry32(375021);
   const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
 
-  // 1. Sloping volcanic black-sand beach ("spiaggia nera") inside the sheltered cove
+  // 1. Crescent volcanic black-sand beach ("spiaggia nera") + sculpted basalt reef ("i cuti")
   {
-    const beachW = lc.beachX1 - lc.beachX0 + 4.0;
-    const beachL = lc.moloZ - 5.5 - (lc.zMin + 8);
-    const beachZ = (lc.moloZ - 5.5 + (lc.zMin + 8)) * 0.5;
-    const beachGeo = new THREE.BoxGeometry(beachW, 1.4, beachL);
-    const beachMesh = new THREE.Mesh(beachGeo, mats.volcanicSand);
-    beachMesh.position.set(lc.beachX0 + beachW * 0.5 - 1.5, -1.25, beachZ);
-    // Gentle ~2.4° seaward slope so the black sand meets the Ionian water naturally
-    beachMesh.rotation.z = -0.042;
-    beachMesh.receiveShadow = true;
-    group.add(beachMesh);
+    const sandBase = extrudeWorldPoly(
+      LI_CUTI_BEACH_POLYGON,
+      -1.38,
+      -0.38,
+      mats.volcanicSand,
+      false,
+      true,
+    );
+    group.add(sandBase);
 
-    // Sculpted lava reef headlands ("i cuti") framing the north end of the cove
-    const cutiGeo = new THREE.DodecahedronGeometry(3.2, 1);
-    const cutiCount = 26;
+    // Upper dry inland volcanic sand apron along Via S.G. Li Cuti promenade curb
+    const inlandSandApron = extrudeWorldPoly(
+      [
+        [1854.0, -1937.0],
+        [1894.5, -1921.5],
+        [1912.5, -1934.0],
+        [1923.5, -1945.5],
+        [1942.5, -1957.0],
+        [1972.0, -1963.5],
+        [1967.0, -1951.0],
+        [1928.0, -1934.0],
+        [1895.0, -1908.0],
+        [1868.0, -1924.0],
+      ],
+      -0.42,
+      -0.18,
+      mats.volcanicSand,
+      false,
+      true,
+    );
+    group.add(inlandSandApron);
+
+    // Sculpted lava reef headlands ("i cuti") along cove flanks & outer surf beside molo
+    const cutiGeo = new THREE.DodecahedronGeometry(2.6, 1);
+    const cutiCount = 34;
     const cutiInst = new THREE.InstancedMesh(cutiGeo, mats.lavaDark, cutiCount);
     cutiInst.frustumCulled = false;
     const m4 = new THREE.Matrix4();
@@ -56,14 +114,30 @@ export function buildSanGiovanniLiCutiModule(
     const quat = new THREE.Quaternion();
     const scl = new THREE.Vector3();
     const eul = new THREE.Euler();
+
     for (let i = 0; i < cutiCount; i++) {
-      const northHeadland = i < 14;
-      const rx = northHeadland ? lc.beachX0 + 2 + rng() * 24 : lc.moloX0 + 8 + rng() * 38;
-      const rz = northHeadland ? lc.zMin + 2 + rng() * 14 : lc.moloZ + 6.5 + rng() * 11;
-      pos.set(rx, -1.1 + rng() * 0.75, rz);
-      eul.set(rng() * 0.6, rng() * Math.PI * 2, rng() * 0.6);
+      let rx: number;
+      let rz: number;
+      if (i < 16) {
+        // South/west basalt headland curving toward Piazza Europa promenade
+        const t = i / 15;
+        rx = 1860 + t * 52 + (rng() - 0.5) * 9;
+        rz = -1912 + t * 24 + (rng() - 0.5) * 9;
+      } else if (i < 26) {
+        // Center reef rocks along shoreline edge in front of diagonal deck
+        const t = (i - 16) / 9;
+        rx = 1945 + t * 48 + (rng() - 0.5) * 7;
+        rz = -1942 - t * 6 + (rng() - 0.5) * 7;
+      } else {
+        // Protective rip-rap boulders outside L-shaped molo
+        const t = (i - 26) / 7;
+        rx = 2038 + t * 18 + (rng() - 0.5) * 6;
+        rz = -1894 - t * 48 + (rng() - 0.5) * 6;
+      }
+      pos.set(rx, -1.05 + rng() * 0.75, rz);
+      eul.set(rng() * 0.55, rng() * Math.PI * 2, rng() * 0.55);
       quat.setFromEuler(eul);
-      scl.set(0.75 + rng() * 1.4, 0.35 + rng() * 0.5, 0.8 + rng() * 1.3);
+      scl.set(0.65 + rng() * 1.1, 0.35 + rng() * 0.45, 0.7 + rng() * 1.15);
       m4.compose(pos, quat, scl);
       cutiInst.setMatrixAt(i, m4);
     }
@@ -72,149 +146,176 @@ export function buildSanGiovanniLiCutiModule(
     group.add(cutiInst);
   }
 
-  // 2. Protective basalt stone jetty / Molo di San Giovanni Li Cuti + Poseidone Mural Wall
+  // 2. Diagonal wooden beach solarium deck + safety orange railing mesh (matching Li Cuti photo)
   {
-    const moloLen = lc.moloX1 - lc.moloX0;
-    const moloCx = (lc.moloX0 + lc.moloX1) * 0.5;
-    const moloBase = new THREE.Mesh(new THREE.BoxGeometry(moloLen, 2.8, 10.6), mats.lavaDark);
-    moloBase.position.set(moloCx, lc.moloY - 1.4, lc.moloZ);
-    moloBase.receiveShadow = true;
-    moloBase.castShadow = cast;
+    const deckGroup = new THREE.Group();
+    deckGroup.position.set(LI_CUTI_WOOD_DECK.cx, 0, LI_CUTI_WOOD_DECK.cz);
+    deckGroup.rotation.y = LI_CUTI_WOOD_DECK.yaw;
+
+    const abut = new THREE.Mesh(
+      new THREE.BoxGeometry(LI_CUTI_WOOD_DECK.length + 0.8, 1.5, LI_CUTI_WOOD_DECK.width + 0.6),
+      mats.concreteWall,
+    );
+    abut.position.set(0, -0.68, 0);
+    abut.receiveShadow = true;
+    deckGroup.add(abut);
+
+    const timberDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(LI_CUTI_WOOD_DECK.length, 0.24, LI_CUTI_WOOD_DECK.width),
+      mats.woodDeck,
+    );
+    timberDeck.position.set(0, LI_CUTI_WOOD_DECK.y + 0.04, 0);
+    timberDeck.castShadow = cast;
+    timberDeck.receiveShadow = true;
+    deckGroup.add(timberDeck);
+
+    // Timber posts & bright orange safety netting flanking the deck sea/beach sides
+    const orangeNet = new THREE.Mesh(
+      new THREE.BoxGeometry(LI_CUTI_WOOD_DECK.length - 0.6, 0.72, 0.08),
+      mats.safetyOrange,
+    );
+    orangeNet.position.set(0, LI_CUTI_WOOD_DECK.y + 0.52, -LI_CUTI_WOOD_DECK.width * 0.5 + 0.14);
+    deckGroup.add(orangeNet);
+
+    const sideRail = new THREE.Mesh(
+      new THREE.BoxGeometry(LI_CUTI_WOOD_DECK.length, 0.12, 0.14),
+      mats.woodDark,
+    );
+    sideRail.position.set(0, LI_CUTI_WOOD_DECK.y + 0.96, -LI_CUTI_WOOD_DECK.width * 0.5 + 0.14);
+    deckGroup.add(sideRail);
+
+    for (let px = -LI_CUTI_WOOD_DECK.length * 0.5 + 1; px <= LI_CUTI_WOOD_DECK.length * 0.5 - 1; px += 3.2) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.96, 0.14), mats.woodDark);
+      post.position.set(px, LI_CUTI_WOOD_DECK.y + 0.52, -LI_CUTI_WOOD_DECK.width * 0.5 + 0.14);
+      deckGroup.add(post);
+    }
+
+    // Access ramp linking Via S.G. Li Cuti inland sidewalk onto the wood deck
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 3.2), mats.woodDeck);
+    ramp.position.set(-LI_CUTI_WOOD_DECK.length * 0.5 - 1.8, LI_CUTI_WOOD_DECK.y + 0.02, 0.4);
+    ramp.rotation.z = -0.05;
+    deckGroup.add(ramp);
+
+    group.add(deckGroup);
+  }
+
+  // 3. Stepped travertine beach stairs descending from Via San Giovanni Li Cuti onto the cove sand
+  {
+    const stairs = new THREE.Group();
+    stairs.position.set(1896.5, 0.18, -1922.5);
+    stairs.rotation.y = 0.65;
+    for (let st = 0; st < 6; st++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.2, 6.2), mats.travertine);
+      step.position.set(st * 0.68, -st * 0.15, 0);
+      step.receiveShadow = true;
+      stairs.add(step);
+    }
+    group.add(stairs);
+  }
+
+  // 4. Real 1:1 L-shaped basalt jetty / Molo di San Giovanni Li Cuti + Beacon + Poseidone Mural
+  {
+    const moloBase = extrudeWorldPoly(
+      LI_CUTI_MOLO_POINTS,
+      -1.65,
+      lc.moloY,
+      mats.lavaDark,
+      cast,
+      true,
+    );
     group.add(moloBase);
 
-    // Top lava-stone paving on the molo
-    const moloDeck = new THREE.Mesh(new THREE.BoxGeometry(moloLen - 0.6, 0.14, 9.8), mats.lavaBasalt);
-    moloDeck.position.set(moloCx, lc.moloY + 0.05, lc.moloZ);
-    moloDeck.receiveShadow = true;
-    group.add(moloDeck);
+    const moloCap = extrudeWorldPoly(
+      LI_CUTI_MOLO_POINTS,
+      lc.moloY,
+      lc.moloY + 0.12,
+      mats.lavaBasalt,
+      false,
+      true,
+    );
+    group.add(moloCap);
 
-    // Curved northern breakwater arm shielding the little fishing harbor
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.9, 26.0), mats.lavaDark);
-    arm.position.set(lc.moloX1 - 3.5, lc.moloY - 1.35, lc.moloZ - 16.0);
-    arm.castShadow = cast;
-    arm.receiveShadow = true;
-    group.add(arm);
-
-    // Small harbor beacon at the tip of the San Giovanni Li Cuti breakwater
-    const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 3.8, 10), mats.beaconWhite);
-    beaconBase.position.set(lc.moloX1 - 3.5, lc.moloY + 2.0, lc.moloZ - 27.5);
+    // Harbor beacon at jetty elbow-tip (2036.5, -1893.0)
+    const beaconX = 2036.5;
+    const beaconZ = -1893.2;
+    const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 3.6, 10), mats.beaconWhite);
+    beaconBase.position.set(beaconX, lc.moloY + 1.9, beaconZ);
+    beaconBase.castShadow = cast;
     group.add(beaconBase);
-    const beaconTop = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), mats.beaconRed);
-    beaconTop.position.set(lc.moloX1 - 3.5, lc.moloY + 4.15, lc.moloZ - 27.5);
+    const beaconTop = new THREE.Mesh(new THREE.SphereGeometry(0.54, 8, 8), mats.beaconRed);
+    beaconTop.position.set(beaconX, lc.moloY + 3.95, beaconZ);
     group.add(beaconTop);
 
-    // Famous Poseidone sea-god mural wall ("Muretto di San Giovanni Li Cuti") visible from both sides
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(16.0, 2.1, 0.55), mats.limestone);
-    wall.position.set(lc.moloX0 + 12.0, lc.moloY + 1.05, lc.moloZ + 4.6);
+    // Famous Poseidone sea-god mural wall ("Muretto di San Giovanni Li Cuti") along the main jetty spine
+    const muralGrp = new THREE.Group();
+    muralGrp.position.set(2066.5, lc.moloY + 0.12, -1953.5);
+    muralGrp.rotation.y = -0.22;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(15.2, 2.05, 0.55), mats.limestone);
+    wall.position.y = 1.02;
     wall.castShadow = cast;
-    group.add(wall);
-    const muralPanelNorth = new THREE.Mesh(new THREE.PlaneGeometry(14.8, 1.8), mats.poseidoneMural);
-    muralPanelNorth.position.set(lc.moloX0 + 12.0, lc.moloY + 1.08, lc.moloZ + 4.28);
-    muralPanelNorth.rotation.y = Math.PI;
-    group.add(muralPanelNorth);
-    const muralPanelSouth = new THREE.Mesh(new THREE.PlaneGeometry(14.8, 1.8), mats.poseidoneMural);
-    muralPanelSouth.position.set(lc.moloX0 + 12.0, lc.moloY + 1.08, lc.moloZ + 4.92);
-    group.add(muralPanelSouth);
+    muralGrp.add(wall);
+    const panelN = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 1.75), mats.poseidoneMural);
+    panelN.position.set(0, 1.05, -0.3);
+    panelN.rotation.y = Math.PI;
+    muralGrp.add(panelN);
+    const panelS = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 1.75), mats.poseidoneMural);
+    panelS.position.set(0, 1.05, 0.3);
+    muralGrp.add(panelS);
+    group.add(muralGrp);
 
-    // Cast-iron bollards along the molo edge
-    for (let bx = lc.moloX0 + 6; bx <= lc.moloX1 - 4; bx += 7.5) {
+    // Cast-iron mooring bollards along the inner jetty edge
+    const bollardPts: [number, number][] = [
+      [2092.0, -1972.0],
+      [2080.0, -1957.0],
+      [2064.0, -1952.0],
+      [2049.0, -1944.0],
+      [2044.0, -1926.0],
+      [2039.5, -1908.0],
+    ];
+    for (const [bx, bz] of bollardPts) {
       const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.65, 8), mats.ironRail);
-      bol.position.set(bx, lc.moloY + 0.35, lc.moloZ - 4.3);
+      bol.position.set(bx, lc.moloY + 0.42, bz);
       group.add(bol);
     }
-
-    // Wide stone stairway descending from Viale Ruggero di Lauria promenade to the black sand beach
-    for (let st = 0; st < 6; st++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 8.6), mats.travertine);
-      step.position.set(lc.beachX0 + st * 0.72, LUNGOMARE_METRICS.promenadeY - st * 0.16, lc.zCenter - 10);
-      step.receiveShadow = true;
-      group.add(step);
-    }
   }
 
-  // 3. Borgo Marinaro fishermen's piazzetta & pastel Sicilian cottages (west of road)
+  // 5. Iconic seaside trattoria timber pergola ("Cutilisci" terrace overlooking harbor)
   {
-    const pW = lc.villageMaxX - lc.villageMinX;
-    const pD = lc.zMax - lc.zMin;
-    const pCx = (lc.villageMinX + lc.villageMaxX) * 0.5;
-    const piazzetta = new THREE.Mesh(new THREE.BoxGeometry(pW, 0.32, pD), mats.lavaBasalt);
-    piazzetta.position.set(pCx, 0.16, lc.zCenter);
-    piazzetta.receiveShadow = true;
-    group.add(piazzetta);
+    const perg = new THREE.Group();
+    perg.position.set(CUTILISCI_PERGOLA.x, 0, CUTILISCI_PERGOLA.z);
+    perg.rotation.y = CUTILISCI_PERGOLA.yaw;
 
-    // 6 low authentic fishermen's houses (2–3 stories, terracotta roofs, balconies, warm shopfronts)
-    const houseSpecs = [
-      { z: lc.zCenter - 36, w: 12.5, d: 13.5, h: 6.4, matIdx: 0 },
-      { z: lc.zCenter - 21, w: 11.2, d: 12.0, h: 8.2, matIdx: 2 },
-      { z: lc.zCenter - 6, w: 13.0, d: 13.0, h: 6.8, matIdx: 1 },
-      { z: lc.zCenter + 9, w: 11.8, d: 12.2, h: 7.6, matIdx: 3 },
-      { z: lc.zCenter + 23, w: 12.4, d: 12.8, h: 6.2, matIdx: 4 },
-      { z: lc.zCenter + 37, w: 11.4, d: 11.2, h: 7.4, matIdx: 0 },
-    ];
-    for (const hs of houseSpecs) {
-      const hx = lc.villageMinX + 9.2;
-      const stucco = mats.stuccoPastels[hs.matIdx % mats.stuccoPastels.length];
-      // Main volume
-      const body = new THREE.Mesh(new THREE.BoxGeometry(hs.w, hs.h, hs.d), stucco);
-      body.position.set(hx, 0.32 + hs.h * 0.5, hs.z);
-      body.castShadow = cast;
-      body.receiveShadow = true;
-      group.add(body);
-      // Lava-stone plinth
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(hs.w + 0.25, 1.1, hs.d + 0.25), mats.lavaBasalt);
-      plinth.position.set(hx, 0.87, hs.z);
-      group.add(plinth);
-      // Pitched terracotta roof cap
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(hs.w, hs.d) * 0.74, 2.3, 4), mats.terracottaRoof);
-      roof.position.set(hx, 0.32 + hs.h + 1.12, hs.z);
-      roof.rotation.y = Math.PI * 0.25;
-      roof.castShadow = cast;
-      group.add(roof);
-      // Sea-facing Sicilian balcony + wrought-iron railing
-      const balc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.22, hs.d * 0.62), mats.travertine);
-      balc.position.set(hx + hs.w * 0.5 + 0.65, 0.32 + hs.h * 0.56, hs.z);
-      group.add(balc);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.92, hs.d * 0.62), mats.ironRail);
-      rail.position.set(hx + hs.w * 0.5 + 1.3, 0.32 + hs.h * 0.56 + 0.52, hs.z);
-      group.add(rail);
-      // Warm ground-floor trattoria/bottega window facing the sea
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, hs.d * 0.45), mats.glassShop);
-      win.position.set(hx + hs.w * 0.5 + 0.08, 1.75, hs.z);
-      group.add(win);
-
-      colliders.push({
-        minX: hx - hs.w * 0.5,
-        maxX: hx + hs.w * 0.5,
-        minZ: hs.z - hs.d * 0.5,
-        maxZ: hs.z + hs.d * 0.5,
-      });
-    }
-
-    // Iconic seaside trattoria timber pergola ("Cutilisci" terrace) overlooking the cove
-    const pergX = lc.villageMaxX - 5.2;
-    const pergDeck = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.16, 26.0), mats.woodDeck);
-    pergDeck.position.set(pergX, 0.4, lc.zCenter);
+    const pergDeck = new THREE.Mesh(new THREE.BoxGeometry(20.0, 0.2, 7.6), mats.woodDeck);
+    pergDeck.position.y = 0.26;
     pergDeck.receiveShadow = true;
-    group.add(pergDeck);
-    const pergRoof = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.24, 26.4), mats.woodDark);
-    pergRoof.position.set(pergX, 3.45, lc.zCenter);
+    perg.add(pergDeck);
+
+    const pergRoof = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.22, 8.0), mats.woodDark);
+    pergRoof.position.y = 3.35;
     pergRoof.castShadow = cast;
-    group.add(pergRoof);
-    for (let pz = lc.zCenter - 11.5; pz <= lc.zCenter + 11.5; pz += 5.75) {
-      for (const sx of [-3.9, 3.9]) {
+    perg.add(pergRoof);
+
+    for (let px = -8.5; px <= 8.5; px += 4.25) {
+      for (const sz of [-3.4, 3.4]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.05, 0.22), mats.woodDark);
-        post.position.set(pergX + sx, 1.92, pz);
-        group.add(post);
+        post.position.set(px, 1.82, sz);
+        perg.add(post);
       }
-      // Hanging warm string-lantern glow nodes
       const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), mats.lampGlow);
-      lantern.position.set(pergX, 3.18, pz);
-      group.add(lantern);
+      lantern.position.set(px, 3.08, 0);
+      perg.add(lantern);
     }
-    circles.push({ x: pergX, z: lc.zCenter, r: 1.5 });
+    group.add(perg);
+    circles.push({ x: CUTILISCI_PERGOLA.x, z: CUTILISCI_PERGOLA.z, r: 1.8 });
+    colliders.push({
+      minX: CUTILISCI_PERGOLA.x - 10,
+      maxX: CUTILISCI_PERGOLA.x + 10,
+      minZ: CUTILISCI_PERGOLA.z - 4.5,
+      maxZ: CUTILISCI_PERGOLA.z + 4.5,
+    });
   }
 
-  // 4. Moored traditional Sicilian wooden fishing "gozzi" cleanly spaced inside the San Giovanni Li Cuti cove
+  // 6. Moored traditional Sicilian wooden fishing "gozzi" inside the sheltered Li Cuti cove pocket
   const boatCount = 8;
   const hullGeo = new THREE.BoxGeometry(1.55, 0.72, 4.1);
   const deckGeo = new THREE.BoxGeometry(1.15, 0.45, 1.35);
@@ -222,6 +323,7 @@ export function buildSanGiovanniLiCutiModule(
   const boatsInst = new THREE.InstancedMesh(hullGeo, boatMat, boatCount);
   const decksInst = new THREE.InstancedMesh(deckGeo, mats.beaconWhite, boatCount);
   boatsInst.frustumCulled = decksInst.frustumCulled = false;
+
   const boatColors = [
     new THREE.Color(0xf3f5f8),
     new THREE.Color(0x1f6ba3),
@@ -239,10 +341,10 @@ export function buildSanGiovanniLiCutiModule(
   for (let i = 0; i < boatCount; i++) {
     const col = i % 4;
     const row = Math.floor(i / 4);
-    const bx = lc.beachX0 + 21.0 + col * 6.8 + (rng() - 0.5) * 1.0;
-    const bz = lc.moloZ - 11.5 - row * 14.5 + (rng() - 0.5) * 1.8;
-    const yaw = (row === 0 ? 0.12 : -0.18) + (rng() - 0.5) * 0.25;
-    const sc = 0.85 + rng() * 0.2;
+    const bx = 2006.0 + col * 8.5 + (rng() - 0.5) * 1.2;
+    const bz = -1912.0 - row * 12.5 + (rng() - 0.5) * 1.6;
+    const yaw = (row === 0 ? 0.35 : -0.25) + (rng() - 0.5) * 0.25;
+    const sc = 0.85 + rng() * 0.22;
     moored.push({ x: bx, y: -0.96, z: bz, yaw, phase: i * 0.9, scale: sc });
     bPos.set(bx, -0.96, bz);
     bEul.set(0, yaw, 0);
@@ -258,6 +360,8 @@ export function buildSanGiovanniLiCutiModule(
   boatsInst.instanceMatrix.needsUpdate = true;
   decksInst.instanceMatrix.needsUpdate = true;
   if (boatsInst.instanceColor) boatsInst.instanceColor.needsUpdate = true;
+  boatsInst.computeBoundingSphere();
+  decksInst.computeBoundingSphere();
   group.add(boatsInst, decksInst);
 
   return {

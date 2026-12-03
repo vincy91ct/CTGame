@@ -113,11 +113,9 @@ import {
   buildCataniaLungomareEnsemble,
   isPointOnLungomareRoad,
   lungomareGroundHeight,
-  lungomareLocalToWorld,
   lungomareLocationName,
   piazzaEuropaLocationName,
-  LUNGOMARE_FRAME,
-  LUNGOMARE_METRICS,
+  samplePolylineAtArcLength,
   LUNGOMARE_ROAD_WORLD_POINTS,
   LUNGOMARE_STATIONS,
 } from './lungomare/index';
@@ -1405,13 +1403,12 @@ export function buildCity(isSoftwareGl = false): City {
   const lungomareHandle = buildCataniaLungomareEnsemble(colliders, circles, isSoftwareGl);
   group.add(lungomareHandle.group);
   for (const st of [
-    { name: LUNGOMARE_STATIONS.sanGiovanniLiCuti.name, lx: 944, lz: LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter },
-    { name: LUNGOMARE_STATIONS.monumentoCaduti.name, lx: 924, lz: LUNGOMARE_STATIONS.monumentoCaduti.zCenter },
-    { name: LUNGOMARE_STATIONS.piazzaNettuno.name, lx: 922, lz: LUNGOMARE_STATIONS.piazzaNettuno.zCenter },
-    { name: LUNGOMARE_STATIONS.porticcioloOgnina.name, lx: 956, lz: LUNGOMARE_STATIONS.porticcioloOgnina.zCenter },
+    LUNGOMARE_STATIONS.sanGiovanniLiCuti,
+    LUNGOMARE_STATIONS.monumentoCaduti,
+    LUNGOMARE_STATIONS.piazzaNettuno,
+    LUNGOMARE_STATIONS.porticcioloOgnina,
   ]) {
-    const w = lungomareLocalToWorld(st.lx, st.lz);
-    landmarks.push({ name: st.name, x: Math.round(w.x * 10) / 10, z: Math.round(w.z * 10) / 10 });
+    landmarks.push({ name: st.name, x: Math.round(st.x * 10) / 10, z: Math.round(st.z * 10) / 10 });
   }
 
   // —— Phase 3: Georeferenced Iconic Catania 3D Landmarks (1:1 Pure North) ——
@@ -1588,14 +1585,19 @@ export function buildCity(isSoftwareGl = false): City {
     streamer.syncActiveColliders(colliders, baseColliderCount, playerX, playerZ);
   };
 
-  // —— Helper to transform Etnea-local and Lungomare-local parked cars cleanly into 1:1 world space ——
+  // —— Helper to transform Etnea-local and Lungomare-polyline parked cars cleanly into 1:1 world space ——
   const etneaCar = (lx: number, lz: number, localHeading: number, type: CarType): CarSpawn => {
     const w = etneaLocalToWorld(lx, lz);
     return { x: w.x, z: w.z, heading: localHeading + ETNEA_CORRIDOR_FRAME.yaw, type };
   };
-  const coastCar = (lx: number, lz: number, localHeading: number, type: CarType): CarSpawn => {
-    const w = lungomareLocalToWorld(lx, lz);
-    return { x: w.x, z: w.z, heading: localHeading + LUNGOMARE_FRAME.yaw, type };
+  const coastCar = (arcS: number, lateral: number, reverseHeading: boolean, type: CarType): CarSpawn => {
+    const p = samplePolylineAtArcLength(LUNGOMARE_ROAD_WORLD_POINTS, arcS);
+    return {
+      x: p.x + p.rightX * lateral,
+      z: p.z + p.rightZ * lateral,
+      heading: p.yaw + (reverseHeading ? Math.PI : 0),
+      type,
+    };
   };
 
   // —— parked vehicles (ZERO trucks in historic center; heavy freight trucks strictly at Zona Porto & Circonvallazione) ——
@@ -1633,11 +1635,11 @@ export function buildCity(isSoftwareGl = false): City {
     { ...corsoPoint(520, 3.2), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'scooter' },
     { ...corsoPoint(1320, -3.2), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'motorcycle' },
     // Complete 1:1 Lungomare di Catania parked coastal fleet
-    coastCar(941.0, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 8, 0, 'scooter'),
-    coastCar(941.0, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter + 14, 0, 'motorcycle'),
-    coastCar(941.0, LUNGOMARE_STATIONS.piazzaNettuno.zCenter - 10, Math.PI, 'bus'),
-    coastCar(941.0, LUNGOMARE_STATIONS.piazzaNettuno.zCenter + 16, 0, 'scooter'),
-    coastCar(941.5, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 22, 0, 'sedan'),
+    coastCar(352, 3.3, false, 'scooter'),
+    coastCar(360, 3.3, false, 'motorcycle'),
+    coastCar(1210, 3.5, true, 'bus'),
+    coastCar(1235, 3.3, false, 'scooter'),
+    coastCar(1835, 3.3, false, 'sedan'),
     // Quartiere Cibali & Stadio Angelo Massimino parked fleet
     ...CIBALI_PARKED_VEHICLES,
   ];

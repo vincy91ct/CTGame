@@ -39,10 +39,6 @@ import {
   isPolygonExcludedFromOSM,
 } from '../src/world/cataniaMasks';
 import { isPointInSea } from '../src/world/cataniaCoastline';
-import {
-  LUNGOMARE_METRICS,
-  lungomareWorldToLocal,
-} from '../src/world/lungomare/lungomareLayout';
 import { STREET_POLYLINES } from '../src/world/streetPolylines';
 import { PLEBISCITO_JUNCTIONS } from '../src/world/plebiscito/plebiscitoLayout';
 import { EST_PICANELLO_JUNCTIONS } from '../src/world/estPicanello/estPicanelloLayout';
@@ -241,8 +237,6 @@ function polygonIntersectsHeroRoad(
 
 function isInIonianSea(x: number, z: number, margin = 12): boolean {
   if (isPointInSea(x, z, margin)) return true;
-  const lm = lungomareWorldToLocal(x, z);
-  if (lm.z < -720 && lm.x > LUNGOMARE_METRICS.coastX - margin) return true;
   if (x > 220 && z > 740 - margin) return true;
   if (x > 780 && z > 220) return true;
   if (x > 1180 && z > -240) return true;
@@ -312,6 +306,8 @@ function parseOsmBuildingHeight(
   tags: Record<string, string>,
   id: number,
   areaSqm = 160,
+  cx = 0,
+  cz = 0,
 ): { h: number; est: number } {
   if (tags.height) {
     const m = parseFloat(tags.height);
@@ -327,6 +323,21 @@ function parseOsmBuildingHeight(
   }
   const bType = tags.building ?? 'yes';
   const u = (hashInt(id) % 1000) / 1000;
+  // Explicit 1:1 Lungomare coastal landmarks & authentic Borgo Li Cuti height profile
+  if (id === 417425073 || id === 417425070) return { h: 20.5, est: 1 }; // Plaza Hotel Catania
+  if (id === 354415744) return { h: 18.5, est: 1 }; // Hotel Nettuno
+  if (id === 354414879 || id === 354414878) return { h: 19.0, est: 1 }; // Bar Magrì coastal block
+  if (id === 174601186) return { h: 9.5, est: 1 }; // Catania Sea Palace / low coastal villa
+  if (
+    cx >= 1880 &&
+    cx <= 2310 &&
+    cz <= -1920 &&
+    cz >= -2045 &&
+    bType !== 'kiosk' &&
+    bType !== 'roof'
+  ) {
+    return { h: round1(6.5 + u * 3.3), est: 1 };
+  }
   if (bType === 'church' || bType === 'cathedral' || bType === 'basilica') return { h: 19.0, est: 1 };
   if (bType === 'kiosk' || bType === 'cabin' || areaSqm <= 36) return { h: round1(3.8 + u * 1.4), est: 1 };
   if (bType === 'bunker') return { h: 4.4, est: 1 };
@@ -655,7 +666,7 @@ async function main() {
             continue;
           }
 
-          const { h, est } = parseOsmBuildingHeight(tags, way.id, areaSqm);
+          const { h, est } = parseOsmBuildingHeight(tags, way.id, areaSqm, cx, cz);
           if (est) estimatedHeights++;
           const style = classifyOsmStyle(tags, cx, cz);
           const palette = (hashInt(way.id) >>> 8) & 7;
@@ -670,14 +681,20 @@ async function main() {
             ...(est ? { est: 1 } : {}),
           });
           totalBuildings++;
-        } else if (tags.highway && DRIVABLE_HIGHWAYS.has(tags.highway)) {
+        } else if (
+          (tags.highway && DRIVABLE_HIGHWAYS.has(tags.highway)) ||
+          (tags.highway === 'construction' && tags.construction && DRIVABLE_HIGHWAYS.has(tags.construction))
+        ) {
+          const hw =
+            tags.highway === 'construction' && tags.construction
+              ? tags.construction
+              : tags.highway;
           if (pts.length < 2) continue;
           const simplified = simplifyPolyline(pts, 4.0);
           if (simplified.length < 2) continue;
 
-          const width = roadWidthFromTags(tags.highway, tags);
+          const width = roadWidthFromTags(hw, tags);
           const name = tags.name;
-          const hw = tags.highway;
 
           // Add to full-city drivable/minimap network (clip out any Ionian Sea piers/vertices)
           if (hw !== 'service' && hw !== 'cycleway') {

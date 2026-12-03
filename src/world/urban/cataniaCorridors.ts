@@ -1,6 +1,5 @@
 import { STREET_POLYLINES, type StreetPolyline } from '../streetPolylines';
 import { isBoxInHeroZone, isBoxInLandmarkZone } from '../cataniaMasks';
-import { LUNGOMARE_METRICS, lungomareWorldToLocal } from '../lungomare/lungomareLayout';
 import { makeOBB, obbToAABB } from '../orientedFrame';
 
 /** Northern quay edge of the Catania harbor water basin (south of Via Cardinale Dusmet / Piazza Alcalà). */
