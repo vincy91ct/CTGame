@@ -497,6 +497,8 @@ export class OsmCataniaStreamer {
   private workerPending = new Map<number, ManagedChunk>();
 
   private onManifestReady?: (manifest: OsmManifest) => void;
+  private disposed = false;
+  private abortController: AbortController | null = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
   constructor(isSoftwareGl = false, onManifestReady?: (manifest: OsmManifest) => void) {
     this.isSoftwareGl = isSoftwareGl;
@@ -602,16 +604,19 @@ export class OsmCataniaStreamer {
 
   private async initAsync(): Promise<void> {
     try {
+      const signal = this.abortController?.signal;
       const [manRes, distRes, netRes] = await Promise.all([
-        fetch('./data/catania/manifest.json'),
-        fetch('./data/catania/districts.json').catch(() => null),
-        fetch('./data/catania/roads_network.json').catch(() => null),
+        fetch('./data/catania/manifest.json', { signal }),
+        fetch('./data/catania/districts.json', { signal }).catch(() => null),
+        fetch('./data/catania/roads_network.json', { signal }).catch(() => null),
       ]);
+      if (this.disposed) return;
       const ct = manRes.headers.get('content-type') ?? '';
       if (!manRes.ok || !ct.includes('application/json')) {
         return;
       }
       const manifest = (await manRes.json()) as OsmManifest;
+      if (this.disposed) return;
       this.manifest = manifest;
 
       for (const entry of manifest.chunks) {
@@ -633,6 +638,7 @@ export class OsmCataniaStreamer {
 
       if (distRes && distRes.ok) {
         const dJson = (await distRes.json()) as { districts?: CataniaDistrictEntry[] };
+        if (this.disposed) return;
         if (Array.isArray(dJson.districts)) {
           this.districts = dJson.districts;
         }
@@ -640,14 +646,17 @@ export class OsmCataniaStreamer {
 
       if (netRes && netRes.ok) {
         const nJson = (await netRes.json()) as { roads?: OsmNetworkRoad[] };
+        if (this.disposed) return;
         if (Array.isArray(nJson.roads)) {
           this.indexNetworkRoads(nJson.roads);
         }
       }
 
+      if (this.disposed) return;
       this.colliderDirty = true;
       this.onManifestReady?.(manifest);
     } catch (err) {
+      if (this.disposed) return;
       console.warn('[OsmCataniaStreamer] Failed to load OSM Catania dataset:', err);
     }
   }
@@ -817,6 +826,7 @@ export class OsmCataniaStreamer {
         type: 'module',
       });
       worker.onmessage = (ev: MessageEvent<WorkerChunkResponse>) => {
+        if (this.disposed) return;
         const msg = ev.data;
         const ch = this.workerPending.get(msg.id);
         if (!ch) return;
@@ -877,16 +887,27 @@ export class OsmCataniaStreamer {
     }
   }
 
-  /** Terminate the background OSM chunk worker and dispose active chunk geometries. */
+  /** Terminate the background OSM chunk worker and dispose active chunk geometries & private materials. */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.abortController?.abort();
+    this.abortController = null;
     if (this.chunkWorker) {
       try { this.chunkWorker.terminate(); } catch { /* ignore */ }
       this.chunkWorker = null;
     }
     this.workerPending.clear();
+    this.buildQueue.length = 0;
     for (const ch of this.chunks.values()) {
       this.unloadChunkMeshes(ch);
     }
+    for (const mat of this.wallMaterials) mat.dispose();
+    this.roofMaterial.dispose();
+    this.lod1Material.dispose();
+    this.roadMaterial.dispose();
+    this.cycleMaterial.dispose();
+    this.parkMaterial.dispose();
   }
 
   /**
@@ -895,7 +916,7 @@ export class OsmCataniaStreamer {
    * and unloads far chunks beyond unloadRadius.
    */
   update(focusX: number, focusZ: number): void {
-    if (!this.manifest) return;
+    if (this.disposed || !this.manifest) return;
     const cs = this.manifest.chunkSize;
     const fcx = Math.floor(focusX / cs);
     const fcz = Math.floor(focusZ / cs);
@@ -987,14 +1008,16 @@ export class OsmCataniaStreamer {
   }
 
   private fetchChunkDirect(ch: ManagedChunk): void {
+    if (this.disposed) return;
     ch.fetching = true;
     this.activeFetches++;
-    fetch(`./data/catania/chunks/${ch.entry.file}`)
+    fetch(`./data/catania/chunks/${ch.entry.file}`, { signal: this.abortController?.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
       .then((data: OsmChunkData) => {
+        if (this.disposed) return;
         ch.data = data;
         ch.aabbs = this.computeChunkAABBs(data);
         ch.fetching = false;
@@ -1006,6 +1029,7 @@ export class OsmCataniaStreamer {
         }
       })
       .catch(() => {
+        if (this.disposed) return;
         ch.fetching = false;
         ch.failed = true;
         this.activeFetches = Math.max(0, this.activeFetches - 1);

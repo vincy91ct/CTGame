@@ -678,9 +678,9 @@ export class Game {
     this.headlightSpot.target = this.headlightTarget;
     this.scene.add(this.headlightSpot);
     this.scene.add(this.headlightTarget);
-    window.addEventListener('keydown', () => this.sfx.ensure(), { once: true });
-    window.addEventListener('mousedown', () => this.sfx.ensure(), { once: true });
-    window.addEventListener('touchstart', () => this.sfx.ensure(), { once: true, passive: true });
+    window.addEventListener('keydown', this.onAudioUnlock, { once: true });
+    window.addEventListener('mousedown', this.onAudioUnlock, { once: true });
+    window.addEventListener('touchstart', this.onAudioUnlock, { once: true, passive: true });
 
     // traffic — rush-hour pool headroom (~1.32x baseline on GPU, scaled dynamically by schedule)
     this.traffic = new TrafficDirector(
@@ -1246,6 +1246,24 @@ export class Game {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.loopRafId !== null) {
+      cancelAnimationFrame(this.loopRafId);
+      this.loopRafId = null;
+    }
+    if (this.loopTimerId !== null) {
+      window.clearTimeout(this.loopTimerId);
+      this.loopTimerId = null;
+    }
+    if (this.loopSync) {
+      try {
+        const gl = this.renderer.getContext() as WebGL2RenderingContext;
+        gl.deleteSync(this.loopSync);
+      } catch { /* ignore */ }
+      this.loopSync = null;
+    }
+    window.removeEventListener('keydown', this.onAudioUnlock);
+    window.removeEventListener('mousedown', this.onAudioUnlock);
+    window.removeEventListener('touchstart', this.onAudioUnlock);
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
@@ -1255,7 +1273,12 @@ export class Game {
     document.removeEventListener('pointerlockerror', this.onPointerLockError);
     this.renderer.domElement.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.renderer.domElement.removeEventListener('click', this.onCanvasClick);
+    this.input.dispose();
+    this.gamepad.dispose();
+    this.touch.dispose();
+    this.hud.dispose();
     this.sfx.updateStadiumCrowd(false);
+    this.sfx.dispose();
     this.cleanupAmbientFootballMatch();
     this.cleanupFootballMatchScene();
     this.city.streamer?.dispose();
@@ -1264,12 +1287,11 @@ export class Game {
     this.atmosphereManager?.dispose();
     this.atmosphere?.dispose();
     this.nightLighting?.dispose();
+    ArcadeCar.onMaterialCloned = null;
     footballHudActions.onRematch = undefined;
     footballHudActions.onExit = undefined;
     footballHudActions.onCycleCamera = undefined;
-    this.sfx.suspend();
-    const hudEl = this.container.querySelector('#hud');
-    hudEl?.remove();
+    delete (window as unknown as Record<string, unknown>).__CATANIA_APP__;
     const pauseEl = this.container.querySelector('#pauseMenu');
     pauseEl?.remove();
   }
@@ -4824,6 +4846,13 @@ export class Game {
     }
   }
 
+  private readonly onAudioUnlock = () => {
+    if (!this.disposed) this.sfx.ensure();
+  };
+  private loopRafId: number | null = null;
+  private loopTimerId: number | null = null;
+  private loopSync: WebGLSync | null = null;
+
   private _elapsed = 0;
   private clockTime() { return this._elapsed; }
 
@@ -4833,16 +4862,25 @@ export class Game {
   }
 
   private scheduleNextFrame() {
+    if (this.disposed) return;
     if (!this.isSoftwareGl) {
-      requestAnimationFrame(this.loop);
+      this.loopRafId = requestAnimationFrame(this.loop);
       return;
     }
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.fenceSync === 'function') {
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      this.loopSync = sync;
       gl.flush();
       let tries = 0;
       const poll = () => {
+        if (this.disposed) {
+          if (sync) {
+            gl.deleteSync(sync);
+            if (this.loopSync === sync) this.loopSync = null;
+          }
+          return;
+        }
         tries++;
         const status = sync ? gl.clientWaitSync(sync, 0, 0) : gl.ALREADY_SIGNALED;
         if (
@@ -4851,15 +4889,22 @@ export class Game {
           status === gl.WAIT_FAILED ||
           tries >= 45
         ) {
-          if (sync) gl.deleteSync(sync);
-          setTimeout(() => requestAnimationFrame(this.loop), 420);
+          if (sync) {
+            gl.deleteSync(sync);
+            if (this.loopSync === sync) this.loopSync = null;
+          }
+          this.loopTimerId = window.setTimeout(() => {
+            if (!this.disposed) this.loopRafId = requestAnimationFrame(this.loop);
+          }, 420);
         } else {
-          setTimeout(poll, 24);
+          this.loopTimerId = window.setTimeout(poll, 24);
         }
       };
-      setTimeout(poll, 32);
+      this.loopTimerId = window.setTimeout(poll, 32);
     } else {
-      setTimeout(() => requestAnimationFrame(this.loop), 420);
+      this.loopTimerId = window.setTimeout(() => {
+        if (!this.disposed) this.loopRafId = requestAnimationFrame(this.loop);
+      }, 420);
     }
   }
 
@@ -4985,16 +5030,21 @@ export class Game {
 
   private loop = () => {
     if (this.disposed) return;
-    if (!this.isSoftwareGl) requestAnimationFrame(this.loop);
+    if (!this.isSoftwareGl) this.loopRafId = requestAnimationFrame(this.loop);
 
     const now = performance.now();
     const realDt = Math.min((now - this.clock.last) / 1000, 0.05);
     this.clock.last = now;
 
     this.runFrame(realDt);
-    if (this.isSoftwareGl) {
-      if (this.paused) setTimeout(() => requestAnimationFrame(this.loop), 240);
-      else this.scheduleNextFrame();
+    if (this.isSoftwareGl && !this.disposed) {
+      if (this.paused) {
+        this.loopTimerId = window.setTimeout(() => {
+          if (!this.disposed) this.loopRafId = requestAnimationFrame(this.loop);
+        }, 240);
+      } else {
+        this.scheduleNextFrame();
+      }
     }
   };
 }

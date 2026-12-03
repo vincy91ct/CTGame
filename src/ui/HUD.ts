@@ -289,6 +289,7 @@ export class HUD {
   private lastCrossTarget: boolean | null = null;
   private restartHandler: (() => void) | null = null;
   private minimapClickHandler: (() => void) | null = null;
+  private readonly onResize = () => this.syncMinimapRingRadius();
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -395,7 +396,7 @@ export class HUD {
     this.minimapStreetEl = this.root.querySelector('#minimapStreet')!;
     this.minimapRingEl = this.root.querySelector('#minimapRing')!;
     this.syncMinimapRingRadius();
-    window.addEventListener('resize', () => this.syncMinimapRingRadius(), { passive: true });
+    window.addEventListener('resize', this.onResize, { passive: true });
     this.crosshairEl = this.root.querySelector('#crosshair')!;
     this.ammoReserveEl = this.root.querySelector('#ammoReserve');
     this.reloadPill = this.root.querySelector('#reload')!;
@@ -453,6 +454,21 @@ export class HUD {
 
   setMinimapClickHandler(fn: () => void) {
     this.minimapClickHandler = fn;
+  }
+
+  dispose() {
+    window.removeEventListener('resize', this.onResize);
+    if (this.cashPopTimer) {
+      clearTimeout(this.cashPopTimer);
+      this.cashPopTimer = null;
+    }
+    if (this.multPopTimer) {
+      clearTimeout(this.multPopTimer);
+      this.multPopTimer = null;
+    }
+    this.restartHandler = null;
+    this.minimapClickHandler = null;
+    this.root.remove();
   }
 
   setMatchHidden(hidden: boolean) {

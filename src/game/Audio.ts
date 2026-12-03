@@ -841,4 +841,29 @@ export class Sfx {
   resume() {
     if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
   }
+
+  /** stop all active loops/timers and close the AudioContext on unmount */
+  dispose() {
+    if (this.ambSiren) {
+      window.clearInterval(this.ambSiren.timer);
+      try { this.ambSiren.osc.stop(); } catch { /* ignore */ }
+      this.ambSiren = null;
+    }
+    if (this.siren) {
+      try { this.siren.osc.stop(); this.siren.lfo.stop(); } catch { /* ignore */ }
+      this.siren = null;
+    }
+    this.ambience = null;
+    this.vehicleSynth = null;
+    this.stadiumCrowd = null;
+    if (this.ctx) {
+      const ctx = this.ctx;
+      this.ctx = null;
+      this.master = null;
+      this.sfxBus = null;
+      if (ctx.state !== 'closed') {
+        void ctx.close().catch(() => { /* ignore */ });
+      }
+    }
+  }
 }

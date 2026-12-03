@@ -58,6 +58,7 @@ interface WorldBridgeProps {
   onSoftwareDetected: (isSoft: boolean) => void;
   onGameReady: (game: Game) => void;
   onGameError: (message: string) => void;
+  onContextRecovered: () => void;
 }
 
 /**
@@ -73,10 +74,12 @@ function FpsWorldBridge({
   onSoftwareDetected,
   onGameReady,
   onGameError,
+  onContextRecovered,
 }: WorldBridgeProps) {
   const { gl, scene, camera, invalidate } = useThree();
   const gameRef = useRef<Game | null>(null);
   const softTimerRef = useRef<number | null>(null);
+  const activeSyncRef = useRef<WebGLSync | null>(null);
   const bootRafRef = useRef<number | null>(null);
   const bootTimerRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
@@ -90,11 +93,15 @@ function FpsWorldBridge({
     const webgl = gl.getContext() as WebGL2RenderingContext;
     if (typeof webgl.fenceSync === 'function') {
       const sync = webgl.fenceSync(webgl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      activeSyncRef.current = sync;
       webgl.flush();
       let tries = 0;
       const poll = () => {
         if (cancelledRef.current) {
-          if (sync) webgl.deleteSync(sync);
+          if (sync) {
+            webgl.deleteSync(sync);
+            if (activeSyncRef.current === sync) activeSyncRef.current = null;
+          }
           softScheduledRef.current = false;
           return;
         }
@@ -106,7 +113,10 @@ function FpsWorldBridge({
           status === webgl.WAIT_FAILED ||
           tries >= 400
         ) {
-          if (sync) webgl.deleteSync(sync);
+          if (sync) {
+            webgl.deleteSync(sync);
+            if (activeSyncRef.current === sync) activeSyncRef.current = null;
+          }
           softTimerRef.current = window.setTimeout(() => {
             softScheduledRef.current = false;
             if (!cancelledRef.current) invalidate();
@@ -134,6 +144,7 @@ function FpsWorldBridge({
       onGameError('Contesto WebGL perso dal browser. Premi Riprova per riavviare.');
     };
     const onContextRestored = () => {
+      onContextRecovered();
       invalidate();
     };
     canvasEl.addEventListener('webglcontextlost', onContextLost);
@@ -196,16 +207,25 @@ function FpsWorldBridge({
         window.clearTimeout(softTimerRef.current);
         softTimerRef.current = null;
       }
+      if (activeSyncRef.current) {
+        try {
+          const webgl = gl.getContext() as WebGL2RenderingContext;
+          webgl.deleteSync(activeSyncRef.current);
+        } catch { /* ignore */ }
+        activeSyncRef.current = null;
+      }
       if (gameRef.current) {
         gameRef.current.dispose();
         gameRef.current = null;
       }
+      delete (window as unknown as Record<string, unknown>).__game;
+      delete (window as unknown as Record<string, unknown>).__R3F_INVALIDATE__;
       resetFpsHudStore();
       resetDrivingHudSnapshot();
       resetFootballHudSnapshot();
       resetCataniaMapStore();
     };
-  }, [gl, scene, camera, hostContainer, hardwareProfile, invalidate, onSoftwareDetected, onGameReady, onGameError]);
+  }, [gl, scene, camera, hostContainer, hardwareProfile, invalidate, onSoftwareDetected, onGameReady, onGameError, onContextRecovered]);
 
   // Priority 1: Step simulation + CameraRig + weapon state
   useFrame((_, delta) => {
@@ -280,6 +300,11 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
     setBootPhase('error');
   }, []);
 
+  const handleContextRecovered = useCallback(() => {
+    setBootError(null);
+    setBootPhase((prev) => (prev === 'error' ? (gameRef.current ? 'playing' : 'ready') : prev));
+  }, []);
+
   const handleStart = useCallback(() => {
     const game = gameRef.current;
     if (!game) return;
@@ -329,6 +354,7 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
                 onSoftwareDetected={setIsSoftware}
                 onGameReady={handleGameReady}
                 onGameError={handleGameError}
+                onContextRecovered={handleContextRecovered}
               />
             </Canvas>
           </CanvasErrorBoundary>
