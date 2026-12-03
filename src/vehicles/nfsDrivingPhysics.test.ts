@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { VEHICLE_PROFILES, type VehicleType } from '../config';
 import {
+  NFS_CATEGORY_TUNING,
   createNfsDriveState,
   registerNfsNearMiss,
   resolveArcadeWallImpact,
@@ -146,5 +148,63 @@ describe('NFS Arcade Driving Physics Engine', () => {
     assert.ok(res.vz > 26, `Expected glancing wall-slide to preserve tangential speed, got vz=${res.vz.toFixed(2)}`);
     assert.ok(res.wallScrape > 0.5, 'Expected wall scrape signal for sparks');
     assert.ok(res.impactImpulse < 6, 'Expected reduced damage impulse on glancing scrape');
+  });
+
+  it('enables category-tuned NOS and doubled+ durability on all 10 vehicle categories', () => {
+    const types = Object.keys(VEHICLE_PROFILES) as VehicleType[];
+    assert.equal(types.length, 10);
+
+    for (const type of types) {
+      const profile = VEHICLE_PROFILES[type];
+      const tune = NFS_CATEGORY_TUNING[type];
+      assert.ok(profile.maxHealth >= 150, `${type} maxHealth should be >= 150, got ${profile.maxHealth}`);
+      assert.ok(
+        profile.fireThreshold > 0 && profile.fireThreshold < profile.maxHealth * 0.35,
+        `${type} fireThreshold should scale cleanly below maxHealth`,
+      );
+      assert.ok(tune.nosTopSpeedMul >= 1.15, `${type} nosTopSpeedMul too low`);
+      assert.ok(tune.nosAccelMul >= 1.5, `${type} nosAccelMul too low`);
+
+      const spec: NfsVehicleSpec = {
+        type,
+        maxSpeed: profile.maxSpeed,
+        reverseSpeed: profile.reverseSpeed,
+        accel: profile.accel,
+        brakeForce: profile.brakeForce,
+        drag: profile.drag,
+        grassDrag: 1.0,
+        grassMaxSpeed: profile.maxSpeed * 0.65,
+        grassAccelMul: 0.72,
+        steerMaxLow: 2.1,
+        steerMaxHigh: 0.85,
+        steerSpeedRef: profile.maxSpeed * 0.85,
+        yawResponse: 1.0,
+        grip: profile.grip,
+        handbrakeGrip: profile.handbrakeGrip,
+        isMoto: type === 'motorcycle' || type === 'scooter',
+        isHeavy: type === 'bus' || type === 'truck' || type === 'ambulance',
+      };
+
+      const noNosState = createNfsDriveState(100);
+      const nosState = createNfsDriveState(100);
+      let vx0 = 0, vz0 = 14, h0 = 0;
+      let vx1 = 0, vz1 = 14, h1 = 0;
+      let peakNoNos = 0;
+      let peakNos = 0;
+      for (let i = 0; i < 160; i++) {
+        const r0 = stepNfsDriving(vx0, vz0, h0, noNosState, { throttle: 1, steer: 0, handbrake: false, boost: false }, spec, 1 / 60);
+        vx0 = r0.vx; vz0 = r0.vz; h0 = r0.heading;
+        peakNoNos = Math.max(peakNoNos, Math.hypot(vx0, vz0));
+
+        const r1 = stepNfsDriving(vx1, vz1, h1, nosState, { throttle: 1, steer: 0, handbrake: false, boost: true }, spec, 1 / 60);
+        vx1 = r1.vx; vz1 = r1.vz; h1 = r1.heading;
+        peakNos = Math.max(peakNos, Math.hypot(vx1, vz1));
+      }
+      assert.ok(
+        peakNos > peakNoNos + 3.5,
+        `Expected category ${type} NOS peak (${peakNos.toFixed(1)}) > base peak (${peakNoNos.toFixed(1)})`,
+      );
+      assert.ok(nosState.nos < 95, `Expected ${type} NOS tank to drain during boost`);
+    }
   });
 });

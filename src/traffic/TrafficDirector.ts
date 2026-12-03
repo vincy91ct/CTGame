@@ -78,6 +78,7 @@ export class TrafficDirector {
   private nearbyBuf: ArcadeCar[] = [];
   private pairVisited = new Set<number>();
   private rushHourScale: number;
+  private densityScale = 1.0;
   private frameIdx = 0;
   private _aiInput = { throttle: 0, steer: 0, handbrake: false };
 
@@ -94,7 +95,7 @@ export class TrafficDirector {
     this.playerCarGetter = playerCarGetter;
     this.sfx = sfx;
     this.onExplode = onExplode;
-    this.rushHourScale = clamp(rushHourScale, 0.45, 1.15);
+    this.rushHourScale = clamp(rushHourScale, 0.45, 1.38);
     this.spawnInitial();
   }
 
@@ -194,6 +195,9 @@ export class TrafficDirector {
     (car as any)._route = route;
     (car as any).stuckFor = 0;
     (car as any).honkCooldown = 0;
+    (car as any).pullOver = 0;
+    (car as any)._dormant = false;
+    (car as any)._densityRank = ((this.cars.length * 0.61803398875) % 1);
     return car;
   }
 
@@ -343,6 +347,43 @@ export class TrafficDirector {
     }
   }
 
+  /** Dynamically tune active traffic density [0.45..1.35] off-screen with zero GC */
+  setDensityScale(scale: number, focusX = 0, focusZ = 0) {
+    const clamped = clamp(scale, 0.45, 1.35);
+    this.densityScale = clamped;
+    const activeFrac = clamp(clamped / 1.35, 0.38, 1.0);
+    const hideDistSq = 165 * 165;
+    for (let i = 0; i < this.cars.length; i++) {
+      const car = this.cars[i];
+      if (car.exploded || car.onFire || car.controlled) {
+        (car as any)._dormant = false;
+        continue;
+      }
+      const rank: number = (car as any)._densityRank ?? 0;
+      const wantDormant = rank > activeFrac;
+      if (wantDormant === !!(car as any)._dormant) continue;
+      const fdx = car.x - focusX;
+      const fdz = car.z - focusZ;
+      if (fdx * fdx + fdz * fdz < hideDistSq) continue;
+      (car as any)._dormant = wantDormant;
+      if (wantDormant) {
+        car.group.visible = false;
+        car.setShadowsEnabled(false);
+        car.vx = 0;
+        car.vz = 0;
+        car.speed = 0;
+      }
+    }
+  }
+
+  get activeCarCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.cars.length; i++) {
+      if (!this.cars[i].exploded && !(this.cars[i] as any)._dormant) n++;
+    }
+    return n;
+  }
+
   /** Remove a traffic vehicle (e.g., when commandeered by the player) */
   removeCar(car: ArcadeCar): boolean {
     const idx = this.cars.indexOf(car);
@@ -350,6 +391,7 @@ export class TrafficDirector {
     this.cars.splice(idx, 1);
     car.setAiDriven(false);
     delete (car as any)._route;
+    delete (car as any)._dormant;
     return true;
   }
 
@@ -407,10 +449,40 @@ export class TrafficDirector {
     focusZ = 0,
     emergencyCars?: ArcadeCar[],
   ) {
+    // Refresh off-screen density state cleanly
+    const activeFrac = clamp(this.densityScale / 1.35, 0.38, 1.0);
+    const toggleDistSq = 165 * 165;
+    for (let i = 0; i < this.cars.length; i++) {
+      const car = this.cars[i];
+      if (car.exploded || car.onFire || car.controlled) {
+        (car as any)._dormant = false;
+        continue;
+      }
+      const rank: number = (car as any)._densityRank ?? 0;
+      const wantDormant = rank > activeFrac;
+      if (wantDormant !== !!(car as any)._dormant) {
+        const fdx = car.x - focusX;
+        const fdz = car.z - focusZ;
+        if (fdx * fdx + fdz * fdz >= toggleDistSq) {
+          (car as any)._dormant = wantDormant;
+          if (wantDormant) {
+            car.group.visible = false;
+            car.setShadowsEnabled(false);
+            car.vx = 0;
+            car.vz = 0;
+            car.speed = 0;
+          }
+        }
+      }
+    }
+
     const playerCar = this.playerCarGetter();
     const all = this.allBuf;
     all.length = 0;
-    for (let i = 0; i < this.cars.length; i++) all.push(this.cars[i]);
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (!(c as any)._dormant) all.push(c);
+    }
     if (playerCar) all.push(playerCar);
     if (emergencyCars) {
       for (let i = 0; i < emergencyCars.length; i++) {
@@ -430,7 +502,7 @@ export class TrafficDirector {
 
     for (let ci = 0; ci < this.cars.length; ci++) {
       const car = this.cars[ci];
-      if (car.exploded) continue;
+      if (car.exploded || (car as any)._dormant) continue;
 
       const fdx = car.x - focusX;
       const fdz = car.z - focusZ;
@@ -461,39 +533,57 @@ export class TrafficDirector {
 
       const route = (car as any)._route as Route;
       const base =
-        car.type === 'truck' ? 8.2 :
-        car.type === 'bus' ? 8.8 :
-        car.type === 'motorcycle' ? 13.5 :
-        car.type === 'scooter' ? 11.2 :
-        car.type === 'van' ? 9.4 : 10.6;
-      const stopGap = car.mass > 2.5 ? 8.8 : 6.8;
-      const slowGap = car.mass > 2.5 ? 15.5 : 13.0;
+        car.type === 'truck' ? 8.4 :
+        car.type === 'bus' ? 9.0 :
+        car.type === 'motorcycle' ? 13.8 :
+        car.type === 'scooter' ? 11.4 :
+        car.type === 'van' ? 9.6 : 10.8;
+      const speedExtraGap = Math.max(0, car.speed) * 0.24;
+      const stopGap = (car.mass > 2.5 ? 8.4 : 6.4) + speedExtraGap;
+      const slowGap = (car.mass > 2.5 ? 15.5 : 13.0) + speedExtraGap * 1.4;
 
-      // Query only spatial-grid neighbors within ~44 m (O(1) per vehicle even with 125+ rush-hour cars)
+      // Query only spatial-grid neighbors within ~44 m (O(1) per vehicle even with 160+ rush-hour cars)
       const nearby = this.queryNearby(car.x, car.z, this.nearbyBuf);
 
-      // Yield when an active siren emergency vehicle (118 ambulance or Polizia) is approaching closely
+      // Predictive forward + radial siren cone yielding: pull smoothly to right curb & slow/stop
       let yieldForSiren = false;
-      if (emergencyCars && emergencyCars.length > 0 && focusDistSq < 160 * 160) {
+      let emergencyClose = false;
+      if (emergencyCars && emergencyCars.length > 0 && focusDistSq < 180 * 180) {
         for (let ei = 0; ei < emergencyCars.length; ei++) {
           const ec = emergencyCars[ei];
           if (ec.exploded || !ec.forceSiren) continue;
-          const edx = ec.x - car.x;
-          const edz = ec.z - car.z;
-          const ed2 = edx * edx + edz * edz;
-          if (ed2 < 18 * 18) {
+          const relX = car.x - ec.x;
+          const relZ = car.z - ec.z;
+          const ed2 = relX * relX + relZ * relZ;
+          if (ed2 < 17 * 17) {
             yieldForSiren = true;
+            emergencyClose = true;
             break;
+          }
+          if (ed2 < 42 * 42) {
+            const ahead = relX * ec.forwardX + relZ * ec.forwardZ;
+            const lat = Math.abs(relX * ec.sideX + relZ * ec.sideZ);
+            if (ahead > -7 && ahead < 40 && lat < 7.8) {
+              yieldForSiren = true;
+              if (ed2 < 24 * 24) emergencyClose = true;
+              break;
+            }
           }
         }
       }
+      let pullOver = ((car as any).pullOver ?? 0) as number;
+      pullOver = yieldForSiren
+        ? Math.min(1, pullOver + stepDt * 3.2)
+        : Math.max(0, pullOver - stepDt * 1.45);
+      (car as any).pullOver = pullOver;
 
       const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
 
       if (route.kind === 'polyline') {
         const seg = this.segEndpoints(route);
-        const tgtX = seg.bx + seg.rx * route.laneOffset;
-        const tgtZ = seg.bz + seg.rz * route.laneOffset;
+        const curbOffset = route.laneOffset + pullOver * 2.15;
+        const tgtX = seg.bx + seg.rx * curbOffset;
+        const tgtZ = seg.bz + seg.rz * curbOffset;
         const toTgtX = tgtX - car.x;
         const toTgtZ = tgtZ - car.z;
         const distToEnd = Math.hypot(toTgtX, toTgtZ);
@@ -515,11 +605,12 @@ export class TrafficDirector {
         const activeSeg = this.segEndpoints(route);
         const along = (car.x - activeSeg.ax) * activeSeg.fx + (car.z - activeSeg.az) * activeSeg.fz;
         const lookAhead = clamp(along + 11.0, 0, activeSeg.len);
-        const aimX = activeSeg.ax + activeSeg.fx * lookAhead + activeSeg.rx * route.laneOffset;
-        const aimZ = activeSeg.az + activeSeg.fz * lookAhead + activeSeg.rz * route.laneOffset;
+        const aimX = activeSeg.ax + activeSeg.fx * lookAhead + activeSeg.rx * curbOffset;
+        const aimZ = activeSeg.az + activeSeg.fz * lookAhead + activeSeg.rz * curbOffset;
         const desiredHeading = Math.atan2(aimX - car.x, aimZ - car.z);
 
         let gap = Infinity;
+        let wreckBlocking = false;
         for (let oi = 0; oi < nearby.length; oi++) {
           const other = nearby[oi];
           if (other === car) continue;
@@ -528,13 +619,17 @@ export class TrafficDirector {
           const fwd = dx * activeSeg.fx + dz * activeSeg.fz;
           if (fwd <= -2 || fwd >= gap) continue;
           const lat = Math.abs(dx * activeSeg.rx + dz * activeSeg.rz);
-          if (lat < 4.2) gap = fwd;
+          if (lat < 4.2) {
+            gap = fwd;
+            wreckBlocking = other.exploded || other.onFire;
+          }
         }
 
         const turnFactor = Math.abs(angleDiff(desiredHeading, car.heading));
         let targetSpeed = base * (turnFactor > 0.35 ? 0.62 : 1.0);
-        if (yieldForSiren || gap < stopGap) targetSpeed = 0;
-        else if (gap < slowGap) targetSpeed = 4.4;
+        if (yieldForSiren) targetSpeed = emergencyClose || pullOver > 0.72 ? 0 : 2.6;
+        else if (gap < stopGap) targetSpeed = wreckBlocking ? 2.4 : 0;
+        else if (gap < slowGap) targetSpeed = 4.6;
 
         const throttle = targetSpeed <= 0.1
           ? (car.speed > 0.4 ? -1 : 0)
@@ -549,7 +644,8 @@ export class TrafficDirector {
           (car as any).stuckFor = 0;
         }
 
-        const steer = clamp(angleDiff(desiredHeading, car.heading) * 3.1, -1, 1);
+        const wreckBias = wreckBlocking && !yieldForSiren ? -0.35 : 0;
+        const steer = clamp(angleDiff(desiredHeading, car.heading) * 3.1 + wreckBias, -1, 1);
         const gy = visible && getGroundY ? getGroundY(car.x, car.z) : car.y;
         this._aiInput.throttle = throttle;
         this._aiInput.steer = steer;
@@ -559,10 +655,9 @@ export class TrafficDirector {
       }
 
       // ── Axial street steering & rush-hour intersection queuing ──
-      const laneX = route.axis === 'x' ? car.x : route.center + route.laneOffset;
-      const laneZ = route.axis === 'z' ? car.z : route.center + route.laneOffset;
-
+      const curbSign = route.axis === 'x' ? route.dir : -route.dir;
       let gap = Infinity;
+      let wreckBlocking = false;
       for (let oi = 0; oi < nearby.length; oi++) {
         const other = nearby[oi];
         if (other === car) continue;
@@ -575,7 +670,10 @@ export class TrafficDirector {
           const alongDir = route.axis === 'x'
             ? (route.dir === 1 ? along - car.x : car.x - along)
             : (route.dir === 1 ? along - car.z : car.z - along);
-          if (alongDir > -2 && alongDir < gap && perp < 4.2) gap = alongDir;
+          if (alongDir > -2 && alongDir < gap && perp < 4.2) {
+            gap = alongDir;
+            wreckBlocking = true;
+          }
           continue;
         }
         if (otherRoute && otherRoute.kind === 'axial') {
@@ -587,8 +685,16 @@ export class TrafficDirector {
         const alongDir = route.axis === 'x'
           ? (route.dir === 1 ? along - car.x : car.x - along)
           : (route.dir === 1 ? along - car.z : car.z - along);
-        if (alongDir > -2 && alongDir < gap && perp < 4.2) gap = alongDir;
+        if (alongDir > -2 && alongDir < gap && perp < 4.2) {
+          gap = alongDir;
+          wreckBlocking = false;
+        }
       }
+
+      const bypassShift = wreckBlocking && !yieldForSiren ? -curbSign * 2.4 : 0;
+      const effLaneOffset = route.laneOffset + curbSign * (pullOver * 2.15) + bypassShift;
+      const laneX = route.axis === 'x' ? car.x : route.center + effLaneOffset;
+      const laneZ = route.axis === 'z' ? car.z : route.center + effLaneOffset;
 
       const intCoord = this.nextIntersectionCoord(car, route);
       const intDist = intCoord !== null
@@ -597,9 +703,10 @@ export class TrafficDirector {
       const intBusy = intDist < 12.5 && intCoord !== null && this.intersectionBusy(car, route, intCoord, nearby);
 
       let targetSpeed = base + ((car.x + car.z) % 1.5) * 2.2;
-      if (yieldForSiren || gap < stopGap) targetSpeed = 0;
+      if (yieldForSiren) targetSpeed = emergencyClose || pullOver > 0.72 ? 0 : 2.6;
+      else if (gap < stopGap) targetSpeed = wreckBlocking ? 2.8 : 0;
       else if (intBusy && intDist < 9.5) targetSpeed = 0;
-      else if (gap < slowGap || intDist < 9.5) targetSpeed = 4.4;
+      else if (gap < slowGap || intDist < 9.5) targetSpeed = 4.6;
 
       const throttle = targetSpeed <= 0.1
         ? (car.speed > 0.4 ? -1 : 0)
@@ -615,7 +722,8 @@ export class TrafficDirector {
       }
 
       const err = route.axis === 'x' ? laneZ - car.z : laneX - car.x;
-      const steer = clamp(angleDiff(route.angle, car.heading) * 3.4 + err * 0.25, -1, 1);
+      const steerSign = route.axis === 'x' ? route.dir : -route.dir;
+      const steer = clamp(angleDiff(route.angle, car.heading) * 3.4 + err * 0.26 * steerSign, -1, 1);
 
       const gy = visible && getGroundY ? getGroundY(car.x, car.z) : car.y;
       this._aiInput.throttle = throttle;
@@ -637,11 +745,11 @@ export class TrafficDirector {
     this.pairVisited.clear();
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i];
-      if (a.exploded || !a.group.visible) continue;
+      if (a.exploded || (a as any)._dormant || !a.group.visible) continue;
       const nearby = this.queryNearby(a.x, a.z, this.nearbyBuf);
       for (let j = 0; j < nearby.length; j++) {
         const b = nearby[j];
-        if (b === a || b.exploded) continue;
+        if (b === a || b.exploded || (b as any)._dormant) continue;
         if (b === playerCar) {
           this.resolvePair(a, playerCar, 1.15);
           continue;
@@ -680,8 +788,8 @@ export class TrafficDirector {
       const other = -relN;
       a.applyCollisionImpulse(-nx * other * shareA, -nz * other * shareA);
       b.applyCollisionImpulse(nx * other * shareB, nz * other * shareB);
-      if (other > 2.2) {
-        const baseDmg = (other - 2.2) * 1.25 * damageMul;
+      if (other > 2.6) {
+        const baseDmg = (other - 2.6) * 1.05 * damageMul;
         const dmgA = Math.min(28, baseDmg * Math.min(1.8, (b.mass / a.mass) * 0.85));
         const dmgB = Math.min(28, baseDmg * Math.min(1.8, (a.mass / b.mass) * 0.85));
         if (a.addDamage(dmgA)) this.onExplode(a);

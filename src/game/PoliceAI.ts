@@ -6,7 +6,7 @@ import { mulberry32, clamp, angleDiff, damp, lerp } from '../utils';
 import { CONFIG } from '../config';
 import type { NpcShotEvent } from '../people/GangMember';
 import type { OrientedAABB } from '../world/orientedFrame';
-import { circleIntersectsColliderList } from '../world/colliderGrid';
+import { circleIntersectsColliderList, getColliderGrid } from '../world/colliderGrid';
 
 export interface PoliceTarget {
   x: number;
@@ -323,42 +323,45 @@ export class PoliceOfficer {
     return this.hit(vx, vz, 3) === 'dead';
   }
 
-  /** Search nearby building/prop colliders for a flanking cover corner shielded from target */
+  /** Search nearby building/prop colliders for a flanking cover corner shielded from target (O(1) spatial hash) */
   private findNearbyCover(targetX: number, targetZ: number, colliders: OrientedAABB[]): boolean {
     let bestScore = Infinity;
     let bx = 0;
     let bz = 0;
-    const maxSearchDist = 18;
-    for (let i = 0; i < colliders.length; i++) {
-      const c = colliders[i];
-      const cx = (c.minX + c.maxX) * 0.5;
-      const cz = (c.minZ + c.maxZ) * 0.5;
-      const dToMe = Math.hypot(cx - this.x, cz - this.z);
-      if (dToMe > maxSearchDist + 14) continue;
-      // Candidate corner just behind the collider edge facing away from player
-      const dx = cx - targetX;
-      const dz = cz - targetZ;
-      const dl = Math.hypot(dx, dz) || 1;
-      const hw = (c.maxX - c.minX) * 0.5;
-      const hd = (c.maxZ - c.minZ) * 0.5;
-      if (hw > 28 || hd > 28) continue;
-      const perpX = -dz / dl;
-      const perpZ = dx / dl;
-      const side = this.strafeDir;
-      const sx = cx + (dx / dl) * (Math.min(hw, hd) + 1.15) + perpX * side * 1.1;
-      const sz = cz + (dz / dl) * (Math.min(hw, hd) + 1.15) + perpZ * side * 1.1;
-      const distPlayer = Math.hypot(sx - targetX, sz - targetZ);
-      if (distPlayer < 9 || distPlayer > 32) continue;
-      const distMe = Math.hypot(sx - this.x, sz - this.z);
-      if (distMe > maxSearchDist) continue;
-      if (this.collidesWall(sx, sz, colliders)) continue;
-      const score = distMe + Math.abs(distPlayer - 17) * 0.55;
-      if (score < bestScore) {
-        bestScore = score;
-        bx = sx;
-        bz = sz;
-      }
-    }
+    const maxSearchDist = 20;
+    const grid = getColliderGrid(colliders);
+    grid.forEachInAABB(
+      this.x - maxSearchDist,
+      this.x + maxSearchDist,
+      this.z - maxSearchDist,
+      this.z + maxSearchDist,
+      (c) => {
+        const cx = (c.minX + c.maxX) * 0.5;
+        const cz = (c.minZ + c.maxZ) * 0.5;
+        const dx = cx - targetX;
+        const dz = cz - targetZ;
+        const dl = Math.hypot(dx, dz) || 1;
+        const hw = (c.maxX - c.minX) * 0.5;
+        const hd = (c.maxZ - c.minZ) * 0.5;
+        if (hw > 30 || hd > 30) return;
+        const perpX = -dz / dl;
+        const perpZ = dx / dl;
+        const side = this.strafeDir;
+        const sx = cx + (dx / dl) * (Math.min(hw, hd) + 1.15) + perpX * side * 1.1;
+        const sz = cz + (dz / dl) * (Math.min(hw, hd) + 1.15) + perpZ * side * 1.1;
+        const distPlayer = Math.hypot(sx - targetX, sz - targetZ);
+        if (distPlayer < 8.5 || distPlayer > 34) return;
+        const distMe = Math.hypot(sx - this.x, sz - this.z);
+        if (distMe > maxSearchDist) return;
+        if (this.collidesWall(sx, sz, colliders)) return;
+        const score = distMe + Math.abs(distPlayer - 17) * 0.55;
+        if (score < bestScore) {
+          bestScore = score;
+          bx = sx;
+          bz = sz;
+        }
+      },
+    );
     if (bestScore < Infinity) {
       this.coverX = bx;
       this.coverZ = bz;
@@ -438,6 +441,10 @@ export class PoliceOfficer {
       const nz = this.z + (cdz / (cd || 1)) * step;
       if (!this.collidesWall(nx, nz, colliders)) {
         this.x = nx; this.z = nz;
+      } else if (!this.collidesWall(nx, this.z, colliders)) {
+        this.x = nx;
+      } else if (!this.collidesWall(this.x, nz, colliders)) {
+        this.z = nz;
       }
       this.bobT += dt * 11;
       this.aimBlend = lerp(this.aimBlend, 0, damp(8, dt));
@@ -479,10 +486,15 @@ export class PoliceOfficer {
     const dSafe = pDist || 1;
     this.inCover = false;
 
-    if (this.role === 'cover' && pDist < 34 && pDist > 7.5) {
+    // Cover-role officers — or any wounded officer seeking shelter — pick a collider corner to crouch & peek from
+    const wantsCoverTactic =
+      (this.role === 'cover' || this.hp < this.maxHp * 0.65) &&
+      pDist < 36 &&
+      pDist > 7.5;
+    if (wantsCoverTactic) {
       if (!this.hasCoverSpot && this.coverSearchCd <= 0) {
         this.findNearbyCover(target.x, target.z, colliders);
-        this.coverSearchCd = 3.2;
+        this.coverSearchCd = 2.6;
       }
       if (this.hasCoverSpot) {
         const cdx = this.coverX - this.x;
@@ -533,11 +545,17 @@ export class PoliceOfficer {
         this.x = nx;
         this.z = nz;
         moving = true;
-        this.bobT += dt * (5.2 + spd * 1.4);
+      } else if (!this.collidesWall(nx, this.z, colliders)) {
+        this.x = nx;
+        moving = true;
+      } else if (!this.collidesWall(this.x, nz, colliders)) {
+        this.z = nz;
+        moving = true;
       } else {
         this.strafeDir = -this.strafeDir;
         this.hasCoverSpot = false;
       }
+      if (moving) this.bobT += dt * (5.2 + spd * 1.4);
     }
 
     // Pre-shot muzzle telegraph + burst/single fire with accurate world origin & Halo-balanced 100HP damage
@@ -940,9 +958,16 @@ export class PoliceAI {
       gz = pz + perpZ * side * 12;
     } else if (slot.role === 'flankL' || slot.role === 'flankR') {
       const side = slot.role === 'flankL' ? 1 : -1;
-      const k = clamp((dist - 8) / 22, 0, 1); // vicino al giocatore converge
-      gx = px + perpX * side * TUNING.flankDist * k;
-      gz = pz + perpZ * side * TUNING.flankDist * k;
+      if (tSpeed > 7 && dist < 38) {
+        // Tactical PIT box maneuver against a speeding getaway car: close onto rear-quarter fender
+        const pitScale = clamp((dist - 5) / 20, 0.25, 1);
+        gx = target.x - fx * 3.8 + perpX * side * (4.8 * pitScale + 2.4);
+        gz = target.z - fz * 3.8 + perpZ * side * (4.8 * pitScale + 2.4);
+      } else {
+        const k = clamp((dist - 8) / 22, 0, 1); // vicino al giocatore converge
+        gx = px + perpX * side * TUNING.flankDist * k;
+        gz = pz + perpZ * side * TUNING.flankDist * k;
+      }
     } else if (slot.role === 'interceptor' && tSpeed > 6 && dist > 25) {
       // punta davanti al giocatore per tagliargli la strada
       const ahead = clamp(tSpeed * 1.6, 12, TUNING.blockDist);
@@ -1136,16 +1161,38 @@ export class PoliceAI {
       const angTo = Math.atan2(vx, vz);
       let err = angleDiff(angTo, car.heading);
 
-      // --- baffi: evita di uscire di strada se ci sei sopra ---
-      if (info.onRoad(car.x, car.z)) {
+      // --- 5-ray building collider avoidance feelers + road preference ---
+      const h = car.heading;
+      const lookDist = clamp(10 + speed * 0.45, 10, 22);
+      const colGrid = getColliderGrid(info.colliders);
+      const hitF = colGrid.raycastXZ(car.x, car.z, Math.sin(h), Math.cos(h), lookDist);
+      const hitL1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.44), Math.cos(h + 0.44), lookDist);
+      const hitR1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.44), Math.cos(h - 0.44), lookDist);
+      const hitL2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.90), Math.cos(h + 0.90), lookDist * 0.85);
+      const hitR2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.90), Math.cos(h - 0.90), lookDist * 0.85);
+
+      const clrF = hitF ?? lookDist;
+      const clrL = (hitL1 ?? lookDist) * 0.65 + (hitL2 ?? lookDist * 0.85) * 0.35;
+      const clrR = (hitR1 ?? lookDist) * 0.65 + (hitR2 ?? lookDist * 0.85) * 0.35;
+      let obstacleSlow = false;
+
+      if (hitF !== null && clrF < lookDist * 0.92) {
+        const urgency = 1 - clrF / lookDist;
+        if (clrL > clrR + 1.2) err += (0.85 + urgency * 0.95);
+        else if (clrR > clrL + 1.2) err -= (0.85 + urgency * 0.95);
+        else err += (slot.role === 'flankR' ? -1.1 : 1.1);
+        if (clrF < 7.5 && speed > 10) obstacleSlow = true;
+        if (clrF < 4.5 && clrL < 6.0 && clrR < 6.0 && slot.mode === 'chase') {
+          slot.mode = 'reverse';
+          slot.modeT = TUNING.reverseTime;
+        }
+      } else if (info.onRoad(car.x, car.z)) {
         const L = TUNING.feelerLen;
-        const h = car.heading;
         const fOk = info.onRoad(car.x + Math.sin(h) * L, car.z + Math.cos(h) * L);
         if (!fOk) {
           const hl = h + TUNING.feelerAngle, hr = h - TUNING.feelerAngle;
           const lOk = info.onRoad(car.x + Math.sin(hl) * L, car.z + Math.cos(hl) * L);
           const rOk = info.onRoad(car.x + Math.sin(hr) * L, car.z + Math.cos(hr) * L);
-          // non correggere se il giocatore stesso è fuori strada davanti a noi (piazze, marciapiedi)
           const targetOnRoad = info.onRoad(target.x, target.z);
           if (targetOnRoad || dist > 25) {
             if (lOk && !rOk) err += TUNING.feelerBias;
@@ -1166,11 +1213,12 @@ export class PoliceAI {
         steer = -steer;
         if (slot.modeT <= 0) slot.mode = 'chase';
       } else {
+        if (obstacleSlow) throttle = 0.25;
         // curva stretta ad alta velocità: alza il piede / derapa
-        if (speed > TUNING.cornerSpeed && absErr > 0.9) throttle = 0.35;
+        if (speed > TUNING.cornerSpeed && absErr > 0.9) throttle = Math.min(throttle, 0.35);
         if (speed > TUNING.driftSpeed && absErr > 1.1 && dist > 10) handbrake = true;
         // obiettivo dietro e vicino: non sfrecciare via, rallenta per girarsi
-        if (absErr > 2.2 && dist < 25 && speed > 8) throttle = 0.2;
+        if (absErr > 2.2 && dist < 25 && speed > 8) throttle = Math.min(throttle, 0.2);
         // dopo lo speronamento, accelera meno finché non si è defilata
         if (slot.retreatT > 0) throttle = Math.min(throttle, 0.7);
       }

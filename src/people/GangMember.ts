@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CONFIG } from '../config';
 import { pick, clamp, damp, lerp, angleDiff } from '../utils';
 import type { OrientedAABB } from '../world/orientedFrame';
-import { circleIntersectsColliderList } from '../world/colliderGrid';
+import { circleIntersectsColliderList, getColliderGrid } from '../world/colliderGrid';
 
 export type GangId = 0 | 1 | 2;
 
@@ -240,12 +240,17 @@ export class GangMember {
   // Balanced ranged combat state
   private alertT = 0;
   private fireCd = 0;
+  private burstLeft = 0;
   private aimBlend = 0;
   private strafeDir = 1;
   private strafeT = 0;
   private loseSightT = 0;
   private lastKnownX = 0;
   private lastKnownZ = 0;
+  private coverX = 0;
+  private coverZ = 0;
+  private hasCoverSpot = false;
+  private coverSearchCd = 0;
   private bloodPool!: THREE.Mesh;
 
   // Materials (unici per istanza)
@@ -732,9 +737,11 @@ export class GangMember {
       this.bloodPool.visible = true;
       return 'dead';
     }
-    // Surviving a hit immediately provokes combat!
+    // Surviving a hit immediately provokes combat and re-evaluates cover!
     this.combatState = 'combat';
     this.loseSightT = 0;
+    this.hasCoverSpot = false;
+    this.coverSearchCd = 0;
     if (attackerX !== undefined && attackerZ !== undefined) {
       this.lastKnownX = attackerX;
       this.lastKnownZ = attackerZ;
@@ -796,6 +803,7 @@ export class GangMember {
     }
 
     this.fireCd = Math.max(0, this.fireCd - dt);
+    this.coverSearchCd = Math.max(0, this.coverSearchCd - dt);
 
     // ---- Balanced Proximity & Ranged Combat AI ----
     if (ctx && ctx.playerAlive) {
@@ -821,6 +829,7 @@ export class GangMember {
         if (this.alertT <= 0) {
           this.combatState = 'combat';
           this.fireCd = 0.35 + this.rng() * 0.45;
+          this.burstLeft = 2;
         }
         this.applyPose(dt);
         return;
@@ -837,6 +846,7 @@ export class GangMember {
         if (pDist > 52 || this.loseSightT > 7.5) {
           this.combatState = 'patrol';
           this.loseSightT = 0;
+          this.hasCoverSpot = false;
         } else {
           const toX = hasLos ? ctx.playerX - this.x : this.lastKnownX - this.x;
           const toZ = hasLos ? ctx.playerZ - this.z : this.lastKnownZ - this.z;
@@ -845,46 +855,79 @@ export class GangMember {
           this.heading += angleDiff(aimHeading, this.heading) * damp(8.5, dt);
           this.aimBlend = lerp(this.aimBlend, 1, damp(10, dt));
 
-          // Move to ideal combat band (10..19m) with lateral strafing
+          // Lateral strafing + squad flank dispersion
           this.strafeT -= dt;
           if (this.strafeT <= 0) {
             this.strafeT = 1.6 + this.rng() * 1.8;
             this.strafeDir = -this.strafeDir;
           }
 
+          // Seek cover behind nearby building corner when wounded or reloading at mid-range
+          const wantsCover = (this.hp < CONFIG.gangs.hpPerMember || this.fireCd > 0.7) && pDist > 9 && pDist < 30;
+          if (wantsCover && !this.hasCoverSpot && this.coverSearchCd <= 0) {
+            this.findNearbyCover(ctx.playerX, ctx.playerZ, ctx.colliders);
+            this.coverSearchCd = 3.0;
+          }
+
           let moveX = 0, moveZ = 0;
-          if (!hasLos || toD > 19) {
-            moveX = toX / toD;
-            moveZ = toZ / toD;
-          } else if (toD < 8.5) {
-            moveX = -toX / toD * 0.75 + (-toZ / toD) * this.strafeDir * 0.55;
-            moveZ = -toZ / toD * 0.75 + (toX / toD) * this.strafeDir * 0.55;
-          } else {
-            moveX = (-toZ / toD) * this.strafeDir * 0.65;
-            moveZ = (toX / toD) * this.strafeDir * 0.65;
+          let holdingCover = false;
+          if (wantsCover && this.hasCoverSpot) {
+            const cdx = this.coverX - this.x;
+            const cdz = this.coverZ - this.z;
+            const cd = Math.hypot(cdx, cdz);
+            if (cd > 1.0) {
+              moveX = cdx / cd;
+              moveZ = cdz / cd;
+            } else {
+              holdingCover = true;
+            }
+          }
+
+          if (!holdingCover && moveX === 0 && moveZ === 0) {
+            const flankBias = (this.groupId % 2 === 0 ? 1 : -1) * 0.25;
+            if (!hasLos || toD > 19) {
+              moveX = toX / toD + (-toZ / toD) * flankBias;
+              moveZ = toZ / toD + (toX / toD) * flankBias;
+            } else if (toD < 8.5) {
+              moveX = -toX / toD * 0.75 + (-toZ / toD) * this.strafeDir * 0.55;
+              moveZ = -toZ / toD * 0.75 + (toX / toD) * this.strafeDir * 0.55;
+            } else {
+              moveX = (-toZ / toD) * this.strafeDir * 0.68;
+              moveZ = (toX / toD) * this.strafeDir * 0.68;
+            }
           }
 
           const mLen = Math.hypot(moveX, moveZ);
           if (mLen > 0.1) {
-            const combatSpeed = this.speed * (hasLos && toD <= 19 ? 1.15 : 1.75);
+            const combatSpeed = this.speed * (hasLos && toD <= 19 ? 1.25 : 1.85);
             const nx = this.x + (moveX / mLen) * combatSpeed * dt;
             const nz = this.z + (moveZ / mLen) * combatSpeed * dt;
+            let moved = false;
             if (!this.collidesWall(nx, nz, ctx.colliders)) {
               this.x = nx;
               this.z = nz;
-              this.isMoving = true;
-              this.bobT += dt * (4.8 + combatSpeed * 1.35);
+              moved = true;
+            } else if (!this.collidesWall(nx, this.z, ctx.colliders)) {
+              this.x = nx;
+              moved = true;
+            } else if (!this.collidesWall(this.x, nz, ctx.colliders)) {
+              this.z = nz;
+              moved = true;
             } else {
               this.strafeDir = -this.strafeDir;
-              this.isMoving = false;
+              this.hasCoverSpot = false;
             }
+            this.isMoving = moved;
+            if (moved) this.bobT += dt * (4.8 + combatSpeed * 1.35);
           } else {
             this.isMoving = false;
           }
 
-          // Fire balanced shot when in range & clear line of sight
+          // Fire balanced burst shots when in range & clear line of sight
           if (hasLos && pDist <= CONFIG.gangs.fireRange && this.fireCd <= 0 && Math.abs(angleDiff(aimHeading, this.heading)) < 0.35) {
-            this.fireCd = CONFIG.gangs.fireCd * (0.85 + this.rng() * 0.45);
+            if (this.burstLeft <= 0) this.burstLeft = 2;
+            this.burstLeft--;
+            this.fireCd = this.burstLeft > 0 ? 0.22 : CONFIG.gangs.fireCd * (0.9 + this.rng() * 0.45);
             const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
             const fromX = this.x + fx * 0.55;
             const fromY = groundY + 1.32;
@@ -952,12 +995,63 @@ export class GangMember {
     if (!ctx || !this.collidesWall(nx, nz, ctx.colliders)) {
       this.x = nx;
       this.z = nz;
+    } else if (!this.collidesWall(nx, this.z, ctx.colliders)) {
+      this.x = nx;
+    } else if (!this.collidesWall(this.x, nz, ctx.colliders)) {
+      this.z = nz;
     } else {
       this.patrolT = 0;
     }
 
     this.bobT += dt * (4.4 + v * 1.4);
     this.applyPose(dt);
+  }
+
+  private findNearbyCover(targetX: number, targetZ: number, colliders: OrientedAABB[]): boolean {
+    let bestScore = Infinity;
+    let bx = 0;
+    let bz = 0;
+    const maxSearchDist = 18;
+    const grid = getColliderGrid(colliders);
+    grid.forEachInAABB(
+      this.x - maxSearchDist,
+      this.x + maxSearchDist,
+      this.z - maxSearchDist,
+      this.z + maxSearchDist,
+      (c) => {
+        const cx = (c.minX + c.maxX) * 0.5;
+        const cz = (c.minZ + c.maxZ) * 0.5;
+        const dx = cx - targetX;
+        const dz = cz - targetZ;
+        const dl = Math.hypot(dx, dz) || 1;
+        const hw = (c.maxX - c.minX) * 0.5;
+        const hd = (c.maxZ - c.minZ) * 0.5;
+        if (hw > 28 || hd > 28) return;
+        const perpX = -dz / dl;
+        const perpZ = dx / dl;
+        const sx = cx + (dx / dl) * (Math.min(hw, hd) + 1.1) + perpX * this.strafeDir * 1.05;
+        const sz = cz + (dz / dl) * (Math.min(hw, hd) + 1.1) + perpZ * this.strafeDir * 1.05;
+        const distPlayer = Math.hypot(sx - targetX, sz - targetZ);
+        if (distPlayer < 8 || distPlayer > 30) return;
+        const distMe = Math.hypot(sx - this.x, sz - this.z);
+        if (distMe > maxSearchDist) return;
+        if (this.collidesWall(sx, sz, colliders)) return;
+        const score = distMe + Math.abs(distPlayer - 16) * 0.55;
+        if (score < bestScore) {
+          bestScore = score;
+          bx = sx;
+          bz = sz;
+        }
+      },
+    );
+    if (bestScore < Infinity) {
+      this.coverX = bx;
+      this.coverZ = bz;
+      this.hasCoverSpot = true;
+      return true;
+    }
+    this.hasCoverSpot = false;
+    return false;
   }
 
   private collidesWall(x: number, z: number, colliders: OrientedAABB[]): boolean {

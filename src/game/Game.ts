@@ -76,8 +76,13 @@ import { HUD, type MinimapCityData } from '../ui/HUD';
 import { Sfx } from './Audio';
 import { Fire } from '../fx/Fire';
 import { Scorch } from '../fx/Scorch';
+import { evaluateCitySchedule } from '../world/citySchedule';
 import { TrafficDirector, isPedestrianOnlyPoint } from '../traffic/TrafficDirector';
-import { Pedestrian } from '../people/Pedestrian';
+import {
+  Pedestrian,
+  type PedestrianStepContext,
+  type PedestrianVehicleThreat,
+} from '../people/Pedestrian';
 import { Animal } from '../people/Animal';
 import { BirdFlock } from '../people/Birds';
 import { GangMember, type GangCombatContext, type GangId, type NpcShotEvent } from '../people/GangMember';
@@ -289,9 +294,25 @@ export class Game {
   private driftBankFlash = 0;
   private lastDriftBankValue = 0;
   private nearMissCooldown = 0;
+  private lastScheduleTrafficScale = -1;
+  private lastSchedulePedScale = 1.0;
+  private _pedThreatBuf: PedestrianVehicleThreat[] = [];
+  private _pedStepCtx: PedestrianStepContext = { colliders: [], vehicles: this._pedThreatBuf };
   // ————— Isolated FIFA '98 Stadio Angelo Massimino match state —————
   private footballMatch: FootballMatchState | null = null;
   private footballScene: FootballMatchScene | null = null;
+  private ambientFootballMatch: FootballMatchState | null = null;
+  private ambientFootballScene: FootballMatchScene | null = null;
+  private readonly _idleFootballInput: FootballInput = {
+    moveX: 0,
+    moveZ: 0,
+    sprint: false,
+    passPressed: false,
+    shootHeld: false,
+    shootPressed: false,
+    shootReleased: false,
+    lobPressed: false,
+  };
   private footballShootPrev = false;
   private footballPassPrev = false;
   private footballRewardPaid = false;
@@ -649,15 +670,21 @@ export class Game {
     window.addEventListener('mousedown', () => this.sfx.ensure(), { once: true });
     window.addEventListener('touchstart', () => this.sfx.ensure(), { once: true, passive: true });
 
-    // traffic — rush-hour density (~128 vehicles on hardware GPU, scaled cleanly on software WebGL)
+    // traffic — rush-hour pool headroom (~1.32x baseline on GPU, scaled dynamically by schedule)
     this.traffic = new TrafficDirector(
       this.city,
       () => this.held,
       this.sfx,
       (car) => { this.onExplode(car); },
-      this.isSoftwareGl ? 0.55 : 1.0,
+      (this.isSoftwareGl ? 0.55 : 1.0) * 1.32,
     );
     this.traffic.setScene(this.scene);
+    {
+      const initSched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
+      this.lastScheduleTrafficScale = initSched.trafficScale;
+      this.lastSchedulePedScale = initSched.pedestrianScale;
+      this.traffic.setDensityScale(initSched.trafficScale, this.player.x, this.player.z);
+    }
 
     // pedestrians — populate Piazza del Duomo, sidewalks along major blocks, avenues & piazzas
     const rng = mulberry32(99);
@@ -726,7 +753,7 @@ export class Game {
     );
     sidewalkBlocks.sort((a, b) => Math.hypot(a.x, a.z + 250) - Math.hypot(b.x, b.z + 250));
     let blockPedCount = 0;
-    for (let i = 0; i < sidewalkBlocks.length && blockPedCount < 48; i++) {
+    for (let i = 0; i < sidewalkBlocks.length && blockPedCount < 64; i++) {
       const b = sidewalkBlocks[i];
       const shrink = b.style !== 'church' && b.w > 10 && b.d > 10 ? 1.8 : 0;
       const effW = b.w - shrink;
@@ -752,7 +779,7 @@ export class Game {
       if (!corners.every((pt) => isSpotClear(pt.x, pt.z, 0.5))) continue;
       addPed(corners[0].x, corners[0].z, 12, corners, 500 + i * 7);
       blockPedCount++;
-      if (blockPedCount < 48 && (b.w > 26 || b.d > 26) && i % 2 === 0) {
+      if (blockPedCount < 64 && (b.w > 24 || b.d > 24) && i % 2 === 0) {
         addPed(corners[2].x, corners[2].z, 12, [corners[2], corners[3], corners[0], corners[1]], 900 + i * 11);
         blockPedCount++;
       }
@@ -859,7 +886,7 @@ export class Game {
       const loop = promenadeLoops[i];
       if (loop.some((pt) => !isSpotClear(pt.x, pt.z, 0.45))) continue;
       addPed(loop[0].x, loop[0].z, 12, loop, 1400 + i * 19);
-      if (i < 16 || i >= promenadeLoops.length - 5) {
+      if (i < 24 || i >= promenadeLoops.length - 6) {
         addPed(loop[2].x, loop[2].z, 12, [loop[2], loop[3], loop[0], loop[1]], 1900 + i * 23);
       }
     }
@@ -1188,6 +1215,7 @@ export class Game {
     this.renderer.domElement.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.renderer.domElement.removeEventListener('click', this.onCanvasClick);
     this.sfx.updateStadiumCrowd(false);
+    this.cleanupAmbientFootballMatch();
     this.cleanupFootballMatchScene();
     footballHudActions.onRematch = undefined;
     footballHudActions.onExit = undefined;
@@ -1253,6 +1281,18 @@ export class Game {
     this.settings.timeOfDay = targetPreset;
     this.atmosphereManager?.setPreset(targetPreset, immediateAtmosphere);
     this.pauseMenu?.setEnvironmentSummary(this.currentEnv);
+
+    const sched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
+    this.lastSchedulePedScale = sched.pedestrianScale;
+    if (this.traffic && Math.abs(sched.trafficScale - this.lastScheduleTrafficScale) > 0.015) {
+      this.lastScheduleTrafficScale = sched.trafficScale;
+      const fx = this.held ? this.held.x : this.player.x;
+      const fz = this.held ? this.held.z : this.player.z;
+      this.traffic.setDensityScale(sched.trafficScale, fx, fz);
+    }
+    if (!sched.stadiumMatchActive && this.ambientFootballMatch) {
+      this.cleanupAmbientFootballMatch();
+    }
   }
 
   private async refreshCataniaWeather(showToast: boolean) {
@@ -2243,11 +2283,14 @@ export class Game {
           this.startFootballMatch();
           return;
         }
+        const liveLabel = this.ambientFootballMatch
+          ? 'SCENDI IN CAMPO · PARTITA CATANIA FC'
+          : 'GIOCA PARTITA · CATANIA FC (3 MIN)';
         if (this.touch.visible) {
-          this.hud.setPrompt('TOCCA AZIONE · PARTITA CATANIA FC (3 MIN)');
+          this.hud.setPrompt(`TOCCA AZIONE · ${liveLabel}`);
         } else {
           const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
-          this.hud.setPrompt(`<span class="key">${badge}</span> GIOCA PARTITA · CATANIA FC (3 MIN)`);
+          this.hud.setPrompt(`<span class="key">${badge}</span> ${liveLabel}`);
         }
       } else {
         this.hud.setPrompt(null);
@@ -2504,8 +2547,9 @@ export class Game {
         this.rig.addShake(Math.min(1.1, car.impactImpulse * 0.045));
         this.rumble(120, 0.38, Math.min(0.85, car.impactImpulse * 0.07));
       }
-      if (car.impactImpulse > 5.5) {
-        const dmg = Math.min(30, (car.impactImpulse - 5.5) * 2.6);
+      if (car.impactImpulse > 6.2) {
+        const massMul = Math.max(0.45, 1 / Math.sqrt(Math.max(0.35, car.mass)));
+        const dmg = Math.min(24, (car.impactImpulse - 6.2) * 2.0 * massMul);
         if (car.addDamage(dmg)) this.onExplode(car);
       }
 
@@ -2680,18 +2724,67 @@ export class Game {
     const activeAmbs = this.emergency.activeCars;
     for (let i = 0; i < activeAmbs.length; i++) emergCars.push(activeAmbs[i]);
 
-    // Step 3 — rush-hour traffic, people, animals, birds (distance-culled LOD)
+    // Step 3 — dynamic time-of-day urban schedule, rush-hour traffic, vehicle-aware pedestrians
+    const sched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
+    this.lastSchedulePedScale = sched.pedestrianScale;
+    if (Math.abs(sched.trafficScale - this.lastScheduleTrafficScale) > 0.015) {
+      this.lastScheduleTrafficScale = sched.trafficScale;
+      this.traffic.setDensityScale(sched.trafficScale, focusX, focusZ);
+    }
+
     this.traffic.update(dt, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, emergCars);
+
+    // Gather nearby moving vehicles (zero-GC) for pedestrian curb-dodge reflex
+    const pedThreats = this._pedThreatBuf;
+    pedThreats.length = 0;
+    const threatRangeSq = 118 * 118;
+    if (this.held && !this.held.exploded) {
+      pedThreats.push(this.held);
+    }
+    const tCars = this.traffic.cars;
+    for (let i = 0; i < tCars.length; i++) {
+      const c = tCars[i];
+      if (c.exploded || (c as any)._dormant) continue;
+      if (c.vx * c.vx + c.vz * c.vz < 16) continue;
+      const dx = c.x - focusX, dz = c.z - focusZ;
+      if (dx * dx + dz * dz < threatRangeSq) pedThreats.push(c);
+    }
+    for (let i = 0; i < emergCars.length; i++) {
+      const c = emergCars[i];
+      if (c.exploded) continue;
+      if (c.vx * c.vx + c.vz * c.vz < 16) continue;
+      const dx = c.x - focusX, dz = c.z - focusZ;
+      if (dx * dx + dz * dz < threatRangeSq) pedThreats.push(c);
+    }
+    this._pedStepCtx.colliders = this.city.colliders;
+    this._pedStepCtx.vehicles = pedThreats;
+
+    const pedActiveFrac = clamp(this.lastSchedulePedScale / 1.35, 0.38, 1.0);
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
       const dx = p.x - focusX, dz = p.z - focusZ;
       const d2 = dx * dx + dz * dz;
+      if (p.isDead || p.isInjured || p.needsMedicalAttention || p.emsClaimed) {
+        (p as any)._dormant = false;
+      } else {
+        const rank = (i * 0.61803398875) % 1;
+        const wantDormant = rank > pedActiveFrac;
+        if (wantDormant !== !!(p as any)._dormant && d2 > 110 * 110) {
+          (p as any)._dormant = wantDormant;
+        }
+      }
+      if ((p as any)._dormant) {
+        p.group.visible = false;
+        p.setShadowsEnabled(false);
+        continue;
+      }
       const near = d2 < 115 * 115;
       p.group.visible = near || p.isDead || p.isInjured;
       p.setShadowsEnabled(d2 < 58 * 58);
       const gy = (p.isDead || !near) ? p.pos3.y : this.city.getGroundHeight(p.x, p.z, p.pos3.y);
-      p.update(dt, gy, d2 < 90 * 90);
+      p.update(dt, gy, d2 < 90 * 90, near ? this._pedStepCtx : undefined);
     }
+    this.updateAmbientFootballMatch(dt, focusX, focusZ, sched.stadiumMatchActive);
     const ax = focusX;
     const az = focusZ;
     for (let i = 0; i < this.animals.length; i++) {
@@ -2941,6 +3034,59 @@ export class Game {
     return this.footballMatch !== null;
   }
 
+  private cleanupAmbientFootballMatch(): void {
+    if (this.ambientFootballScene) {
+      this.scene.remove(this.ambientFootballScene.root);
+      this.ambientFootballScene.dispose();
+      this.ambientFootballScene = null;
+    }
+    this.ambientFootballMatch = null;
+  }
+
+  private updateAmbientFootballMatch(
+    dt: number,
+    focusX: number,
+    focusZ: number,
+    stadiumMatchActive: boolean,
+  ): void {
+    if (this.footballMatch || !stadiumMatchActive) {
+      if (this.ambientFootballMatch) this.cleanupAmbientFootballMatch();
+      return;
+    }
+    const [sx, sz] = STADIO_PITCH_TELEPORT_POS;
+    const dx = focusX - sx;
+    const dz = focusZ - sz;
+    const distSq = dx * dx + dz * dz;
+
+    if (!this.ambientFootballMatch) {
+      if (distSq > 195 * 195) return;
+      const hourBucket = Math.floor(this.currentEnv.astronomy.local.localHourDecimal);
+      const oppIdx = Math.abs(hourBucket * 3 + 1) % OPPONENT_TEAMS.length;
+      const opponent = OPPONENT_TEAMS[oppIdx] ?? OPPONENT_TEAMS[0];
+      const match = createFootballMatch({
+        opponent,
+        seed: (hourBucket + 1) * 1946 + 77,
+        aiVsAi: true,
+        warmupSec: 6.0,
+      });
+      const matchScene = new FootballMatchScene(match, { spectatorMode: true });
+      this.ambientFootballMatch = match;
+      this.ambientFootballScene = matchScene;
+      this.scene.add(matchScene.root);
+      this.csmManager.applyToObject(matchScene.root);
+      matchScene.syncVisuals(match, 0.016);
+      return;
+    }
+
+    if (distSq > 225 * 225) {
+      this.cleanupAmbientFootballMatch();
+      return;
+    }
+
+    stepFootballMatch(this.ambientFootballMatch, this._idleFootballInput, dt);
+    this.ambientFootballScene?.syncVisuals(this.ambientFootballMatch, dt);
+  }
+
   private cleanupFootballMatchScene(): void {
     if (this.footballScene) {
       this.scene.remove(this.footballScene.root);
@@ -2965,6 +3111,7 @@ export class Game {
       this.sfx.updateVehicleDriveAudio(false);
     }
 
+    this.cleanupAmbientFootballMatch();
     this.cleanupFootballMatchScene();
 
     const chosenOpp = options?.opponentId
@@ -3263,7 +3410,7 @@ export class Game {
       bankedFlash: this.driftBankFlash,
       nearMissFlash: car.nfs.nearMissFlash,
       exitBoostActive: car.nfs.exitBoostTimer > 0,
-      healthPct: car.health / 100,
+      healthPct: car.health / Math.max(1, car.maxHealth),
       lookingBehind: this.input.down('KeyB'),
     });
   }
@@ -3886,7 +4033,8 @@ export class Game {
         const nx = dx / (d || 1), nz = dz / (d || 1);
         const impulse = speed * 0.55 + 2.2;
         const outcome = p.hitByVehicle(nx * impulse, nz * impulse, speed);
-        v.addDamage(Math.min(16, 6 + speed * 0.55));
+        const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
+        v.addDamage(Math.min(10, (3.2 + speed * 0.34) * massMul));
         v.kickSuspension(-0.04, 0, 0.05);
         this.shakeIfPlayer(v, 0.28);
         this.sfx.impact(0.8);
@@ -3917,7 +4065,8 @@ export class Game {
           if (speed > 7.5 ? g.killByImpact(nx * imp, nz * imp) : g.hit(nx * imp, nz * imp) === 'dead') {
             if (v === this.held) this.onGangKill(g);
           }
-          v.addDamage(Math.min(14, 5 + speed * 0.45));
+          const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
+          v.addDamage(Math.min(9, (3.0 + speed * 0.28) * massMul));
           this.shakeIfPlayer(v, 0.3);
           this.sfx.impact(0.85);
         }
@@ -3935,7 +4084,8 @@ export class Game {
           const imp = speed * 0.55 + 2.4;
           if (speed > 7.5) o.killByImpact(nx * imp, nz * imp);
           else o.hit(nx * imp, nz * imp, 1);
-          v.addDamage(Math.min(14, 5 + speed * 0.45));
+          const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
+          v.addDamage(Math.min(9, (3.0 + speed * 0.28) * massMul));
           this.shakeIfPlayer(v, 0.3);
           this.sfx.impact(0.85);
           if (v === this.held) {
@@ -3969,7 +4119,8 @@ export class Game {
         this.player.setSpeedFromImpulse(nx * 6.5, nz * 6.5);
         this.rig.addShake(0.7);
         this.sfx.hurt();
-        v.addDamage(Math.min(16, 6 + speed * 0.55));
+        const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
+        v.addDamage(Math.min(10, (3.2 + speed * 0.34) * massMul));
         this.sfx.impact(0.8);
       }
     }
@@ -4583,7 +4734,7 @@ export class Game {
           const nx = dx / (d || 1), nz = dz / (d || 1);
           const falloff = clamp(1 - d / (blastR + 2.5), 0.15, 1);
           other.applyCollisionImpulse(nx * falloff * 11, nz * falloff * 11);
-          other.addDamage(falloff * 48);
+          other.addDamage(falloff * 78);
           if (!other.exploded && !other.onFire && d < blastR) {
             other.ignite(2.2 + Math.random() * 1.8);
           }

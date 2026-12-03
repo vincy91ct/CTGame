@@ -159,6 +159,7 @@ export interface FootballMatchState {
   events: FootballAudioEvent[];
   rewardCash: number;
   rngState: number;
+  aiVsAi?: boolean;
 }
 
 const FORMATION_OFFSETS: Record<PlayerRole, readonly [number, number]> = {
@@ -238,7 +239,7 @@ function makeTeamPlayers(team: TeamSide, spec: FootballTeamSpec, startId: number
 }
 
 export function createFootballMatch(
-  options?: { opponent?: FootballTeamSpec; seed?: number },
+  options?: { opponent?: FootballTeamSpec; seed?: number; aiVsAi?: boolean; warmupSec?: number },
 ): FootballMatchState {
   const seed = options?.seed ?? ((Date.now() & 0x7fffffff) || 1946);
   let rngS = seed;
@@ -250,6 +251,7 @@ export function createFootballMatch(
   const homePlayers = makeTeamPlayers('home', CATANIA_TEAM, 0);
   const awayPlayers = makeTeamPlayers('away', awayTeam, 7);
   const players = [...homePlayers, ...awayPlayers];
+  const aiVsAi = !!options?.aiVsAi;
 
   const state: FootballMatchState = {
     homeTeam: CATANIA_TEAM,
@@ -301,9 +303,27 @@ export function createFootballMatch(
     events: [{ kind: 'whistle_kickoff', power: 1 }],
     rewardCash: 0,
     rngState: seed ^ 0x51a7c0de,
+    aiVsAi,
   };
 
   arrangeForKickoff(state, 'home');
+  if (aiVsAi && (options?.warmupSec ?? 0) > 0) {
+    const idleInput: FootballInput = {
+      moveX: 0,
+      moveZ: 0,
+      sprint: false,
+      passPressed: false,
+      shootHeld: false,
+      shootPressed: false,
+      shootReleased: false,
+      lobPressed: false,
+    };
+    const steps = Math.min(400, Math.ceil((options!.warmupSec!) / 0.05));
+    for (let s = 0; s < steps; s++) {
+      stepFootballMatch(state, idleInput, 0.05);
+    }
+    state.events.length = 0;
+  }
   return state;
 }
 
@@ -877,7 +897,7 @@ function stepPlayersAndAI(
     for (let i = 0; i < state.players.length; i++) {
       const p = state.players[i];
       if (p.team !== team || p.role === 'GK') continue;
-      if (team === 'home' && p.id === state.controlledPlayerId) continue;
+      if (!state.aiVsAi && team === 'home' && p.id === state.controlledPlayerId) continue;
       const d = hypot2(p.x - b.x, p.z - b.z);
       if (d < bestD) {
         bestD = d;
@@ -887,11 +907,14 @@ function stepPlayersAndAI(
     return bestId;
   };
   const awayPresserId = findNearestPresser('away');
-  const homeHelperPresserId = ballOwner?.team === 'away' ? findNearestPresser('home') : -1;
+  const homeHelperPresserId =
+    state.aiVsAi
+      ? (ballOwner?.team !== 'home' ? findNearestPresser('home') : -1)
+      : (ballOwner?.team === 'away' ? findNearestPresser('home') : -1);
 
-  // Human player controls
+  // Human player controls (disabled during ambient AI-vs-AI stadium matches)
   const controlled = findPlayerById(state, state.controlledPlayerId) ?? state.players[6];
-  const humanHasBall = b.ownerId === controlled.id;
+  const humanHasBall = !state.aiVsAi && b.ownerId === controlled.id;
 
   // Update pass target preview for HUD/3D indicator
   if (humanHasBall) {
@@ -902,48 +925,53 @@ function stepPlayersAndAI(
   }
 
   // Handle human actions
-  if (humanHasBall) {
-    if (input.passPressed) {
-      state.shotCharging = false;
-      state.shotPower = 0;
-      executePass(state, controlled, input.moveX, input.moveZ, false);
-    } else if (input.lobPressed) {
-      state.shotCharging = false;
-      state.shotPower = 0;
-      executePass(state, controlled, input.moveX, input.moveZ, true);
-    } else if (input.shootHeld) {
-      state.shotCharging = true;
-      state.shotPower = clampVal(state.shotPower + dt * 1.55, 0, 1);
-      if (state.shotPower >= 0.999) {
-        executeShot(state, controlled, 1.0, input.moveX, input.moveZ);
+  if (!state.aiVsAi) {
+    if (humanHasBall) {
+      if (input.passPressed) {
+        state.shotCharging = false;
+        state.shotPower = 0;
+        executePass(state, controlled, input.moveX, input.moveZ, false);
+      } else if (input.lobPressed) {
+        state.shotCharging = false;
+        state.shotPower = 0;
+        executePass(state, controlled, input.moveX, input.moveZ, true);
+      } else if (input.shootHeld) {
+        state.shotCharging = true;
+        state.shotPower = clampVal(state.shotPower + dt * 1.55, 0, 1);
+        if (state.shotPower >= 0.999) {
+          executeShot(state, controlled, 1.0, input.moveX, input.moveZ);
+          state.shotCharging = false;
+          state.shotPower = 0;
+        }
+      } else if (input.shootReleased || (state.shotCharging && !input.shootHeld)) {
+        executeShot(state, controlled, Math.max(0.24, state.shotPower), input.moveX, input.moveZ);
         state.shotCharging = false;
         state.shotPower = 0;
       }
-    } else if (input.shootReleased || (state.shotCharging && !input.shootHeld)) {
-      executeShot(state, controlled, Math.max(0.24, state.shotPower), input.moveX, input.moveZ);
+    } else {
       state.shotCharging = false;
       state.shotPower = 0;
+      if (input.passPressed) {
+        switchControlledPlayer(state, true);
+      } else if (input.shootPressed && controlled.tackleCooldown <= 0 && controlled.stunTimer <= 0) {
+        // FIFA '98 Slide Tackle!
+        const moveLen = hypot2(input.moveX, input.moveZ);
+        let tx = moveLen > 0.15 ? input.moveX / moveLen : b.x - controlled.x;
+        let tz = moveLen > 0.15 ? input.moveZ / moveLen : b.z - controlled.z;
+        const tLen = Math.max(0.01, hypot2(tx, tz));
+        tx /= tLen;
+        tz /= tLen;
+        controlled.tackleTimer = 0.34;
+        controlled.tackleCooldown = 0.85;
+        controlled.tackleDirX = tx;
+        controlled.tackleDirZ = tz;
+        controlled.facing = Math.atan2(tx, tz);
+        state.events.push({ kind: 'tackle', power: 0.7, team: 'home' });
+      }
     }
   } else {
     state.shotCharging = false;
     state.shotPower = 0;
-    if (input.passPressed) {
-      switchControlledPlayer(state, true);
-    } else if (input.shootPressed && controlled.tackleCooldown <= 0 && controlled.stunTimer <= 0) {
-      // FIFA '98 Slide Tackle!
-      const moveLen = hypot2(input.moveX, input.moveZ);
-      let tx = moveLen > 0.15 ? input.moveX / moveLen : b.x - controlled.x;
-      let tz = moveLen > 0.15 ? input.moveZ / moveLen : b.z - controlled.z;
-      const tLen = Math.max(0.01, hypot2(tx, tz));
-      tx /= tLen;
-      tz /= tLen;
-      controlled.tackleTimer = 0.34;
-      controlled.tackleCooldown = 0.85;
-      controlled.tackleDirX = tx;
-      controlled.tackleDirZ = tz;
-      controlled.facing = Math.atan2(tx, tz);
-      state.events.push({ kind: 'tackle', power: 0.7, team: 'home' });
-    }
   }
 
   // Re-fetch controlled player in case pass/switch changed it
@@ -988,7 +1016,7 @@ function stepPlayersAndAI(
       continue;
     }
 
-    const isHuman = p.id === activeHumanId && p.team === 'home' && p.role !== 'GK';
+    const isHuman = !state.aiVsAi && p.id === activeHumanId && p.team === 'home' && p.role !== 'GK';
     const hasBall = b.ownerId === p.id;
 
     if (isHuman) {
@@ -1062,27 +1090,29 @@ function stepPlayersAndAI(
       p.stamina = Math.min(1, p.stamina + dt * 0.16);
       const isPresser =
         (p.team === 'away' && p.id === awayPresserId) ||
-        (p.team === 'home' && p.id === homeHelperPresserId && input.lobPressed);
+        (p.team === 'home' && p.id === homeHelperPresserId && (state.aiVsAi || input.lobPressed));
 
       if (isPresser) {
         const dx = b.x - p.x;
         const dz = b.z - p.z;
-        const pressSpd = p.team === 'away' ? (7.8 + awaySkill * 1.65) : 9.4;
+        const skillMul = p.team === 'away' ? awaySkill : 0.65;
+        const pressSpd = (p.team === 'away' || state.aiVsAi) ? (7.8 + skillMul * 1.65) : 9.4;
         movePlayerToward(p, dx, dz, pressSpd, dt);
-        // Opponent AI tackle chance when right next to human carrier
+        // AI tackle chance when closing on opposing carrier
         if (
-          p.team === 'away' &&
-          ballOwner?.team === 'home' &&
+          (p.team === 'away' || state.aiVsAi) &&
+          ballOwner &&
+          ballOwner.team !== p.team &&
           hypot2(dx, dz) < 1.85 &&
           p.tackleCooldown <= 0 &&
-          nextRand(state) < dt * (1.2 + awaySkill * 1.1)
+          nextRand(state) < dt * (1.2 + skillMul * 1.1)
         ) {
           const d = Math.max(0.01, hypot2(dx, dz));
           p.tackleTimer = 0.28;
           p.tackleCooldown = 1.65;
           p.tackleDirX = dx / d;
           p.tackleDirZ = dz / d;
-          state.events.push({ kind: 'tackle', power: 0.55, team: 'away' });
+          state.events.push({ kind: 'tackle', power: 0.55, team: p.team });
         }
       } else {
         const { tx, tz } = getTacticalTarget(state, p, ballOwner);
@@ -1109,7 +1139,7 @@ function stepPlayersAndAI(
         if (p.team === 'home' && p.role !== 'GK') {
           state.controlledPlayerId = p.id;
         }
-        if (p.team === 'away') {
+        if (p.team === 'away' || state.aiVsAi) {
           p.aiThinkTimer = 0.45 + nextRand(state) * 0.4;
         }
       } else if (
@@ -1121,7 +1151,7 @@ function stepPlayersAndAI(
         const currOwner = findPlayerById(state, b.ownerId);
         if (currOwner && currOwner.team !== p.team) {
           // Standing shoulder challenge
-          const stealChance = p.team === 'home' ? 0.55 : 0.25 + awaySkill * 0.2;
+          const stealChance = p.team === 'home' && !state.aiVsAi ? 0.55 : 0.25 + awaySkill * 0.2;
           if (nextRand(state) < stealChance * dt * 6.5) {
             currOwner.stunTimer = 0.28;
             b.ownerId = p.id;
@@ -1161,7 +1191,7 @@ function stepPlayersAndAI(
   }
 
   // Auto-switch human control to closest Catania player when defending against loose ball
-  if (b.ownerId === null && b.lastTouchTeam === 'away') {
+  if (!state.aiVsAi && b.ownerId === null && b.lastTouchTeam === 'away') {
     const ctrl = findPlayerById(state, state.controlledPlayerId);
     if (ctrl && hypot2(ctrl.x - b.x, ctrl.z - b.z) > 16) {
       switchControlledPlayer(state, false);
@@ -1189,6 +1219,37 @@ export function stepFootballMatch(
 
   if (state.phase === 'fulltime') {
     stepBallPhysics(state, dt);
+    if (state.aiVsAi) {
+      state.phaseTimer -= dt;
+      if (state.phaseTimer <= 0) {
+        state.homeScore = 0;
+        state.awayScore = 0;
+        state.homeShots = 0;
+        state.awayShots = 0;
+        state.homeShotsOnTarget = 0;
+        state.awayShotsOnTarget = 0;
+        state.homePossessionSec = 0;
+        state.awayPossessionSec = 0;
+        state.goals = [];
+        state.lastScorerId = null;
+        state.elapsedSec = 0;
+        state.remainingSec = MATCH_DURATION_SEC;
+        state.half = 1;
+        state.homeAttackDir = 1;
+        state.rewardCash = 0;
+        arrangeForKickoff(state, 'home');
+        state.phase = 'kickoff';
+        state.phaseTimer = 1.25;
+        triggerBanner(
+          state,
+          "CALCIO D'INIZIO",
+          `${state.homeTeam.name.toUpperCase()} vs ${state.awayTeam.name.toUpperCase()} · MASSIMINO`,
+          'home',
+          2.0,
+        );
+        state.events.push({ kind: 'whistle_kickoff', power: 0.9 });
+      }
+    }
     return state.events;
   }
 
@@ -1280,6 +1341,7 @@ export function stepFootballMatch(
   // Check Full-Time (at 180s = 3:00 elapsed)
   if (state.phase === 'playing' && state.elapsedSec >= MATCH_DURATION_SEC) {
     state.phase = 'fulltime';
+    state.phaseTimer = state.aiVsAi ? 5.0 : 0;
     state.remainingSec = 0;
     state.shotCharging = false;
     state.shotPower = 0;

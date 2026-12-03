@@ -130,23 +130,37 @@ export function createNfsDriveState(initialNos = 75): NfsDriveState {
   };
 }
 
-export function getNfsTuning(spec: NfsVehicleSpec) {
-  const isSport = spec.type === 'sports' || spec.type === 'police';
-  const isMoto = spec.isMoto;
-  const isHeavy = spec.isHeavy;
+export interface NfsCategoryTuning {
+  gearCount: number;
+  nosTopSpeedMul: number;
+  nosAccelMul: number;
+  nosDrainPerSec: number;
+  nosDriftRechargeMul: number;
+  nosPassiveRecharge: number;
+  lowEndTorqueMul: number;
+  driftEase: number;
+  driftGrip: number;
+  driftMinSpeed: number;
+  b2dMinSpeed: number;
+  maxDriftAngle: number;
+  kmhFactor: number;
+}
 
-  return {
-    gearCount: isHeavy || spec.type === 'scooter' ? 5 : 6,
-    nosTopSpeedMul: isSport ? 1.24 : isMoto ? 1.22 : isHeavy ? 1.16 : 1.22,
-    nosAccelMul: isSport ? 1.78 : isMoto ? 1.68 : isHeavy ? 1.50 : 1.70,
-    lowEndTorqueMul: isSport ? 1.46 : isMoto ? 1.42 : isHeavy ? 1.28 : 1.38,
-    driftEase: isSport ? 1.15 : isHeavy ? 0.68 : isMoto ? 0.85 : 1.0,
-    driftGrip: isSport ? 1.62 : isHeavy ? 2.45 : isMoto ? 2.15 : 1.82,
-    driftMinSpeed: isHeavy ? 11.5 : 8.2,
-    b2dMinSpeed: isHeavy ? 15.0 : 11.5,
-    maxDriftAngle: isHeavy ? 0.56 : isMoto ? 0.62 : 0.82,
-    kmhFactor: 3.1,
-  };
+export const NFS_CATEGORY_TUNING: Record<VehicleType, NfsCategoryTuning> = {
+  sports:     { gearCount: 6, nosTopSpeedMul: 1.25, nosAccelMul: 1.82, nosDrainPerSec: 23, nosDriftRechargeMul: 1.05, nosPassiveRecharge: 2.8, lowEndTorqueMul: 1.48, driftEase: 1.15, driftGrip: 1.62, driftMinSpeed: 8.2,  b2dMinSpeed: 11.5, maxDriftAngle: 0.82, kmhFactor: 3.1 },
+  police:     { gearCount: 6, nosTopSpeedMul: 1.24, nosAccelMul: 1.76, nosDrainPerSec: 21, nosDriftRechargeMul: 1.10, nosPassiveRecharge: 3.1, lowEndTorqueMul: 1.46, driftEase: 1.10, driftGrip: 1.70, driftMinSpeed: 8.2,  b2dMinSpeed: 11.5, maxDriftAngle: 0.78, kmhFactor: 3.1 },
+  sedan:      { gearCount: 6, nosTopSpeedMul: 1.22, nosAccelMul: 1.70, nosDrainPerSec: 22, nosDriftRechargeMul: 1.05, nosPassiveRecharge: 2.8, lowEndTorqueMul: 1.40, driftEase: 1.02, driftGrip: 1.80, driftMinSpeed: 8.2,  b2dMinSpeed: 11.5, maxDriftAngle: 0.76, kmhFactor: 3.1 },
+  taxi:       { gearCount: 6, nosTopSpeedMul: 1.22, nosAccelMul: 1.72, nosDrainPerSec: 21, nosDriftRechargeMul: 1.10, nosPassiveRecharge: 3.0, lowEndTorqueMul: 1.42, driftEase: 1.04, driftGrip: 1.80, driftMinSpeed: 8.2,  b2dMinSpeed: 11.5, maxDriftAngle: 0.76, kmhFactor: 3.1 },
+  van:        { gearCount: 5, nosTopSpeedMul: 1.19, nosAccelMul: 1.60, nosDrainPerSec: 20, nosDriftRechargeMul: 1.00, nosPassiveRecharge: 2.9, lowEndTorqueMul: 1.35, driftEase: 0.80, driftGrip: 2.15, driftMinSpeed: 10.0, b2dMinSpeed: 13.5, maxDriftAngle: 0.64, kmhFactor: 3.1 },
+  ambulance:  { gearCount: 5, nosTopSpeedMul: 1.20, nosAccelMul: 1.64, nosDrainPerSec: 19, nosDriftRechargeMul: 1.00, nosPassiveRecharge: 3.2, lowEndTorqueMul: 1.38, driftEase: 0.76, driftGrip: 2.20, driftMinSpeed: 10.5, b2dMinSpeed: 14.0, maxDriftAngle: 0.60, kmhFactor: 3.1 },
+  bus:        { gearCount: 5, nosTopSpeedMul: 1.18, nosAccelMul: 1.56, nosDrainPerSec: 18, nosDriftRechargeMul: 0.90, nosPassiveRecharge: 3.2, lowEndTorqueMul: 1.32, driftEase: 0.68, driftGrip: 2.45, driftMinSpeed: 11.5, b2dMinSpeed: 15.0, maxDriftAngle: 0.56, kmhFactor: 3.1 },
+  truck:      { gearCount: 5, nosTopSpeedMul: 1.17, nosAccelMul: 1.54, nosDrainPerSec: 18, nosDriftRechargeMul: 0.90, nosPassiveRecharge: 3.2, lowEndTorqueMul: 1.30, driftEase: 0.66, driftGrip: 2.50, driftMinSpeed: 11.5, b2dMinSpeed: 15.0, maxDriftAngle: 0.54, kmhFactor: 3.1 },
+  motorcycle: { gearCount: 6, nosTopSpeedMul: 1.23, nosAccelMul: 1.72, nosDrainPerSec: 23, nosDriftRechargeMul: 1.05, nosPassiveRecharge: 2.9, lowEndTorqueMul: 1.44, driftEase: 0.88, driftGrip: 2.10, driftMinSpeed: 8.2,  b2dMinSpeed: 11.5, maxDriftAngle: 0.62, kmhFactor: 3.1 },
+  scooter:    { gearCount: 5, nosTopSpeedMul: 1.24, nosAccelMul: 1.68, nosDrainPerSec: 20, nosDriftRechargeMul: 1.10, nosPassiveRecharge: 3.2, lowEndTorqueMul: 1.42, driftEase: 0.84, driftGrip: 2.15, driftMinSpeed: 8.2,  b2dMinSpeed: 11.5, maxDriftAngle: 0.60, kmhFactor: 3.1 },
+};
+
+export function getNfsTuning(spec: NfsVehicleSpec): NfsCategoryTuning {
+  return NFS_CATEGORY_TUNING[spec.type] ?? NFS_CATEGORY_TUNING.sedan;
 }
 
 /** Award NOS + visual flash when player narrowly passes traffic at speed. */
@@ -231,7 +245,7 @@ export function stepNfsDriving(
       state.backfireTimer = Math.max(state.backfireTimer, 0.24);
     }
     state.nosActive = true;
-    state.nos = Math.max(0, state.nos - 24.0 * safeDt);
+    state.nos = Math.max(0, state.nos - tune.nosDrainPerSec * safeDt);
     if (state.nos <= 0.5) {
       state.nosActive = false;
       state.nosLockout = true;
@@ -380,7 +394,7 @@ export function stepNfsDriving(
       state.driftScore += 185 * speedFactor * angleFactor * state.driftCombo * safeDt;
       // Drifting rapidly refills Nitrous!
       if (!state.nosActive) {
-        state.nos = clamp(state.nos + 18.0 * angleFactor * safeDt, 0, 100);
+        state.nos = clamp(state.nos + 18.0 * tune.nosDriftRechargeMul * angleFactor * safeDt, 0, 100);
         if (state.nos >= 14) state.nosLockout = false;
       }
     } else {
@@ -412,7 +426,7 @@ export function stepNfsDriving(
 
   // Passive clean high-speed NOS trickle recharge
   if (!state.nosActive && !state.drifting && !isGrass && vF > baseMax * 0.58) {
-    state.nos = clamp(state.nos + 2.6 * safeDt, 0, 100);
+    state.nos = clamp(state.nos + tune.nosPassiveRecharge * safeDt, 0, 100);
     if (state.nos >= 14) state.nosLockout = false;
   }
 

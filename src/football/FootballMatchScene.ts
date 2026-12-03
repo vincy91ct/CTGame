@@ -167,27 +167,31 @@ export class FootballMatchScene {
   private disposables: { dispose: () => void }[] = [];
 
   cameraPreset: FootballCameraPreset = 'broadcast';
+  private spectatorMode: boolean;
   private camSmoothedPos = new THREE.Vector3(0, 23, 35);
   private camSmoothedLook = new THREE.Vector3(0, 0.6, 0);
   private camInitialized = false;
   private animTime = 0;
 
-  constructor(match: FootballMatchState) {
+  constructor(match: FootballMatchState, options?: { spectatorMode?: boolean }) {
+    this.spectatorMode = !!(options?.spectatorMode ?? match.aiVsAi);
     this.root.name = 'fifa98-massimino-match';
     applySpecTransform(this.root, STRUCTURE_BY_ID.stadio_massimino);
 
-    // Balanced Massimino broadcast fill lights (avoid overexposing pitch lines past HDR Bloom threshold)
-    const stadiumHemi = new THREE.HemisphereLight(0xeef4ff, 0x224e30, 0.42);
-    stadiumHemi.position.set(0, 42, 0);
-    this.root.add(stadiumHemi);
+    if (!this.spectatorMode) {
+      // Balanced Massimino broadcast fill lights (avoid overexposing pitch lines past HDR Bloom threshold)
+      const stadiumHemi = new THREE.HemisphereLight(0xeef4ff, 0x224e30, 0.42);
+      stadiumHemi.position.set(0, 42, 0);
+      this.root.add(stadiumHemi);
 
-    const floodLeft = new THREE.PointLight(0xfff6e8, 380, 155, 1.55);
-    floodLeft.position.set(-28, 36, 16);
-    this.root.add(floodLeft);
+      const floodLeft = new THREE.PointLight(0xfff6e8, 380, 155, 1.55);
+      floodLeft.position.set(-28, 36, 16);
+      this.root.add(floodLeft);
 
-    const floodRight = new THREE.PointLight(0xfff6e8, 380, 155, 1.55);
-    floodRight.position.set(28, 36, -16);
-    this.root.add(floodRight);
+      const floodRight = new THREE.PointLight(0xfff6e8, 380, 155, 1.55);
+      floodRight.position.set(28, 36, -16);
+      this.root.add(floodRight);
+    }
 
     const shadowTex = createContactShadowTexture();
     this.disposables.push(shadowTex);
@@ -540,7 +544,8 @@ export class FootballMatchScene {
     this.ballShadow.scale.set(altScale, altScale, 1);
 
     // 3. Active player selection ring, FIFA '98 overhead arrow & pass target hint ring
-    if (controlledPlayer) {
+    const hidePlayerGuides = this.spectatorMode || !!match.aiVsAi;
+    if (controlledPlayer && !hidePlayerGuides) {
       const showCtrl = match.phase !== 'fulltime';
       this.activeRing.visible = showCtrl;
       this.activeRing.position.set(controlledPlayer.x, PITCH_WORLD_Y + 0.04, controlledPlayer.z);
@@ -552,8 +557,11 @@ export class FootballMatchScene {
       const bobY = Math.sin(this.animTime * 6.5) * 0.14;
       this.activeOverheadArrow.position.set(controlledPlayer.x, PITCH_WORLD_Y + 2.65 + bobY, controlledPlayer.z);
       this.activeOverheadArrow.rotation.y = this.animTime * 2.4;
+    } else {
+      this.activeRing.visible = false;
+      this.activeOverheadArrow.visible = false;
     }
-    if (passTarget && match.phase === 'playing') {
+    if (passTarget && !hidePlayerGuides && match.phase === 'playing') {
       this.passRing.visible = true;
       this.passRing.position.set(passTarget.x, PITCH_WORLD_Y + 0.032, passTarget.z);
     } else {

@@ -4,7 +4,8 @@ import { ArcadeCar, type CollisionInfo } from '../vehicles/ArcadeCar';
 import type { City } from '../world/City';
 import { CONFIG } from '../config';
 import { angleDiff, clamp, damp, lerp, mulberry32 } from '../utils';
-import { circleIntersectsColliderList } from '../world/colliderGrid';
+import { circleIntersectsColliderList, getColliderGrid } from '../world/colliderGrid';
+import type { OrientedAABB } from '../world/orientedFrame';
 
 export interface EmergencyCasualty {
   x: number;
@@ -197,7 +198,7 @@ class Paramedic118 {
     this.group.visible = false;
   }
 
-  moveToward(dt: number, tx: number, tz: number, groundY: number): boolean {
+  moveToward(dt: number, tx: number, tz: number, groundY: number, colliders?: readonly OrientedAABB[]): boolean {
     this.time += dt;
     this.baseGroundY = groundY;
     const dx = tx - this.x;
@@ -213,8 +214,16 @@ class Paramedic118 {
     }
 
     const step = Math.min(d, this.speed * dt);
-    this.x += (dx / d) * step;
-    this.z += (dz / d) * step;
+    const nx = this.x + (dx / d) * step;
+    const nz = this.z + (dz / d) * step;
+    if (!colliders || !circleIntersectsColliderList(nx, nz, 0.45, colliders)) {
+      this.x = nx;
+      this.z = nz;
+    } else if (!circleIntersectsColliderList(nx, this.z, 0.45, colliders)) {
+      this.x = nx;
+    } else if (!circleIntersectsColliderList(this.x, nz, 0.45, colliders)) {
+      this.z = nz;
+    }
     this.bobT += dt * 10.5;
     this.kneelBlend = lerp(this.kneelBlend, 0, damp(9, dt));
     this.applyPose(dt, true);
@@ -270,6 +279,7 @@ interface AmbulanceUnit {
   departTimer: number;
   stuckT: number;
   reverseT: number;
+  dispatchT: number;
 }
 
 export interface Emergency118Callbacks {
@@ -329,6 +339,7 @@ export class Emergency118 {
         departTimer: 0,
         stuckT: 0,
         reverseT: 0,
+        dispatchT: 0,
       });
     }
   }
@@ -408,8 +419,11 @@ export class Emergency118 {
       car.forceSiren = u.state === 'dispatching' || u.state === 'treating';
 
       if (u.state === 'dispatching') {
+        u.dispatchT += dt;
         const tgt = u.target;
-        if (!tgt || tgt.emsAssessed) {
+        if (!tgt || tgt.emsAssessed || (u.dispatchT > 22 && Math.hypot(tgt.x - car.x, tgt.z - car.z) > 25)) {
+          if (tgt && !tgt.emsAssessed) tgt.emsClaimed = false;
+          u.target = null;
           this.beginDeparture(u, focusX, focusZ);
           continue;
         }
@@ -450,7 +464,7 @@ export class Emergency118 {
           const standZ = tgt.z + Math.cos(sideAng) * 1.15;
           const pGy = getGroundY(pm.x, pm.z, pm.baseGroundY);
           if (pm.state === 'walk_to_patient') {
-            const reached = pm.moveToward(dt, standX, standZ, pGy);
+            const reached = pm.moveToward(dt, standX, standZ, pGy, info.colliders);
             if (reached) pm.state = 'treat';
           } else {
             pm.treatPose(dt, tgt.x, tgt.z, pGy);
@@ -496,7 +510,7 @@ export class Emergency118 {
           const pm = u.paramedics[pIdx];
           if (!pm.active) { stowedCount++; continue; }
           const pGy = getGroundY(pm.x, pm.z, pm.baseGroundY);
-          const back = pm.moveToward(dt, rearX + car.sideX * (pIdx === 0 ? 0.55 : -0.55), rearZ + car.sideZ * (pIdx === 0 ? 0.55 : -0.55), pGy);
+          const back = pm.moveToward(dt, rearX + car.sideX * (pIdx === 0 ? 0.55 : -0.55), rearZ + car.sideZ * (pIdx === 0 ? 0.55 : -0.55), pGy, info.colliders);
           if (back) {
             pm.stow();
             stowedCount++;
@@ -531,8 +545,8 @@ export class Emergency118 {
       if (!c.needsMedicalAttention || c.emsClaimed) continue;
       const d = Math.hypot(c.x - focusX, c.z - focusZ);
       if (d > 220) continue; // dispatch within active city zone
-      // Injured patients get huge priority over already-deceased victims
-      const score = d - (c.isInjured ? 90 : 0);
+      // Injured living citizens always receive strong triage priority over already-deceased victims
+      const score = d - (c.isInjured ? 180 : 0);
       if (score < bestScore) {
         bestScore = score;
         best = c;
@@ -566,6 +580,7 @@ export class Emergency118 {
     u.state = 'dispatching';
     u.stuckT = 0;
     u.reverseT = 0;
+    u.dispatchT = 0;
 
     // Pick a clean spawn point ~75..105m away on a road (never inside a building)
     const spawn = this.findSpawnPoint(target.x, target.z);
@@ -663,26 +678,41 @@ export class Emergency118 {
     const desired = Math.atan2(tx - car.x, tz - car.z);
     let err = angleDiff(desired, car.heading);
 
-    // Building-avoidance whiskers (does NOT reject pedestrian zones!)
+    // 5-ray spatial building avoidance feelers (does NOT reject pedestrian zones!)
     const h = car.heading;
-    const feelDist = 8.5;
-    const fwdBlocked = this.collidesBuilding(car.x + Math.sin(h) * feelDist, car.z + Math.cos(h) * feelDist, 1.9);
-    if (fwdBlocked) {
-      const leftClear = !this.collidesBuilding(car.x + Math.sin(h + 0.65) * feelDist, car.z + Math.cos(h + 0.65) * feelDist, 1.9);
-      const rightClear = !this.collidesBuilding(car.x + Math.sin(h - 0.65) * feelDist, car.z + Math.cos(h - 0.65) * feelDist, 1.9);
-      if (leftClear && !rightClear) err += 0.9;
-      else if (rightClear && !leftClear) err -= 0.9;
-      else err += 0.85;
+    const feelDist = clamp(9 + spd * 0.42, 9, 20);
+    const colGrid = getColliderGrid(info.colliders);
+    const hitF = colGrid.raycastXZ(car.x, car.z, Math.sin(h), Math.cos(h), feelDist);
+    const hitL1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.46), Math.cos(h + 0.46), feelDist);
+    const hitR1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.46), Math.cos(h - 0.46), feelDist);
+    const hitL2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.92), Math.cos(h + 0.92), feelDist * 0.85);
+    const hitR2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.92), Math.cos(h - 0.92), feelDist * 0.85);
+
+    const clrF = hitF ?? feelDist;
+    const clrL = (hitL1 ?? feelDist) * 0.65 + (hitL2 ?? feelDist * 0.85) * 0.35;
+    const clrR = (hitR1 ?? feelDist) * 0.65 + (hitR2 ?? feelDist * 0.85) * 0.35;
+    let obstacleSlow = false;
+    if (hitF !== null && clrF < feelDist * 0.92) {
+      const urgency = 1 - clrF / feelDist;
+      if (clrL > clrR + 1.0) err += (0.85 + urgency * 0.95);
+      else if (clrR > clrL + 1.0) err -= (0.85 + urgency * 0.95);
+      else err += 1.05;
+      if (clrF < 7.0 && spd > 9) obstacleSlow = true;
+      if (clrF < 4.5 && clrL < 5.5 && clrR < 5.5 && u.reverseT <= 0) {
+        u.reverseT = 0.95;
+      }
     }
 
-    let steer = clamp(err * 2.4, -1, 1);
-    let throttle = dist < 16 ? 0.52 : 0.88;
-    let handbrake = false;
+    let steer = clamp(err * 2.5, -1, 1);
+    let throttle = dist < 16 ? 0.54 : 0.90;
+    const handbrake = false;
 
     if (u.reverseT > 0) {
       u.reverseT -= dt;
       throttle = -0.85;
       steer = -steer;
+    } else if (obstacleSlow) {
+      throttle = 0.25;
     } else if (Math.abs(err) > 0.95 && spd > 10) {
       throttle = 0.25;
     } else if (dist < 13 && spd > 8) {

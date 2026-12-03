@@ -2,6 +2,22 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pick, damp, lerp } from '../utils';
+import type { OrientedAABB } from '../world/orientedFrame';
+import { circleIntersectsColliderList } from '../world/colliderGrid';
+
+export interface PedestrianVehicleThreat {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  bodyRadius: number;
+  exploded?: boolean;
+}
+
+export interface PedestrianStepContext {
+  colliders?: readonly OrientedAABB[];
+  vehicles?: ReadonlyArray<PedestrianVehicleThreat>;
+}
 
 // ============================================================================
 // TIPI PUBBLICI
@@ -1143,7 +1159,7 @@ export class Pedestrian {
     this.bloodPool.visible = false;
   }
 
-  update(dt: number, groundY = this.baseGroundY, animate = true) {
+  update(dt: number, groundY = this.baseGroundY, animate = true, ctx?: PedestrianStepContext) {
     this.baseGroundY = groundY;
     this.time += dt;
     this.fallCooldown = Math.max(0, this.fallCooldown - dt);
@@ -1213,16 +1229,67 @@ export class Pedestrian {
       return;
     }
 
+    // Fast-approaching vehicle curb look-ahead reflex (only for nearby animated pedestrians)
+    let dodgeX = 0;
+    let dodgeZ = 0;
+    if (animate && ctx?.vehicles && ctx.vehicles.length > 0) {
+      let bestThreatD = Infinity;
+      const vehs = ctx.vehicles;
+      for (let i = 0; i < vehs.length; i++) {
+        const v = vehs[i];
+        if (v.exploded) continue;
+        const vSq = v.vx * v.vx + v.vz * v.vz;
+        if (vSq < 20) continue; // > ~4.5 m/s
+        const relX = this.x - v.x;
+        const relZ = this.z - v.z;
+        const distSq = relX * relX + relZ * relZ;
+        if (distSq > 20 * 20) continue;
+        const tClosest = (relX * v.vx + relZ * v.vz) / vSq;
+        if (tClosest < -0.05 || tClosest > 1.25) continue;
+        const cx = v.x + v.vx * Math.max(0, tClosest);
+        const cz = v.z + v.vz * Math.max(0, tClosest);
+        const px = this.x - cx;
+        const pz = this.z - cz;
+        const sep = Math.hypot(px, pz);
+        const safeR = v.bodyRadius + 1.9;
+        if (sep < safeR && distSq < bestThreatD) {
+          bestThreatD = distSq;
+          const invV = 1 / Math.sqrt(vSq);
+          const sideX = -v.vz * invV;
+          const sideZ = v.vx * invV;
+          const sign = px * sideX + pz * sideZ >= 0 ? 1 : -1;
+          dodgeX = sideX * sign;
+          dodgeZ = sideZ * sign;
+        }
+      }
+    }
+
     if (this.state === 'flee') {
       this.fleeTimer -= dt;
-      const targetHeading = Math.atan2(this.fleeDirX, this.fleeDirZ);
+      const rawDirX = dodgeX !== 0 || dodgeZ !== 0 ? this.fleeDirX * 0.55 + dodgeX * 0.9 : this.fleeDirX;
+      const rawDirZ = dodgeX !== 0 || dodgeZ !== 0 ? this.fleeDirZ * 0.55 + dodgeZ * 0.9 : this.fleeDirZ;
+      const targetHeading = Math.atan2(rawDirX, rawDirZ);
       let dh = targetHeading - this.heading;
       while (dh > Math.PI) dh -= Math.PI * 2;
       while (dh < -Math.PI) dh += Math.PI * 2;
       this.heading += dh * damp(8.5, dt);
       const fleeSpeed = this.speed * (this.pushPose ? 1.45 : 2.15);
-      this.x += Math.sin(this.heading) * fleeSpeed * dt;
-      this.z += Math.cos(this.heading) * fleeSpeed * dt;
+      const nx = this.x + Math.sin(this.heading) * fleeSpeed * dt;
+      const nz = this.z + Math.cos(this.heading) * fleeSpeed * dt;
+      const cols = ctx?.colliders;
+      if (!cols || !circleIntersectsColliderList(nx, nz, 0.42, cols)) {
+        this.x = nx;
+        this.z = nz;
+      } else if (!circleIntersectsColliderList(nx, this.z, 0.42, cols)) {
+        this.x = nx;
+        this.fleeDirZ = -this.fleeDirZ * 0.4;
+      } else if (!circleIntersectsColliderList(this.x, nz, 0.42, cols)) {
+        this.z = nz;
+        this.fleeDirX = -this.fleeDirX * 0.4;
+      } else {
+        this.fleeDirX = -this.fleeDirX;
+        this.fleeDirZ = -this.fleeDirZ;
+      }
       this.bobT += dt * (5.2 + fleeSpeed * 1.45) * this.stepRate;
       if (this.fleeTimer <= 0) {
         this.state = 'walk';
@@ -1242,16 +1309,37 @@ export class Pedestrian {
       else this.syncTransform();
       return;
     }
-    const targetHeading = Math.atan2(dx, dz);
+
+    let stepDirX = dx / d;
+    let stepDirZ = dz / d;
+    let v = this.speed;
+    if (dodgeX !== 0 || dodgeZ !== 0) {
+      stepDirX = stepDirX * 0.25 + dodgeX * 1.25;
+      stepDirZ = stepDirZ * 0.25 + dodgeZ * 1.25;
+      const len = Math.hypot(stepDirX, stepDirZ) || 1;
+      stepDirX /= len;
+      stepDirZ /= len;
+      v = this.speed * 1.65;
+    }
+
+    const targetHeading = Math.atan2(stepDirX, stepDirZ);
     let dh = targetHeading - this.heading;
     while (dh > Math.PI) dh -= Math.PI * 2;
     while (dh < -Math.PI) dh += Math.PI * 2;
     // con il passeggino si sterza più lentamente
     this.heading += dh * damp(this.pushPose ? 3.5 : 6, dt);
 
-    const v = this.speed;
-    this.x += Math.sin(this.heading) * v * dt;
-    this.z += Math.cos(this.heading) * v * dt;
+    const nx = this.x + Math.sin(this.heading) * v * dt;
+    const nz = this.z + Math.cos(this.heading) * v * dt;
+    const cols = animate ? ctx?.colliders : undefined;
+    if (!cols || !circleIntersectsColliderList(nx, nz, 0.42, cols)) {
+      this.x = nx;
+      this.z = nz;
+    } else if (!circleIntersectsColliderList(nx, this.z, 0.42, cols)) {
+      this.x = nx;
+    } else if (!circleIntersectsColliderList(this.x, nz, 0.42, cols)) {
+      this.z = nz;
+    }
 
     // fase del passo
     this.bobT += dt * (4.5 + v * 1.35) * this.stepRate;

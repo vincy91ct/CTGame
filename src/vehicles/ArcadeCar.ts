@@ -105,7 +105,8 @@ export class ArcadeCar {
   lastBankedDriftScore = 0;
 
   /** ---- damage & progressive fire ---- */
-  health = 100;
+  maxHealth = 220;
+  health = 220;
   exploded = false;
   onFire = false;
   burnTimer = 0;
@@ -154,6 +155,8 @@ export class ArcadeCar {
   constructor(type: CarType, x: number, z: number, heading: number) {
     this.type = type;
     this.profile = VEHICLE_PROFILES[type] ?? VEHICLE_PROFILES.sedan;
+    this.maxHealth = this.profile.maxHealth;
+    this.health = this.maxHealth;
     this.x = x; this.z = z; this.heading = heading;
     this.mesh = buildCar(type);
     this.group = this.mesh.group;
@@ -204,7 +207,7 @@ export class ArcadeCar {
     }
   }
 
-  get damageRatio(): number { return 1 - this.health / 100; }
+  get damageRatio(): number { return clamp(1 - this.health / Math.max(1, this.maxHealth), 0, 1); }
 
   get forwardX() { return Math.sin(this.heading); }
   get forwardZ() { return Math.cos(this.heading); }
@@ -400,7 +403,7 @@ export class ArcadeCar {
     this.accelPitch = 0;
     this.prevSpeed = 0;
     this.stopFootBlend = 1;
-    this.health = 100;
+    this.health = this.maxHealth;
     this.exploded = false;
     if (this.hasUniqueDamageMats) {
       this.mesh.bodyMat.color.copy(this.bodyColor);
@@ -466,7 +469,7 @@ export class ArcadeCar {
     const fwdX = this.forwardX, fwdZ = this.forwardZ;
     const sideX = this.sideX, sideZ = this.sideZ;
 
-    const engineHealthMul = this.onFire ? 0.62 : this.health < 45 ? 0.84 : 1.0;
+    const engineHealthMul = this.onFire ? 0.62 : this.health < this.maxHealth * 0.40 ? 0.84 : 1.0;
     let vF = 0;
     let vL = 0;
     let nfx = fwdX;
@@ -959,10 +962,10 @@ export class ArcadeCar {
     if (this.exploded) return false;
     this.ensureUniqueDamageMats();
     this.health = Math.max(0, this.health - amount);
-    const t = 1 - this.health / 100;
+    const t = clamp(1 - this.health / Math.max(1, this.maxHealth), 0, 1);
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
     this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(1 - t * 0.72);
-    if (this.health <= CONFIG.combat.carFireThreshold && !this.onFire && this.health > 0) {
+    if (this.health <= this.profile.fireThreshold && !this.onFire && this.health > 0) {
       this.ignite();
     }
     if (this.health <= 0) {
@@ -997,11 +1000,13 @@ export class ArcadeCar {
 
     this.ensureUniqueDamageMats();
     this.health = Math.max(1, this.health - totalDmg);
-    const t = 1 - this.health / 100;
+    const t = clamp(1 - this.health / Math.max(1, this.maxHealth), 0, 1);
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
     this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(1 - t * 0.72);
 
-    const igniteThreshold = hitEngine ? CONFIG.combat.carFireThreshold + 12 : CONFIG.combat.carFireThreshold;
+    const igniteThreshold = hitEngine
+      ? this.profile.fireThreshold + Math.round(this.maxHealth * 0.10)
+      : this.profile.fireThreshold;
     if (this.health <= igniteThreshold) {
       this.ignite();
       return { ignited: !wasOnFire, exploded: false };
@@ -1025,7 +1030,7 @@ export class ArcadeCar {
     this.burnTimer -= dt;
     const progress = clamp(1 - this.burnTimer / Math.max(0.1, this.burnDuration), 0, 1);
     this.fireIntensity = 0.35 + progress * 0.95;
-    this.health = Math.max(0, (1 - progress) * CONFIG.combat.carFireThreshold);
+    this.health = Math.max(0, (1 - progress) * this.profile.fireThreshold);
     const flicker = 0.7 + 0.3 * Math.sin(this.time * 24 + this.x);
     this.ensureUniqueDamageMats();
     this.mesh.bodyMat.emissive.copy(this.fireEmissive);

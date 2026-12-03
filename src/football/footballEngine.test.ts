@@ -183,3 +183,34 @@ test('3-minute match progresses through halftime side-swap at 90s to fulltime at
   assert.equal(match.remainingSec, 0);
   assert.ok(match.rewardCash >= 1500, 'Winning match should grant Rossazzurri victory prize cash');
 });
+
+test('aiVsAi stadium mode advances autonomously with idle input and loops cleanly from fulltime to new kickoff', () => {
+  const match = createFootballMatch({ seed: 3030, aiVsAi: true, warmupSec: 4.0 });
+  assert.equal(match.aiVsAi, true);
+  assert.equal(match.phase, 'playing');
+
+  let maxBallTravel = 0;
+  for (let i = 0; i < 140; i++) {
+    stepFootballMatch(match, IDLE_INPUT, 0.05);
+    maxBallTravel = Math.max(maxBallTravel, Math.hypot(match.ball.x, match.ball.z));
+  }
+  assert.ok(maxBallTravel > 4.0, `Expected AI-vs-AI players to dribble/pass ball across pitch, traveled ${maxBallTravel.toFixed(2)}m`);
+  assert.ok(match.homePossessionSec + match.awayPossessionSec > 5.0);
+
+  // Trigger fulltime from 2nd half and ensure aiVsAi restarts into a fresh kickoff automatically after intermission
+  match.phase = 'playing';
+  match.half = 2;
+  match.elapsedSec = MATCH_DURATION_SEC - 0.02;
+  match.homeScore = 2;
+  match.awayScore = 1;
+  stepFootballMatch(match, IDLE_INPUT, 0.05);
+  assert.equal(match.phase, 'fulltime');
+
+  for (let i = 0; i < 120; i++) {
+    stepFootballMatch(match, IDLE_INPUT, 0.05);
+  }
+  assert.notEqual(match.phase, 'fulltime', 'aiVsAi match should restart cleanly after fulltime pause');
+  assert.equal(match.homeScore, 0);
+  assert.equal(match.awayScore, 0);
+  assert.equal(match.half, 1);
+});
