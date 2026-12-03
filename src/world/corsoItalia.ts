@@ -6,10 +6,6 @@ import { PAVE_Y } from './duomoEtneaLayout';
 import { mulberry32 } from '../utils';
 import { applyFoliageWindShader } from '../graphics/FoliageWind';
 import {
-  makeAsphaltNormalMap,
-  makeAsphaltRoughnessMap,
-  makeAsphaltTexture,
-  makeCrosswalkTexture,
   makeFacadeEmissiveMap,
   makeFacadeNormalMap,
   makeFacadeRoughnessMap,
@@ -32,22 +28,28 @@ import {
   makeSidewalkRoughnessMap,
   makeSidewalkTexture,
 } from './Textures';
+import { CORSO_TREES } from './corsoItaliaLayout';
 import {
-  CORSO_ANGLE_RAD,
-  CORSO_BUILDINGS,
-  CORSO_CROSS_STREETS,
-  CORSO_METRICS,
-  CORSO_PLAZAS,
-  CORSO_ROAD_SPANS,
-  CORSO_TREES,
-  TRENTO_GARDEN,
-  corsoCrossSectionAt,
-  corsoPoint,
-  corsoRoadHalfWidthAt,
-  hasControvialiAt,
-  orientedBuildingSubAABBs,
-  type CorsoBuildingPlacement,
-} from './corsoItaliaLayout';
+  localToWorld,
+  transformLocalCollider,
+  worldToLocal,
+  type OrientedFrame,
+  type Point2D,
+} from './orientedFrame';
+import {
+  FONTANA_MALAVOGLIA_CENTER,
+  HOTEL_EXCELSIOR_FRAME,
+  PALAZZO_GIUSTIZIA_FRAME,
+  PIAZZA_TRENTO_NORTH_ISLAND_POLYGON,
+  PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON,
+  PIAZZA_VERGA_FORECOURT_POLYGON,
+  PIAZZA_VERGA_GARDEN_BEDS,
+  PIAZZA_VERGA_SOUTH_POLYGON,
+  STATUE_JUSTICE_WORLD,
+  TRENTO_CHIOSCO_LOCAL,
+  TRENTO_FRAME,
+  VERGA_FRAME,
+} from './sectors/trentoVergaLayout';
 
 const _mat4 = new THREE.Matrix4();
 const _pos = new THREE.Vector3();
@@ -59,36 +61,6 @@ const _color = new THREE.Color();
 /** Shared unit box geometry to avoid allocating hundreds of unique BoxGeometry buffers. */
 const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 
-/** Yaw in Three.js so local +X points ESE along the boulevard and local +Z points SSW (+u). */
-const BOULEVARD_YAW = -CORSO_ANGLE_RAD;
-
-const PALAZZO_PALETTE_XX = ['#d9be94', '#cfa982', '#e4d3b0', '#c99b76', '#d6c6ae', '#dab68d', '#ccb89f', '#e1c99f'];
-const PALAZZO_PALETTE_CI = ['#e4dccb', '#d9cbb6', '#e0c7a8', '#cfc8bc', '#eae2d2', '#d7bfa0', '#cfd3d6', '#dfd2bc'];
-const AWNING_COLORS = [0x2b3642, 0x5c2c2c, 0x38423b, 0x45474d, 0x6b5842];
-
-function addBoulevardBox(
-  parent: THREE.Object3D,
-  wS: number,
-  h: number,
-  dU: number,
-  sCenter: number,
-  yBottom: number,
-  uCenter: number,
-  mat: THREE.Material,
-  castShadow = false,
-  receiveShadow = true,
-): THREE.Mesh {
-  const pt = corsoPoint(sCenter, uCenter);
-  const m = new THREE.Mesh(UNIT_BOX_GEO, mat);
-  m.scale.set(wS, h, dU);
-  m.position.set(pt.x, yBottom + h * 0.5, pt.z);
-  m.rotation.y = BOULEVARD_YAW;
-  m.castShadow = castShadow;
-  m.receiveShadow = receiveShadow;
-  parent.add(m);
-  return m;
-}
-
 function withRepeat(tex: THREE.CanvasTexture, rx: number, ry: number): THREE.CanvasTexture {
   if (rx === 1 && ry === 1) return tex;
   const cloned = tex.clone();
@@ -98,6 +70,61 @@ function withRepeat(tex: THREE.CanvasTexture, rx: number, ry: number): THREE.Can
   cloned.repeat.set(rx, ry);
   cloned.needsUpdate = true;
   return cloned;
+}
+
+function addLocalBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  mat: THREE.Material,
+  castShadow = false,
+  receiveShadow = true,
+): THREE.Mesh {
+  const m = new THREE.Mesh(UNIT_BOX_GEO, mat);
+  m.scale.set(w, h, d);
+  m.position.set(x, y, z);
+  m.castShadow = castShadow;
+  m.receiveShadow = receiveShadow;
+  if (mat.userData?.excludeFromGtao === true) {
+    m.userData.excludeFromGtao = true;
+  }
+  parent.add(m);
+  return m;
+}
+
+/**
+ * Extrude an exact 2D world polygon into a local-frame flat slab from y=0..height
+ * with world-meter tiled UVs so curbs match real OSM carriageway boundaries within centimeters.
+ */
+function buildFramePolyExtrude(
+  worldPoly: readonly Point2D[],
+  frame: OrientedFrame,
+  height: number,
+  uvScale = 0.08,
+): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < worldPoly.length; i++) {
+    const lp = worldToLocal(worldPoly[i][0], worldPoly[i][1], frame);
+    // rotateX(-Math.PI/2) maps (sx, sy, sz) -> (sx, sz, -sy)
+    if (i === 0) shape.moveTo(lp.lx, -lp.lz);
+    else shape.lineTo(lp.lx, -lp.lz);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+  geo.rotateX(-Math.PI * 0.5);
+  const uvAttr = geo.attributes.uv;
+  if (uvAttr) {
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, uvAttr.getX(i) * uvScale, uvAttr.getY(i) * uvScale);
+    }
+    uvAttr.needsUpdate = true;
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createBoulevardCrownClusterGeo(): THREE.BufferGeometry {
@@ -168,372 +195,87 @@ function createArchedPalmFrondGeo(): THREE.BufferGeometry {
   return geo;
 }
 
-function addLocalBox(
+interface ShadeTreeSpec {
+  x: number;
+  z: number;
+  baseY: number;
+  scale: number;
+  tint: number;
+  yaw: number;
+  frameYaw: number;
+}
+
+/** Builds a traditional octagonal Cataniote "Chiosco" (Chiosco Tropicana in Piazza Trento). */
+function buildChioscoPiazzaTrento(
   parent: THREE.Object3D,
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  mat: THREE.Material,
-  castShadow = false,
-  receiveShadow = true,
-): THREE.Mesh {
-  const m = new THREE.Mesh(UNIT_BOX_GEO, mat);
-  m.scale.set(w, h, d);
-  m.position.set(x, y, z);
-  m.castShadow = castShadow;
-  m.receiveShadow = receiveShadow;
-  if (mat.userData?.excludeFromGtao === true) {
-    m.userData.excludeFromGtao = true;
-  }
-  parent.add(m);
-  return m;
-}
-
-function isClearOfTrees(x: number, z: number, minDist: number): boolean {
-  const minDistSq = minDist * minDist;
-  for (const t of CORSO_TREES) {
-    const dx = t.x - x;
-    const dz = t.z - z;
-    if (dx * dx + dz * dz < minDistSq) return false;
-  }
-  return true;
-}
-
-interface PalazzoSharedMats {
-  trimMat: THREE.MeshStandardMaterial;
-  historicPlinthMat: THREE.MeshStandardMaterial;
-  modernPlinthMat: THREE.MeshStandardMaterial;
-  shopGlassMat: THREE.MeshStandardMaterial;
-  shopSignMat: THREE.MeshStandardMaterial;
-  ironRailMat: THREE.MeshStandardMaterial;
-  modernRailMat: THREE.MeshStandardMaterial;
-  awningMats: THREE.MeshStandardMaterial[];
-  travertineStoneMat: THREE.MeshStandardMaterial;
-  bronzeMat: THREE.MeshStandardMaterial;
-}
-
-/**
- * Builds the monumental Palazzo di Giustizia (Tribunale di Catania, Francesco Fichera 1937-1953)
- * on the north side of Piazza Giovanni Verga: grand staircase, 15 full-height square travertine
- * pillars, upper dark bronze frieze, recessed glass portal, and the 8m bronze Statue of Justice.
- */
-function buildPalazzoDiGiustizia(
-  b: CorsoBuildingPlacement,
+  lx: number,
   baseY: number,
-  facadeMatCache: Map<THREE.Texture, THREE.MeshStandardMaterial>,
-  roofMatCache: Map<THREE.Texture, THREE.MeshStandardMaterial>,
-  mats: PalazzoSharedMats,
-  circles: CircleCollider[],
-): THREE.Group {
+  lz: number,
+  curbMat: THREE.Material,
+  ironMat: THREE.Material,
+  glassMat: THREE.Material,
+  awningMat: THREE.Material,
+  lampMat: THREE.Material,
+): void {
   const g = new THREE.Group();
-  const pt = corsoPoint(b.s, b.u);
-  g.position.set(pt.x, baseY, pt.z);
-  g.rotation.y = BOULEVARD_YAW;
+  g.position.set(lx, baseY, lz);
 
-  const frontZ = b.depU * 0.5; // faces south (+local Z) directly onto Piazza Verga
-  const stairH = 1.9;
-  const bodyH = b.height - stairH;
+  const counter = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.12, 1.15, 8), curbMat);
+  counter.position.y = 0.575;
+  counter.castShadow = true;
+  counter.receiveShadow = true;
+  g.add(counter);
 
-  const facadeTex = makeFacadeTexture('#e6dfd0', 14, 5, 0.24);
-  let facadeMat = facadeMatCache.get(facadeTex);
-  if (!facadeMat) {
-    facadeMat = new THREE.MeshStandardMaterial({
-      map: facadeTex,
-      roughnessMap: makeFacadeRoughnessMap('#e6dfd0', 14, 5, 0.24),
-      normalMap: makeFacadeNormalMap('#e6dfd0', 14, 5, 0.24),
-      normalScale: new THREE.Vector2(0.42, 0.42),
-      emissiveMap: makeFacadeEmissiveMap('#e6dfd0', 14, 5, 0.24),
-      emissive: new THREE.Color(0xffd28a),
-      emissiveIntensity: 0,
-      roughness: 1.0,
-      metalness: 0,
-    });
-    facadeMatCache.set(facadeTex, facadeMat);
-  }
-  const roofTex = makeRoofTexture('#8c867d');
-  let roofMat = roofMatCache.get(roofTex);
-  if (!roofMat) {
-    roofMat = new THREE.MeshStandardMaterial({
-      map: roofTex,
-      roughnessMap: makeRoofRoughnessMap('#8c867d'),
-      normalMap: makeRoofNormalMap('#8c867d'),
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 1.0,
-    });
-    roofMatCache.set(roofTex, roofMat);
+  const glassBody = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 1.88, 1.55, 8), glassMat);
+  glassBody.position.y = 1.92;
+  glassBody.userData.excludeFromGtao = true;
+  g.add(glassBody);
+
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.7, 6), ironMat);
+    post.position.set(Math.cos(ang) * 1.92, 1.98, Math.sin(ang) * 1.92);
+    g.add(post);
   }
 
-  // 1. Monumental podium + full-width travertine grand staircase (scalinata)
-  addLocalBox(g, b.lenS + 0.8, stairH, b.depU + 0.8, 0, stairH * 0.5, 0, mats.travertineStoneMat, true, true);
-  const steps = 6;
-  for (let st = 0; st < steps; st++) {
-    const frac = (steps - st) / steps;
-    const hStep = stairH * frac;
-    addLocalBox(
-      g,
-      b.lenS - 2.0,
-      hStep,
-      0.72,
-      0,
-      hStep * 0.5,
-      frontZ + 0.4 + st * 0.62,
-      mats.travertineStoneMat,
-      false,
-      true,
-    );
-  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.65, 1.25, 8), awningMat);
+  roof.position.y = 3.35;
+  roof.castShadow = true;
+  g.add(roof);
 
-  // 2. Recessed main courthouse volume (set back 2.2 m behind the colossal colonnade)
-  const coreDep = b.depU - 2.2;
-  addLocalBox(g, b.lenS - 0.8, bodyH, coreDep, 0, stairH + bodyH * 0.5, -1.1, facadeMat, true, true);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), lampMat);
+  finial.position.y = 4.08;
+  g.add(finial);
 
-  // Deep central glass & bronze entrance bay (tall central portico opening)
-  addLocalBox(g, 8.2, bodyH - 3.0, 0.3, 0, stairH + (bodyH - 3.0) * 0.5, frontZ - 2.1, mats.shopGlassMat, false, false);
-  // Dark sculpted bronze frieze band running across the entire top of the recessed facade
-  addLocalBox(g, b.lenS - 1.2, 2.35, 0.28, 0, b.height - 2.55, frontZ - 2.05, mats.bronzeMat, false, false);
-
-  // 3. Colossal full-height square travertine colonnade (15 pillars spanning the whole facade)
-  const pillarCount = 15;
-  const colSpan = b.lenS - 2.4;
-  const colH = bodyH - 1.25;
-  for (let i = 0; i < pillarCount; i++) {
-    // Widen the central opening slightly around the main portal (matches real facade rhythm)
-    const t = i / (pillarCount - 1) - 0.5;
-    let px = t * colSpan;
-    if (Math.abs(px) < 4.5 && i !== 7) {
-      px += Math.sign(px) * 0.65;
-    }
-    if (i === 7) continue; // open central bay framing the Statue of Justice
-    addLocalBox(g, 1.15, colH, 1.35, px, stairH + colH * 0.5, frontZ - 0.45, mats.travertineStoneMat, true, true);
-  }
-
-  // Heavy rationalist architrave & flat roof cornice capping the colonnade
-  addLocalBox(g, b.lenS + 1.1, 1.45, b.depU + 1.0, 0, b.height - 0.65, 0, mats.travertineStoneMat, true, true);
-  addLocalBox(g, b.lenS + 0.3, 0.35, b.depU + 0.3, 0, b.height + 0.22, 0, roofMat, false, true);
-
-  // 4. Bronze Statue of Justice ("La Dea Giustizia", Domenico Lazzaro 1953) centered in front of portal
-  const pedZ = frontZ + 2.6;
-  addLocalBox(g, 2.3, 2.45, 2.3, 0, 1.225, pedZ, mats.travertineStoneMat, true, true);
-  addLocalBox(g, 1.85, 0.35, 1.85, 0, 2.62, pedZ, mats.trimMat, true, true);
-
-  const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.72, 4.4, 10), mats.bronzeMat);
-  robe.position.set(0, 2.8 + 2.2, pedZ);
-  robe.castShadow = true;
-  g.add(robe);
-
-  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.72, 0.62), mats.bronzeMat);
-  shoulders.position.set(0, 7.15, pedZ);
-  shoulders.castShadow = true;
-  g.add(shoulders);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mats.bronzeMat);
-  head.position.set(0, 7.95, pedZ);
-  head.castShadow = true;
-  g.add(head);
-
-  // Raised bronze sword & scales silhouette
-  const sword = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.3, 0.1), mats.bronzeMat);
-  sword.position.set(-0.78, 7.85, pedZ + 0.2);
-  g.add(sword);
-  const scaleBar = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 0.08), mats.bronzeMat);
-  scaleBar.position.set(0.85, 7.45, pedZ + 0.25);
-  g.add(scaleBar);
-
-  // Register collider for the statue pedestal in world coordinates
-  const pedWorld = corsoPoint(b.s, b.u + pedZ);
-  circles.push({ x: pedWorld.x, z: pedWorld.z, r: 1.55 });
-
-  return g;
+  parent.add(g);
 }
 
-/**
- * Builds an oriented palazzo differentiating Viale XX Settembre Liberty architecture
- * from Corso Italia 1950s-70s modernist ribbon-balcony architecture (plus Hotel Excelsior styling).
- */
-function buildGenericPalazzo(
-  b: CorsoBuildingPlacement,
-  sidewalkY: number,
-  facadeMatCache: Map<THREE.Texture, THREE.MeshStandardMaterial>,
-  roofMatCache: Map<THREE.Texture, THREE.MeshStandardMaterial>,
-  mats: PalazzoSharedMats,
-): THREE.Group {
+/** Builds a modern AMTS bus shelter (pensilina) on Piazza Trento island. */
+function buildBusShelter(
+  parent: THREE.Object3D,
+  lx: number,
+  baseY: number,
+  lz: number,
+  poleMat: THREE.Material,
+  glassMat: THREE.Material,
+  benchMat: THREE.Material,
+): void {
   const g = new THREE.Group();
-  const pt = corsoPoint(b.s, b.u);
-  g.position.set(pt.x, sidewalkY, pt.z);
-  g.rotation.y = BOULEVARD_YAW;
-
-  const isHistoric = b.historic;
-  const isExcelsior = b.landmark === 'excelsior';
-  const palette = isHistoric ? PALAZZO_PALETTE_XX : PALAZZO_PALETTE_CI;
-  const baseCss = isExcelsior ? '#e8dfd0' : b.kind === 'civic' ? '#e5dfd2' : palette[b.paletteIdx % palette.length];
-  const floors = Math.max(4, Math.round(b.height / (isHistoric ? 3.5 : 3.15)));
-  const cols = Math.max(3, Math.round(b.lenS / (isHistoric ? 3.5 : 3.2)));
-
-  const litRatio = isHistoric ? 0.22 : 0.34;
-  const facadeTex = makeFacadeTexture(baseCss, cols, floors, litRatio);
-  let facadeMat = facadeMatCache.get(facadeTex);
-  if (!facadeMat) {
-    facadeMat = new THREE.MeshStandardMaterial({
-      map: facadeTex,
-      roughnessMap: makeFacadeRoughnessMap(baseCss, cols, floors, litRatio),
-      normalMap: makeFacadeNormalMap(baseCss, cols, floors, litRatio),
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      emissiveMap: makeFacadeEmissiveMap(baseCss, cols, floors, litRatio),
-      emissive: new THREE.Color(0xffd28a),
-      emissiveIntensity: 0,
-      roughness: 1.0,
-      metalness: 0,
-    });
-    facadeMatCache.set(facadeTex, facadeMat);
-  }
-
-  const roofBase = isHistoric ? '#8d6e4c' : '#858078';
-  const roofTex = makeRoofTexture(roofBase);
-  let roofMat = roofMatCache.get(roofTex);
-  if (!roofMat) {
-    roofMat = new THREE.MeshStandardMaterial({
-      map: roofTex,
-      roughnessMap: makeRoofRoughnessMap(roofBase),
-      normalMap: makeRoofNormalMap(roofBase),
-      normalScale: new THREE.Vector2(0.48, 0.48),
-      roughness: 1.0,
-    });
-    roofMatCache.set(roofTex, roofMat);
-  }
-
-  const faceDirZ = -b.side;
-  const faceZ = faceDirZ * (b.depU * 0.5 + 0.11);
-
-  // 1. Ground-floor stone plinth
-  const plinthH = Math.min(isHistoric ? 4.0 : 4.2, b.height * 0.24);
-  const plinthMat = isHistoric ? mats.historicPlinthMat : mats.modernPlinthMat;
-  addLocalBox(g, b.lenS + 0.18, plinthH, b.depU + 0.18, 0, plinthH * 0.5, 0, plinthMat, true, true);
-
-  // Street-level display windows + Corso Italia boutique awnings / Hotel Excelsior entrance canopy
-  const shopCount = Math.max(2, Math.floor(b.lenS / (isHistoric ? 5.2 : 4.6)));
-  const shopSpan = (b.lenS - 1.8) / shopCount;
-  const awningMat = mats.awningMats[b.paletteIdx % mats.awningMats.length];
-
-  for (let i = 0; i < shopCount; i++) {
-    const sx = -(b.lenS - 1.8) * 0.5 + (i + 0.5) * shopSpan;
-    const sw = Math.min(3.6, shopSpan - (isHistoric ? 1.15 : 0.75));
-    const glassH = plinthH - (isHistoric ? 1.0 : 0.85);
-    addLocalBox(g, sw, glassH, 0.14, sx, glassH * 0.5 + 0.18, faceZ, mats.shopGlassMat, false, false);
-
-    if (!isHistoric && !isExcelsior) {
-      addLocalBox(g, sw + 0.1, 0.34, 0.16, sx, plinthH - 0.32, faceZ + faceDirZ * 0.04, mats.shopSignMat, false, false);
-      const awning = new THREE.Mesh(UNIT_BOX_GEO, awningMat);
-      awning.scale.set(sw + 0.12, 0.08, 1.25);
-      awning.position.set(sx, plinthH - 0.65, faceZ + faceDirZ * 0.62);
-      awning.rotation.x = faceDirZ * 0.34;
-      awning.castShadow = true;
-      g.add(awning);
-    }
-  }
-
-  if (isExcelsior) {
-    // Grand Hotel Excelsior central stone porte-cochere canopy facing Fontana dei Malavoglia
-    addLocalBox(g, 11.5, 0.42, 3.2, 0, plinthH - 0.25, faceDirZ * (b.depU * 0.5 + 1.55), mats.travertineStoneMat, true, true);
-    addLocalBox(g, 0.45, plinthH - 0.4, 0.45, -4.8, (plinthH - 0.4) * 0.5, faceDirZ * (b.depU * 0.5 + 2.8), mats.travertineStoneMat, true, true);
-    addLocalBox(g, 0.45, plinthH - 0.4, 0.45, +4.8, (plinthH - 0.4) * 0.5, faceDirZ * (b.depU * 0.5 + 2.8), mats.travertineStoneMat, true, true);
-  }
-
-  // 2. Main upper body + setback penthouse on tall modernist palazzi
-  const hasPenthouse = !isHistoric && b.height >= 17.5;
-  const penthouseH = hasPenthouse ? 3.1 : 0;
-  const mainTopY = b.height - penthouseH;
-  const upperH = mainTopY - plinthH;
-
-  const body = new THREE.Mesh(
-    new RoundedBoxGeometry(b.lenS, upperH, b.depU, 2, isHistoric ? 0.32 : 0.18),
-    facadeMat,
-  );
-  body.position.y = plinthH + upperH * 0.5;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-
-  // 3. Cornices & penthouse setback
-  addLocalBox(
-    g,
-    b.lenS + (isHistoric ? 0.48 : 0.34),
-    isHistoric ? 0.28 : 0.22,
-    b.depU + (isHistoric ? 0.48 : 0.34),
-    0,
-    plinthH + 0.1,
-    0,
-    mats.trimMat,
-    false,
-    true,
-  );
-  addLocalBox(
-    g,
-    b.lenS + (isHistoric ? 0.82 : 0.55),
-    isHistoric ? 0.46 : 0.34,
-    b.depU + (isHistoric ? 0.82 : 0.55),
-    0,
-    mainTopY - 0.14,
-    0,
-    mats.trimMat,
-    true,
-    true,
-  );
-
-  if (hasPenthouse) {
-    const setS = Math.max(4.0, b.lenS - 3.6);
-    const setU = Math.max(4.0, b.depU - 3.2);
-    addLocalBox(g, b.lenS + 0.12, 0.92, 0.16, 0, mainTopY + 0.46, faceDirZ * (b.depU * 0.5), mats.trimMat, false, true);
-    addLocalBox(g, setS, penthouseH, setU, 0, mainTopY + penthouseH * 0.5, -faceDirZ * 0.65, facadeMat, true, true);
-    addLocalBox(g, setS + 0.45, 0.26, setU + 0.45, 0, b.height + 0.08, -faceDirZ * 0.65, roofMat, false, true);
-  } else {
-    addLocalBox(g, b.lenS + 0.3, 0.34, b.depU + 0.3, 0, b.height + 0.18, 0, roofMat, false, true);
-  }
-
-  // 4. Balconies: Liberty bracketed balconies vs Corso Italia continuous ribbon balconies
-  const nUpperFloors = Math.max(2, Math.floor(upperH / (isHistoric ? 3.5 : 3.15)));
-  const floorStep = upperH / nUpperFloors;
-
-  if (isHistoric) {
-    const balcCols = Math.max(2, Math.min(5, Math.floor(b.lenS / 5.2)));
-    const balcSpan = (b.lenS - 2.4) / balcCols;
-    for (let fl = 0; fl < nUpperFloors; fl++) {
-      const by = plinthH + 0.65 + fl * floorStep;
-      if (by > mainTopY - 1.5) continue;
-      for (let c = 0; c < balcCols; c++) {
-        const bx = -(b.lenS - 2.4) * 0.5 + (c + 0.5) * balcSpan;
-        const bw = Math.min(2.6, balcSpan - 1.25);
-        addLocalBox(g, bw, 0.16, 0.78, bx, by, faceDirZ * (b.depU * 0.5 + 0.36), mats.trimMat, true, true);
-        addLocalBox(g, 0.18, 0.34, 0.52, bx - bw * 0.36, by - 0.24, faceDirZ * (b.depU * 0.5 + 0.24), mats.trimMat, false, true);
-        addLocalBox(g, 0.18, 0.34, 0.52, bx + bw * 0.36, by - 0.24, faceDirZ * (b.depU * 0.5 + 0.24), mats.trimMat, false, true);
-        addLocalBox(g, bw - 0.08, 0.82, 0.07, bx, by + 0.48, faceDirZ * (b.depU * 0.5 + 0.72), mats.ironRailMat, false, false);
-      }
-    }
-  } else {
-    const ribbonW = Math.max(3.0, b.lenS - 1.1);
-    const slabZ = faceDirZ * (b.depU * 0.5 + 0.52);
-    const railZ = faceDirZ * (b.depU * 0.5 + 1.0);
-    for (let fl = 0; fl < nUpperFloors; fl++) {
-      const by = plinthH + 0.55 + fl * floorStep;
-      if (by > mainTopY - 1.3) continue;
-      addLocalBox(g, ribbonW, 0.2, 1.08, 0, by, slabZ, mats.trimMat, true, true);
-      addLocalBox(g, ribbonW - 0.06, 0.08, 0.06, 0, by + 0.94, railZ, mats.modernRailMat, false, false);
-      addLocalBox(g, ribbonW - 0.06, 0.58, 0.05, 0, by + 0.42, railZ, mats.modernRailMat, false, false);
-      addLocalBox(g, 0.06, 0.88, 1.0, -ribbonW * 0.5 + 0.04, by + 0.52, slabZ, mats.modernRailMat, false, false);
-      addLocalBox(g, 0.06, 0.88, 1.0, ribbonW * 0.5 - 0.04, by + 0.52, slabZ, mats.modernRailMat, false, false);
-    }
-  }
-
-  return g;
+  g.position.set(lx, baseY, lz);
+  addLocalBox(g, 0.09, 2.45, 0.09, -1.7, 1.225, -0.55, poleMat, true, true);
+  addLocalBox(g, 0.09, 2.45, 0.09, +1.7, 1.225, -0.55, poleMat, true, true);
+  addLocalBox(g, 3.35, 2.15, 0.06, 0, 1.22, -0.55, glassMat, false, false);
+  addLocalBox(g, 3.85, 0.14, 1.55, 0, 2.5, 0.05, poleMat, true, true);
+  addLocalBox(g, 2.6, 0.12, 0.44, 0, 0.48, -0.22, benchMat, true, true);
+  parent.add(g);
 }
 
 /** Builds the iconic Fontana dei Malavoglia in Piazza Giovanni Verga Sud (travertine basin, iron fence, bronze Provvidenza). */
 function buildFontanaMalavoglia(
   parent: THREE.Object3D,
-  center: { x: number; z: number },
+  lx: number,
   baseY: number,
+  lz: number,
   curbMat: THREE.Material,
   ironMat: THREE.Material,
   waterMat: THREE.Material,
@@ -541,15 +283,13 @@ function buildFontanaMalavoglia(
   sprayMat: THREE.Material,
 ): void {
   const g = new THREE.Group();
-  g.position.set(center.x, baseY, center.z);
-  g.rotation.y = BOULEVARD_YAW;
+  g.position.set(lx, baseY, lz);
 
   const stepOuter = new THREE.Mesh(new THREE.CylinderGeometry(8.55, 8.75, 0.24, 40), curbMat);
   stepOuter.position.y = 0.12;
   stepOuter.receiveShadow = true;
   g.add(stepOuter);
 
-  // Dark iron perimeter fence around the basin
   const fenceR = 8.15;
   for (const ry of [0.36, 0.82]) {
     const railRing = new THREE.Mesh(new THREE.TorusGeometry(fenceR, 0.035, 6, 48), ironMat);
@@ -582,7 +322,6 @@ function buildFontanaMalavoglia(
   basinWater.userData.excludeFromGtao = true;
   g.add(basinWater);
 
-  // Bronze capsizing fishing boat "Provvidenza" & wave crests
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.52, 20), bronzeMat);
   plinth.position.y = 1.05;
   plinth.castShadow = true;
@@ -638,52 +377,233 @@ function buildFontanaMalavoglia(
   parent.add(g);
 }
 
-/** Builds a traditional octagonal Cataniote "Chiosco" (Chiosco di Piazza Trento) with marble counter & green roof. */
-function buildChioscoPiazzaTrento(
-  parent: THREE.Object3D,
-  center: { x: number; z: number },
+/**
+ * Builds the 1:1 Palazzo di Giustizia di Catania (Francesco Fichera 1937-1953)
+ * mounted in PALAZZO_GIUSTIZIA_FRAME matching exact OSM perimeter WAY 25494719 (~98 m x 104 m):
+ * monumental full-width travertine scalinata, 15 colossal square colonnade pillars,
+ * bronze relief frieze, three-courtyard courthouse wings (West, East, North, central spine).
+ */
+function buildPalazzoDiGiustiziaHero(
+  staticGroup: THREE.Group,
+  colliders: AABB[],
   baseY: number,
-  curbMat: THREE.Material,
-  ironMat: THREE.Material,
-  glassMat: THREE.Material,
-  awningMat: THREE.Material,
-  lampMat: THREE.Material,
+  travertineStoneMat: THREE.MeshStandardMaterial,
+  trimMat: THREE.MeshStandardMaterial,
+  shopGlassMat: THREE.MeshStandardMaterial,
+  bronzeMat: THREE.MeshStandardMaterial,
+  sidewalkMat: THREE.MeshStandardMaterial,
+  facadeMats: THREE.MeshStandardMaterial[],
+  roofMats: THREE.MeshStandardMaterial[],
 ): void {
+  const frame = PALAZZO_GIUSTIZIA_FRAME;
   const g = new THREE.Group();
-  g.position.set(center.x, baseY, center.z);
-  g.rotation.y = BOULEVARD_YAW;
+  g.position.set(frame.originX, baseY, frame.originZ);
+  g.rotation.y = frame.yaw;
 
-  // Octagonal marble counter base
-  const counter = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.12, 1.15, 8), curbMat);
-  counter.position.y = 0.575;
-  counter.castShadow = true;
-  counter.receiveShadow = true;
-  g.add(counter);
+  const facadeTex = makeFacadeTexture('#e6dfd0', 18, 6, 0.22);
+  const facadeMat = new THREE.MeshStandardMaterial({
+    map: facadeTex,
+    roughnessMap: makeFacadeRoughnessMap('#e6dfd0', 18, 6, 0.22),
+    normalMap: makeFacadeNormalMap('#e6dfd0', 18, 6, 0.22),
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    emissiveMap: makeFacadeEmissiveMap('#e6dfd0', 18, 6, 0.22),
+    emissive: new THREE.Color(0xffd28a),
+    emissiveIntensity: 0,
+    roughness: 1.0,
+    metalness: 0,
+  });
+  facadeMats.push(facadeMat);
 
-  // Serving glass enclosure + iron mullions
-  const glassBody = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 1.88, 1.55, 8), glassMat);
-  glassBody.position.y = 1.92;
-  glassBody.userData.excludeFromGtao = true;
-  g.add(glassBody);
+  const roofTex = makeRoofTexture('#9c958a');
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    roughnessMap: makeRoofRoughnessMap('#9c958a'),
+    normalMap: makeRoofNormalMap('#9c958a'),
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughness: 1.0,
+  });
+  roofMats.push(roofMat);
 
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.7, 6), ironMat);
-    post.position.set(Math.cos(ang) * 1.92, 1.98, Math.sin(ang) * 1.92);
-    g.add(post);
+  // Full perimeter paved stone plinth around Palazzo di Giustizia
+  addLocalBox(g, 99.5, 0.14, 104.0, 0.5, 0.07, -0.5, sidewalkMat, false, true);
+
+  // 1. Monumental South Colonnaded Front Wing (lx: -47.5..+49.5, lz: +33..+50.5, H = 23.8 m)
+  const frontW = 97.0;
+  const frontCx = 1.0;
+  const frontZ = 50.2; // south facade onto Piazzale del Tribunale
+  const stairH = 2.1;
+  const frontH = 23.8;
+  const frontBodyH = frontH - stairH;
+
+  // Raised travertine podium & full-width 7-step grand staircase descending to Piazzale Tribunale
+  addLocalBox(g, frontW + 0.8, stairH, 19.0, frontCx, stairH * 0.5, 42.0, travertineStoneMat, true, true);
+  const steps = 7;
+  for (let st = 0; st < steps; st++) {
+    const frac = (steps - st) / steps;
+    const hStep = stairH * frac;
+    addLocalBox(
+      g,
+      frontW - 2.4,
+      hStep,
+      0.72,
+      frontCx,
+      hStep * 0.5,
+      frontZ + 0.9 + st * 0.64,
+      travertineStoneMat,
+      false,
+      true,
+    );
   }
 
-  // Pagoda-like overhanging green awning roof + finial lantern
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.65, 1.25, 8), awningMat);
-  roof.position.y = 3.35;
-  roof.castShadow = true;
-  g.add(roof);
+  // Recessed front courthouse block behind colossal colonnade
+  addLocalBox(g, frontW - 1.0, frontBodyH, 14.5, frontCx, stairH + frontBodyH * 0.5, 40.6, facadeMat, true, true);
+  // Central bronze/glass monumental portal + upper sculpted bronze frieze
+  addLocalBox(g, 11.5, frontBodyH - 3.6, 0.35, frontCx, stairH + (frontBodyH - 3.6) * 0.5, 47.95, shopGlassMat, false, false);
+  addLocalBox(g, frontW - 1.6, 2.55, 0.32, frontCx, frontH - 2.75, 48.0, bronzeMat, false, false);
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), lampMat);
-  finial.position.y = 4.08;
-  g.add(finial);
+  // 15 colossal full-height travertine pillars spanning the South facade
+  const pillarCount = 15;
+  const colSpan = frontW - 3.2;
+  const colH = frontBodyH - 1.35;
+  for (let i = 0; i < pillarCount; i++) {
+    if (i === 7) continue; // open central bay framing main portal & Justice vista
+    const t = i / (pillarCount - 1) - 0.5;
+    let px = frontCx + t * colSpan;
+    if (Math.abs(px - frontCx) < 5.5) {
+      px += Math.sign(px - frontCx) * 0.85;
+    }
+    addLocalBox(g, 1.35, colH, 1.65, px, stairH + colH * 0.5, 49.55, travertineStoneMat, true, true);
+  }
+  // Rationalist crowning architrave & flat roof slab
+  addLocalBox(g, frontW + 1.2, 1.55, 19.6, frontCx, frontH - 0.65, 41.8, travertineStoneMat, true, true);
+  addLocalBox(g, frontW + 0.4, 0.35, 18.8, frontCx, frontH + 0.25, 41.8, roofMat, false, true);
 
-  parent.add(g);
+  // 2. Perimeter Courthouse Wings enclosing 3 real inner courtyards (match aerial photo & OSM WAY 25494719)
+  const sideH = 20.6;
+  // West Wing along Via Vincenzo Giuffrida (lx: -47.5..-32.5, lz: -51..+34)
+  addLocalBox(g, 15.0, sideH, 85.0, -40.0, sideH * 0.5, -8.5, facadeMat, true, true);
+  addLocalBox(g, 15.4, 0.5, 85.4, -40.0, sideH + 0.1, -8.5, roofMat, false, true);
+  // East Wing along Via Vittorio Emanuele Orlando (lx: +34.5..+49.5, lz: -51..+34)
+  addLocalBox(g, 15.0, sideH, 85.0, +42.0, sideH * 0.5, -8.5, facadeMat, true, true);
+  addLocalBox(g, 15.4, 0.5, 85.4, +42.0, sideH + 0.1, -8.5, roofMat, false, true);
+  // North Wing along Via Firenze (lx: -47.5..+49.5, lz: -51..-36.5) + North central entrance projection
+  addLocalBox(g, 97.0, sideH, 14.5, frontCx, sideH * 0.5, -43.75, facadeMat, true, true);
+  addLocalBox(g, 97.4, 0.5, 14.9, frontCx, sideH + 0.1, -43.75, roofMat, false, true);
+  addLocalBox(g, 14.2, sideH - 1.5, 3.8, -12.5, (sideH - 1.5) * 0.5, -52.5, travertineStoneMat, true, true);
+
+  // Central atrium spine & skylight hall bars separating the internal lightwells
+  const spineH = 17.5;
+  addLocalBox(g, 14.0, spineH, 71.0, 1.0, spineH * 0.5, -2.0, facadeMat, true, true);
+  addLocalBox(g, 14.4, 0.45, 71.4, 1.0, spineH + 0.1, -2.0, roofMat, false, true);
+  addLocalBox(g, 66.0, 14.5, 10.5, 1.0, 7.25, -3.5, facadeMat, true, true);
+  addLocalBox(g, 66.0, 0.4, 10.5, 1.0, 14.6, -3.5, roofMat, false, true);
+  // Travertine horizontal stringcourse around side & north wings
+  addLocalBox(g, 97.8, 0.45, 102.0, frontCx, 4.2, -0.5, trimMat, false, true);
+
+  staticGroup.add(g);
+
+  // Register tight perimeter colliders in world space
+  colliders.push(transformLocalCollider({ minX: -48.0, maxX: 50.0, minZ: 33.0, maxZ: 55.2 }, frame)); // Front + steps
+  colliders.push(transformLocalCollider({ minX: -48.0, maxX: -32.2, minZ: -51.5, maxZ: 34.0 }, frame)); // West wing
+  colliders.push(transformLocalCollider({ minX: 34.2, maxX: 50.0, minZ: -51.5, maxZ: 34.0 }, frame)); // East wing
+  colliders.push(transformLocalCollider({ minX: -48.0, maxX: 50.0, minZ: -54.5, maxZ: -36.0 }, frame)); // North wing
+}
+
+/**
+ * Builds the 1:1 Hotel Mercure Catania Excelsior on the south flank of Piazza Giovanni Verga
+ * mounted in HOTEL_EXCELSIOR_FRAME matching exact OSM footprint WAY 34595871 (~82 m x 31 m, H = 19.5 m).
+ */
+function buildHotelExcelsiorHero(
+  staticGroup: THREE.Group,
+  colliders: AABB[],
+  baseY: number,
+  travertineStoneMat: THREE.MeshStandardMaterial,
+  trimMat: THREE.MeshStandardMaterial,
+  shopGlassMat: THREE.MeshStandardMaterial,
+  modernPlinthMat: THREE.MeshStandardMaterial,
+  modernRailMat: THREE.MeshStandardMaterial,
+  facadeMats: THREE.MeshStandardMaterial[],
+  roofMats: THREE.MeshStandardMaterial[],
+): void {
+  const frame = HOTEL_EXCELSIOR_FRAME;
+  const g = new THREE.Group();
+  g.position.set(frame.originX, baseY, frame.originZ);
+  g.rotation.y = frame.yaw;
+
+  const w = 81.5;
+  const d = 30.8;
+  const h = 19.6;
+  const plinthH = 4.2;
+  const mainTopY = h - 2.9;
+  const upperH = mainTopY - plinthH;
+
+  const facadeTex = makeFacadeTexture('#e8dfd0', 22, 5, 0.34);
+  const facadeMat = new THREE.MeshStandardMaterial({
+    map: facadeTex,
+    roughnessMap: makeFacadeRoughnessMap('#e8dfd0', 22, 5, 0.34),
+    normalMap: makeFacadeNormalMap('#e8dfd0', 22, 5, 0.34),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    emissiveMap: makeFacadeEmissiveMap('#e8dfd0', 22, 5, 0.34),
+    emissive: new THREE.Color(0xffd28a),
+    emissiveIntensity: 0,
+    roughness: 1.0,
+    metalness: 0,
+  });
+  facadeMats.push(facadeMat);
+
+  const roofTex = makeRoofTexture('#8c867c');
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    roughnessMap: makeRoofRoughnessMap('#8c867c'),
+    normalMap: makeRoofNormalMap('#8c867c'),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 1.0,
+  });
+  roofMats.push(roofMat);
+
+  // Ground-floor stone plinth & North facade windows overlooking Fontana dei Malavoglia (-Z in HOTEL_EXCELSIOR_FRAME)
+  addLocalBox(g, w + 0.3, plinthH, d + 0.3, 0, plinthH * 0.5, 0, modernPlinthMat, true, true);
+  const faceZ = -d * 0.5 - 0.1;
+  for (let i = 0; i < 12; i++) {
+    const sx = -w * 0.44 + i * ((w * 0.88) / 11);
+    addLocalBox(g, 3.8, plinthH - 0.9, 0.14, sx, (plinthH - 0.9) * 0.5 + 0.2, faceZ, shopGlassMat, false, false);
+  }
+  // Travertine porte-cochere canopy facing North toward Piazza Giovanni Verga
+  addLocalBox(g, 12.5, 0.44, 3.4, 0, plinthH - 0.25, -d * 0.5 - 1.65, travertineStoneMat, true, true);
+  addLocalBox(g, 0.46, plinthH - 0.4, 0.46, -5.2, (plinthH - 0.4) * 0.5, -d * 0.5 - 3.0, travertineStoneMat, true, true);
+  addLocalBox(g, 0.46, plinthH - 0.4, 0.46, +5.2, (plinthH - 0.4) * 0.5, -d * 0.5 - 3.0, travertineStoneMat, true, true);
+
+  // Main upper U-plan volumes (front facade wing + E/W rear wings framing South service court)
+  const frontWing = new THREE.Mesh(new RoundedBoxGeometry(w, upperH, 16.5, 2, 0.2), facadeMat);
+  frontWing.position.set(0, plinthH + upperH * 0.5, -d * 0.5 + 8.25);
+  frontWing.castShadow = true;
+  frontWing.receiveShadow = true;
+  g.add(frontWing);
+
+  addLocalBox(g, 22.0, upperH, 14.3, -w * 0.5 + 11.0, plinthH + upperH * 0.5, d * 0.5 - 7.15, facadeMat, true, true);
+  addLocalBox(g, 22.0, upperH, 14.3, +w * 0.5 - 11.0, plinthH + upperH * 0.5, d * 0.5 - 7.15, facadeMat, true, true);
+  addLocalBox(g, w + 0.5, 0.32, d + 0.5, 0, plinthH + 0.12, 0, trimMat, false, true);
+  addLocalBox(g, w + 0.7, 0.36, 17.1, 0, mainTopY - 0.14, -d * 0.5 + 8.25, trimMat, true, true);
+
+  // Setback penthouse terrace floor
+  addLocalBox(g, w - 5.0, 2.9, 12.2, 0, mainTopY + 1.45, -d * 0.5 + 8.2, facadeMat, true, true);
+  addLocalBox(g, w - 4.4, 0.3, 12.8, 0, h + 0.1, -d * 0.5 + 8.2, roofMat, false, true);
+  addLocalBox(g, 22.4, 0.32, 14.7, -w * 0.5 + 11.0, mainTopY + 0.12, d * 0.5 - 7.15, roofMat, false, true);
+  addLocalBox(g, 22.4, 0.32, 14.7, +w * 0.5 - 11.0, mainTopY + 0.12, d * 0.5 - 7.15, roofMat, false, true);
+
+  // Continuous horizontal balcony ribbons facing Piazza Verga
+  const ribbonW = w - 2.0;
+  for (let fl = 0; fl < 3; fl++) {
+    const by = plinthH + 0.75 + fl * 3.45;
+    addLocalBox(g, ribbonW, 0.2, 1.05, 0, by, -d * 0.5 - 0.5, trimMat, true, true);
+    addLocalBox(g, ribbonW - 0.1, 0.08, 0.06, 0, by + 0.92, -d * 0.5 - 0.96, modernRailMat, false, false);
+  }
+
+  staticGroup.add(g);
+
+  colliders.push(
+    transformLocalCollider({ minX: -w * 0.5, maxX: w * 0.5, minZ: -d * 0.5, maxZ: d * 0.5 }, frame),
+  );
 }
 
 export interface CorsoItaliaHandle {
@@ -692,9 +612,10 @@ export interface CorsoItaliaHandle {
 }
 
 /**
- * Builds the ~900 m Viale XX Settembre -> Piazza Trento -> Corso Italia ->
- * Piazza Giovanni Verga -> Piazza Europa coastal boulevard with authentic Cataniote
- * landmarks, Italian road markings, bus lane, Metro FCE "Italia", and Ionian seafront.
+ * Builds the 1:1 OSM-aligned monumental Piazza Trento (twin tree islands & Chiosco Tropicana),
+ * Piazza Giovanni Verga Esedra Sud (Fontana dei Malavoglia, 4 garden bosques, twin terracotta promenades),
+ * Esedra Nord (Piazzale Tribunale & Statue of Justice), Palazzo di Giustizia, Hotel Excelsior,
+ * and Piazza Europa coastal date palms.
  */
 export function buildCorsoItaliaCorridor(
   staticGroup: THREE.Group,
@@ -702,21 +623,9 @@ export function buildCorsoItaliaCorridor(
   circles: CircleCollider[],
   sidewalkY: number,
 ): CorsoItaliaHandle {
+  void sidewalkY;
   const rng = mulberry32(20260920);
 
-  // Shared materials (PBR color + roughnessMap + normalMap)
-  const asphaltMat = new THREE.MeshStandardMaterial({
-    map: withRepeat(makeAsphaltTexture(), 12, 2),
-    roughnessMap: withRepeat(makeAsphaltRoughnessMap(), 12, 2),
-    normalMap: withRepeat(makeAsphaltNormalMap(), 12, 2),
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 1.0,
-    metalness: 0,
-  });
-  const laneWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe6eaee, roughness: 0.84, metalness: 0 });
-  const busLaneYellowMat = new THREE.MeshStandardMaterial({ color: 0xe5b82e, roughness: 0.82, metalness: 0 });
-  const busCurbMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc0, roughness: 0.88, metalness: 0 });
-  const cycleLaneMat = new THREE.MeshStandardMaterial({ color: 0xa6493d, roughness: 0.88, metalness: 0 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b2, roughness: 0.84, metalness: 0 });
   const travertineStoneMat = new THREE.MeshStandardMaterial({
     color: 0xdfd8c8,
@@ -757,31 +666,26 @@ export function buildCorsoItaliaCorridor(
     roughness: 1.0,
   });
 
+  const terracottaPromenadeMat = new THREE.MeshStandardMaterial({
+    color: 0xb97c6d,
+    roughnessMap: withRepeat(makePlazaRoughnessMap(), 4, 4),
+    normalMap: withRepeat(makePlazaNormalMap(), 4, 4),
+    normalScale: new THREE.Vector2(0.36, 0.36),
+    roughness: 0.92,
+    metalness: 0,
+  });
+
   const grassTex = makeGrassTexture();
   grassTex.repeat.set(3, 3);
   const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 });
   const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x35693c, roughness: 0.92 });
   const chioscoRoofMat = new THREE.MeshStandardMaterial({ color: 0x25563b, roughness: 0.82 });
 
-  const crossMat = new THREE.MeshStandardMaterial({
-    map: makeCrosswalkTexture(),
-    transparent: true,
-    roughness: 0.9,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-  });
-
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xe4dccb, roughness: 0.8 });
-  const historicPlinthMat = new THREE.MeshStandardMaterial({ color: 0x7b756d, roughness: 0.88 });
   const modernPlinthMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.82 });
   const shopGlassMat = new THREE.MeshStandardMaterial({ color: 0x203240, roughness: 0.22, metalness: 0.38 });
   shopGlassMat.userData.excludeFromGtao = true;
-  const shopSignMat = new THREE.MeshStandardMaterial({ color: 0x272a30, roughness: 0.65, metalness: 0.2 });
-  const ironRailMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.55, metalness: 0.45 });
   const modernRailMat = new THREE.MeshStandardMaterial({ color: 0x4b4f56, roughness: 0.42, metalness: 0.52 });
-  const awningMats = AWNING_COLORS.map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0 }),
-  );
 
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x9c6742, roughness: 0.82 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2e34, roughness: 0.48, metalness: 0.45 });
@@ -794,7 +698,6 @@ export function buildCorsoItaliaCorridor(
     opacity: 0.48,
   });
   glassPanelMat.userData.excludeFromGtao = true;
-  const metroRedMat = new THREE.MeshStandardMaterial({ color: 0xc92c2c, roughness: 0.55, metalness: 0.1 });
   const lampGlassMat = new THREE.MeshStandardMaterial({
     color: 0xfff0cc,
     roughness: 0.35,
@@ -826,122 +729,103 @@ export function buildCorsoItaliaCorridor(
   });
   sprayMat.userData.excludeFromGtao = true;
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 1. REAL 1:1 OSM STREETS HANDLE VIALE XX SETTEMBRE & CORSO ITALIA ROADWAYS;
-  //    ONLY THE HANDCRAFTED MONUMENTAL PLAZAS (PIAZZA TRENTO & PIAZZA VERGA)
-  //    ARE BUILT BELOW SO ZERO DUPLICATE ROAD RIBBONS OVERLAP REAL OSM BLOCKS.
-  // ═══════════════════════════════════════════════════════════════════════════
-  void laneWhiteMat;
-  void busLaneYellowMat;
-  void busCurbMat;
-  void crossMat;
-  void CORSO_CROSS_STREETS;
-  void CORSO_ROAD_SPANS;
-  void hasControvialiAt;
+  const shadeTrees: ShadeTreeSpec[] = [];
+  const historicLamps: { x: number; z: number; y: number }[] = [];
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 2. PIAZZA TRENTO (RECTANGULAR GARDEN + CHIOSCO), PIAZZA VERGA & PIAZZA EUROPA
+  // 1. PIAZZA TRENTO — Real 1:1 Twin Tree Islands + Chiosco Tropicana
+  //    Flanking central Viale XX Settembre (WAY 23792614) & N/S service lanes
   // ═══════════════════════════════════════════════════════════════════════════
-
-  // --- 2A. PIAZZA TRENTO — Authentic rectangular shaded park + perimeter road (exact 1:1 WGS84 anchor) ---
   {
-    const tr = CORSO_PLAZAS.trento;
-    const u0 = tr.uCenter;
-    const roadHalf = CORSO_METRICS.corsoItaliaRoadW * 0.5;
-    const gHalfS = TRENTO_GARDEN.halfS;
-    const gNorth = TRENTO_GARDEN.uNorth;
-    const gSouth = TRENTO_GARDEN.uSouth;
-    const rOutS = TRENTO_GARDEN.ringOuterS;
-    const rOutU = TRENTO_GARDEN.ringOuterU;
-    const nArmHalf = TRENTO_GARDEN.northRoadHalfW;
+    const trGroup = new THREE.Group();
+    trGroup.position.set(TRENTO_FRAME.originX, 0, TRENTO_FRAME.originZ);
+    trGroup.rotation.y = TRENTO_FRAME.yaw;
 
-    // North sidewalk aprons flanking Via Vincenzo Giuffrida entrance
-    const northD = Math.abs(tr.uMin) - roadHalf;
-    const northMidU = u0 + tr.uMin + northD * 0.5;
-    const northWing = tr.halfS - nArmHalf;
-    addBoulevardBox(staticGroup, northWing, PAVE_Y, northD, tr.sCenter - nArmHalf - northWing * 0.5, 0, northMidU, travertineMat, false, true);
-    addBoulevardBox(staticGroup, northWing, PAVE_Y, northD, tr.sCenter + nArmHalf + northWing * 0.5, 0, northMidU, travertineMat, false, true);
-    addBoulevardBox(staticGroup, nArmHalf * 2 + 0.4, 0.065, northD + 2.5, tr.sCenter, 0, northMidU - 0.5, asphaltMat, false, true);
+    const islandTopY = PAVE_Y + 0.08; // Matches trentoVergaGroundHeight = PAVE_Y + 0.08
 
-    // Perimeter ring roadway asphalt wrapping around the rectangular southern garden
-    const ringDepth = rOutU - roadHalf;
-    addBoulevardBox(staticGroup, rOutS * 2, 0.064, ringDepth, tr.sCenter, 0, u0 + roadHalf + ringDepth * 0.5, asphaltMat, false, true);
+    // Both oblong pedestrian tree islands from exact OSM polygons
+    for (const [idx, poly] of [
+      PIAZZA_TRENTO_NORTH_ISLAND_POLYGON,
+      PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON,
+    ].entries()) {
+      const slabGeo = buildFramePolyExtrude(poly, TRENTO_FRAME, islandTopY, 0.1);
+      const slab = new THREE.Mesh(slabGeo, travertineMat);
+      slab.receiveShadow = true;
+      trGroup.add(slab);
 
-    // Outer travertine sidewalks framing West, East, and South of Piazza Trento
-    const sideSwW = tr.halfS - rOutS;
-    const southFullD = tr.uMax - roadHalf;
-    addBoulevardBox(staticGroup, sideSwW, PAVE_Y, southFullD, tr.sCenter - rOutS - sideSwW * 0.5, 0, u0 + roadHalf + southFullD * 0.5, travertineMat, false, true);
-    addBoulevardBox(staticGroup, sideSwW, PAVE_Y, southFullD, tr.sCenter + rOutS + sideSwW * 0.5, 0, u0 + roadHalf + southFullD * 0.5, travertineMat, false, true);
-    const southSwD = tr.uMax - rOutU;
-    addBoulevardBox(staticGroup, rOutS * 2, PAVE_Y, southSwD, tr.sCenter, 0, u0 + rOutU + southSwD * 0.5, travertineMat, false, true);
+      const isNorth = idx === 0;
+      const midLz = isNorth ? -10.7 : 10.5;
+      const bedSign = isNorth ? -1 : 1;
 
-    // Raised rectangular Giardino di Piazza Trento (stone curb + travertine apron + 4 grass parterres + crossed paths)
-    const gLenS = gHalfS * 2;
-    const gDepU = gSouth - gNorth;
-    const gMidU = u0 + (gNorth + gSouth) * 0.5;
-    addBoulevardBox(staticGroup, gLenS, PAVE_Y + 0.14, gDepU, tr.sCenter, 0, gMidU, curbMat, false, true);
-    addBoulevardBox(staticGroup, gLenS - 0.8, 0.03, gDepU - 0.8, tr.sCenter, PAVE_Y + 0.14, gMidU, travertineMat, false, true);
+      // Basalt lava-stone inner border strip along Viale XX Settembre curb
+      addLocalBox(trGroup, 68.4, 0.02, 0.85, -0.4, islandTopY + 0.01, midLz - bedSign * 4.5, lavaPlazaMat, false, true);
+      // Landscaped grass beds flanking central walkway
+      for (const bx of [-22.5, -0.5, +21.5]) {
+        if (!isNorth && Math.abs(bx - TRENTO_CHIOSCO_LOCAL.lx) < 11.0) continue;
+        addLocalBox(trGroup, 14.5, 0.12, 3.4, bx, islandTopY + 0.06, midLz + bedSign * 2.2, curbMat, false, true);
+        addLocalBox(trGroup, 13.8, 0.14, 2.8, bx, islandTopY + 0.07, midLz + bedSign * 2.2, grassMat, false, true);
+        addLocalBox(trGroup, 13.0, 0.36, 0.38, bx, islandTopY + 0.24, midLz + bedSign * 3.5, hedgeMat, true, true);
+      }
 
-    // Four symmetric green lawn beds inside the rectangular park (leaving wide crossed stone paths)
-    const pathW = 3.2;
-    const bedS = (gLenS - 3.0 - pathW) * 0.5;
-    const bedU = (gDepU - 2.6 - pathW) * 0.5;
-    for (const sSign of [-1, 1] as const) {
-      for (const uSign of [-1, 1] as const) {
-        const bs = tr.sCenter + sSign * (pathW * 0.5 + bedS * 0.5);
-        const bu = gMidU + uSign * (pathW * 0.5 + bedU * 0.5);
-        addBoulevardBox(staticGroup, bedS, 0.14, bedU, bs, PAVE_Y + 0.16, bu, grassMat, false, true);
-        addBoulevardBox(staticGroup, bedS - 0.4, 0.42, 0.38, bs, PAVE_Y + 0.24, bu + uSign * (bedU * 0.5 - 0.22), hedgeMat, true, true);
+      // Shade tree rows along both Piazza Trento islands (preserving clear sightline around Chiosco Tropicana)
+      for (const tx of [-30.0, -18.5, -7.0, 5.5, 17.5, 29.0]) {
+        const tz = midLz - bedSign * 1.4;
+        if (
+          !isNorth &&
+          Math.hypot(tx - TRENTO_CHIOSCO_LOCAL.lx, tz - TRENTO_CHIOSCO_LOCAL.lz) < 4.6
+        ) {
+          continue;
+        }
+        const wp = localToWorld(tx, tz, TRENTO_FRAME);
+        shadeTrees.push({
+          x: wp.x,
+          z: wp.z,
+          baseY: islandTopY,
+          scale: 0.96 + rng() * 0.2,
+          tint: rng(),
+          yaw: rng() * Math.PI * 2,
+          frameYaw: TRENTO_FRAME.yaw,
+        });
+      }
+
+      // Benches on both tree islands
+      for (const bx of [-24.0, 0.0, +22.0]) {
+        if (!isNorth && Math.abs(bx - TRENTO_CHIOSCO_LOCAL.lx) < 6.0) continue;
+        const bench = new THREE.Group();
+        bench.position.set(bx, islandTopY, midLz + bedSign * 0.2);
+        bench.rotation.y = isNorth ? Math.PI : 0;
+        addLocalBox(bench, 2.1, 0.14, 0.58, 0, 0.52, 0, woodMat, true, true);
+        addLocalBox(bench, 2.1, 0.44, 0.12, 0, 0.92, -0.24, woodMat, true, true);
+        addLocalBox(bench, 0.12, 0.52, 0.5, -0.82, 0.26, 0, ironMat, false, true);
+        addLocalBox(bench, 0.12, 0.52, 0.5, 0.82, 0.26, 0, ironMat, false, true);
+        trGroup.add(bench);
       }
     }
 
-    // Central sculptural monument on stepped lava-stone & limestone plinth
-    const monPt = corsoPoint(tr.sCenter, gMidU);
-    const monGroup = new THREE.Group();
-    monGroup.position.set(monPt.x, PAVE_Y + 0.17, monPt.z);
-    monGroup.rotation.y = BOULEVARD_YAW;
-
-    const monStep = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.8, 0.34, 8), lavaPlazaMat);
-    monStep.position.y = 0.17;
-    monStep.receiveShadow = true;
-    monGroup.add(monStep);
-
-    const monPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.35, 1.75), travertineStoneMat);
-    monPlinth.position.y = 0.34 + 1.175;
-    monPlinth.castShadow = true;
-    monGroup.add(monPlinth);
-
-    const monStatue = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.55, 5, 8), bronzeMat);
-    monStatue.position.y = 2.69 + 1.05;
-    monStatue.castShadow = true;
-    monGroup.add(monStatue);
-
-    const monHead = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), bronzeMat);
-    monHead.position.y = 4.68;
-    monGroup.add(monHead);
-    staticGroup.add(monGroup);
-    circles.push({ x: monPt.x, z: monPt.z, r: 2.65 });
-
-    // Historic octagonal "Chiosco di Piazza Trento"
-    const chioscoPt = corsoPoint(tr.sCenter - 12.2, u0 + gNorth + 2.4);
+    // Real 1:1 Chiosco Tropicana on South tree island (OSM WAY 410132487)
     buildChioscoPiazzaTrento(
-      staticGroup,
-      chioscoPt,
-      PAVE_Y + 0.17,
+      trGroup,
+      TRENTO_CHIOSCO_LOCAL.lx,
+      islandTopY,
+      TRENTO_CHIOSCO_LOCAL.lz,
       travertineStoneMat,
       ironMat,
       glassPanelMat,
       chioscoRoofMat,
       lampGlassMat,
     );
-    circles.push({ x: chioscoPt.x, z: chioscoPt.z, r: 2.35 });
+    const chWorld = localToWorld(TRENTO_CHIOSCO_LOCAL.lx, TRENTO_CHIOSCO_LOCAL.lz, TRENTO_FRAME);
+    circles.push({ x: chWorld.x, z: chWorld.z, r: 2.35 });
 
-    // 4 classic Cataniote Liberty 5-globe cast-iron candelabras at the corners of the Piazza Trento garden
-    for (const cs of [-gHalfS + 1.2, +gHalfS - 1.2]) {
-      for (const cu of [u0 + gNorth + 1.2, u0 + gSouth - 1.2]) {
-        const cPt = corsoPoint(tr.sCenter + cs, cu);
+    // Modern AMTS glass bus shelter on South island
+    buildBusShelter(trGroup, -26.5, islandTopY, 7.2, modernPoleMat, glassPanelMat, woodMat);
+
+    // Classic 5-globe Liberty candelabras at the 4 ends of Piazza Trento islands
+    for (const cx of [-32.5, +31.8]) {
+      for (const cz of [-10.7, +10.5]) {
+        const cPt = localToWorld(cx, cz, TRENTO_FRAME);
         const cand = new THREE.Group();
-        cand.position.set(cPt.x, PAVE_Y + 0.17, cPt.z);
+        cand.position.set(cx, islandTopY, cz);
         const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.15, 4.6, 8), ironMat);
         p.position.y = 2.3;
         p.castShadow = true;
@@ -955,77 +839,191 @@ export function buildCorsoItaliaCorridor(
           sg.position.set(Math.cos(ang) * 0.62, 4.35, Math.sin(ang) * 0.62);
           cand.add(sg);
         }
-        staticGroup.add(cand);
+        trGroup.add(cand);
+        historicLamps.push({ x: cPt.x, z: cPt.z, y: islandTopY });
       }
     }
+
+    staticGroup.add(trGroup);
   }
 
-  // --- 2B. PIAZZA GIOVANNI VERGA — Symmetric: Tribunale (N) + Fontana dei Malavoglia & Excelsior (S) ---
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 2. PIAZZA GIOVANNI VERGA — ESEDRA SUD (Malavoglia) & ESEDRA NORD (Tribunale)
+  // ═══════════════════════════════════════════════════════════════════════════
   {
-    const vg = CORSO_PLAZAS.verga;
-    const u0 = vg.uCenter;
-    const roadHalf = CORSO_METRICS.corsoItaliaRoadW * 0.5;
-    const borderW = 2.0;
+    const vgGroup = new THREE.Group();
+    vgGroup.position.set(VERGA_FRAME.originX, 0, VERGA_FRAME.originZ);
+    vgGroup.rotation.y = VERGA_FRAME.yaw;
 
-    // Build BOTH symmetric North & South stone plaza halves cleanly split by Corso Italia
-    for (const side of [-1, 1] as const) {
-      const extent = side < 0 ? Math.abs(vg.uMin) : vg.uMax;
-      const halfD = extent - roadHalf;
-      const midU = u0 + side * (roadHalf + halfD * 0.5);
-      addBoulevardBox(staticGroup, vg.halfS * 2, PAVE_Y, halfD, vg.sCenter, 0, midU, travertineMat, false, true);
+    const southY = PAVE_Y + 0.04;
+    const northY = PAVE_Y + 0.02;
 
-      // Lava-stone geometric inlaid frame (non-overlapping strips)
-      const nearU = u0 + side * (roadHalf + 3.0);
-      const farU = u0 + side * (extent - 3.0);
-      addBoulevardBox(staticGroup, vg.halfS * 2 - 4.0, 0.025, borderW, vg.sCenter, PAVE_Y, nearU, lavaPlazaMat, false, true);
-      addBoulevardBox(staticGroup, vg.halfS * 2 - 4.0, 0.025, borderW, vg.sCenter, PAVE_Y, farU, lavaPlazaMat, false, true);
-      addBoulevardBox(staticGroup, borderW, 0.025, halfD - 8.2, vg.sCenter - vg.halfS + 3.0, PAVE_Y, midU, lavaPlazaMat, false, true);
-      addBoulevardBox(staticGroup, borderW, 0.025, halfD - 8.2, vg.sCenter + vg.halfS - 3.0, PAVE_Y, midU, lavaPlazaMat, false, true);
-    }
+    // 2A. Exact Esedra Sud travertine & lava-stone esplanade (inside the 4 real perimeter streets)
+    const southGeo = buildFramePolyExtrude(PIAZZA_VERGA_SOUTH_POLYGON, VERGA_FRAME, southY, 0.08);
+    const southMesh = new THREE.Mesh(southGeo, travertineMat);
+    southMesh.receiveShadow = true;
+    vgGroup.add(southMesh);
 
-    // North side (Palazzo di Giustizia forecourt): 2 lateral landscaped parterres keeping central ceremonial axis wide open
-    for (const ds of [-23.0, +23.0]) {
-      addBoulevardBox(staticGroup, 13.0, 0.24, 21.0, vg.sCenter + ds, PAVE_Y, u0 - 24.0, curbMat, false, true);
-      addBoulevardBox(staticGroup, 12.0, 0.26, 20.0, vg.sCenter + ds, PAVE_Y + 0.02, u0 - 24.0, grassMat, false, true);
-      addBoulevardBox(staticGroup, 0.42, 0.48, 19.2, vg.sCenter + ds - Math.sign(ds) * 5.6, PAVE_Y + 0.24, u0 - 24.0, hedgeMat, true, true);
-    }
+    // Basalt geometric ring border framing the central fountain court
+    addLocalBox(vgGroup, 76.0, 0.02, 1.8, -0.5, southY + 0.01, -24.5, lavaPlazaMat, false, true);
+    addLocalBox(vgGroup, 76.0, 0.02, 1.8, -0.5, southY + 0.01, +24.5, lavaPlazaMat, false, true);
+    addLocalBox(vgGroup, 1.8, 0.02, 47.2, -37.6, southY + 0.01, 0, lavaPlazaMat, false, true);
+    addLocalBox(vgGroup, 1.8, 0.02, 47.2, +36.6, southY + 0.01, 0, lavaPlazaMat, false, true);
 
-    // South side: 4 symmetric green parterres framing the Fontana dei Malavoglia in front of Hotel Excelsior
-    for (const ds of [-22.0, +22.0]) {
-      for (const du of [+16.0, +33.0]) {
-        addBoulevardBox(staticGroup, 13.5, 0.24, 9.5, vg.sCenter + ds, PAVE_Y, u0 + du, curbMat, false, true);
-        addBoulevardBox(staticGroup, 12.5, 0.26, 8.5, vg.sCenter + ds, PAVE_Y + 0.02, u0 + du, grassMat, false, true);
-        addBoulevardBox(staticGroup, 11.8, 0.48, 0.42, vg.sCenter + ds, PAVE_Y + 0.24, u0 + du - 3.8, hedgeMat, true, true);
-        addBoulevardBox(staticGroup, 11.8, 0.48, 0.42, vg.sCenter + ds, PAVE_Y + 0.24, u0 + du + 3.8, hedgeMat, true, true);
+    // Twin parallel terracotta-rose promenade strips N & S of Fontana dei Malavoglia
+    addLocalBox(vgGroup, 68.0, 0.022, 4.4, -0.5, southY + 0.012, -16.2, terracottaPromenadeMat, false, true);
+    addLocalBox(vgGroup, 68.0, 0.022, 4.4, -0.5, southY + 0.012, +16.2, terracottaPromenadeMat, false, true);
+
+    // Four authentic OSM green tree bosques (WAYs 52434719/20/21/25) + dense shade groves
+    for (const bedPoly of PIAZZA_VERGA_GARDEN_BEDS) {
+      const curbGeo = buildFramePolyExtrude(bedPoly, VERGA_FRAME, southY + 0.22, 0.1);
+      const curbMesh = new THREE.Mesh(curbGeo, curbMat);
+      curbMesh.receiveShadow = true;
+      vgGroup.add(curbMesh);
+
+      // Compute centroid & local bounds for inset grass pad + two-column dense Ficus grove
+      let minLx = Infinity, maxLx = -Infinity, minLz = Infinity, maxLz = -Infinity;
+      for (const [wx, wz] of bedPoly) {
+        const lp = worldToLocal(wx, wz, VERGA_FRAME);
+        if (lp.lx < minLx) minLx = lp.lx;
+        if (lp.lx > maxLx) maxLx = lp.lx;
+        if (lp.lz < minLz) minLz = lp.lz;
+        if (lp.lz > maxLz) maxLz = lp.lz;
+      }
+      const bedW = Math.max(4, maxLx - minLx - 1.2);
+      const bedD = Math.max(4, maxLz - minLz - 1.2);
+      const bedCx = (minLx + maxLx) * 0.5;
+      const bedCz = (minLz + maxLz) * 0.5;
+      addLocalBox(vgGroup, bedW, 0.06, bedD, bedCx, southY + 0.23, bedCz, grassMat, false, true);
+
+      const nCols = 2;
+      const nRows = 3;
+      for (let ic = 0; ic < nCols; ic++) {
+        for (let ir = 0; ir < nRows; ir++) {
+          const lx = minLx + 2.6 + ((ic + 0.3) / nCols) * (maxLx - minLx - 4.4);
+          const lz = minLz + 2.6 + ((ir + 0.25) / nRows) * (maxLz - minLz - 4.2);
+          const wp = localToWorld(lx, lz, VERGA_FRAME);
+          shadeTrees.push({
+            x: wp.x,
+            z: wp.z,
+            baseY: southY + 0.24,
+            scale: 1.05 + rng() * 0.22,
+            tint: rng(),
+            yaw: rng() * Math.PI * 2,
+            frameYaw: VERGA_FRAME.yaw,
+          });
+        }
       }
     }
 
-    // Fontana dei Malavoglia centered in the SOUTH half of Piazza Giovanni Verga (real Catania placement!)
-    const fPt = corsoPoint(vg.sCenter, u0 + 24.8);
+    // Fontana dei Malavoglia centered cleanly at VERGA_FRAME origin (0, 0) = FONTANA_MALAVOGLIA_CENTER
     buildFontanaMalavoglia(
-      staticGroup,
-      fPt,
-      PAVE_Y,
+      vgGroup,
+      0,
+      southY,
+      0,
       travertineStoneMat,
       ironMat,
       fountainWaterMat,
       bronzeMat,
       sprayMat,
     );
-    circles.push({ x: fPt.x, z: fPt.z, r: 8.35 });
+    circles.push({ x: FONTANA_MALAVOGLIA_CENTER.x, z: FONTANA_MALAVOGLIA_CENTER.z, r: 8.35 });
+
+    // 2B. Esedra Nord — Piazzale del Tribunale forecourt strictly north of Corso Italia
+    const northGeo = buildFramePolyExtrude(PIAZZA_VERGA_FORECOURT_POLYGON, VERGA_FRAME, northY, 0.08);
+    const northMesh = new THREE.Mesh(northGeo, travertineMat);
+    northMesh.receiveShadow = true;
+    vgGroup.add(northMesh);
+
+    // Subtle basalt cross-ribs + twin lateral parterres framing the central steps of Palazzo di Giustizia
+    addLocalBox(vgGroup, 94.0, 0.02, 1.5, 9.0, northY + 0.01, -73.0, lavaPlazaMat, false, true);
+    addLocalBox(vgGroup, 94.0, 0.02, 1.5, 9.0, northY + 0.01, -93.0, lavaPlazaMat, false, true);
+    for (const lx of [-28.5, +43.5]) {
+      addLocalBox(vgGroup, 14.0, 0.22, 11.0, lx, northY + 0.11, -83.0, curbMat, false, true);
+      addLocalBox(vgGroup, 13.0, 0.24, 10.0, lx, northY + 0.12, -83.0, grassMat, false, true);
+      addLocalBox(vgGroup, 12.2, 0.42, 0.4, lx, northY + 0.32, -78.2, hedgeMat, true, true);
+      for (const dlx of [-3.5, +3.5]) {
+        const wp = localToWorld(lx + dlx, -83.0, VERGA_FRAME);
+        shadeTrees.push({
+          x: wp.x,
+          z: wp.z,
+          baseY: northY + 0.24,
+          scale: 1.0 + rng() * 0.18,
+          tint: rng(),
+          yaw: rng() * Math.PI * 2,
+          frameYaw: VERGA_FRAME.yaw,
+        });
+      }
+    }
+
+    // Bronze Statue of Justice ("La Dea Giustizia") centered on the Tribunale forecourt axis
+    const stLocal = worldToLocal(STATUE_JUSTICE_WORLD.x, STATUE_JUSTICE_WORLD.z, VERGA_FRAME);
+    const stGroup = new THREE.Group();
+    stGroup.position.set(stLocal.lx, northY, stLocal.lz);
+    addLocalBox(stGroup, 2.6, 0.34, 2.6, 0, 0.17, 0, lavaPlazaMat, false, true);
+    addLocalBox(stGroup, 2.1, 2.45, 2.1, 0, 0.34 + 1.225, 0, travertineStoneMat, true, true);
+    addLocalBox(stGroup, 1.75, 0.35, 1.75, 0, 2.96, 0, trimMat, true, true);
+    const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.72, 4.4, 10), bronzeMat);
+    robe.position.y = 3.15 + 2.2;
+    robe.castShadow = true;
+    stGroup.add(robe);
+    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.72, 0.62), bronzeMat);
+    shoulders.position.y = 7.5;
+    shoulders.castShadow = true;
+    stGroup.add(shoulders);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), bronzeMat);
+    head.position.y = 8.3;
+    head.castShadow = true;
+    stGroup.add(head);
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.3, 0.1), bronzeMat);
+    sword.position.set(-0.78, 8.2, 0.2);
+    stGroup.add(sword);
+    const scaleBar = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 0.08), bronzeMat);
+    scaleBar.position.set(0.85, 7.8, 0.25);
+    stGroup.add(scaleBar);
+    vgGroup.add(stGroup);
+    circles.push({ x: STATUE_JUSTICE_WORLD.x, z: STATUE_JUSTICE_WORLD.z, r: 1.65 });
+
+    // Historic Verga streetlamps & benches around Fontana dei Malavoglia and Piazzale Tribunale
+    for (const [lx, lz] of [
+      [-26, -15],
+      [+25, -15],
+      [-26, +15],
+      [+25, +15],
+      [-14, -75],
+      [+28, -75],
+      [-14, -92],
+      [+28, -92],
+    ] as const) {
+      const lp = localToWorld(lx, lz, VERGA_FRAME);
+      historicLamps.push({ x: lp.x, z: lp.z, y: lz < -40 ? northY : southY });
+    }
+
+    for (const [lx, lz, yawOff] of [
+      [-15.5, -13.5, Math.PI * 0.5],
+      [+15.5, -13.5, -Math.PI * 0.5],
+      [-15.5, +13.5, Math.PI * 0.5],
+      [+15.5, +13.5, -Math.PI * 0.5],
+      [-16.0, -83.0, Math.PI * 0.5],
+      [+31.0, -83.0, -Math.PI * 0.5],
+    ] as const) {
+      const bench = new THREE.Group();
+      bench.position.set(lx, lz < -40 ? northY : southY, lz);
+      bench.rotation.y = yawOff;
+      addLocalBox(bench, 2.1, 0.14, 0.58, 0, 0.52, 0, woodMat, true, true);
+      addLocalBox(bench, 2.1, 0.44, 0.12, 0, 0.92, -0.24, woodMat, true, true);
+      addLocalBox(bench, 0.12, 0.52, 0.5, -0.82, 0.26, 0, ironMat, false, true);
+      addLocalBox(bench, 0.12, 0.52, 0.5, 0.82, 0.26, 0, ironMat, false, true);
+      vgGroup.add(bench);
+    }
+
+    staticGroup.add(vgGroup);
   }
 
-  // --- 2C. PIAZZA EUROPA, BORGHETTO EUROPA & COMPLETE LUNGOMARE ---
-  // Authored in dedicated modular coastal files under `src/world/lungomare/`
-  // (`piazzaEuropaModule.ts`, `sanGiovanniLiCutiModule.ts`, `vialeRuggeroLauriaModule.ts`,
-  //  `ogninaScoglieraModule.ts`) and assembled cleanly in `City.ts`.
-
   // ═══════════════════════════════════════════════════════════════════════════
-  // 3. COMPOSITE INSTANCED BOULEVARD TREES & PIAZZA EUROPA DATE PALMS
+  // 3. COMPOSITE INSTANCED SHADE TREES (TRENTO & VERGA) + PIAZZA EUROPA PALMS
   // ═══════════════════════════════════════════════════════════════════════════
-  const shadeTrees = CORSO_TREES.filter((t) => t.kind !== 'palm');
-  const palmTrees = CORSO_TREES.filter((t) => t.kind === 'palm');
-
   if (shadeTrees.length > 0) {
     const n = shadeTrees.length;
     const pitRimGeo = new THREE.BoxGeometry(1.95, 0.14, 1.95);
@@ -1062,8 +1060,15 @@ export function buildCorsoItaliaCorridor(
     const crownLobeBInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
 
     const allTreeInsts = [
-      pitRimInst, pitSoilInst, trunkInst, branchAInst, branchBInst,
-      crownInnerInst, crownMainInst, crownLobeAInst, crownLobeBInst,
+      pitRimInst,
+      pitSoilInst,
+      trunkInst,
+      branchAInst,
+      branchBInst,
+      crownInnerInst,
+      crownMainInst,
+      crownLobeAInst,
+      crownLobeBInst,
     ];
     for (const im of allTreeInsts) {
       im.frustumCulled = false;
@@ -1079,15 +1084,10 @@ export function buildCorsoItaliaCorridor(
     const leafTints = [0xebf8e0, 0xdcf2cc, 0xf4fce8, 0xd4ebb8, 0xe4f5d4, 0xcce4b4];
 
     shadeTrees.forEach((t, i) => {
-      const trU = t.u - CORSO_PLAZAS.trento.uCenter;
-      const inTrentoGarden =
-        Math.abs(t.s - CORSO_PLAZAS.trento.sCenter) <= TRENTO_GARDEN.halfS &&
-        trU >= TRENTO_GARDEN.uNorth &&
-        trU <= TRENTO_GARDEN.uSouth;
-      const baseY = t.kind === 'boulevard' ? sidewalkY : inTrentoGarden ? PAVE_Y + 0.16 : PAVE_Y;
+      const baseY = t.baseY;
       const sc = t.scale;
 
-      _euler.set(0, BOULEVARD_YAW, 0);
+      _euler.set(0, t.frameYaw, 0);
       _quat.setFromEuler(_euler);
       _scale.set(1, 1, 1);
       _pos.set(t.x, baseY + 0.06, t.z);
@@ -1166,6 +1166,7 @@ export function buildCorsoItaliaCorridor(
     }
   }
 
+  const palmTrees = CORSO_TREES.filter((t) => t.kind === 'palm');
   if (palmTrees.length > 0) {
     const pBarkMat = new THREE.MeshStandardMaterial({
       map: makePalmBarkTexture(),
@@ -1253,35 +1254,8 @@ export function buildCorsoItaliaCorridor(
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 4. PLAZA STREETLAMPS & BENCHES (Piazza Trento, Piazza Verga & Piazza Europa)
-  //    (Straight-chord boulevard lamps/gantries/bus shelters retired so real 1:1
-  //     OSM roads & buildings along Viale XX Settembre & Corso Italia stay clean.)
+  // 4. HISTORIC PLAZA STREETLAMPS
   // ═══════════════════════════════════════════════════════════════════════════
-  void rng;
-  void cycleLaneMat;
-  void modernPoleMat;
-  void metroRedMat;
-  void isClearOfTrees;
-  void corsoCrossSectionAt;
-  void corsoRoadHalfWidthAt;
-
-  const historicLamps: { x: number; z: number; y: number }[] = [];
-  const vgU0 = CORSO_PLAZAS.verga.uCenter;
-  const euU0 = CORSO_PLAZAS.europa.uCenter;
-  const trU0 = CORSO_PLAZAS.trento.uCenter;
-
-  for (const ds of [-26, -12, +12, +26]) {
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 - 11.5), y: PAVE_Y });
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 + 11.5), y: PAVE_Y });
-  }
-  for (const ds of [-14, +14]) {
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 - 39.5), y: PAVE_Y });
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.verga.sCenter + ds, vgU0 + 39.5), y: PAVE_Y });
-  }
-  for (const du of [-24, -8, 8, 24]) {
-    historicLamps.push({ ...corsoPoint(CORSO_PLAZAS.europa.sCenter + 34.0, euU0 + du), y: PAVE_Y });
-  }
-
   if (historicLamps.length > 0) {
     const nL = historicLamps.length;
     const postGeo = new THREE.CylinderGeometry(0.08, 0.14, 4.9, 7);
@@ -1307,73 +1281,42 @@ export function buildCorsoItaliaCorridor(
     staticGroup.add(postInst, globeInst);
   }
 
-  // Timber & iron benches across Piazza Trento garden, Piazza Giovanni Verga, and Piazza Europa
-  const benchSpecs: { s: number; u: number; yawOffset: number; yBase: number }[] = [
-    // Piazza Trento rectangular garden paths
-    { s: CORSO_PLAZAS.trento.sCenter - 7.5, u: trU0 + 15.2, yawOffset: 0, yBase: PAVE_Y + 0.17 },
-    { s: CORSO_PLAZAS.trento.sCenter + 7.5, u: trU0 + 15.2, yawOffset: 0, yBase: PAVE_Y + 0.17 },
-    { s: CORSO_PLAZAS.trento.sCenter - 7.5, u: trU0 + 18.8, yawOffset: Math.PI, yBase: PAVE_Y + 0.17 },
-    { s: CORSO_PLAZAS.trento.sCenter + 7.5, u: trU0 + 18.8, yawOffset: Math.PI, yBase: PAVE_Y + 0.17 },
-    // Piazza Giovanni Verga (North Tribunale esplanade + South Fontana dei Malavoglia)
-    { s: CORSO_PLAZAS.verga.sCenter - 15.0, u: vgU0 - 20.0, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter + 15.0, u: vgU0 - 20.0, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter - 12.0, u: vgU0 + 19.5, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter + 12.0, u: vgU0 + 19.5, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter - 12.0, u: vgU0 + 30.5, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.verga.sCenter + 12.0, u: vgU0 + 30.5, yawOffset: -Math.PI * 0.5, yBase: PAVE_Y },
-    // Piazza Europa seaside belvedere
-    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: euU0 - 14, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: euU0, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-    { s: CORSO_PLAZAS.europa.sCenter + 31.5, u: euU0 + 14, yawOffset: Math.PI * 0.5, yBase: PAVE_Y },
-  ];
-  for (const bs of benchSpecs) {
-    const pt = corsoPoint(bs.s, bs.u);
-    const bench = new THREE.Group();
-    bench.position.set(pt.x, bs.yBase, pt.z);
-    bench.rotation.y = BOULEVARD_YAW + bs.yawOffset;
-    addLocalBox(bench, 2.1, 0.14, 0.58, 0, 0.52, 0, woodMat, true, true);
-    addLocalBox(bench, 2.1, 0.44, 0.12, 0, 0.92, -0.24, woodMat, true, true);
-    addLocalBox(bench, 0.12, 0.52, 0.5, -0.82, 0.26, 0, ironMat, false, true);
-    addLocalBox(bench, 0.12, 0.52, 0.5, 0.82, 0.26, 0, ironMat, false, true);
-    staticGroup.add(bench);
-  }
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 5. HERO 1:1 PALAZZO DI GIUSTIZIA (TRIBUNA + 3 COURTYARDS) & HOTEL EXCELSIOR
+  // ═══════════════════════════════════════════════════════════════════════════
+  const facadeMats: THREE.MeshStandardMaterial[] = [];
+  const roofMats: THREE.MeshStandardMaterial[] = [];
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 5. PALAZZO DI GIUSTIZIA, GRAND HOTEL EXCELSIOR & BOULEVARD PALAZZI
-  // ═══════════════════════════════════════════════════════════════════════════
-  const facadeMatCache = new Map<THREE.Texture, THREE.MeshStandardMaterial>();
-  const roofMatCache = new Map<THREE.Texture, THREE.MeshStandardMaterial>();
-  const palazzoMats: PalazzoSharedMats = {
-    trimMat,
-    historicPlinthMat,
-    modernPlinthMat,
-    shopGlassMat,
-    shopSignMat,
-    ironRailMat,
-    modernRailMat,
-    awningMats,
+  buildPalazzoDiGiustiziaHero(
+    staticGroup,
+    colliders,
+    PAVE_Y,
     travertineStoneMat,
+    trimMat,
+    shopGlassMat,
     bronzeMat,
-  };
+    sidewalkMat,
+    facadeMats,
+    roofMats,
+  );
 
-  for (const b of CORSO_BUILDINGS) {
-    const basePadY = b.landmark === 'tribunale' || b.landmark === 'excelsior' ? PAVE_Y : sidewalkY;
-    addBoulevardBox(staticGroup, b.lenS + 1.4, basePadY, b.depU + 1.4, b.s, 0, b.u, sidewalkMat, false, true);
+  buildHotelExcelsiorHero(
+    staticGroup,
+    colliders,
+    PAVE_Y,
+    travertineStoneMat,
+    trimMat,
+    shopGlassMat,
+    modernPlinthMat,
+    modernRailMat,
+    facadeMats,
+    roofMats,
+  );
 
-    const meshGroup =
-      b.landmark === 'tribunale'
-        ? buildPalazzoDiGiustizia(b, basePadY, facadeMatCache, roofMatCache, palazzoMats, circles)
-        : buildGenericPalazzo(b, basePadY, facadeMatCache, roofMatCache, palazzoMats);
-    staticGroup.add(meshGroup);
-
-    const subBoxes = orientedBuildingSubAABBs(b);
-    for (const box of subBoxes) {
-      colliders.push(box);
-    }
-  }
+  void roofMats;
 
   return {
-    facadeMats: Array.from(facadeMatCache.values()),
+    facadeMats,
     lampMats: [lampGlassMat, ledLampMat],
   };
 }

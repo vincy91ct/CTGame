@@ -1,4 +1,5 @@
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
+import { TRENTO_CENTER, TRENTO_VERGA_TELEPORTS } from '../world/sectors/trentoVergaLayout';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import { coastXAtZ, isPointInSea } from '../world/cataniaCoastline';
@@ -148,8 +149,9 @@ export function buildCataniaPlaceCatalog(
   const romaTp = { x: -370.0, z: PIAZZA_ROMA_CENTER.z + 16.4 }; // Viale centrale Piazza Roma (a sud della fontana)
   const borgoTp = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
   const gioeniTp = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
-  const trentoTp = latLonToWorld(37.51346, 15.09060);
-  const vergaTp = latLonToWorld(37.51417, 15.09287);
+  const trentoTp = TRENTO_CENTER;
+  const vergaTp = TRENTO_VERGA_TELEPORTS.vergaMalavoglia;
+  const tribunaleTp = TRENTO_VERGA_TELEPORTS.vergaTribunale;
   const metroItaliaTp = latLonToWorld(37.51575, 15.10085);
   const europaTp = latLonToWorld(37.51660, 15.10455);
   const liCutiTp = { x: LUNGOMARE_STATIONS.sanGiovanniLiCuti.x, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.z };
@@ -234,20 +236,30 @@ export function buildCataniaPlaceCatalog(
     name: 'Piazza Trento',
     shortName: 'P. Trento',
     category: 'Centro',
-    subtitle: 'Viale XX Settembre · Corso Italia',
+    subtitle: 'Viale XX Settembre · Corso Italia · Chiosco',
     x: trentoTp.x,
     z: trentoTp.z,
-    keywords: ['xx settembre', 'corso italia'],
+    keywords: ['xx settembre', 'corso italia', 'oberdan', 'musumeci', 'chiosco'],
   });
   add({
     id: 'piazza_verga',
-    name: 'Piazza Giovanni Verga',
+    name: 'Piazza Giovanni Verga · Malavoglia',
     shortName: 'P. Verga',
     category: 'Centro',
-    subtitle: 'Palazzo di Giustizia · Corso Italia',
+    subtitle: 'Fontana dei Malavoglia · Hotel Excelsior',
     x: vergaTp.x,
     z: vergaTp.z,
-    keywords: ['tribunale', 'corso italia', 'malavoglia'],
+    keywords: ['corso italia', 'malavoglia', 'excelsior', 'piazza verga'],
+  });
+  add({
+    id: 'palazzo_giustizia',
+    name: 'Palazzo di Giustizia · Piazzale Tribunale',
+    shortName: 'Tribunale',
+    category: 'Monumenti',
+    subtitle: 'Piazza Giovanni Verga Nord · Corso Italia',
+    x: tribunaleTp.x,
+    z: tribunaleTp.z,
+    keywords: ['tribunale', 'palazzo di giustizia', 'piazza verga', 'statua giustizia'],
   });
   add({
     id: 'corso_italia',

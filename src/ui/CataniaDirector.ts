@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
+import {
+  TRENTO_CENTER,
+  TRENTO_VERGA_TELEPORTS,
+  VERGA_CENTER,
+} from '../world/sectors/trentoVergaLayout';
 import { CATANIA_Z, etneaLocalToWorld } from '../world/duomoEtneaLayout';
 import { VILLA_BELLINI_MONUMENTS } from '../world/sectors/villaBelliniLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
@@ -66,11 +71,12 @@ const MAP_BOUNDS = {
 };
 
 function buildBuiltInPresets(): CameraPreset[] {
-  const trento = corsoPoint(CORSO_PLAZAS.trento.sCenter, 0);
-  const trentoTp = corsoPoint(CORSO_PLAZAS.trento.sCenter, -4.5);
-  const verga = corsoPoint(CORSO_PLAZAS.verga.sCenter, 0);
-  const vergaTp = corsoPoint(CORSO_PLAZAS.verga.sCenter, 12);
-  const metroItalia = corsoPoint(1500, 0);
+  const trento = TRENTO_CENTER;
+  const trentoTp = TRENTO_VERGA_TELEPORTS.trento;
+  const verga = VERGA_CENTER;
+  const vergaTp = TRENTO_VERGA_TELEPORTS.vergaMalavoglia;
+  const tribunaleTp = TRENTO_VERGA_TELEPORTS.vergaTribunale;
+  const metroItalia = latLonToWorld(37.51575, 15.10085);
   const europa = corsoPoint(CORSO_PLAZAS.europa.sCenter, 0);
   const porto = LANDMARK_BY_ID.porto_catania;
 
@@ -125,12 +131,21 @@ function buildBuiltInPresets(): CameraPreset[] {
     },
     {
       id: 'piazza_verga',
-      name: 'Piazza Giovanni Verga',
+      name: 'Piazza Giovanni Verga · Malavoglia & Tribunale',
       shortName: 'P. Verga',
       category: 'Centro',
-      pos: [verga.x - 54, 28, verga.z + 46],
-      target: [verga.x, 6, verga.z],
+      pos: [verga.x - 58, 34, verga.z + 52],
+      target: [verga.x, 8, verga.z - 25],
       teleportPos: [vergaTp.x, vergaTp.z],
+    },
+    {
+      id: 'palazzo_giustizia',
+      name: 'Palazzo di Giustizia (Tribunale)',
+      shortName: 'Tribunale',
+      category: 'Centro',
+      pos: [tribunaleTp.x - 48, 26, tribunaleTp.z + 44],
+      target: [tribunaleTp.x, 10, tribunaleTp.z - 65],
+      teleportPos: [tribunaleTp.x, tribunaleTp.z],
     },
     {
       id: 'corso_italia_metro',

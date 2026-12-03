@@ -19,6 +19,14 @@ import {
   FONTANA_VELA_CENTER,
   TORRE_SARACENA_CENTER,
 } from '../world/lungomare/piazzaEuropaLayout';
+import {
+  FONTANA_MALAVOGLIA_CENTER,
+  PIAZZA_TRENTO_NORTH_ISLAND_POLYGON,
+  PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON,
+  PIAZZA_VERGA_GARDEN_BEDS,
+  TRENTO_CENTER,
+  VERGA_CENTER,
+} from '../world/sectors/trentoVergaLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
 import {
   isRealOsmStreetName,
@@ -176,8 +184,8 @@ const MINIMAP_GIOENI_PT = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CAT
 const MINIMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
 // Exact 1:1 WGS84 coordinates for Corso Italia & Lungomare squares/waterfront
 const MINIMAP_CORSO_LABEL_PTS = [
-  { pt: latLonToWorld(37.51346, 15.09060), text: 'P. Trento', color: '#ffe3a8' },
-  { pt: latLonToWorld(37.51417, 15.09287), text: 'P. Giovanni Verga', color: '#ffe3a8' },
+  { pt: TRENTO_CENTER, text: 'P. Trento', color: '#ffe3a8' },
+  { pt: VERGA_CENTER, text: 'P. Giovanni Verga', color: '#ffe3a8' },
   { pt: latLonToWorld(37.51660, 15.10455), text: 'Piazza Europa', color: '#ffe3a8' },
   { pt: { x: 1922.0, z: -1924.0 }, text: 'Spiaggia Li Cuti', color: '#9cd4f5' },
   { pt: { x: 2198.4, z: -2054.5 }, text: 'M. ai Caduti', color: '#ffe3a8' },
@@ -802,6 +810,35 @@ export class HUD {
       ctx.fillStyle = '#3aa0c4';
       ctx.beginPath();
       ctx.arc(PIAZZA_ROMA_CENTER.x, PIAZZA_ROMA_CENTER.z, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    // Real 1:1 Piazza Trento twin tree islands, Piazza Verga 4 garden bosques & Fontana dei Malavoglia
+    if (Math.hypot(TRENTO_CENTER.x - state.x, TRENTO_CENTER.z - state.z) < visRadiusM + 120) {
+      for (const islandPoly of [PIAZZA_TRENTO_NORTH_ISLAND_POLYGON, PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON]) {
+        drawRadarPoly(islandPoly);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.5)';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      }
+    }
+    if (Math.hypot(VERGA_CENTER.x - state.x, VERGA_CENTER.z - state.z) < visRadiusM + 160) {
+      for (let bi = 0; bi < PIAZZA_VERGA_GARDEN_BEDS.length; bi++) {
+        drawRadarPoly(PIAZZA_VERGA_GARDEN_BEDS[bi]);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.5)';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(FONTANA_MALAVOGLIA_CENTER.x, FONTANA_MALAVOGLIA_CENTER.z, 8.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
       ctx.lineWidth = 1.1;

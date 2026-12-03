@@ -26,6 +26,7 @@ import {
   VILLA_BELLINI_POLYGON,
 } from './sectors/villaBelliniLayout';
 import { GIARDINO_PACINI_POLYGON } from './sectors/giardinoPaciniLayout';
+import { PIAZZA_VERGA_INNER_ROAD_MASK } from './sectors/trentoVergaLayout';
 
 /**
  * Pure Three.js-free Spatial Registry & Tight Per-Structure Masking System for 1:1 Catania.
@@ -283,6 +284,11 @@ export function isPointInMonumentalRoadMask(x: number, z: number): boolean {
     pointInPolygon2D(x, z, PACINI_ROAD_MASK_OUTER) &&
     pointInPolygon2D(x, z, PACINI_ROAD_MASK_INSET)
   ) {
+    return true;
+  }
+
+  // Interior parking-aisle stubs inside Piazza Giovanni Verga Sud esplanade (perimeter roads stay 100% open!)
+  if (pointInPolygon2D(x, z, PIAZZA_VERGA_INNER_ROAD_MASK)) {
     return true;
   }
 

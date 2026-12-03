@@ -39,6 +39,8 @@ import {
   isPolygonExcludedFromOSM,
 } from '../src/world/cataniaMasks';
 import { isPointInSea } from '../src/world/cataniaCoastline';
+import { pointInPolygon2D } from '../src/world/orientedFrame';
+import { PIAZZA_VERGA_INNER_ROAD_MASK } from '../src/world/sectors/trentoVergaLayout';
 import { STREET_POLYLINES } from '../src/world/streetPolylines';
 import { PLEBISCITO_JUNCTIONS } from '../src/world/plebiscito/plebiscitoLayout';
 import { EST_PICANELLO_JUNCTIONS } from '../src/world/estPicanello/estPicanelloLayout';
@@ -150,7 +152,7 @@ function pointToSegmentDistSq(
   return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
 }
 
-const ROAD_SEGMENTS = STREET_POLYLINES.map((poly) => {
+const ROAD_SEGMENTS = STREET_POLYLINES.slice(0, 5).map((poly) => {
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -328,6 +330,23 @@ function parseOsmBuildingHeight(
   if (id === 354415744) return { h: 18.5, est: 1 }; // Hotel Nettuno
   if (id === 354414879 || id === 354414878) return { h: 19.0, est: 1 }; // Bar Magrì coastal block
   if (id === 174601186) return { h: 9.5, est: 1 }; // Catania Sea Palace / low coastal villa
+  // Explicit 1:1 heights across Oberdan/INPS -> Piazza Trento -> Piazza Giovanni Verga -> Economia -> Metro Italia
+  if (id === 59031826) return { h: 27.5, est: 0 }; // Bar Trento / Piazza Trento North 8-story palazzo
+  if (id === 59031822) return { h: 27.0, est: 0 }; // NE Piazza Trento / Via Musumeci 8-story corner
+  if (id === 59031785) return { h: 24.0, est: 0 }; // North Corso Italia east of Via Musumeci
+  if (id === 59031736) return { h: 13.5, est: 0 }; // Palazzina Società Generale Elettrica (F. Fichera)
+  if (id === 176356443) return { h: 14.5, est: 0 }; // Palazzo Musumeci historic courtyard
+  if (id === 34307179) return { h: 12.5, est: 0 }; // Palazzo Monaco historic
+  if (id === 119895759) return { h: 17.5, est: 0 }; // West Oberdan / INPS block
+  if (id === 119895738) return { h: 18.0, est: 0 }; // NW Oberdan block
+  if (id === 59031720) return { h: 13.5, est: 0 }; // NW Tribunale 3-story courtyard building
+  if (id === 59031712) return { h: 12.5, est: 0 }; // NW Tribunale low block
+  if (id === 119895747) return { h: 21.5, est: 0 }; // Penny / Via V.E. Orlando block NE of Tribunale
+  if (id === 59031803) return { h: 21.5, est: 0 }; // Catania 8 corner Corso Italia / Via Orlando
+  if (id === 59031808) return { h: 15.5, est: 0 }; // SE Piazza Verga historic courtyard palazzo
+  if (id === 59031765) return { h: 22.5, est: 0 }; // Dipartimento di Economia e Imprese (Palazzo delle Scienze)
+  if (id === 59031815) return { h: 25.5, est: 0 }; // Corso Italia south modernist block opposite Economia
+  if (id === 162657471) return { h: 8.5, est: 0 }; // Lidl commercial hall near Metro Italia
   if (
     cx >= 1880 &&
     cx <= 2310 &&
@@ -349,6 +368,20 @@ function parseOsmBuildingHeight(
   if (bType === 'house' || bType === 'detached' || bType === 'garage' || bType === 'shed' || areaSqm <= 95) {
     return { h: round1(6.5 + u * 3.2), est: 1 };
   }
+  // Calibrated 1:1 Oberdan -> Piazza Trento -> Piazza Verga -> Economia -> Metro Italia height profile
+  if (cx >= 75 && cx <= 1120 && cz >= -1620 && cz <= -1190) {
+    const axisZ = -1322.2 - (cx - 226.4) * 0.204;
+    const distFromCorso = Math.abs(cz - axisZ);
+    if (cx >= 260 && distFromCorso <= 62 && areaSqm >= 180) {
+      // Tall modernist Corso Italia avenue frontages (6-8 floors)
+      return { h: round1(20.5 + u * 6.3), est: 1 };
+    }
+    if (distFromCorso <= 140 && areaSqm >= 160) {
+      // Adjacent Piazza Trento / Verga / Via Firenze / Via Toselli blocks (4-6 floors)
+      return { h: round1(13.5 + u * 5.2), est: 1 };
+    }
+    return { h: round1(11.5 + u * 4.5), est: 1 };
+  }
   if (bType === 'apartments' || bType === 'residential') {
     const areaBoost = areaSqm > 420 ? 5.5 : areaSqm > 240 ? 2.8 : 0;
     return { h: round1(15.2 + areaBoost + u * 7.8), est: 1 };
@@ -358,11 +391,15 @@ function parseOsmBuildingHeight(
   return { h: round1(11.5 + u * 7.5), est: 1 };
 }
 
-function classifyOsmStyle(tags: Record<string, string>, cx: number, cz: number): number {
+function classifyOsmStyle(tags: Record<string, string>, cx: number, cz: number, id = 0): number {
+  if (id === 59031736 || id === 59031765) return 2; // Fichera Palazzina & Economia palazzo
+  if (id === 176356443 || id === 34307179 || id === 59031808) return 0; // Historic Cataniote courtyards
+  if (id === 162657471) return 3; // Lidl commercial
   const bType = tags.building ?? 'yes';
   if (bType === 'industrial' || bType === 'warehouse' || bType === 'commercial') return 3;
   if (bType === 'public' || bType === 'civic' || bType === 'school' || bType === 'university' || bType === 'church' || bType === 'hospital') return 2;
   if (Math.hypot(cx, cz) < 950) return 0;
+  if (cx >= 75 && cx <= 445 && cz >= -1540 && cz <= -1210) return 0; // Viale XX Settembre & Piazza Trento historic blocks
   return 1;
 }
 
@@ -668,7 +705,7 @@ async function main() {
 
           const { h, est } = parseOsmBuildingHeight(tags, way.id, areaSqm, cx, cz);
           if (est) estimatedHeights++;
-          const style = classifyOsmStyle(tags, cx, cz);
+          const style = classifyOsmStyle(tags, cx, cz, way.id);
           const palette = (hashInt(way.id) >>> 8) & 7;
           const chunkX = Math.floor(cx / CHUNK_SIZE);
           const chunkZ = Math.floor(cz / CHUNK_SIZE);
@@ -696,9 +733,24 @@ async function main() {
           const width = roadWidthFromTags(hw, tags);
           const name = tags.name;
 
-          // Add to full-city drivable/minimap network (clip out any Ionian Sea piers/vertices)
+          // Redundant 6 internal parking grid lines inside Piazza Giovanni Verga Sud (all 4 perimeter streets remain open)
+          if (
+            way.id === 30069012 ||
+            way.id === 30069013 ||
+            way.id === 30069090 ||
+            way.id === 30069094 ||
+            way.id === 30069096 ||
+            way.id === 30069099
+          ) {
+            continue;
+          }
+
+          // Add to full-city drivable/minimap network (clip out Ionian Sea piers and Piazza Verga interior mask)
           if (hw !== 'service' && hw !== 'cycleway') {
-            const landPieces = clipPolylineOutsideMasks(simplified, isPointInSea);
+            const landPieces = clipPolylineOutsideMasks(
+              simplified,
+              (x, z) => isPointInSea(x, z) || pointInPolygon2D(x, z, PIAZZA_VERGA_INNER_ROAD_MASK),
+            );
             for (const piece of landPieces) {
               networkRoads.push({
                 name: name || hw,

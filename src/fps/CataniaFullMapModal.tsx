@@ -19,6 +19,12 @@ import {
   TORRE_SARACENA_CENTER,
 } from '../world/lungomare/piazzaEuropaLayout';
 import {
+  FONTANA_MALAVOGLIA_CENTER,
+  PIAZZA_TRENTO_NORTH_ISLAND_POLYGON,
+  PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON,
+  PIAZZA_VERGA_GARDEN_BEDS,
+} from '../world/sectors/trentoVergaLayout';
+import {
   LIDO_COCOA_POOL,
   LI_CUTI_BEACH_POLYGON,
   LI_CUTI_MOLO_POINTS,
@@ -706,6 +712,31 @@ export function CataniaFullMapModal() {
     ctx.fillStyle = '#38a2c8';
     ctx.beginPath();
     ctx.arc(PIAZZA_ROMA_CENTER.x, PIAZZA_ROMA_CENTER.z, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
+    ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    // 2F. Piazza Trento twin tree islands, Piazza Verga 4 garden bosques & Fontana dei Malavoglia
+    for (const islandPoly of [PIAZZA_TRENTO_NORTH_ISLAND_POLYGON, PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON]) {
+      drawPoly(islandPoly);
+      ctx.fillStyle = '#255b3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+    for (let bi = 0; bi < PIAZZA_VERGA_GARDEN_BEDS.length; bi++) {
+      drawPoly(PIAZZA_VERGA_GARDEN_BEDS[bi]);
+      ctx.fillStyle = '#255b3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#38a2c8';
+    ctx.beginPath();
+    ctx.arc(FONTANA_MALAVOGLIA_CENTER.x, FONTANA_MALAVOGLIA_CENTER.z, 8.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
     ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);

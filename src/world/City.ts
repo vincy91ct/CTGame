@@ -99,6 +99,7 @@ import {
   corsoPoint,
   isPointOnCorsoItaliaRoad,
 } from './corsoItaliaLayout';
+import { TRENTO_CENTER, VERGA_CENTER } from './sectors/trentoVergaLayout';
 import {
   STRUCTURE_BY_ID,
   CATANIA_STANDALONE_STRUCTURES,
@@ -1825,8 +1826,8 @@ function inStreetSpan(v: number, spans?: Span[]): boolean {
 const REAL_CATANIA_SQUARES: readonly { name: string; x: number; z: number; r: number }[] = [
   { name: 'Quattro Canti · Via Etnea', x: -18.8, z: -315.6, r: 15.0 },
   { name: 'Piazza Stesicoro', x: STESICORO_WORLD_ANCHOR.x, z: STESICORO_WORLD_ANCHOR.z, r: 34.0 },
-  { name: 'Piazza Trento', ...latLonToWorld(37.51346, 15.09060), r: 28.0 },
-  { name: 'Piazza Giovanni Verga', ...latLonToWorld(37.51417, 15.09287), r: 38.0 },
+  { name: 'Piazza Trento', x: TRENTO_CENTER.x, z: TRENTO_CENTER.z, r: 32.0 },
+  { name: 'Piazza Giovanni Verga', x: VERGA_CENTER.x, z: VERGA_CENTER.z, r: 42.0 },
   { name: 'Piazza Europa', ...latLonToWorld(37.51660, 15.10455), r: 40.0 },
   {
     name: 'Piazza Cavour (Borgo)',
@@ -1864,6 +1865,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (monumentName) return monumentName;
   const peName = piazzaEuropaLocationName(x, z);
   if (peName) return peName;
+  const ciName = corsoItaliaLocationName(x, z);
+  if (ciName) return ciName;
 
   // 1a. Real-aligned standalone structures (strict worldPolygon when present so bounding OBBs never bleed onto adjacent streets)
   let matchedGroundPlaza: string | null = null;

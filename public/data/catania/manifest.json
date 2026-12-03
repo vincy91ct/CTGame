@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "generatedAt": "2026-12-03T10:48:43.624Z",
+  "generatedAt": "2026-12-03T12:24:06.388Z",
   "attribution": "© OpenStreetMap contributors (ODbL) · OSM2World 1:1 Pure Geographic North",
   "bbox": {
     "south": 37.482,
@@ -25,16 +25,16 @@
   },
   "stats": {
     "chunks": 347,
-    "buildings": 27132,
-    "buildingsExcluded": 4068,
+    "buildings": 30714,
+    "buildingsExcluded": 486,
     "buildingsDegenerate": 0,
-    "buildingsEstimatedHeight": 25751,
-    "roads": 32142,
+    "buildingsEstimatedHeight": 29037,
+    "roads": 32132,
     "parks": 708,
     "coastlineSegments": 0,
     "piers": 0,
     "districts": 22,
-    "totalChunkKB": 7112.1
+    "totalChunkKB": 7775.2
   },
   "chunks": [
     {
@@ -217,7 +217,7 @@
       "cx": -10,
       "cz": -9,
       "file": "c_-10_-9.json",
-      "buildings": 43,
+      "buildings": 53,
       "roads": 42,
       "parks": 0
     },
@@ -225,7 +225,7 @@
       "cx": -10,
       "cz": -8,
       "file": "c_-10_-8.json",
-      "buildings": 27,
+      "buildings": 29,
       "roads": 153,
       "parks": 0
     },
@@ -249,7 +249,7 @@
       "cx": -10,
       "cz": -5,
       "file": "c_-10_-5.json",
-      "buildings": 12,
+      "buildings": 15,
       "roads": 127,
       "parks": 3
     },
@@ -281,7 +281,7 @@
       "cx": -10,
       "cz": -1,
       "file": "c_-10_-1.json",
-      "buildings": 38,
+      "buildings": 49,
       "roads": 74,
       "parks": 3
     },
@@ -289,7 +289,7 @@
       "cx": -10,
       "cz": 0,
       "file": "c_-10_0.json",
-      "buildings": 4,
+      "buildings": 7,
       "roads": 36,
       "parks": 0
     },
@@ -361,7 +361,7 @@
       "cx": -9,
       "cz": -13,
       "file": "c_-9_-13.json",
-      "buildings": 63,
+      "buildings": 64,
       "roads": 76,
       "parks": 3
     },
@@ -369,7 +369,7 @@
       "cx": -9,
       "cz": -12,
       "file": "c_-9_-12.json",
-      "buildings": 96,
+      "buildings": 109,
       "roads": 55,
       "parks": 4
     },
@@ -377,7 +377,7 @@
       "cx": -9,
       "cz": -11,
       "file": "c_-9_-11.json",
-      "buildings": 53,
+      "buildings": 55,
       "roads": 70,
       "parks": 6
     },
@@ -385,7 +385,7 @@
       "cx": -9,
       "cz": -10,
       "file": "c_-9_-10.json",
-      "buildings": 23,
+      "buildings": 34,
       "roads": 299,
       "parks": 5
     },
@@ -401,7 +401,7 @@
       "cx": -9,
       "cz": -8,
       "file": "c_-9_-8.json",
-      "buildings": 114,
+      "buildings": 150,
       "roads": 112,
       "parks": 0
     },
@@ -409,7 +409,7 @@
       "cx": -9,
       "cz": -7,
       "file": "c_-9_-7.json",
-      "buildings": 102,
+      "buildings": 120,
       "roads": 62,
       "parks": 0
     },
@@ -465,7 +465,7 @@
       "cx": -9,
       "cz": 0,
       "file": "c_-9_0.json",
-      "buildings": 74,
+      "buildings": 103,
       "roads": 87,
       "parks": 0
     },
@@ -505,7 +505,7 @@
       "cx": -9,
       "cz": 5,
       "file": "c_-9_5.json",
-      "buildings": 9,
+      "buildings": 11,
       "roads": 139,
       "parks": 0
     },
@@ -553,7 +553,7 @@
       "cx": -8,
       "cz": -10,
       "file": "c_-8_-10.json",
-      "buildings": 54,
+      "buildings": 56,
       "roads": 187,
       "parks": 7
     },
@@ -569,7 +569,7 @@
       "cx": -8,
       "cz": -8,
       "file": "c_-8_-8.json",
-      "buildings": 75,
+      "buildings": 80,
       "roads": 157,
       "parks": 0
     },
@@ -577,7 +577,7 @@
       "cx": -8,
       "cz": -7,
       "file": "c_-8_-7.json",
-      "buildings": 90,
+      "buildings": 104,
       "roads": 109,
       "parks": 3
     },
@@ -585,7 +585,7 @@
       "cx": -8,
       "cz": -6,
       "file": "c_-8_-6.json",
-      "buildings": 43,
+      "buildings": 48,
       "roads": 199,
       "parks": 17
     },
@@ -625,7 +625,7 @@
       "cx": -8,
       "cz": -1,
       "file": "c_-8_-1.json",
-      "buildings": 45,
+      "buildings": 52,
       "roads": 65,
       "parks": 3
     },
@@ -633,7 +633,7 @@
       "cx": -8,
       "cz": 0,
       "file": "c_-8_0.json",
-      "buildings": 73,
+      "buildings": 90,
       "roads": 141,
       "parks": 0
     },
@@ -641,7 +641,7 @@
       "cx": -8,
       "cz": 1,
       "file": "c_-8_1.json",
-      "buildings": 16,
+      "buildings": 63,
       "roads": 9,
       "parks": 0
     },
@@ -681,7 +681,7 @@
       "cx": -8,
       "cz": 6,
       "file": "c_-8_6.json",
-      "buildings": 28,
+      "buildings": 30,
       "roads": 125,
       "parks": 0
     },
@@ -721,7 +721,7 @@
       "cx": -7,
       "cz": -10,
       "file": "c_-7_-10.json",
-      "buildings": 40,
+      "buildings": 42,
       "roads": 202,
       "parks": 1
     },
@@ -729,7 +729,7 @@
       "cx": -7,
       "cz": -9,
       "file": "c_-7_-9.json",
-      "buildings": 28,
+      "buildings": 33,
       "roads": 11,
       "parks": 3
     },
@@ -737,7 +737,7 @@
       "cx": -7,
       "cz": -8,
       "file": "c_-7_-8.json",
-      "buildings": 43,
+      "buildings": 45,
       "roads": 66,
       "parks": 1
     },
@@ -745,7 +745,7 @@
       "cx": -7,
       "cz": -7,
       "file": "c_-7_-7.json",
-      "buildings": 54,
+      "buildings": 82,
       "roads": 142,
       "parks": 4
     },
@@ -753,7 +753,7 @@
       "cx": -7,
       "cz": -6,
       "file": "c_-7_-6.json",
-      "buildings": 153,
+      "buildings": 160,
       "roads": 78,
       "parks": 2
     },
@@ -761,7 +761,7 @@
       "cx": -7,
       "cz": -5,
       "file": "c_-7_-5.json",
-      "buildings": 138,
+      "buildings": 173,
       "roads": 97,
       "parks": 1
     },
@@ -777,7 +777,7 @@
       "cx": -7,
       "cz": -3,
       "file": "c_-7_-3.json",
-      "buildings": 112,
+      "buildings": 121,
       "roads": 50,
       "parks": 1
     },
@@ -793,7 +793,7 @@
       "cx": -7,
       "cz": -1,
       "file": "c_-7_-1.json",
-      "buildings": 44,
+      "buildings": 51,
       "roads": 242,
       "parks": 5
     },
@@ -801,7 +801,7 @@
       "cx": -7,
       "cz": 0,
       "file": "c_-7_0.json",
-      "buildings": 52,
+      "buildings": 53,
       "roads": 150,
       "parks": 8
     },
@@ -809,7 +809,7 @@
       "cx": -7,
       "cz": 1,
       "file": "c_-7_1.json",
-      "buildings": 79,
+      "buildings": 117,
       "roads": 74,
       "parks": 1
     },
@@ -849,7 +849,7 @@
       "cx": -7,
       "cz": 6,
       "file": "c_-7_6.json",
-      "buildings": 11,
+      "buildings": 12,
       "roads": 98,
       "parks": 0
     },
@@ -897,7 +897,7 @@
       "cx": -6,
       "cz": -9,
       "file": "c_-6_-9.json",
-      "buildings": 37,
+      "buildings": 43,
       "roads": 68,
       "parks": 0
     },
@@ -905,7 +905,7 @@
       "cx": -6,
       "cz": -8,
       "file": "c_-6_-8.json",
-      "buildings": 70,
+      "buildings": 73,
       "roads": 67,
       "parks": 2
     },
@@ -913,7 +913,7 @@
       "cx": -6,
       "cz": -7,
       "file": "c_-6_-7.json",
-      "buildings": 136,
+      "buildings": 146,
       "roads": 66,
       "parks": 0
     },
@@ -921,7 +921,7 @@
       "cx": -6,
       "cz": -6,
       "file": "c_-6_-6.json",
-      "buildings": 366,
+      "buildings": 373,
       "roads": 145,
       "parks": 0
     },
@@ -929,7 +929,7 @@
       "cx": -6,
       "cz": -5,
       "file": "c_-6_-5.json",
-      "buildings": 186,
+      "buildings": 226,
       "roads": 102,
       "parks": 0
     },
@@ -937,7 +937,7 @@
       "cx": -6,
       "cz": -4,
       "file": "c_-6_-4.json",
-      "buildings": 254,
+      "buildings": 283,
       "roads": 56,
       "parks": 0
     },
@@ -945,7 +945,7 @@
       "cx": -6,
       "cz": -3,
       "file": "c_-6_-3.json",
-      "buildings": 155,
+      "buildings": 178,
       "roads": 66,
       "parks": 0
     },
@@ -953,7 +953,7 @@
       "cx": -6,
       "cz": -2,
       "file": "c_-6_-2.json",
-      "buildings": 36,
+      "buildings": 52,
       "roads": 121,
       "parks": 3
     },
@@ -961,7 +961,7 @@
       "cx": -6,
       "cz": -1,
       "file": "c_-6_-1.json",
-      "buildings": 40,
+      "buildings": 52,
       "roads": 58,
       "parks": 1
     },
@@ -969,7 +969,7 @@
       "cx": -6,
       "cz": 0,
       "file": "c_-6_0.json",
-      "buildings": 62,
+      "buildings": 67,
       "roads": 165,
       "parks": 0
     },
@@ -977,7 +977,7 @@
       "cx": -6,
       "cz": 1,
       "file": "c_-6_1.json",
-      "buildings": 72,
+      "buildings": 127,
       "roads": 76,
       "parks": 0
     },
@@ -1017,7 +1017,7 @@
       "cx": -6,
       "cz": 6,
       "file": "c_-6_6.json",
-      "buildings": 33,
+      "buildings": 61,
       "roads": 46,
       "parks": 0
     },
@@ -1033,7 +1033,7 @@
       "cx": -5,
       "cz": -13,
       "file": "c_-5_-13.json",
-      "buildings": 24,
+      "buildings": 26,
       "roads": 74,
       "parks": 0
     },
@@ -1065,7 +1065,7 @@
       "cx": -5,
       "cz": -9,
       "file": "c_-5_-9.json",
-      "buildings": 29,
+      "buildings": 33,
       "roads": 183,
       "parks": 6
     },
@@ -1073,7 +1073,7 @@
       "cx": -5,
       "cz": -8,
       "file": "c_-5_-8.json",
-      "buildings": 26,
+      "buildings": 28,
       "roads": 219,
       "parks": 1
     },
@@ -1081,7 +1081,7 @@
       "cx": -5,
       "cz": -7,
       "file": "c_-5_-7.json",
-      "buildings": 36,
+      "buildings": 46,
       "roads": 54,
       "parks": 5
     },
@@ -1089,7 +1089,7 @@
       "cx": -5,
       "cz": -6,
       "file": "c_-5_-6.json",
-      "buildings": 87,
+      "buildings": 89,
       "roads": 71,
       "parks": 6
     },
@@ -1105,7 +1105,7 @@
       "cx": -5,
       "cz": -4,
       "file": "c_-5_-4.json",
-      "buildings": 203,
+      "buildings": 209,
       "roads": 47,
       "parks": 3
     },
@@ -1121,7 +1121,7 @@
       "cx": -5,
       "cz": -2,
       "file": "c_-5_-2.json",
-      "buildings": 253,
+      "buildings": 288,
       "roads": 105,
       "parks": 1
     },
@@ -1129,7 +1129,7 @@
       "cx": -5,
       "cz": -1,
       "file": "c_-5_-1.json",
-      "buildings": 246,
+      "buildings": 279,
       "roads": 99,
       "parks": 1
     },
@@ -1137,7 +1137,7 @@
       "cx": -5,
       "cz": 0,
       "file": "c_-5_0.json",
-      "buildings": 147,
+      "buildings": 201,
       "roads": 118,
       "parks": 4
     },
@@ -1145,7 +1145,7 @@
       "cx": -5,
       "cz": 1,
       "file": "c_-5_1.json",
-      "buildings": 100,
+      "buildings": 140,
       "roads": 87,
       "parks": 1
     },
@@ -1169,7 +1169,7 @@
       "cx": -5,
       "cz": 4,
       "file": "c_-5_4.json",
-      "buildings": 54,
+      "buildings": 67,
       "roads": 173,
       "parks": 0
     },
@@ -1177,7 +1177,7 @@
       "cx": -5,
       "cz": 5,
       "file": "c_-5_5.json",
-      "buildings": 85,
+      "buildings": 121,
       "roads": 79,
       "parks": 1
     },
@@ -1185,7 +1185,7 @@
       "cx": -5,
       "cz": 6,
       "file": "c_-5_6.json",
-      "buildings": 50,
+      "buildings": 57,
       "roads": 10,
       "parks": 0
     },
@@ -1217,7 +1217,7 @@
       "cx": -4,
       "cz": -13,
       "file": "c_-4_-13.json",
-      "buildings": 27,
+      "buildings": 31,
       "roads": 53,
       "parks": 3
     },
@@ -1225,7 +1225,7 @@
       "cx": -4,
       "cz": -12,
       "file": "c_-4_-12.json",
-      "buildings": 50,
+      "buildings": 55,
       "roads": 261,
       "parks": 1
     },
@@ -1249,7 +1249,7 @@
       "cx": -4,
       "cz": -9,
       "file": "c_-4_-9.json",
-      "buildings": 107,
+      "buildings": 109,
       "roads": 212,
       "parks": 8
     },
@@ -1257,7 +1257,7 @@
       "cx": -4,
       "cz": -8,
       "file": "c_-4_-8.json",
-      "buildings": 51,
+      "buildings": 52,
       "roads": 167,
       "parks": 3
     },
@@ -1289,7 +1289,7 @@
       "cx": -4,
       "cz": -4,
       "file": "c_-4_-4.json",
-      "buildings": 68,
+      "buildings": 72,
       "roads": 38,
       "parks": 0
     },
@@ -1297,7 +1297,7 @@
       "cx": -4,
       "cz": -3,
       "file": "c_-4_-3.json",
-      "buildings": 88,
+      "buildings": 117,
       "roads": 73,
       "parks": 1
     },
@@ -1305,7 +1305,7 @@
       "cx": -4,
       "cz": -2,
       "file": "c_-4_-2.json",
-      "buildings": 279,
+      "buildings": 319,
       "roads": 70,
       "parks": 0
     },
@@ -1313,7 +1313,7 @@
       "cx": -4,
       "cz": -1,
       "file": "c_-4_-1.json",
-      "buildings": 232,
+      "buildings": 275,
       "roads": 93,
       "parks": 0
     },
@@ -1321,7 +1321,7 @@
       "cx": -4,
       "cz": 0,
       "file": "c_-4_0.json",
-      "buildings": 273,
+      "buildings": 388,
       "roads": 149,
       "parks": 3
     },
@@ -1329,7 +1329,7 @@
       "cx": -4,
       "cz": 1,
       "file": "c_-4_1.json",
-      "buildings": 325,
+      "buildings": 351,
       "roads": 101,
       "parks": 1
     },
@@ -1337,7 +1337,7 @@
       "cx": -4,
       "cz": 2,
       "file": "c_-4_2.json",
-      "buildings": 249,
+      "buildings": 252,
       "roads": 103,
       "parks": 0
     },
@@ -1345,7 +1345,7 @@
       "cx": -4,
       "cz": 3,
       "file": "c_-4_3.json",
-      "buildings": 34,
+      "buildings": 36,
       "roads": 95,
       "parks": 0
     },
@@ -1393,7 +1393,7 @@
       "cx": -3,
       "cz": -13,
       "file": "c_-3_-13.json",
-      "buildings": 41,
+      "buildings": 65,
       "roads": 81,
       "parks": 0
     },
@@ -1401,7 +1401,7 @@
       "cx": -3,
       "cz": -12,
       "file": "c_-3_-12.json",
-      "buildings": 106,
+      "buildings": 146,
       "roads": 76,
       "parks": 1
     },
@@ -1409,7 +1409,7 @@
       "cx": -3,
       "cz": -11,
       "file": "c_-3_-11.json",
-      "buildings": 91,
+      "buildings": 94,
       "roads": 124,
       "parks": 3
     },
@@ -1417,7 +1417,7 @@
       "cx": -3,
       "cz": -10,
       "file": "c_-3_-10.json",
-      "buildings": 52,
+      "buildings": 60,
       "roads": 130,
       "parks": 0
     },
@@ -1425,7 +1425,7 @@
       "cx": -3,
       "cz": -9,
       "file": "c_-3_-9.json",
-      "buildings": 32,
+      "buildings": 41,
       "roads": 261,
       "parks": 2
     },
@@ -1433,7 +1433,7 @@
       "cx": -3,
       "cz": -8,
       "file": "c_-3_-8.json",
-      "buildings": 161,
+      "buildings": 182,
       "roads": 97,
       "parks": 0
     },
@@ -1465,7 +1465,7 @@
       "cx": -3,
       "cz": -4,
       "file": "c_-3_-4.json",
-      "buildings": 78,
+      "buildings": 79,
       "roads": 162,
       "parks": 14
     },
@@ -1473,7 +1473,7 @@
       "cx": -3,
       "cz": -3,
       "file": "c_-3_-3.json",
-      "buildings": 116,
+      "buildings": 127,
       "roads": 104,
       "parks": 0
     },
@@ -1481,7 +1481,7 @@
       "cx": -3,
       "cz": -2,
       "file": "c_-3_-2.json",
-      "buildings": 249,
+      "buildings": 265,
       "roads": 124,
       "parks": 1
     },
@@ -1489,7 +1489,7 @@
       "cx": -3,
       "cz": -1,
       "file": "c_-3_-1.json",
-      "buildings": 211,
+      "buildings": 218,
       "roads": 222,
       "parks": 0
     },
@@ -1497,7 +1497,7 @@
       "cx": -3,
       "cz": 0,
       "file": "c_-3_0.json",
-      "buildings": 415,
+      "buildings": 456,
       "roads": 178,
       "parks": 0
     },
@@ -1505,7 +1505,7 @@
       "cx": -3,
       "cz": 1,
       "file": "c_-3_1.json",
-      "buildings": 417,
+      "buildings": 475,
       "roads": 132,
       "parks": 0
     },
@@ -1513,7 +1513,7 @@
       "cx": -3,
       "cz": 2,
       "file": "c_-3_2.json",
-      "buildings": 446,
+      "buildings": 499,
       "roads": 104,
       "parks": 0
     },
@@ -1521,7 +1521,7 @@
       "cx": -3,
       "cz": 3,
       "file": "c_-3_3.json",
-      "buildings": 168,
+      "buildings": 203,
       "roads": 37,
       "parks": 4
     },
@@ -1529,7 +1529,7 @@
       "cx": -3,
       "cz": 4,
       "file": "c_-3_4.json",
-      "buildings": 49,
+      "buildings": 50,
       "roads": 38,
       "parks": 0
     },
@@ -1545,7 +1545,7 @@
       "cx": -3,
       "cz": 6,
       "file": "c_-3_6.json",
-      "buildings": 18,
+      "buildings": 22,
       "roads": 67,
       "parks": 0
     },
@@ -1569,7 +1569,7 @@
       "cx": -2,
       "cz": -12,
       "file": "c_-2_-12.json",
-      "buildings": 167,
+      "buildings": 176,
       "roads": 54,
       "parks": 0
     },
@@ -1577,7 +1577,7 @@
       "cx": -2,
       "cz": -11,
       "file": "c_-2_-11.json",
-      "buildings": 93,
+      "buildings": 125,
       "roads": 150,
       "parks": 0
     },
@@ -1593,7 +1593,7 @@
       "cx": -2,
       "cz": -9,
       "file": "c_-2_-9.json",
-      "buildings": 46,
+      "buildings": 58,
       "roads": 228,
       "parks": 8
     },
@@ -1601,7 +1601,7 @@
       "cx": -2,
       "cz": -8,
       "file": "c_-2_-8.json",
-      "buildings": 90,
+      "buildings": 107,
       "roads": 72,
       "parks": 1
     },
@@ -1609,7 +1609,7 @@
       "cx": -2,
       "cz": -7,
       "file": "c_-2_-7.json",
-      "buildings": 94,
+      "buildings": 102,
       "roads": 108,
       "parks": 0
     },
@@ -1617,7 +1617,7 @@
       "cx": -2,
       "cz": -6,
       "file": "c_-2_-6.json",
-      "buildings": 288,
+      "buildings": 302,
       "roads": 182,
       "parks": 4
     },
@@ -1633,7 +1633,7 @@
       "cx": -2,
       "cz": -4,
       "file": "c_-2_-4.json",
-      "buildings": 40,
+      "buildings": 53,
       "roads": 49,
       "parks": 0
     },
@@ -1641,7 +1641,7 @@
       "cx": -2,
       "cz": -3,
       "file": "c_-2_-3.json",
-      "buildings": 103,
+      "buildings": 122,
       "roads": 120,
       "parks": 2
     },
@@ -1649,7 +1649,7 @@
       "cx": -2,
       "cz": -2,
       "file": "c_-2_-2.json",
-      "buildings": 157,
+      "buildings": 201,
       "roads": 187,
       "parks": 11
     },
@@ -1657,7 +1657,7 @@
       "cx": -2,
       "cz": -1,
       "file": "c_-2_-1.json",
-      "buildings": 128,
+      "buildings": 147,
       "roads": 177,
       "parks": 0
     },
@@ -1665,7 +1665,7 @@
       "cx": -2,
       "cz": 0,
       "file": "c_-2_0.json",
-      "buildings": 285,
+      "buildings": 313,
       "roads": 145,
       "parks": 0
     },
@@ -1673,7 +1673,7 @@
       "cx": -2,
       "cz": 1,
       "file": "c_-2_1.json",
-      "buildings": 381,
+      "buildings": 414,
       "roads": 96,
       "parks": 1
     },
@@ -1697,7 +1697,7 @@
       "cx": -2,
       "cz": 4,
       "file": "c_-2_4.json",
-      "buildings": 52,
+      "buildings": 57,
       "roads": 134,
       "parks": 1
     },
@@ -1753,7 +1753,7 @@
       "cx": -1,
       "cz": -10,
       "file": "c_-1_-10.json",
-      "buildings": 74,
+      "buildings": 78,
       "roads": 90,
       "parks": 0
     },
@@ -1761,7 +1761,7 @@
       "cx": -1,
       "cz": -9,
       "file": "c_-1_-9.json",
-      "buildings": 61,
+      "buildings": 63,
       "roads": 103,
       "parks": 12
     },
@@ -1777,7 +1777,7 @@
       "cx": -1,
       "cz": -7,
       "file": "c_-1_-7.json",
-      "buildings": 153,
+      "buildings": 171,
       "roads": 88,
       "parks": 0
     },
@@ -1785,7 +1785,7 @@
       "cx": -1,
       "cz": -6,
       "file": "c_-1_-6.json",
-      "buildings": 113,
+      "buildings": 176,
       "roads": 103,
       "parks": 3
     },
@@ -1793,7 +1793,7 @@
       "cx": -1,
       "cz": -5,
       "file": "c_-1_-5.json",
-      "buildings": 119,
+      "buildings": 170,
       "roads": 97,
       "parks": 3
     },
@@ -1801,7 +1801,7 @@
       "cx": -1,
       "cz": -4,
       "file": "c_-1_-4.json",
-      "buildings": 115,
+      "buildings": 121,
       "roads": 135,
       "parks": 2
     },
@@ -1809,7 +1809,7 @@
       "cx": -1,
       "cz": -3,
       "file": "c_-1_-3.json",
-      "buildings": 117,
+      "buildings": 126,
       "roads": 133,
       "parks": 1
     },
@@ -1817,7 +1817,7 @@
       "cx": -1,
       "cz": -2,
       "file": "c_-1_-2.json",
-      "buildings": 143,
+      "buildings": 155,
       "roads": 162,
       "parks": 1
     },
@@ -1825,7 +1825,7 @@
       "cx": -1,
       "cz": -1,
       "file": "c_-1_-1.json",
-      "buildings": 73,
+      "buildings": 87,
       "roads": 114,
       "parks": 3
     },
@@ -1833,7 +1833,7 @@
       "cx": -1,
       "cz": 0,
       "file": "c_-1_0.json",
-      "buildings": 162,
+      "buildings": 221,
       "roads": 195,
       "parks": 3
     },
@@ -1841,7 +1841,7 @@
       "cx": -1,
       "cz": 1,
       "file": "c_-1_1.json",
-      "buildings": 253,
+      "buildings": 318,
       "roads": 97,
       "parks": 4
     },
@@ -1849,7 +1849,7 @@
       "cx": -1,
       "cz": 2,
       "file": "c_-1_2.json",
-      "buildings": 321,
+      "buildings": 328,
       "roads": 57,
       "parks": 2
     },
@@ -1865,7 +1865,7 @@
       "cx": -1,
       "cz": 4,
       "file": "c_-1_4.json",
-      "buildings": 55,
+      "buildings": 57,
       "roads": 197,
       "parks": 5
     },
@@ -1897,7 +1897,7 @@
       "cx": 0,
       "cz": -13,
       "file": "c_0_-13.json",
-      "buildings": 68,
+      "buildings": 80,
       "roads": 30,
       "parks": 2
     },
@@ -1905,7 +1905,7 @@
       "cx": 0,
       "cz": -12,
       "file": "c_0_-12.json",
-      "buildings": 176,
+      "buildings": 191,
       "roads": 91,
       "parks": 0
     },
@@ -1913,7 +1913,7 @@
       "cx": 0,
       "cz": -11,
       "file": "c_0_-11.json",
-      "buildings": 54,
+      "buildings": 61,
       "roads": 189,
       "parks": 4
     },
@@ -1921,7 +1921,7 @@
       "cx": 0,
       "cz": -10,
       "file": "c_0_-10.json",
-      "buildings": 41,
+      "buildings": 44,
       "roads": 129,
       "parks": 14
     },
@@ -1929,7 +1929,7 @@
       "cx": 0,
       "cz": -9,
       "file": "c_0_-9.json",
-      "buildings": 33,
+      "buildings": 37,
       "roads": 235,
       "parks": 9
     },
@@ -1937,7 +1937,7 @@
       "cx": 0,
       "cz": -8,
       "file": "c_0_-8.json",
-      "buildings": 65,
+      "buildings": 76,
       "roads": 69,
       "parks": 2
     },
@@ -1945,7 +1945,7 @@
       "cx": 0,
       "cz": -7,
       "file": "c_0_-7.json",
-      "buildings": 67,
+      "buildings": 86,
       "roads": 160,
       "parks": 1
     },
@@ -1953,7 +1953,7 @@
       "cx": 0,
       "cz": -6,
       "file": "c_0_-6.json",
-      "buildings": 133,
+      "buildings": 178,
       "roads": 83,
       "parks": 0
     },
@@ -1961,7 +1961,7 @@
       "cx": 0,
       "cz": -5,
       "file": "c_0_-5.json",
-      "buildings": 105,
+      "buildings": 128,
       "roads": 114,
       "parks": 2
     },
@@ -1969,7 +1969,7 @@
       "cx": 0,
       "cz": -4,
       "file": "c_0_-4.json",
-      "buildings": 172,
+      "buildings": 212,
       "roads": 147,
       "parks": 1
     },
@@ -1977,7 +1977,7 @@
       "cx": 0,
       "cz": -3,
       "file": "c_0_-3.json",
-      "buildings": 148,
+      "buildings": 159,
       "roads": 137,
       "parks": 1
     },
@@ -1985,7 +1985,7 @@
       "cx": 0,
       "cz": -2,
       "file": "c_0_-2.json",
-      "buildings": 106,
+      "buildings": 110,
       "roads": 180,
       "parks": 6
     },
@@ -1993,7 +1993,7 @@
       "cx": 0,
       "cz": -1,
       "file": "c_0_-1.json",
-      "buildings": 71,
+      "buildings": 91,
       "roads": 137,
       "parks": 0
     },
@@ -2001,7 +2001,7 @@
       "cx": 0,
       "cz": 0,
       "file": "c_0_0.json",
-      "buildings": 40,
+      "buildings": 63,
       "roads": 334,
       "parks": 8
     },
@@ -2009,7 +2009,7 @@
       "cx": 0,
       "cz": 1,
       "file": "c_0_1.json",
-      "buildings": 200,
+      "buildings": 258,
       "roads": 145,
       "parks": 1
     },
@@ -2073,7 +2073,7 @@
       "cx": 1,
       "cz": -9,
       "file": "c_1_-9.json",
-      "buildings": 44,
+      "buildings": 50,
       "roads": 205,
       "parks": 6
     },
@@ -2089,7 +2089,7 @@
       "cx": 1,
       "cz": -7,
       "file": "c_1_-7.json",
-      "buildings": 139,
+      "buildings": 141,
       "roads": 97,
       "parks": 2
     },
@@ -2097,7 +2097,7 @@
       "cx": 1,
       "cz": -6,
       "file": "c_1_-6.json",
-      "buildings": 172,
+      "buildings": 187,
       "roads": 96,
       "parks": 0
     },
@@ -2105,15 +2105,15 @@
       "cx": 1,
       "cz": -5,
       "file": "c_1_-5.json",
-      "buildings": 69,
-      "roads": 104,
+      "buildings": 81,
+      "roads": 94,
       "parks": 4
     },
     {
       "cx": 1,
       "cz": -4,
       "file": "c_1_-4.json",
-      "buildings": 135,
+      "buildings": 179,
       "roads": 92,
       "parks": 1
     },
@@ -2121,7 +2121,7 @@
       "cx": 1,
       "cz": -3,
       "file": "c_1_-3.json",
-      "buildings": 143,
+      "buildings": 181,
       "roads": 121,
       "parks": 4
     },
@@ -2129,7 +2129,7 @@
       "cx": 1,
       "cz": -2,
       "file": "c_1_-2.json",
-      "buildings": 127,
+      "buildings": 150,
       "roads": 180,
       "parks": 4
     },
@@ -2137,7 +2137,7 @@
       "cx": 1,
       "cz": -1,
       "file": "c_1_-1.json",
-      "buildings": 163,
+      "buildings": 174,
       "roads": 165,
       "parks": 9
     },
@@ -2145,7 +2145,7 @@
       "cx": 1,
       "cz": 0,
       "file": "c_1_0.json",
-      "buildings": 51,
+      "buildings": 77,
       "roads": 229,
       "parks": 0
     },
@@ -2193,7 +2193,7 @@
       "cx": 2,
       "cz": -10,
       "file": "c_2_-10.json",
-      "buildings": 103,
+      "buildings": 108,
       "roads": 92,
       "parks": 2
     },
@@ -2201,7 +2201,7 @@
       "cx": 2,
       "cz": -9,
       "file": "c_2_-9.json",
-      "buildings": 120,
+      "buildings": 162,
       "roads": 74,
       "parks": 1
     },
@@ -2209,7 +2209,7 @@
       "cx": 2,
       "cz": -8,
       "file": "c_2_-8.json",
-      "buildings": 80,
+      "buildings": 108,
       "roads": 133,
       "parks": 7
     },
@@ -2217,7 +2217,7 @@
       "cx": 2,
       "cz": -7,
       "file": "c_2_-7.json",
-      "buildings": 105,
+      "buildings": 106,
       "roads": 143,
       "parks": 4
     },
@@ -2225,7 +2225,7 @@
       "cx": 2,
       "cz": -6,
       "file": "c_2_-6.json",
-      "buildings": 104,
+      "buildings": 114,
       "roads": 109,
       "parks": 0
     },
@@ -2233,7 +2233,7 @@
       "cx": 2,
       "cz": -5,
       "file": "c_2_-5.json",
-      "buildings": 83,
+      "buildings": 128,
       "roads": 141,
       "parks": 0
     },
@@ -2241,7 +2241,7 @@
       "cx": 2,
       "cz": -4,
       "file": "c_2_-4.json",
-      "buildings": 167,
+      "buildings": 181,
       "roads": 111,
       "parks": 9
     },
@@ -2249,7 +2249,7 @@
       "cx": 2,
       "cz": -3,
       "file": "c_2_-3.json",
-      "buildings": 132,
+      "buildings": 179,
       "roads": 112,
       "parks": 0
     },
@@ -2257,7 +2257,7 @@
       "cx": 2,
       "cz": -2,
       "file": "c_2_-2.json",
-      "buildings": 70,
+      "buildings": 101,
       "roads": 125,
       "parks": 2
     },
@@ -2265,7 +2265,7 @@
       "cx": 2,
       "cz": -1,
       "file": "c_2_-1.json",
-      "buildings": 46,
+      "buildings": 52,
       "roads": 125,
       "parks": 5
     },
@@ -2297,7 +2297,7 @@
       "cx": 3,
       "cz": -11,
       "file": "c_3_-11.json",
-      "buildings": 56,
+      "buildings": 59,
       "roads": 125,
       "parks": 3
     },
@@ -2305,7 +2305,7 @@
       "cx": 3,
       "cz": -10,
       "file": "c_3_-10.json",
-      "buildings": 265,
+      "buildings": 301,
       "roads": 106,
       "parks": 1
     },
@@ -2313,7 +2313,7 @@
       "cx": 3,
       "cz": -9,
       "file": "c_3_-9.json",
-      "buildings": 396,
+      "buildings": 419,
       "roads": 114,
       "parks": 3
     },
@@ -2321,7 +2321,7 @@
       "cx": 3,
       "cz": -8,
       "file": "c_3_-8.json",
-      "buildings": 201,
+      "buildings": 262,
       "roads": 156,
       "parks": 0
     },
@@ -2329,7 +2329,7 @@
       "cx": 3,
       "cz": -7,
       "file": "c_3_-7.json",
-      "buildings": 185,
+      "buildings": 247,
       "roads": 60,
       "parks": 0
     },
@@ -2337,7 +2337,7 @@
       "cx": 3,
       "cz": -6,
       "file": "c_3_-6.json",
-      "buildings": 95,
+      "buildings": 124,
       "roads": 90,
       "parks": 1
     },
@@ -2345,7 +2345,7 @@
       "cx": 3,
       "cz": -5,
       "file": "c_3_-5.json",
-      "buildings": 95,
+      "buildings": 109,
       "roads": 133,
       "parks": 0
     },
@@ -2353,7 +2353,7 @@
       "cx": 3,
       "cz": -4,
       "file": "c_3_-4.json",
-      "buildings": 87,
+      "buildings": 123,
       "roads": 99,
       "parks": 1
     },
@@ -2361,7 +2361,7 @@
       "cx": 3,
       "cz": -3,
       "file": "c_3_-3.json",
-      "buildings": 130,
+      "buildings": 160,
       "roads": 128,
       "parks": 2
     },
@@ -2369,7 +2369,7 @@
       "cx": 3,
       "cz": -2,
       "file": "c_3_-2.json",
-      "buildings": 8,
+      "buildings": 10,
       "roads": 150,
       "parks": 7
     },
@@ -2393,7 +2393,7 @@
       "cx": 4,
       "cz": -11,
       "file": "c_4_-11.json",
-      "buildings": 58,
+      "buildings": 74,
       "roads": 139,
       "parks": 2
     },
@@ -2409,7 +2409,7 @@
       "cx": 4,
       "cz": -9,
       "file": "c_4_-9.json",
-      "buildings": 249,
+      "buildings": 284,
       "roads": 83,
       "parks": 4
     },
@@ -2417,7 +2417,7 @@
       "cx": 4,
       "cz": -8,
       "file": "c_4_-8.json",
-      "buildings": 263,
+      "buildings": 348,
       "roads": 70,
       "parks": 0
     },
@@ -2425,7 +2425,7 @@
       "cx": 4,
       "cz": -7,
       "file": "c_4_-7.json",
-      "buildings": 165,
+      "buildings": 193,
       "roads": 50,
       "parks": 0
     },
@@ -2433,7 +2433,7 @@
       "cx": 4,
       "cz": -6,
       "file": "c_4_-6.json",
-      "buildings": 66,
+      "buildings": 100,
       "roads": 137,
       "parks": 2
     },
@@ -2441,7 +2441,7 @@
       "cx": 4,
       "cz": -5,
       "file": "c_4_-5.json",
-      "buildings": 67,
+      "buildings": 77,
       "roads": 173,
       "parks": 11
     },
@@ -2449,7 +2449,7 @@
       "cx": 4,
       "cz": -4,
       "file": "c_4_-4.json",
-      "buildings": 31,
+      "buildings": 42,
       "roads": 92,
       "parks": 4
     },
@@ -2457,7 +2457,7 @@
       "cx": 4,
       "cz": -3,
       "file": "c_4_-3.json",
-      "buildings": 2,
+      "buildings": 3,
       "roads": 50,
       "parks": 0
     },
@@ -2489,7 +2489,7 @@
       "cx": 5,
       "cz": -11,
       "file": "c_5_-11.json",
-      "buildings": 22,
+      "buildings": 27,
       "roads": 231,
       "parks": 16
     },
@@ -2505,7 +2505,7 @@
       "cx": 5,
       "cz": -9,
       "file": "c_5_-9.json",
-      "buildings": 289,
+      "buildings": 341,
       "roads": 63,
       "parks": 0
     },
@@ -2513,7 +2513,7 @@
       "cx": 5,
       "cz": -8,
       "file": "c_5_-8.json",
-      "buildings": 238,
+      "buildings": 333,
       "roads": 51,
       "parks": 0
     },
@@ -2521,7 +2521,7 @@
       "cx": 5,
       "cz": -7,
       "file": "c_5_-7.json",
-      "buildings": 166,
+      "buildings": 219,
       "roads": 119,
       "parks": 0
     },
@@ -2537,7 +2537,7 @@
       "cx": 5,
       "cz": -5,
       "file": "c_5_-5.json",
-      "buildings": 22,
+      "buildings": 23,
       "roads": 86,
       "parks": 1
     },
@@ -2577,7 +2577,7 @@
       "cx": 6,
       "cz": -11,
       "file": "c_6_-11.json",
-      "buildings": 8,
+      "buildings": 13,
       "roads": 135,
       "parks": 13
     },
@@ -2585,7 +2585,7 @@
       "cx": 6,
       "cz": -10,
       "file": "c_6_-10.json",
-      "buildings": 80,
+      "buildings": 95,
       "roads": 151,
       "parks": 2
     },
@@ -2593,7 +2593,7 @@
       "cx": 6,
       "cz": -9,
       "file": "c_6_-9.json",
-      "buildings": 141,
+      "buildings": 202,
       "roads": 63,
       "parks": 7
     },
@@ -2601,7 +2601,7 @@
       "cx": 6,
       "cz": -8,
       "file": "c_6_-8.json",
-      "buildings": 98,
+      "buildings": 143,
       "roads": 80,
       "parks": 1
     },
@@ -2609,7 +2609,7 @@
       "cx": 6,
       "cz": -7,
       "file": "c_6_-7.json",
-      "buildings": 95,
+      "buildings": 102,
       "roads": 163,
       "parks": 4
     },
@@ -2673,7 +2673,7 @@
       "cx": 7,
       "cz": -8,
       "file": "c_7_-8.json",
-      "buildings": 58,
+      "buildings": 60,
       "roads": 202,
       "parks": 2
     },

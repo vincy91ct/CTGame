@@ -123,7 +123,7 @@ export const CATANIA_GEO_ANCHORS = {
   borgo: { lat: 37.517410, lon: 15.083522 },
   tondoGioeni: { lat: 37.526543, lon: 15.081560 },
   trento: { lat: 37.514055, lon: 15.089599 },
-  verga: { lat: 37.514169, lon: 15.092868 },
+  verga: { lat: 37.514128, lon: 15.092871 },
   europa: { lat: 37.516953, lon: 15.106179 },
   castelloUrsino: { lat: 37.498925, lon: 15.084468 },
   benedettini: { lat: 37.504290, lon: 15.080450 },

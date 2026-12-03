@@ -110,6 +110,18 @@ import {
   lungomareGroundHeight,
   lungomareLocationName,
 } from './lungomare/lungomareLayout';
+import {
+  FONTANA_MALAVOGLIA_CENTER,
+  HOTEL_EXCELSIOR_CENTER,
+  PALAZZO_GIUSTIZIA_CENTER,
+  PIAZZA_TRENTO_NORTH_ISLAND_POLYGON,
+  PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON,
+  PIAZZA_VERGA_GARDEN_BEDS,
+  PIAZZA_VERGA_INNER_ROAD_MASK,
+  TRENTO_CENTER,
+  TRENTO_VERGA_TELEPORTS,
+  trentoVergaGroundHeight,
+} from './sectors/trentoVergaLayout';
 
 interface RawOsmNetworkRoad {
   c: string;
@@ -777,8 +789,8 @@ test('Minimap street & place resolver matches real 1:1 OSM roads without synthet
   // 4. Real 1:1 Catania iconic squares resolve accurately
   assert.equal(getLocationName(-18.8, -315.6), 'Quattro Canti · Via Etnea');
   assert.equal(getLocationName(STESICORO_WORLD_ANCHOR.x, STESICORO_WORLD_ANCHOR.z), 'Piazza Stesicoro');
-  const pTrento = latLonToWorld(37.51346, 15.09060);
-  const pVerga = latLonToWorld(37.51417, 15.09287);
+  const pTrento = latLonToWorld(CATANIA_GEO_ANCHORS.trento.lat, CATANIA_GEO_ANCHORS.trento.lon);
+  const pVerga = latLonToWorld(CATANIA_GEO_ANCHORS.verga.lat, CATANIA_GEO_ANCHORS.verga.lon);
   const pEuropa = latLonToWorld(37.51660, 15.10455);
   assert.equal(getLocationName(pTrento.x, pTrento.z), 'Piazza Trento');
   assert.equal(getLocationName(pVerga.x, pVerga.z), 'Piazza Giovanni Verga · Fontana dei Malavoglia');
@@ -922,4 +934,86 @@ test('1:1 Curved Lungomare: Spiaggia Li Cuti, Monumento ai Caduti, Piazza Nettun
   // Viale Artale Alagona continuous roads are present in coastal chunks
   const hasAlagona = [...(c78.r ?? []), ...(c88.r ?? [])].some((r) => (r.n ?? '').includes('Artale Alagona'));
   assert.equal(hasAlagona, true, 'Expected continuous Viale Artale Alagona OSM road segments in coastal chunks');
+});
+
+test('1:1 Piazza Trento, Piazza Giovanni Verga (Malavoglia & Tribunale), Palazzo di Giustizia, Hotel Excelsior & calibrated Oberdan-Metro Italia heights', () => {
+  // 1. Sub-landmark toponymy and multi-zone elevations match real 1:1 OSM footprints
+  assert.equal(getLocationName(TRENTO_CENTER.x, TRENTO_CENTER.z), 'Piazza Trento');
+  assert.equal(
+    getLocationName(FONTANA_MALAVOGLIA_CENTER.x, FONTANA_MALAVOGLIA_CENTER.z),
+    'Piazza Giovanni Verga · Fontana dei Malavoglia',
+  );
+  assert.equal(
+    getLocationName(TRENTO_VERGA_TELEPORTS.vergaTribunale.x, TRENTO_VERGA_TELEPORTS.vergaTribunale.z),
+    'Piazza Giovanni Verga · Piazzale Tribunale',
+  );
+  assert.equal(
+    getLocationName(PALAZZO_GIUSTIZIA_CENTER.x, PALAZZO_GIUSTIZIA_CENTER.z),
+    'Palazzo di Giustizia · Piazza Giovanni Verga',
+  );
+  assert.equal(
+    getLocationName(HOTEL_EXCELSIOR_CENTER.x, HOTEL_EXCELSIOR_CENTER.z),
+    'Hotel Excelsior · Piazza Giovanni Verga',
+  );
+
+  // Twin Trento islands keep central Viale XX Settembre carriageway clear while raising islands +0.08m
+  assert.equal(trentoVergaGroundHeight(TRENTO_CENTER.x, TRENTO_CENTER.z, 0.24), null);
+  assert.equal(trentoVergaGroundHeight(218.7, -1308.1, 0.24), PAVE_Y + 0.08);
+  assert.equal(trentoVergaGroundHeight(FONTANA_MALAVOGLIA_CENTER.x, FONTANA_MALAVOGLIA_CENTER.z, 0.24), PAVE_Y + 0.04);
+  assert.equal(
+    trentoVergaGroundHeight(TRENTO_VERGA_TELEPORTS.vergaTribunale.x, TRENTO_VERGA_TELEPORTS.vergaTribunale.z, 0.24),
+    PAVE_Y + 0.02,
+  );
+  assert.equal(PIAZZA_TRENTO_NORTH_ISLAND_POLYGON.length, 4);
+  assert.equal(PIAZZA_TRENTO_SOUTH_ISLAND_POLYGON.length, 4);
+  assert.equal(PIAZZA_VERGA_GARDEN_BEDS.length, 4);
+
+  // 2. Interior Piazza Verga parking grid lanes are masked out while all 4 perimeter streets remain open
+  assert.equal(isPointInMonumentalRoadMask(FONTANA_MALAVOGLIA_CENTER.x, FONTANA_MALAVOGLIA_CENTER.z), true);
+  assert.equal(isPointInMonumentalRoadMask(450.5, -1330.0), false, 'West Piazza Verga perimeter street must remain open');
+  assert.equal(isPointInMonumentalRoadMask(579.0, -1345.0), false, 'East Piazza Verga perimeter street must remain open');
+  assert.equal(isPointInMonumentalRoadMask(515.0, -1366.0), false, 'North Piazza Verga perimeter street must remain open');
+  assert.equal(isPointInMonumentalRoadMask(515.0, -1294.0), false, 'South Piazza Verga perimeter street must remain open');
+
+  const rawNet = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'roads_network.json'), 'utf8')) as {
+    roads?: RawOsmNetworkRoad[];
+  };
+  let vergaInnerNetSegments = 0;
+  for (const r of rawNet.roads ?? []) {
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const mx = (r.pts[i][0] + r.pts[i + 1][0]) * 0.5;
+      const mz = (r.pts[i][1] + r.pts[i + 1][1]) * 0.5;
+      if (pointInPolygon2D(mx, mz, PIAZZA_VERGA_INNER_ROAD_MASK)) vergaInnerNetSegments++;
+    }
+  }
+  assert.equal(vergaInnerNetSegments, 0, 'roads_network.json must contain zero interior Piazza Verga parking segments');
+
+  // 3. Corridor OSM buildings preserve real 1:1 heights and exclude bespoke Hero lots
+  const corridorChunks = ['c_0_-4.json', 'c_0_-5.json', 'c_1_-4.json', 'c_1_-5.json', 'c_2_-5.json'];
+  const byId = new Map<number, { id?: number; h: number }>();
+  for (const fname of corridorChunks) {
+    const chunk = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', fname), 'utf8')) as {
+      b?: Array<{ id?: number; h: number }>;
+    };
+    for (const b of chunk.b ?? []) {
+      if (b.id != null) byId.set(b.id, b);
+    }
+  }
+  assert.ok((byId.get(34595870)?.h ?? 0) >= 30.0, 'NH Hotel Catania Centro should be >= 30m');
+  assert.ok((byId.get(59031826)?.h ?? 0) >= 27.0, 'Bar Trento / Piazza Trento North palazzo should be >= 27m');
+  assert.ok((byId.get(59031765)?.h ?? 0) >= 22.0, 'Dipartimento di Economia should be >= 22m');
+  assert.ok((byId.get(61433654)?.h ?? 0) >= 33.5, 'Metro Italia 10-story corner tower should be >= 33.5m');
+  assert.equal(byId.get(176356443)?.h, 14.5, 'Palazzo Musumeci should match calibrated 14.5m height');
+  assert.equal(byId.has(25494719), false, 'Palazzo di Giustizia OSM way must be excluded for 3D Hero building');
+  assert.equal(byId.has(34595871), false, 'Hotel Excelsior OSM way must be excluded for 3D Hero building');
+  assert.equal(byId.has(410132487), false, 'Chiosco Tropicana OSM way must be excluded for 3D Chiosco');
+
+  // 4. Full-map search catalog resolves aligned Piazza Trento, Piazza Verga & Palazzo di Giustizia coordinates
+  const catalog = buildCataniaPlaceCatalog([]);
+  const trentoCat = catalog.find((p) => p.id === 'piazza_trento');
+  const vergaCat = catalog.find((p) => p.id === 'piazza_verga');
+  const tribCat = catalog.find((p) => p.id === 'palazzo_giustizia');
+  assert.ok(trentoCat && Math.hypot(trentoCat.x - TRENTO_CENTER.x, trentoCat.z - TRENTO_CENTER.z) < 1.0);
+  assert.ok(vergaCat && Math.hypot(vergaCat.x - FONTANA_MALAVOGLIA_CENTER.x, vergaCat.z - FONTANA_MALAVOGLIA_CENTER.z) < 20.0);
+  assert.ok(tribCat && tribCat.z < -1395, 'Palazzo di Giustizia catalog teleport must be north of Corso Italia');
 });
