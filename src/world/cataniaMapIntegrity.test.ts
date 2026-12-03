@@ -83,6 +83,18 @@ import {
   stadioLocationName,
 } from './stadio/stadioLayout';
 import { CIBALI_POLYLINES } from './cibali/cibaliLayout';
+import {
+  BENEDETTINI_METRICS,
+  BENEDETTINI_TELEPORTS,
+  CHIOSTRO_LEVANTE_RECT,
+  CHIOSTRO_PONENTE_RECT,
+  ESEDRA_PIAZZA_DANTE_POLYGON,
+  MONASTERO_BENEDETTINI_POLYGON,
+  PALAZZO_INGRASSIA_POLYGON,
+  SAN_NICOLO_ARENA_POLYGON,
+  benedettiniGroundHeight,
+  benedettiniLocationName,
+} from './benedettini/benedettiniLayout';
 import { specLocalToWorld } from './cataniaRegistry';
 import { pointInOBB, pointInPolygon2D } from './orientedFrame';
 import {
@@ -1100,4 +1112,80 @@ test('1:1 Piazza Cavour (Il Borgo): Fontana di Cerere, 8 OSM beds, Chiosco del B
   assert.ok(catalog.some((p) => p.id === 'chiesa_sant_agata_borgo'));
   assert.ok(catalog.some((p) => p.id === 'chiesa_ss_sacramento_borgo'));
 });
+
+test('1:1 Piazza Dante, Chiesa di San Nicolò l’Arena, walkable multi-level Monastero dei Benedettini & Palazzo Ingrassia', () => {
+  // 1. Real Geographic N/S orientation: Chiesa di San Nicolò is strictly NORTH (-Z) of the double cloisters (+Z)
+  const sanNicolo = STRUCTURE_BY_ID.san_nicolo_arena;
+  const benedettini = STRUCTURE_BY_ID.benedettini;
+  const ingrassia = STRUCTURE_BY_ID.palazzo_ingrassia;
+  const esedra = STRUCTURE_BY_ID.esedra_piazza_dante;
+  assert.ok(sanNicolo && benedettini && ingrassia && esedra, 'All 4 Benedettini/Piazza Dante solid structures must be registered');
+  assert.ok(sanNicolo.z < CHIOSTRO_LEVANTE_RECT.cz, 'Chiesa di San Nicolò must lie NORTH (-Z) of Chiostro di Levante');
+  assert.ok(ingrassia.z < sanNicolo.z, 'Palazzo Ingrassia must lie NORTH (-Z) of Chiesa di San Nicolò');
+  assert.ok(CHIOSTRO_PONENTE_RECT.cx < CHIOSTRO_LEVANTE_RECT.cx, 'Chiostro dei Marmi (Ponente) must lie WEST (-X) of Chiostro di Levante');
+  assert.equal(verifyNoPrecinctOverlaps().length, 0, 'Zero pairwise overlaps across Benedettini, San Nicolò, Esedra, and Palazzo Ingrassia');
+
+  // 2. Multi-level walkable floor elevation resolver (Piazza -> Church -> Cloisters -> Cafféhaus -> Scalone -> Piano Nobile -> Hypogeum -> Novizi)
+  const BM = BENEDETTINI_METRICS;
+  assert.equal(benedettiniGroundHeight(BENEDETTINI_TELEPORTS.piazzaDante.x, BENEDETTINI_TELEPORTS.piazzaDante.z, 0.24), BM.piazzaY);
+  assert.equal(benedettiniGroundHeight(BM.church.meridianaX, BM.church.centerZ, 0.24), BM.groundFloorY);
+  assert.equal(benedettiniGroundHeight(BM.church.altarX, BM.church.centerZ, 0.24), BM.presbyteryY);
+  assert.equal(benedettiniGroundHeight(CHIOSTRO_LEVANTE_RECT.caffehausX, CHIOSTRO_LEVANTE_RECT.caffehausZ, 0.24), BM.caffehausY);
+  assert.equal(benedettiniGroundHeight(CHIOSTRO_PONENTE_RECT.cx + 12, CHIOSTRO_PONENTE_RECT.cz, 0.24), BM.groundFloorY);
+  assert.equal(benedettiniGroundHeight(-676.0, -138.0, 0.24), BM.scaloneMidY);
+  assert.equal(benedettiniGroundHeight(-676.0, -164.0, 0.24, 6.5), BM.pianoNobileY);
+  assert.equal(benedettiniGroundHeight(-724.0, -208.0, 0.24, -1.2), BM.hypogeumY);
+  assert.equal(benedettiniGroundHeight(-724.0, -184.0, 0.24, -1.2), BM.hypogeumY);
+  assert.equal(benedettiniGroundHeight(-714.0, -242.0, 0.24), BM.noviziY);
+
+  // 3. Room-aware Italian toponymy across all walkable chambers
+  assert.equal(benedettiniLocationName(BM.church.meridianaX, BM.church.centerZ), "Chiesa di San Nicolò l'Arena · Meridiana Solare (1841)");
+  assert.equal(benedettiniLocationName(CHIOSTRO_LEVANTE_RECT.caffehausX, CHIOSTRO_LEVANTE_RECT.caffehausZ), 'Cafféhaus Neogotico · Chiostro di Levante');
+  assert.equal(benedettiniLocationName(-676.0, -138.0), 'Scalone Monumentale · Monastero dei Benedettini');
+  assert.equal(benedettiniLocationName(-676.0, -164.0, 6.85), "Corridoio dell'Orologio · Piano Nobile dei Benedettini");
+  assert.equal(benedettiniLocationName(-724.0, -208.0, -1.55), 'Cucine Monumentali del Vaccarini · Monastero dei Benedettini');
+  assert.equal(benedettiniLocationName(-724.0, -184.0, -1.55), 'Domus Romana Sotterranea · Monastero dei Benedettini');
+  assert.equal(benedettiniLocationName(-675.5, -269.5, 1.65), 'Coro di Notte · Monastero dei Benedettini');
+  assert.equal(benedettiniLocationName(-672.5, -312.0, 1.65), 'Biblioteche Riunite Civica e A. Ursino Recupero');
+  assert.equal(benedettiniLocationName(-714.0, -242.0, 2.40), 'Orto dei Novizi · Ponte De Carlo (Monastero dei Benedettini)');
+  assert.equal(benedettiniLocationName(-609.5, -322.3), 'Palazzo Ingrassia · Museo di Archeologia (UNICT)');
+
+  // 4. Public perimeter streets stay 100% open & unmasked
+  assert.equal(isPointInMonumentalRoadMask(-510.0, -230.0), false, 'Piazza Dante semicircular avenue must remain open');
+  assert.equal(isPointInMonumentalRoadMask(-590.0, -299.0), false, 'Via Biblioteca north of Church must remain open');
+  assert.equal(isPointInMonumentalRoadMask(-620.0, -100.0), false, 'Via Teatro Greco south of Monastery must remain open');
+  assert.equal(isPointInMonumentalRoadMask(-504.0, -237.5), false, 'Via Gesuiti entering Piazza Dante Esedra must remain open');
+
+  // 5. Regenerated OSM chunks contain ZERO leaked OSM buildings inside our 1:1 Benedettini/Church/Ingrassia/Esedra polygons
+  const danteChunks = ['c_-3_-1.json', 'c_-3_-2.json', 'c_-2_-1.json', 'c_-2_-2.json'];
+  const leaks: Array<{ id?: number; poly: string }> = [];
+  const byId = new Map<number, { id?: number; h: number }>();
+  for (const fname of danteChunks) {
+    const chunkPath = path.join(DATA_ROOT, 'chunks', fname);
+    if (!fs.existsSync(chunkPath)) continue;
+    const chunk = JSON.parse(fs.readFileSync(chunkPath, 'utf8')) as {
+      b?: Array<{ id?: number; fp: [number, number][]; h: number }>;
+    };
+    for (const b of chunk.b ?? []) {
+      if (b.id != null) byId.set(b.id, b);
+      const cx = b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length;
+      const cz = b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length;
+      if (pointInPolygon2D(cx, cz, SAN_NICOLO_ARENA_POLYGON)) leaks.push({ id: b.id, poly: 'san_nicolo' });
+      if (pointInPolygon2D(cx, cz, MONASTERO_BENEDETTINI_POLYGON)) leaks.push({ id: b.id, poly: 'monastero' });
+      if (pointInPolygon2D(cx, cz, PALAZZO_INGRASSIA_POLYGON)) leaks.push({ id: b.id, poly: 'ingrassia' });
+      if (pointInPolygon2D(cx, cz, ESEDRA_PIAZZA_DANTE_POLYGON)) leaks.push({ id: b.id, poly: 'esedra' });
+    }
+  }
+  assert.equal(leaks.length, 0, `Zero OSM buildings may leak inside Benedettini/San Nicolò/Ingrassia/Esedra, found: ${JSON.stringify(leaks)}`);
+  assert.equal(byId.get(97824502)?.h, 16.8, 'Ex Conservatorio delle Verginelle must be calibrated to 16.8m');
+
+  // 6. Full-map catalog includes Piazza Dante, San Nicolò Meridiana, Cloisters, Scalone, Cucine/Domus, Biblioteche
+  const catalog = buildCataniaPlaceCatalog([]);
+  assert.ok(catalog.some((p) => p.id === 'benedettini_piazza_dante'));
+  assert.ok(catalog.some((p) => p.id === 'benedettini_chiesa_meridiana'));
+  assert.ok(catalog.some((p) => p.id === 'benedettini_chiostro_levante'));
+  assert.ok(catalog.some((p) => p.id === 'benedettini_chiostro_marmi'));
+  assert.ok(catalog.some((p) => p.id === 'benedettini_cucine_domus'));
+});
+
 

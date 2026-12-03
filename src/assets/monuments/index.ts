@@ -14,6 +14,7 @@ import { monumentoBelliniStesicoroMonumentAsset } from './monumentoBelliniStesic
 import { castelloUrsinoMonumentAsset } from './castelloUrsino.monument';
 import { teatroMassimoBelliniMonumentAsset } from './teatroMassimoBellini.monument';
 import { monasteroBenedettiniMonumentAsset } from './monasteroBenedettini.monument';
+import { chiesaSanNicoloArenaMonumentAsset } from './chiesaSanNicoloArena.monument';
 import { portaGaribaldiMonumentAsset } from './portaGaribaldi.monument';
 import { stadioMassiminoMonumentAsset } from './stadioMassimino.monument';
 import { stazioneCentraleMonumentAsset } from './stazioneCentrale.monument';
@@ -39,6 +40,7 @@ export {
   castelloUrsinoMonumentAsset,
   teatroMassimoBelliniMonumentAsset,
   monasteroBenedettiniMonumentAsset,
+  chiesaSanNicoloArenaMonumentAsset,
   portaGaribaldiMonumentAsset,
   stadioMassiminoMonumentAsset,
   stazioneCentraleMonumentAsset,
@@ -65,6 +67,7 @@ export const MONUMENT_ASSETS = [
   castelloUrsinoMonumentAsset,
   teatroMassimoBelliniMonumentAsset,
   monasteroBenedettiniMonumentAsset,
+  chiesaSanNicoloArenaMonumentAsset,
   portaGaribaldiMonumentAsset,
   stadioMassiminoMonumentAsset,
   stazioneCentraleMonumentAsset,

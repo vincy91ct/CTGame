@@ -1882,7 +1882,7 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (stadioName) return stadioName;
   const cibaliModName = cibaliDistrictLocationName(x, z);
   if (cibaliModName) return cibaliModName;
-  const benedettiniName = benedettiniLocationName(x, z);
+  const benedettiniName = benedettiniLocationName(x, z, currentY);
   if (benedettiniName) return benedettiniName;
   const monumentName = monumentsLocationName(x, z);
   if (monumentName) return monumentName;
@@ -1966,7 +1966,7 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (stadioY !== null) return stadioY;
   const cibaliModY = cibaliDistrictGroundHeight(x, z, sidewalk);
   if (cibaliModY !== null) return cibaliModY;
-  const benedettiniY = benedettiniGroundHeight(x, z, sidewalk);
+  const benedettiniY = benedettiniGroundHeight(x, z, sidewalk, currentY);
   if (benedettiniY !== null) return benedettiniY;
   const monumentY = monumentsGroundHeight(x, z, sidewalk);
   if (monumentY !== null) return monumentY;

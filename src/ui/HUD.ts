@@ -33,6 +33,16 @@ import {
   PIAZZA_CAVOUR_GARDEN_POLYGON,
   PIAZZA_CAVOUR_SOUTH_FOUNTAIN_CENTER,
 } from '../world/sectors/piazzaCavourLayout';
+import {
+  BENEDETTINI_METRICS,
+  CHIOSTRO_LEVANTE_RECT,
+  CHIOSTRO_PONENTE_RECT,
+  FICUS_GROVES,
+  GIARDINO_BIBLIOTECA_POLYGON,
+  ORTO_NOVIZI_POLYGON,
+  SCAVI_ROMANI_SUD_RECT,
+  SOUTHERN_PINES_RECT,
+} from '../world/benedettini/benedettiniLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
 import {
   isRealOsmStreetName,
@@ -133,7 +143,10 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
     spec.id === 'cattedrale_sant_agata' ||
     spec.id === 'badia_sant_agata' ||
     spec.id === 'basilica_collegiata' ||
-    spec.id === 'benedettini'
+    spec.id === 'benedettini' ||
+    spec.id === 'san_nicolo_arena' ||
+    spec.id === 'chiesa_sant_agata_borgo' ||
+    spec.id === 'chiesa_ss_sacramento_borgo'
   ) {
     return 'church';
   }
@@ -147,6 +160,8 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
     spec.id === 'stadio_massimino' ||
     spec.id === 'monumento_caduti' ||
     spec.id === 'ognina' ||
+    spec.id === 'esedra_piazza_dante' ||
+    spec.id === 'palazzo_ingrassia' ||
     spec.id.startsWith('deposito_')
   ) {
     return 'monument';
@@ -978,6 +993,88 @@ export class HUD {
       }
       ctx.fill();
       ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    // Monastero dei Benedettini & Piazza Dante 1:1 interior cutouts (Cloisters, Cafféhaus, Fountain, Meridiana, Gardens)
+    if (Math.hypot(-635 - state.x, -220 - state.z) < visRadiusM + 190) {
+      for (const gardenPoly of [GIARDINO_BIBLIOTECA_POLYGON, ORTO_NOVIZI_POLYGON]) {
+        drawRadarPoly(gardenPoly);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.52)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#245838';
+      for (const fg of FICUS_GROVES) {
+        ctx.fillRect(fg.minX, fg.minZ, fg.maxX - fg.minX, fg.maxZ - fg.minZ);
+      }
+      ctx.fillRect(
+        SOUTHERN_PINES_RECT.minX,
+        SOUTHERN_PINES_RECT.minZ,
+        SOUTHERN_PINES_RECT.maxX - SOUTHERN_PINES_RECT.minX,
+        SOUTHERN_PINES_RECT.maxZ - SOUTHERN_PINES_RECT.minZ,
+      );
+      ctx.fillStyle = '#2a2622';
+      ctx.fillRect(
+        SCAVI_ROMANI_SUD_RECT.minX,
+        SCAVI_ROMANI_SUD_RECT.minZ,
+        SCAVI_ROMANI_SUD_RECT.maxX - SCAVI_ROMANI_SUD_RECT.minX,
+        SCAVI_ROMANI_SUD_RECT.maxZ - SCAVI_ROMANI_SUD_RECT.minZ,
+      );
+      // Chiostro di Levante + Cafféhaus
+      ctx.fillStyle = '#2b6140';
+      ctx.fillRect(
+        CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.minZ,
+        CHIOSTRO_LEVANTE_RECT.maxX - CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.maxZ - CHIOSTRO_LEVANTE_RECT.minZ,
+      );
+      ctx.strokeStyle = 'rgba(232, 212, 166, 0.65)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(
+        CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.minZ,
+        CHIOSTRO_LEVANTE_RECT.maxX - CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.maxZ - CHIOSTRO_LEVANTE_RECT.minZ,
+      );
+      ctx.fillStyle = '#d9a44a';
+      ctx.fillRect(
+        CHIOSTRO_LEVANTE_RECT.caffehausX - 4.2,
+        CHIOSTRO_LEVANTE_RECT.caffehausZ - 4.2,
+        8.4,
+        8.4,
+      );
+      // Chiostro di Ponente (dei Marmi) + Fontana
+      ctx.fillStyle = '#5c584e';
+      ctx.fillRect(
+        CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.minZ,
+        CHIOSTRO_PONENTE_RECT.maxX - CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.maxZ - CHIOSTRO_PONENTE_RECT.minZ,
+      );
+      ctx.strokeStyle = 'rgba(232, 212, 166, 0.65)';
+      ctx.strokeRect(
+        CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.minZ,
+        CHIOSTRO_PONENTE_RECT.maxX - CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.maxZ - CHIOSTRO_PONENTE_RECT.minZ,
+      );
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(CHIOSTRO_PONENTE_RECT.fountainX, CHIOSTRO_PONENTE_RECT.fountainZ, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      // Meridiana Solare & Crossing Dome
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(BENEDETTINI_METRICS.church.meridianaX, BENEDETTINI_METRICS.church.meridianaMinZ);
+      ctx.lineTo(BENEDETTINI_METRICS.church.meridianaX, BENEDETTINI_METRICS.church.meridianaMaxZ);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(BENEDETTINI_METRICS.church.domeX, BENEDETTINI_METRICS.church.domeZ, 9.5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(246, 224, 168, 0.85)';
       ctx.stroke();
     }
 

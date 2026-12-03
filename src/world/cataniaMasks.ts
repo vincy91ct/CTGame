@@ -31,6 +31,7 @@ import {
   PIAZZA_CAVOUR_GARDEN_POLYGON,
   PIAZZA_CAVOUR_PARKING_INNER_ROAD_MASK,
 } from './sectors/piazzaCavourLayout';
+import { GIARDINO_BIBLIOTECA_POLYGON } from './benedettini/benedettiniLayout';
 
 /**
  * Pure Three.js-free Spatial Registry & Tight Per-Structure Masking System for 1:1 Catania.
@@ -260,6 +261,12 @@ export function isPolygonExcludedFromOSM(
     } else if (pointInOBB(cx, cz, lz.obb, margin) || aabbIntersectsOBB(minX, maxX, minZ, maxZ, lz.obb, margin * 0.5)) {
       return true;
     }
+  }
+  if (
+    pointInPolygon2D(cx, cz, GIARDINO_BIBLIOTECA_POLYGON) ||
+    polygonsIntersect2D(insetPts, GIARDINO_BIBLIOTECA_POLYGON)
+  ) {
+    return true;
   }
   return false;
 }

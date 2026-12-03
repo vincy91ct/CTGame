@@ -46,29 +46,13 @@ const PT_PALESTRO: [number, number] = [
 const PT_PALESTRO_W = geoPt(37.4994, 15.0725);
 const PT_VIA_PALERMO_START = l2g(-577.1, -88.7);
 
-// Piazza Dante sits cleanly east of the Monastero dei Benedettini facade (never slicing through the monastery)
-const BX = BENEDETTINI_ORIGIN.x;
-const BZ = BENEDETTINI_ORIGIN.z;
-const PT_PIAZZA_DANTE: [number, number] = [
-  Math.round((BX + 90.0) * 10) / 10,
-  Math.round((BZ + 8.0) * 10) / 10,
-];
-const PT_DANTE_SOUTH: [number, number] = [
-  Math.round((BX + 88.0) * 10) / 10,
-  Math.round((BZ + 56.0) * 10) / 10,
-];
-const PT_DANTE_NORTH: [number, number] = [
-  Math.round((BX + 88.0) * 10) / 10,
-  Math.round((BZ - 68.0) * 10) / 10,
-];
-const PT_BENEDETTINI_SW: [number, number] = [
-  Math.round((BX - 78.0) * 10) / 10,
-  Math.round((BZ + 56.0) * 10) / 10,
-];
-const PT_BENEDETTINI_NW: [number, number] = [
-  Math.round((BX - 78.0) * 10) / 10,
-  Math.round((BZ - 68.0) * 10) / 10,
-];
+// Piazza Dante sits cleanly east of the Chiesa di San Nicolò & Monastero dei Benedettini (never slicing through the complex)
+const PT_PIAZZA_DANTE: [number, number] = [-522.0, -231.0];
+const PT_DANTE_SOUTH: [number, number] = [-538.0, -101.0];
+const PT_DANTE_NORTH: [number, number] = [-538.0, -299.0];
+const PT_BENEDETTINI_SW: [number, number] = [-758.0, -103.0];
+const PT_BENEDETTINI_NW: [number, number] = [-758.0, -352.0];
+void BENEDETTINI_ORIGIN;
 
 const PT_IDRIA = l2g(-423.3, -279.0);
 const PT_RISORGIMENTO = geoPt(37.5048, 15.0715);

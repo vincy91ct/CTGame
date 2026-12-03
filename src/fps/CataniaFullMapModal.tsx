@@ -32,6 +32,16 @@ import {
   PIAZZA_CAVOUR_SOUTH_PARKING_POLYGON,
 } from '../world/sectors/piazzaCavourLayout';
 import {
+  BENEDETTINI_METRICS,
+  CHIOSTRO_LEVANTE_RECT,
+  CHIOSTRO_PONENTE_RECT,
+  FICUS_GROVES,
+  GIARDINO_BIBLIOTECA_POLYGON,
+  ORTO_NOVIZI_POLYGON,
+  SCAVI_ROMANI_SUD_RECT,
+  SOUTHERN_PINES_RECT,
+} from '../world/benedettini/benedettiniLayout';
+import {
   LIDO_COCOA_POOL,
   LI_CUTI_BEACH_POLYGON,
   LI_CUTI_MOLO_POINTS,
@@ -119,7 +129,10 @@ function classifyStructureKind(spec: StandaloneStructureSpec): MapStructureShape
     spec.id === 'cattedrale_sant_agata' ||
     spec.id === 'badia_sant_agata' ||
     spec.id === 'basilica_collegiata' ||
-    spec.id === 'benedettini'
+    spec.id === 'benedettini' ||
+    spec.id === 'san_nicolo_arena' ||
+    spec.id === 'chiesa_sant_agata_borgo' ||
+    spec.id === 'chiesa_ss_sacramento_borgo'
   ) {
     return 'church';
   }
@@ -133,6 +146,8 @@ function classifyStructureKind(spec: StandaloneStructureSpec): MapStructureShape
     spec.id === 'stadio_massimino' ||
     spec.id === 'monumento_caduti' ||
     spec.id === 'ognina' ||
+    spec.id === 'esedra_piazza_dante' ||
+    spec.id === 'palazzo_ingrassia' ||
     spec.id.startsWith('deposito_')
   ) {
     return 'monument';
@@ -840,6 +855,91 @@ export function CataniaFullMapModal() {
       }
       ctx.fill();
       ctx.lineWidth = Math.max(0.85, 1.35 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+
+    // 4B. Monastero dei Benedettini & Piazza Dante 1:1 architectural interior cutouts (Cloisters, Cafféhaus, Fountain, Meridiana, Gardens)
+    if (maxVisX >= -765 && minVisX <= -490 && maxVisZ >= -355 && minVisZ <= -100) {
+      // Giardino di Via Biblioteca & Orto dei Novizi
+      for (const gardenPoly of [GIARDINO_BIBLIOTECA_POLYGON, ORTO_NOVIZI_POLYGON]) {
+        drawPoly(gardenPoly);
+        ctx.fillStyle = '#255b3c';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(128, 206, 152, 0.52)';
+        ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+        ctx.stroke();
+      }
+      // Twin Giant Ficus Groves framing Piazza Dante & Southern Umbrella-Pine Promenade
+      ctx.fillStyle = '#215436';
+      for (const fg of FICUS_GROVES) {
+        ctx.fillRect(fg.minX, fg.minZ, fg.maxX - fg.minX, fg.maxZ - fg.minZ);
+      }
+      ctx.fillRect(
+        SOUTHERN_PINES_RECT.minX,
+        SOUTHERN_PINES_RECT.minZ,
+        SOUTHERN_PINES_RECT.maxX - SOUTHERN_PINES_RECT.minX,
+        SOUTHERN_PINES_RECT.maxZ - SOUTHERN_PINES_RECT.minZ,
+      );
+      // Scavi Archeologici Romani Sud pit
+      ctx.fillStyle = '#282522';
+      ctx.fillRect(
+        SCAVI_ROMANI_SUD_RECT.minX,
+        SCAVI_ROMANI_SUD_RECT.minZ,
+        SCAVI_ROMANI_SUD_RECT.maxX - SCAVI_ROMANI_SUD_RECT.minX,
+        SCAVI_ROMANI_SUD_RECT.maxZ - SCAVI_ROMANI_SUD_RECT.minZ,
+      );
+      // Hollow Chiostro di Levante (garden + Neogothic Majolica Cafféhaus jewel)
+      ctx.fillStyle = '#255b3c';
+      ctx.fillRect(
+        CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.minZ,
+        CHIOSTRO_LEVANTE_RECT.maxX - CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.maxZ - CHIOSTRO_LEVANTE_RECT.minZ,
+      );
+      ctx.strokeStyle = 'rgba(232, 212, 166, 0.65)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.strokeRect(
+        CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.minZ,
+        CHIOSTRO_LEVANTE_RECT.maxX - CHIOSTRO_LEVANTE_RECT.minX,
+        CHIOSTRO_LEVANTE_RECT.maxZ - CHIOSTRO_LEVANTE_RECT.minZ,
+      );
+      ctx.fillStyle = '#d9a44a';
+      ctx.fillRect(
+        CHIOSTRO_LEVANTE_RECT.caffehausX - 4.2,
+        CHIOSTRO_LEVANTE_RECT.caffehausZ - 4.2,
+        8.4,
+        8.4,
+      );
+      // Hollow Chiostro di Ponente / dei Marmi (Carrara marble court + central Fontana)
+      ctx.fillStyle = '#5c584e';
+      ctx.fillRect(
+        CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.minZ,
+        CHIOSTRO_PONENTE_RECT.maxX - CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.maxZ - CHIOSTRO_PONENTE_RECT.minZ,
+      );
+      ctx.strokeStyle = 'rgba(232, 212, 166, 0.65)';
+      ctx.strokeRect(
+        CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.minZ,
+        CHIOSTRO_PONENTE_RECT.maxX - CHIOSTRO_PONENTE_RECT.minX,
+        CHIOSTRO_PONENTE_RECT.maxZ - CHIOSTRO_PONENTE_RECT.minZ,
+      );
+      ctx.fillStyle = '#38a2c8';
+      ctx.beginPath();
+      ctx.arc(CHIOSTRO_PONENTE_RECT.fountainX, CHIOSTRO_PONENTE_RECT.fountainZ, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      // Chiesa di San Nicolò l'Arena: 1841 Meridiana Solare brass rule + 62m crossing dome ring
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = Math.max(1.0, 1.5 / viewport.pxPerMeter);
+      ctx.beginPath();
+      ctx.moveTo(BENEDETTINI_METRICS.church.meridianaX, BENEDETTINI_METRICS.church.meridianaMinZ);
+      ctx.lineTo(BENEDETTINI_METRICS.church.meridianaX, BENEDETTINI_METRICS.church.meridianaMaxZ);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(BENEDETTINI_METRICS.church.domeX, BENEDETTINI_METRICS.church.domeZ, 9.5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(246, 224, 168, 0.85)';
       ctx.stroke();
     }
 

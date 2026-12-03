@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "generatedAt": "2026-12-03T13:00:52.331Z",
+  "generatedAt": "2026-12-03T14:14:30.884Z",
   "attribution": "© OpenStreetMap contributors (ODbL) · OSM2World 1:1 Pure Geographic North",
   "bbox": {
     "south": 37.482,
@@ -25,16 +25,16 @@
   },
   "stats": {
     "chunks": 347,
-    "buildings": 30714,
-    "buildingsExcluded": 486,
+    "buildings": 30700,
+    "buildingsExcluded": 500,
     "buildingsDegenerate": 0,
-    "buildingsEstimatedHeight": 29022,
-    "roads": 32119,
+    "buildingsEstimatedHeight": 29006,
+    "roads": 32122,
     "parks": 702,
     "coastlineSegments": 0,
     "piers": 0,
     "districts": 22,
-    "totalChunkKB": 7772.5
+    "totalChunkKB": 7770.2
   },
   "chunks": [
     {
@@ -1481,7 +1481,7 @@
       "cx": -3,
       "cz": -2,
       "file": "c_-3_-2.json",
-      "buildings": 265,
+      "buildings": 264,
       "roads": 124,
       "parks": 1
     },
@@ -1489,7 +1489,7 @@
       "cx": -3,
       "cz": -1,
       "file": "c_-3_-1.json",
-      "buildings": 218,
+      "buildings": 210,
       "roads": 222,
       "parks": 0
     },
@@ -1649,7 +1649,7 @@
       "cx": -2,
       "cz": -2,
       "file": "c_-2_-2.json",
-      "buildings": 201,
+      "buildings": 200,
       "roads": 187,
       "parks": 11
     },
@@ -1657,8 +1657,8 @@
       "cx": -2,
       "cz": -1,
       "file": "c_-2_-1.json",
-      "buildings": 147,
-      "roads": 177,
+      "buildings": 143,
+      "roads": 180,
       "parks": 0
     },
     {

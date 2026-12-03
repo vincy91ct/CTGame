@@ -361,6 +361,12 @@ function parseOsmBuildingHeight(
   if (id === 89448765 || id === 89448766) return { h: 10.2, est: 0 }; // Case storiche Via S. Nicolò al Borgo (fronte parcheggio sud)
   if (id === 87543397) return { h: 15.5, est: 0 }; // Isolato Via Bruca / Via Caronda
   if (id === 88136743) return { h: 14.5, est: 0 }; // Isolato Via Caronda Nord / Istituto Maria Ausiliatrice
+  // Explicit 1:1 heights around Piazza Dante, Monastero dei Benedettini, Via Teatro Greco, Via Bambino & Antico Corso
+  if (id === 97824502) return { h: 16.8, est: 0 }; // Ex Conservatorio delle Verginelle (Università Le Verginelle, SE Piazza Dante)
+  if (id === 969348213) return { h: 16.0, est: 0 }; // Chiesa di Sant'Agata alle Verginelle
+  if (id === 303577208) return { h: 16.5, est: 0 }; // Chiesa di Santa Maria dell'Itria (Piazza S. Maria dell'Itria)
+  if (id === 97824495) return { h: 14.5, est: 0 }; // Isolato Via Gesuiti / Via Bambino
+  if (id === 97824505) return { h: 15.0, est: 0 }; // Palazzo storico Piazza dei Miracoli / Via Gesualdo Clementi
   if (
     cx >= 1880 &&
     cx <= 2310 &&
@@ -409,6 +415,18 @@ function parseOsmBuildingHeight(
     // Historic Borgo western & northern residential palazzi (3-4 floors)
     return { h: round1(11.8 + u * 4.2), est: 1 };
   }
+  // Calibrated 1:1 Piazza Dante / Benedettini / Via Teatro Greco / Antico Corso historic Baroque perimeter (3-4 floors)
+  if (cx >= -815 && cx <= -445 && cz >= -390 && cz <= -75) {
+    if (cz >= -112 && cx >= -760 && cx <= -545) {
+      // Historic low 2-3 story houses fronting Via Teatro Greco below the Monastery southern pine promenade
+      return { h: round1(9.8 + u * 3.0), est: 1 };
+    }
+    if (areaSqm >= 380) {
+      // Historic Baroque courtyard palazzi & university wings around Via Bambino / Via Gesuiti / Via Osservatorio
+      return { h: round1(14.5 + u * 3.4), est: 1 };
+    }
+    return { h: round1(11.5 + u * 3.8), est: 1 };
+  }
   if (bType === 'apartments' || bType === 'residential') {
     const areaBoost = areaSqm > 420 ? 5.5 : areaSqm > 240 ? 2.8 : 0;
     return { h: round1(15.2 + areaBoost + u * 7.8), est: 1 };
@@ -419,7 +437,7 @@ function parseOsmBuildingHeight(
 }
 
 function classifyOsmStyle(tags: Record<string, string>, cx: number, cz: number, id = 0): number {
-  if (id === 59031736 || id === 59031765 || id === 89809866) return 2; // Fichera Palazzina, Economia, Casa Vagliasindi
+  if (id === 59031736 || id === 59031765 || id === 89809866 || id === 97824502 || id === 969348213 || id === 303577208) return 2; // Civic/historic monumental facades
   if (id === 176356443 || id === 34307179 || id === 59031808 || id === 207521445 || id === 88291618 || id === 89448764) return 0;
   if (id === 162657471) return 3; // Lidl commercial
   if (id === 88291604 || id === 207521594) return 1; // Decò-Motta & Via Borgo modernist blocks
