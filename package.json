@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "lint": "tsc --noEmit",
+    "test": "npx --yes tsx --test src/assets/assetRegistry.test.ts src/football/footballEngine.test.ts src/fps/cataniaMapLogic.test.ts src/fps/fpsSystems.test.ts src/game/settings.test.ts src/graphics/hardwareProbe.test.ts src/vehicles/nfsDrivingPhysics.test.ts src/world/citySchedule.test.ts tests/lifecycleDisposal.test.ts",
+    "test:all": "npx --yes tsx --test tests/*.test.ts src/**/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "fetch:catania": "npx --yes tsx scripts/buildCataniaOSM.ts",
@@ -15,13 +17,13 @@
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "playwright-core": "^1.65.1",
     "typescript": "^5.9.3",

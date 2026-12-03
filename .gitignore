@@ -30,7 +30,10 @@ result*.txt
 /gunmath*.cjs
 /proj*.cjs
 
-# OSM tile download cache and automated QA captures
+# OSM tile download cache, AI Studio artifacts and automated QA captures
 scripts/.osm-cache/
+scripts/.osm-cache-1to1/
+scripts/.osm2w-cache/
+.aistudio/
 qa-screenshots/
 

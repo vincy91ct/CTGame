@@ -29,12 +29,21 @@ Villa Bellini e il porto.
 # 1. Install dependencies (Node.js 20.19+ or 22.12+)
 npm install
 
-# 2. Start the dev server  (play at http://localhost:5173)
+# 2. Start the dev server  (play at http://localhost:3000)
 npm run dev
 
-# — or — build and serve the production bundle
+# — or — build and serve the production bundle (http://localhost:4173)
 npm run build
 npm run preview
+
+# Type-check & unit tests
+npm run lint
+npm test
+
+# OSM map data pipeline
+npm run fetch:catania
+npm run scan:catania
+npm run verify:catania
 ```
 
 The browser opens the top-down city immediately.
@@ -206,7 +215,8 @@ src/
     Input.ts       Keyboard/mouse state
   ui/
     HUD.ts         DOM HUD (gang bars, wanted, cash, hearts, ammo, armor, prompt, speedo)
-  main.ts          Entry point
+  main.tsx         Entry point (React + React Three Fiber canvas)
+  App.tsx          Hardware probe, R3F world bridge & HUD overlays
 ```
 
 Physics note: the brief suggests Cannon-es / Rapier for vehicle and
