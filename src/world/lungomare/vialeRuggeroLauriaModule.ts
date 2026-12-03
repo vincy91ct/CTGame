@@ -79,16 +79,21 @@ export function buildVialeRuggeroLauriaModule(
     seawall.receiveShadow = true;
     group.add(seawall);
 
-    // Low seaside lava parapet & iron railing (interrupted cleanly at San Giovanni Li Cuti beach, Solariums & Ognina harbor)
+    // Low seaside lava parapet & iron railing (interrupted cleanly at San Giovanni Li Cuti cove, Solariums & Ognina harbor)
+    const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
+    const pn = LUNGOMARE_STATIONS.piazzaNettuno;
+    const og = LUNGOMARE_STATIONS.porticcioloOgnina;
+    const sol0 = LUNGOMARE_SOLARIUMS[0];
+    const sol1 = LUNGOMARE_SOLARIUMS[1];
     const parapetSegments: [number, number][] = [
-      [-290, -372],
-      [-474, -504],
-      [-588, -728],
-      [-768, -842],
-      [-886, -984],
-      [-1028, -1104],
-      [-1258, -1485],
-    ];
+      [zStart, LUNGOMARE_STATIONS.monumentoCaduti.zMax + 10],
+      [LUNGOMARE_STATIONS.monumentoCaduti.zMin - 8, lc.zMax + 6],
+      [lc.zMin - 8, sol0.zCenter + sol0.lengthZ * 0.5 + 4],
+      [sol0.zCenter - sol0.lengthZ * 0.5 - 4, pn.zCenter + 24],
+      [pn.zCenter - 24, sol1.zCenter + sol1.lengthZ * 0.5 + 4],
+      [sol1.zCenter - sol1.lengthZ * 0.5 - 4, og.zMax + 6],
+      [og.zMin - 6, zEnd],
+    ].filter(([a, b]) => a - b > 3.0) as [number, number][];
     for (const [za, zb] of parapetSegments) {
       const segLen = Math.abs(zb - za);
       const segZ = (za + zb) * 0.5;
@@ -402,10 +407,13 @@ export function buildVialeRuggeroLauriaModule(
     for (let i = 0; i < rockCount; i++) {
       const rz = zStart - (i / rockCount) * totalLen + (rng() - 0.5) * 6;
       // Leave open navigable water inside San Giovanni Li Cuti sandy cove and Ognina harbor mouth
-      if (rz <= -396 && rz >= -464) continue;
-      if (rz <= -1122 && rz >= -1224) continue;
+      const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
+      const og = LUNGOMARE_STATIONS.porticcioloOgnina;
+      const pn = LUNGOMARE_STATIONS.piazzaNettuno;
+      if (rz <= lc.zMax && rz >= lc.zMin) continue;
+      if (rz <= og.zMax && rz >= og.zMin) continue;
       // Push rocks outside Piazza Nettuno semicircular belvedere and Solarium wooden decks
-      const nearNettuno = rz <= -840 && rz >= -888;
+      const nearNettuno = Math.abs(rz - pn.zCenter) <= 24;
       const nearSolarium = LUNGOMARE_SOLARIUMS.some((s) => Math.abs(rz - s.zCenter) <= s.lengthZ * 0.5 + 3);
       const minSeaOffset = nearNettuno ? 22.0 : nearSolarium ? 23.0 : 3.2;
       const rx = LUNGOMARE_METRICS.coastX + minSeaOffset + rng() * 14.0;

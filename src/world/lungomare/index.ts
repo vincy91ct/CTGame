@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { AABB, CircleCollider } from '../City';
 import { createLungomareMaterials } from './materials';
 import { buildPiazzaEuropaModule } from './piazzaEuropaModule';
+import { buildDepositoLocomotiveModule } from './depositoLocomotiveModule';
 import { buildSanGiovanniLiCutiModule } from './sanGiovanniLiCutiModule';
 import { buildVialeRuggeroLauriaModule } from './vialeRuggeroLauriaModule';
 import { buildOgninaScoglieraModule } from './ogninaScoglieraModule';
@@ -99,9 +100,10 @@ export function buildCataniaLungomareEnsemble(
 
   const mats = createLungomareMaterials();
 
-  // Piazza Europa builds directly in world coordinates via corsoPoint(s, u)
+  // Piazza Europa & Deposito Locomotive build directly in exact 1:1 world coordinates
   const europa = buildPiazzaEuropaModule(mats, colliders, circles, isSoftwareGl);
-  group.add(europa.group);
+  const deposito = buildDepositoLocomotiveModule(mats, colliders, circles, isSoftwareGl);
+  group.add(europa.group, deposito);
 
   // Coastal strip modules build in local Lungomare space and mount inside LUNGOMARE_FRAME
   const coastalGroup = new THREE.Group();
@@ -142,3 +144,4 @@ export function buildCataniaLungomareEnsemble(
 }
 
 export * from './lungomareLayout';
+export * from './piazzaEuropaLayout';

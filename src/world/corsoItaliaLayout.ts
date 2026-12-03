@@ -424,7 +424,7 @@ export function isPointOnCorsoItaliaRoad(x: number, z: number, extraMargin = 0):
   }
 
   const cs = corsoCrossSectionAt(s);
-  if (s <= CORSO_PLAZAS.europa.sCenter + 24.0 && Math.abs(u) <= cs.halfMain + extraMargin) {
+  if (s <= CORSO_PLAZAS.europa.sCenter - 26.0 && Math.abs(u) <= cs.halfMain + extraMargin) {
     return true;
   }
 
@@ -455,11 +455,6 @@ export function isPointOnCorsoItaliaRoad(x: number, z: number, extraMargin = 0):
         u < TRENTO_GARDEN.uSouth - extraMargin;
       if (!inGarden) return true;
     }
-  }
-
-  const eu = CORSO_PLAZAS.europa;
-  if (s >= eu.sCenter - 32 && s <= eu.sCenter + 38 && Math.abs(u) <= 13.5 + extraMargin) {
-    return true;
   }
 
   return false;
@@ -494,10 +489,6 @@ export function rectIntersectsCorsoItaliaCorridor(
       const vg = CORSO_PLAZAS.verga;
       const duVg = u - vg.uCenter;
       if (Math.abs(s - vg.sCenter) <= vg.halfS + 6 && duVg >= vg.uMin - 18 && duVg <= vg.uMax + 18) return true;
-
-      const eu = CORSO_PLAZAS.europa;
-      const duEu = u - eu.uCenter;
-      if (Math.abs(s - eu.sCenter) <= eu.halfS + 8 && duEu >= eu.uMin - 6 && duEu <= eu.uMax + 6) return true;
     }
   }
   return false;
@@ -531,17 +522,10 @@ export function corsoItaliaGroundHeight(x: number, z: number, _sidewalk: number)
     return PAVE_Y;
   }
 
-  const eu = CORSO_PLAZAS.europa;
-  const duEu = u - eu.uCenter;
-  if (Math.abs(s - eu.sCenter) <= eu.halfS && duEu >= eu.uMin && duEu <= eu.uMax) {
-    if (s <= eu.sCenter + 22 && Math.abs(duEu) <= 13.0) return 0.066;
-    return PAVE_Y;
-  }
-
   return null;
 }
 
-/** High-precision dynamic toponymy for 1:1 Piazza Trento, Piazza Giovanni Verga, and Piazza Europa. */
+/** High-precision dynamic toponymy for 1:1 Piazza Trento and Piazza Giovanni Verga. */
 export function corsoItaliaLocationName(x: number, z: number): string | null {
   const { s, u } = worldToCorso(x, z);
   if (s < CORSO_METRICS.startS || s > CORSO_METRICS.endS + 6) return null;
@@ -556,12 +540,6 @@ export function corsoItaliaLocationName(x: number, z: number): string | null {
   const duVg = u - vg.uCenter;
   if (Math.abs(s - vg.sCenter) <= vg.halfS + 1.5 && duVg >= vg.uMin - 2 && duVg <= vg.uMax + 2) {
     return 'Piazza Giovanni Verga';
-  }
-
-  const eu = CORSO_PLAZAS.europa;
-  const duEu = u - eu.uCenter;
-  if (Math.abs(s - eu.sCenter) <= eu.halfS + 3.0 && duEu >= eu.uMin - 3 && duEu <= eu.uMax + 3) {
-    return 'Piazza Europa · Lungomare';
   }
 
   return null;

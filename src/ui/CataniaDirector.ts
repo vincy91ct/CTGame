@@ -10,6 +10,7 @@ import {
   LUNGOMARE_STATIONS,
   lungomareLocalToWorld,
 } from '../world/lungomare/lungomareLayout';
+import { getCataniaSeaPolygon } from '../world/cataniaCoastline';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
 import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
 import { CIBALI_CAMERA_PRESETS } from '../world/cibali/cibaliLayout';
@@ -965,24 +966,8 @@ export class CataniaDirector {
     ctx.fillStyle = '#141c28';
     ctx.fillRect(0, 0, w, h);
 
-    // Ionian Sea polygon on East/South-East coast (exact 1:1 Pure North Lungomare + Porto)
-    const cN = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zNorthEnd);
-    const cOgn = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter);
-    const cEur = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_STATIONS.piazzaEuropa.belvedereZ);
-    const cS = lungomareLocalToWorld(LUNGOMARE_METRICS.coastX, LUNGOMARE_METRICS.zSouthEnd);
-    const seaPts: [number, number][] = [
-      [cN.x, MAP_BOUNDS.minZ],
-      [cN.x, cN.z],
-      [cOgn.x, cOgn.z],
-      [cEur.x, cEur.z],
-      [cS.x, cS.z],
-      [1120, 120],
-      [740, 740],
-      [280, 760],
-      [260, MAP_BOUNDS.maxZ],
-      [MAP_BOUNDS.maxX, MAP_BOUNDS.maxZ],
-      [MAP_BOUNDS.maxX, MAP_BOUNDS.minZ],
-    ];
+    // Ionian Sea polygon on East/South-East coast (exact 1:1 Pure North Lungomare + Punta Europa + Porto)
+    const seaPts = getCataniaSeaPolygon(MAP_BOUNDS.maxX);
     ctx.beginPath();
     seaPts.forEach(([wx, wz], idx) => {
       const p = this.worldToMap(wx, wz);

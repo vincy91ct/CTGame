@@ -13,6 +13,7 @@ import {
   LUNGOMARE_STATIONS,
   lungomareLocalToWorld,
 } from '../world/lungomare/lungomareLayout';
+import { PIAZZA_EUROPA_TELEPORTS } from '../world/lungomare/piazzaEuropaLayout';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
 import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
 import { CIBALI_CAMERA_PRESETS } from '../world/cibali/cibaliLayout';
@@ -295,6 +296,36 @@ export function buildCataniaPlaceCatalog(
     x: europaTp.x,
     z: europaTp.z,
     keywords: ['mare', 'scogliera', 'corso italia'],
+  });
+  add({
+    id: 'borghetto_europa',
+    name: 'Borghetto Europa · Torre Saracena',
+    shortName: 'Borghetto',
+    category: 'Lungomare',
+    subtitle: 'Fontana della Vela · Terrazza -1 · Parcheggio Europa',
+    x: PIAZZA_EUROPA_TELEPORTS.esplanade.x,
+    z: PIAZZA_EUROPA_TELEPORTS.esplanade.z,
+    keywords: ['borghetto europa', 'fontana della vela', 'torre saracena', 'garitta', 'piazza europa'],
+  });
+  add({
+    id: 'piazza_sciascia',
+    name: 'Piazza Leonardo Sciascia · Bagnomaria',
+    shortName: 'P. Sciascia',
+    category: 'Lungomare',
+    subtitle: 'Lungomare · Promenade Lavica',
+    x: PIAZZA_EUROPA_TELEPORTS.sciascia.x,
+    z: PIAZZA_EUROPA_TELEPORTS.sciascia.z,
+    keywords: ['sciascia', 'bagnomaria', 'lungomare', 'mare'],
+  });
+  add({
+    id: 'deposito_locomotive',
+    name: 'Deposito Locomotive di Catania',
+    shortName: 'Deposito FS',
+    category: 'Lungomare',
+    subtitle: 'Rotonda · Officine · Stazione Catania Europa',
+    x: PIAZZA_EUROPA_TELEPORTS.deposito.x,
+    z: PIAZZA_EUROPA_TELEPORTS.deposito.z,
+    keywords: ['deposito', 'locomotive', 'rotonda', 'stazione europa', 'ferrovia'],
   });
   add({
     id: 'san_giovanni_li_cuti',

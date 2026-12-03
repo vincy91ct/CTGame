@@ -9,6 +9,10 @@ import {
   type OBBData,
   type OrientedFrame,
 } from '../orientedFrame';
+import {
+  piazzaEuropaGroundHeight,
+  piazzaEuropaLocationName,
+} from './piazzaEuropaLayout';
 
 export interface LungomareBox {
   id: string;
@@ -98,8 +102,8 @@ export const LUNGOMARE_METRICS = {
   promenadeWidth: 3.8,
   coastX: LOCAL_ROAD_X + 8.0, // 952.0
   seaMeanY: -1.18,
-  /** Full continuous 1:1 coastal span along local Z (~2.3 km from Li Cuti to Scogliera Nord) */
-  zSouthEnd: -120,
+  /** Straight coastal Lungomare strip starts north of Piazza Leonardo Sciascia & extends ~1.7 km to Scogliera Nord */
+  zSouthEnd: -688,
   zNorthEnd: LOCAL_OGNINA_Z - 420,
   roadY: 0.058,
   cycleY: 0.25,
@@ -109,9 +113,9 @@ export const LUNGOMARE_METRICS = {
 export const LUNGOMARE_STATIONS = {
   sanGiovanniLiCuti: {
     name: 'Borgo Marinaro di San Giovanni Li Cuti',
-    zCenter: -246, // ~300 m SSW of Piazza Europa (matches Google Maps)
-    zMin: -302,
-    zMax: -190,
+    zCenter: -855, // Real San Giovanni Li Cuti volcanic cove just north of Monumento ai Caduti
+    zMin: -898,
+    zMax: -812,
     villageMinX: 904,
     villageMaxX: 938,
     beachX0: 951,
@@ -119,7 +123,7 @@ export const LUNGOMARE_STATIONS = {
     beachY: -0.78,
     moloX0: 951,
     moloX1: 996,
-    moloZ: -214,
+    moloZ: -828,
     moloY: 0.62,
   },
   piazzaEuropa: {
@@ -278,8 +282,8 @@ export const LUNGOMARE_CAMERA_PRESETS: readonly CoastalPresetCoord[] = [
     id: 'piazza_europa',
     name: 'Piazza Europa & Borghetto Europa',
     category: 'Lungomare',
-    pos: [Math.round(EUROPA_CENTER.x + 88), 32, Math.round(EUROPA_CENTER.z + 52)],
-    target: [Math.round(EUROPA_CENTER.x + 8), 4, Math.round(EUROPA_CENTER.z - 8)],
+    pos: [1814, 34, -1596],
+    target: [1736, 2, -1686],
   },
   coastalPreset(
     'san_giovanni_li_cuti',
@@ -378,27 +382,28 @@ export function lungomareGroundHeightLocal(x: number, z: number, sidewalkY = 0.2
     if (x >= og.plazaMinX && x <= og.plazaMaxX) return sidewalkY + 0.08;
   }
 
-  const inEuropa =
-    z >= LUNGOMARE_STATIONS.piazzaEuropa.zMin &&
-    z <= LUNGOMARE_STATIONS.piazzaEuropa.zMax &&
-    x < LUNGOMARE_METRICS.roadX - LUNGOMARE_METRICS.roadWidth * 0.5;
-  if (!inEuropa) {
-    if (Math.abs(x - LUNGOMARE_METRICS.roadX) <= LUNGOMARE_METRICS.roadWidth * 0.5) {
-      return LUNGOMARE_METRICS.roadY;
-    }
-    if (Math.abs(x - LUNGOMARE_METRICS.cycleLaneX) <= LUNGOMARE_METRICS.cycleLaneWidth * 0.5) {
-      return LUNGOMARE_METRICS.cycleY;
-    }
-    if (Math.abs(x - LUNGOMARE_METRICS.promenadeX) <= LUNGOMARE_METRICS.promenadeWidth * 0.5) {
-      return LUNGOMARE_METRICS.promenadeY;
-    }
+  if (Math.abs(x - LUNGOMARE_METRICS.roadX) <= LUNGOMARE_METRICS.roadWidth * 0.5) {
+    return LUNGOMARE_METRICS.roadY;
+  }
+  if (Math.abs(x - LUNGOMARE_METRICS.cycleLaneX) <= LUNGOMARE_METRICS.cycleLaneWidth * 0.5) {
+    return LUNGOMARE_METRICS.cycleY;
+  }
+  if (Math.abs(x - LUNGOMARE_METRICS.promenadeX) <= LUNGOMARE_METRICS.promenadeWidth * 0.5) {
+    return LUNGOMARE_METRICS.promenadeY;
   }
 
   return null;
 }
 
-/** World-space (1:1 Pure North) ground elevation across the angled Lungomare di Catania. */
-export function lungomareGroundHeight(wx: number, wz: number, sidewalkY = 0.24): number | null {
+/** World-space (1:1 Pure North) ground elevation across Piazza Europa & the angled Lungomare di Catania. */
+export function lungomareGroundHeight(
+  wx: number,
+  wz: number,
+  sidewalkY = 0.24,
+  currentY?: number,
+): number | null {
+  const euY = piazzaEuropaGroundHeight(wx, wz, sidewalkY, currentY);
+  if (euY !== null) return euY;
   const { x, z } = lungomareWorldToLocal(wx, wz);
   return lungomareGroundHeightLocal(x, z, sidewalkY);
 }
@@ -421,12 +426,6 @@ export function lungomareLocationNameLocal(x: number, z: number): string | null 
   const lc = LUNGOMARE_STATIONS.sanGiovanniLiCuti;
   if (z >= lc.zMin && z <= lc.zMax && x >= lc.villageMinX) {
     return x >= lc.beachX0 ? 'Spiaggia Nera e Molo di San Giovanni Li Cuti' : lc.name;
-  }
-
-  const eu = LUNGOMARE_STATIONS.piazzaEuropa;
-  if (z >= eu.zMin && z <= eu.zMax && x >= 850) {
-    if (x >= 936) return 'Belvedere Leonardo Sciascia · Piazza Europa';
-    return eu.name;
   }
 
   const mc = LUNGOMARE_STATIONS.monumentoCaduti;
@@ -461,8 +460,10 @@ export function lungomareLocationNameLocal(x: number, z: number): string | null 
   return null;
 }
 
-/** World-space (1:1 Pure North) Italian toponymy resolver for the angled Lungomare di Catania. */
+/** World-space (1:1 Pure North) Italian toponymy resolver for Piazza Europa & the angled Lungomare di Catania. */
 export function lungomareLocationName(wx: number, wz: number): string | null {
+  const euName = piazzaEuropaLocationName(wx, wz);
+  if (euName) return euName;
   const { x, z } = lungomareWorldToLocal(wx, wz);
   return lungomareLocationNameLocal(x, z);
 }

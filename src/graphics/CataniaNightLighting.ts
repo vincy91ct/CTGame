@@ -6,7 +6,8 @@ import {
   etneaWorldToLocal,
 } from '../world/duomoEtneaLayout';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS, lungomareLocalToWorld, lungomareWorldToLocal } from '../world/lungomare/lungomareLayout';
+import { coastXAtZ } from '../world/cataniaCoastline';
+import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS, lungomareLocalToWorld } from '../world/lungomare/lungomareLayout';
 import {
   STRUCTURE_BY_ID,
   specLocalToWorld,
@@ -149,14 +150,10 @@ export function computeUrbanNightFactor(
   nearestMonumentDist: number,
 ): number {
   // 1. Ionian Coast / Sea / Volcanic Scogliera / Beaches (naturally unlit & dark!)
-  const coastLocal = lungomareWorldToLocal(x, z);
-  if (
-    coastLocal.z <= LUNGOMARE_METRICS.zSouthEnd + 260 &&
-    coastLocal.z >= LUNGOMARE_METRICS.zNorthEnd - 260 &&
-    coastLocal.x > LUNGOMARE_METRICS.roadX + 5.5
-  ) {
-    // Rapid drop from coastal promenade edge (roadX + 5.5) into dark cliffs/beach/sea
-    const seaDepth = clamp((coastLocal.x - (LUNGOMARE_METRICS.roadX + 5.5)) / 24, 0, 1);
+  const shoreDist = coastXAtZ(z) - x;
+  if (z < 135 && shoreDist < 18) {
+    // Rapid drop along real coastline/cliffs into dark Ionian Sea water
+    const seaDepth = clamp((18 - shoreDist) / 26, 0, 1);
     const monumentLift = nearestMonumentDist < 55 ? (1 - nearestMonumentDist / 55) * 0.22 : 0;
     return clamp(0.28 * (1 - seaDepth) + 0.06 + monumentLift, 0.05, 0.45);
   }

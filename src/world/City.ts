@@ -115,6 +115,7 @@ import {
   lungomareGroundHeight,
   lungomareLocalToWorld,
   lungomareLocationName,
+  piazzaEuropaLocationName,
   LUNGOMARE_FRAME,
   LUNGOMARE_METRICS,
   LUNGOMARE_ROAD_WORLD_POINTS,
@@ -1859,6 +1860,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (benedettiniName) return benedettiniName;
   const monumentName = monumentsLocationName(x, z);
   if (monumentName) return monumentName;
+  const peName = piazzaEuropaLocationName(x, z);
+  if (peName) return peName;
 
   // 1a. Real-aligned standalone structures (strict worldPolygon when present so bounding OBBs never bleed onto adjacent streets)
   let matchedGroundPlaza: string | null = null;
@@ -1927,7 +1930,7 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (stY !== null) return stY;
   const vbY = villaBelliniGroundHeight(x, z, sidewalk, currentY);
   if (vbY !== null) return vbY;
-  const lmY = lungomareGroundHeight(x, z, sidewalk);
+  const lmY = lungomareGroundHeight(x, z, sidewalk, currentY);
   if (lmY !== null) return lmY;
   const stadioY = stadioGroundHeight(x, z, sidewalk);
   if (stadioY !== null) return stadioY;

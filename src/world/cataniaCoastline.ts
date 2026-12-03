@@ -60,11 +60,18 @@ export const CATANIA_COASTLINE_POINTS: readonly CoastPoint[] = [
   [1385, -780],
   [1415, -960],
   [1485, -1160],
-  [1560, -1310],
-  [1635, -1480],
-  // Piazza Europa & San Giovanni Li Cuti cove
-  [1825, -1650],
-  [1865, -1840],
+  [1742, -1240],
+  [1758, -1320],
+  [1848, -1420],
+  // Punta Europa headland wrapping Deposito Locomotive di Catania roundhouse & coastal bunker
+  [1956, -1525],
+  [1964, -1580],
+  [1918, -1650],
+  // Piazza Leonardo Sciascia, Bagnomaria & San Giovanni Li Cuti cove
+  [1858, -1720],
+  [1850, -1790],
+  [1865, -1845],
+  [1965, -1905],
   [2130, -1965],
   // Lungomare (Viale Ruggero di Lauria -> Piazza Nettuno -> Viale Artale Alagona)
   [2335, -2065],

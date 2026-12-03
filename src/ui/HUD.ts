@@ -14,6 +14,11 @@ import {
   type StandaloneStructureSpec,
 } from '../world/cataniaRegistry';
 import { CATANIA_COASTLINE_POINTS, getCataniaSeaPolygon } from '../world/cataniaCoastline';
+import {
+  BORGHETTO_PIT_CUTOUT_WORLD,
+  FONTANA_VELA_CENTER,
+  TORRE_SARACENA_CENTER,
+} from '../world/lungomare/piazzaEuropaLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
 import {
   isRealOsmStreetName,
@@ -89,9 +94,6 @@ interface RadarStructureShape {
 }
 
 function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureShape['kind'] {
-  if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
-    return 'plaza';
-  }
   if (
     spec.id === 'giardino_floretta' ||
     spec.id === 'campo_cibalino' ||
@@ -100,6 +102,9 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
     spec.roadMaskMode === 'park'
   ) {
     return 'park';
+  }
+  if (spec.isGroundSurface || spec.id.startsWith('piazza_') || spec.id === 'monumento_bellini_stesicoro') {
+    return 'plaza';
   }
   if (spec.id === 'fontana_elefante' || spec.id === 'fontana_amenano') {
     return 'water';
@@ -119,7 +124,8 @@ function classifyRadarStructure(spec: StandaloneStructureSpec): RadarStructureSh
     spec.id === 'teatro_massimo' ||
     spec.id === 'porta_uzeda' ||
     spec.id === 'porta_garibaldi' ||
-    spec.id === 'stadio_massimino'
+    spec.id === 'stadio_massimino' ||
+    spec.id.startsWith('deposito_')
   ) {
     return 'monument';
   }
@@ -726,6 +732,35 @@ export class HUD {
       ctx.fillStyle = '#534f47';
       ctx.fill();
       ctx.strokeStyle = 'rgba(218, 206, 178, 0.36)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+    }
+
+    // Piazza Europa key sub-landmarks: Borghetto Europa (-1) sunken well, Torre Saracena mound & Fontana della Vela
+    if (Math.hypot(FONTANA_VELA_CENTER.x - state.x, FONTANA_VELA_CENTER.z - state.z) < visRadiusM + 110) {
+      drawRadarPoly(BORGHETTO_PIT_CUTOUT_WORLD);
+      ctx.fillStyle = '#252b34';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 204, 174, 0.55)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(TORRE_SARACENA_CENTER.x, TORRE_SARACENA_CENTER.z);
+      ctx.rotate(-TORRE_SARACENA_CENTER.yaw);
+      ctx.fillStyle = '#2b6140';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, TORRE_SARACENA_CENTER.rx * 0.9, TORRE_SARACENA_CENTER.rz * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6f6556';
+      ctx.fillRect(-3.5, -3.5, 7, 7);
+      ctx.restore();
+
+      ctx.fillStyle = '#3aa0c4';
+      ctx.beginPath();
+      ctx.arc(FONTANA_VELA_CENTER.x, FONTANA_VELA_CENTER.z, FONTANA_VELA_CENTER.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
       ctx.lineWidth = 1.0;
       ctx.stroke();
     }

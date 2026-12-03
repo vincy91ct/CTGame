@@ -16,11 +16,20 @@ export interface LungomareMaterials {
   travertine: THREE.MeshStandardMaterial;
   limestone: THREE.MeshStandardMaterial;
   concreteCurb: THREE.MeshStandardMaterial;
+  concreteWall: THREE.MeshStandardMaterial;
   grass: THREE.MeshStandardMaterial;
   hedge: THREE.MeshStandardMaterial;
+  pineCrown: THREE.MeshStandardMaterial;
+  pineTrunk: THREE.MeshStandardMaterial;
   woodDeck: THREE.MeshStandardMaterial;
   woodDark: THREE.MeshStandardMaterial;
   terracottaRoof: THREE.MeshStandardMaterial;
+  brickIndustrial: THREE.MeshStandardMaterial;
+  corrugatedRoof: THREE.MeshStandardMaterial;
+  ballast: THREE.MeshStandardMaterial;
+  railSteel: THREE.MeshStandardMaterial;
+  cortenVela: THREE.MeshStandardMaterial;
+  sportCourtRed: THREE.MeshStandardMaterial;
   ironRail: THREE.MeshStandardMaterial;
   steelLadder: THREE.MeshStandardMaterial;
   bronze: THREE.MeshStandardMaterial;
@@ -77,6 +86,47 @@ function makeVolcanicSandTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function makeBallastTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#404247';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 3600; i++) {
+    const x = (i * 61) % 256;
+    const y = (i * 113 + Math.floor(i / 256) * 37) % 256;
+    const v = 46 + (i % 40);
+    g.fillStyle = `rgb(${v + 4},${v + 2},${v})`;
+    g.fillRect(x, y, 3, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 16);
+  return tex;
+}
+
+function makeCorrugatedRoofTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#9aa1a7';
+  g.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 8) {
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.fillRect(x, 0, 3, 256);
+    g.fillStyle = 'rgba(35,40,46,0.28)';
+    g.fillRect(x + 4, 0, 3, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 4);
+  return tex;
+}
+
 /** Stylized Poseidone sea-god mural inspired by San Giovanni Li Cuti's famous harbor wall art. */
 function makePoseidoneMuralTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -129,7 +179,7 @@ function makePoseidoneMuralTexture(): THREE.CanvasTexture {
 
 /**
  * Shared PBR material library reused across every modular Lungomare zone
- * (Piazza Europa, San Giovanni Li Cuti, Viale Ruggero di Lauria, Piazza Nettuno,
+ * (Piazza Europa, Deposito Locomotive, San Giovanni Li Cuti, Viale Ruggero di Lauria, Piazza Nettuno,
  * Solarium, Porticciolo di Ognina, Scogliera Nord) to keep draw calls and memory crisp.
  */
 export function createLungomareMaterials(): LungomareMaterials {
@@ -151,6 +201,8 @@ export function createLungomareMaterials(): LungomareMaterials {
 
   const woodTex = makeWoodPlankTexture();
   const sandTex = makeVolcanicSandTexture();
+  const ballastTex = makeBallastTexture();
+  const corrugatedTex = makeCorrugatedRoofTexture();
   const muralTex = makePoseidoneMuralTexture();
 
   const stuccoHexes = [
@@ -174,11 +226,20 @@ export function createLungomareMaterials(): LungomareMaterials {
     travertine: new THREE.MeshStandardMaterial({ map: travTex, color: 0xffffff, roughness: 0.82, metalness: 0.02 }),
     limestone: new THREE.MeshStandardMaterial({ color: 0xe6dac5, roughness: 0.84, metalness: 0.02 }),
     concreteCurb: new THREE.MeshStandardMaterial({ color: 0x77767b, roughness: 0.88 }),
+    concreteWall: new THREE.MeshStandardMaterial({ color: 0x90908b, roughness: 0.87, metalness: 0.03 }),
     grass: new THREE.MeshStandardMaterial({ map: grassTex, color: 0xffffff, roughness: 0.94 }),
     hedge: new THREE.MeshStandardMaterial({ color: 0x2f6338, roughness: 0.9 }),
+    pineCrown: new THREE.MeshStandardMaterial({ color: 0x295630, roughness: 0.91 }),
+    pineTrunk: new THREE.MeshStandardMaterial({ color: 0x5c4230, roughness: 0.95 }),
     woodDeck: new THREE.MeshStandardMaterial({ map: woodTex, color: 0xffffff, roughness: 0.84, metalness: 0.02 }),
     woodDark: new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.9 }),
     terracottaRoof: new THREE.MeshStandardMaterial({ color: 0xa8553a, roughness: 0.86 }),
+    brickIndustrial: new THREE.MeshStandardMaterial({ color: 0xc29876, roughness: 0.89, metalness: 0.02 }),
+    corrugatedRoof: new THREE.MeshStandardMaterial({ map: corrugatedTex, color: 0xd0d4d8, roughness: 0.56, metalness: 0.36 }),
+    ballast: new THREE.MeshStandardMaterial({ map: ballastTex, color: 0xffffff, roughness: 0.96, metalness: 0.02 }),
+    railSteel: new THREE.MeshStandardMaterial({ color: 0x747b84, roughness: 0.32, metalness: 0.72 }),
+    cortenVela: new THREE.MeshStandardMaterial({ color: 0x4b352c, roughness: 0.44, metalness: 0.58 }),
+    sportCourtRed: new THREE.MeshStandardMaterial({ color: 0xa74238, roughness: 0.86 }),
     ironRail: new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.48, metalness: 0.24 }),
     steelLadder: new THREE.MeshStandardMaterial({ color: 0xcbd2da, roughness: 0.28, metalness: 0.25 }),
     bronze: new THREE.MeshStandardMaterial({ color: 0x6f5b3e, roughness: 0.42, metalness: 0.25 }),

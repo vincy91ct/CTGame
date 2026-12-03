@@ -144,12 +144,12 @@ export function buildSanGiovanniLiCutiModule(
 
     // 6 low authentic fishermen's houses (2–3 stories, terracotta roofs, balconies, warm shopfronts)
     const houseSpecs = [
-      { z: -460, w: 12.5, d: 13.5, h: 6.4, matIdx: 0 },
-      { z: -443, w: 11.2, d: 12.0, h: 8.2, matIdx: 2 },
-      { z: -427, w: 13.0, d: 13.0, h: 6.8, matIdx: 1 },
-      { z: -411, w: 11.8, d: 12.2, h: 7.6, matIdx: 3 },
-      { z: -395, w: 12.4, d: 12.8, h: 6.2, matIdx: 4 },
-      { z: -380, w: 11.4, d: 11.2, h: 7.4, matIdx: 0 },
+      { z: lc.zCenter - 36, w: 12.5, d: 13.5, h: 6.4, matIdx: 0 },
+      { z: lc.zCenter - 21, w: 11.2, d: 12.0, h: 8.2, matIdx: 2 },
+      { z: lc.zCenter - 6, w: 13.0, d: 13.0, h: 6.8, matIdx: 1 },
+      { z: lc.zCenter + 9, w: 11.8, d: 12.2, h: 7.6, matIdx: 3 },
+      { z: lc.zCenter + 23, w: 12.4, d: 12.8, h: 6.2, matIdx: 4 },
+      { z: lc.zCenter + 37, w: 11.4, d: 11.2, h: 7.4, matIdx: 0 },
     ];
     for (const hs of houseSpecs) {
       const hx = lc.villageMinX + 9.2;

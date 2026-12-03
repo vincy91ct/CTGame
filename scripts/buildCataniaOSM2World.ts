@@ -240,9 +240,9 @@ function polygonIntersectsHeroRoad(
 }
 
 function isInIonianSea(x: number, z: number, margin = 12): boolean {
-  if (isPointInSea(x, z)) return true;
+  if (isPointInSea(x, z, margin)) return true;
   const lm = lungomareWorldToLocal(x, z);
-  if (lm.x > LUNGOMARE_METRICS.coastX - margin) return true;
+  if (lm.z < -720 && lm.x > LUNGOMARE_METRICS.coastX - margin) return true;
   if (x > 220 && z > 740 - margin) return true;
   if (x > 780 && z > 220) return true;
   if (x > 1180 && z > -240) return true;
@@ -308,7 +308,11 @@ function simplifyPolyline(pts: [number, number][], minEdgeSq = 4.0): [number, nu
   return out;
 }
 
-function parseOsmBuildingHeight(tags: Record<string, string>, id: number): { h: number; est: number } {
+function parseOsmBuildingHeight(
+  tags: Record<string, string>,
+  id: number,
+  areaSqm = 160,
+): { h: number; est: number } {
   if (tags.height) {
     const m = parseFloat(tags.height);
     if (Number.isFinite(m) && m >= 3 && m <= 85) return { h: round1(m), est: 0 };
@@ -322,15 +326,25 @@ function parseOsmBuildingHeight(tags: Record<string, string>, id: number): { h: 
     if (Number.isFinite(lv) && lv >= 1 && lv <= 25) return { h: round1(lv * 3.3 + 1.2), est: 0 };
   }
   const bType = tags.building ?? 'yes';
-  if (bType === 'church' || bType === 'cathedral' || bType === 'basilica') return { h: 19.0, est: 1 };
-  if (bType === 'industrial' || bType === 'warehouse' || bType === 'retail' || bType === 'supermarket') return { h: 8.5, est: 1 };
-  if (bType === 'house' || bType === 'detached' || bType === 'garage' || bType === 'shed') return { h: 7.0, est: 1 };
-  if (bType === 'apartments' || bType === 'residential') {
-    const u = (hashInt(id) % 1000) / 1000;
-    return { h: round1(13.5 + u * 8.0), est: 1 };
-  }
   const u = (hashInt(id) % 1000) / 1000;
-  return { h: round1(11.0 + u * 8.5), est: 1 };
+  if (bType === 'church' || bType === 'cathedral' || bType === 'basilica') return { h: 19.0, est: 1 };
+  if (bType === 'kiosk' || bType === 'cabin' || areaSqm <= 36) return { h: round1(3.8 + u * 1.4), est: 1 };
+  if (bType === 'bunker') return { h: 4.4, est: 1 };
+  if (bType === 'roof') return { h: 5.8, est: 1 };
+  if (bType === 'workshop' || bType === 'roundhouse') return { h: round1(7.8 + u * 1.8), est: 1 };
+  if (bType === 'industrial' || bType === 'warehouse' || bType === 'retail' || bType === 'supermarket') {
+    return { h: round1(7.5 + u * 3.2), est: 1 };
+  }
+  if (bType === 'house' || bType === 'detached' || bType === 'garage' || bType === 'shed' || areaSqm <= 95) {
+    return { h: round1(6.5 + u * 3.2), est: 1 };
+  }
+  if (bType === 'apartments' || bType === 'residential') {
+    const areaBoost = areaSqm > 420 ? 5.5 : areaSqm > 240 ? 2.8 : 0;
+    return { h: round1(15.2 + areaBoost + u * 7.8), est: 1 };
+  }
+  if (areaSqm > 650) return { h: round1(19.5 + u * 6.5), est: 1 };
+  if (areaSqm > 320) return { h: round1(15.5 + u * 6.5), est: 1 };
+  return { h: round1(11.5 + u * 7.5), est: 1 };
 }
 
 function classifyOsmStyle(tags: Record<string, string>, cx: number, cz: number): number {
@@ -617,7 +631,8 @@ async function main() {
           if (pts.length < 3) continue;
           const fp = simplifyRing(pts, 2.0, 18);
           if (fp.length < 3) continue;
-          if (polygonAreaAbs(fp) < 16) continue;
+          const areaSqm = polygonAreaAbs(fp);
+          if (areaSqm < 16) continue;
 
           let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
           for (const [x, z] of fp) {
@@ -631,10 +646,8 @@ async function main() {
 
           if (
             isPolygonExcludedFromOSM(fp, 1.5) ||
-            isInIonianSea(cx, cz) ||
+            isInIonianSea(cx, cz, 4) ||
             fp.some(([vx, vz]) => isPointInSea(vx, vz)) ||
-            isInIonianSea(minX, minZ) ||
-            isInIonianSea(maxX, maxZ) ||
             polygonIntersectsHeroRoad(fp, minX, maxX, minZ, maxZ) ||
             boxIntersectsHeroJunction(minX, maxX, minZ, maxZ)
           ) {
@@ -642,7 +655,7 @@ async function main() {
             continue;
           }
 
-          const { h, est } = parseOsmBuildingHeight(tags, way.id);
+          const { h, est } = parseOsmBuildingHeight(tags, way.id, areaSqm);
           if (est) estimatedHeights++;
           const style = classifyOsmStyle(tags, cx, cz);
           const palette = (hashInt(way.id) >>> 8) & 7;

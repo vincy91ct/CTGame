@@ -85,6 +85,19 @@ import {
 import { CIBALI_POLYLINES } from './cibali/cibaliLayout';
 import { specLocalToWorld } from './cataniaRegistry';
 import { pointInOBB, pointInPolygon2D } from './orientedFrame';
+import {
+  BORGHETTO_PIT_CUTOUT_WORLD,
+  DEPOSITO_OFFICINE_POLYGON,
+  DEPOSITO_ROTONDA_CENTER,
+  DEPOSITO_ROTONDA_POLYGON,
+  FONTANA_VELA_CENTER,
+  PIAZZA_EUROPA_EAST_POLYGON,
+  PIAZZA_EUROPA_PARCO_OVEST_POLYGON,
+  PIAZZA_EUROPA_TELEPORTS,
+  PIAZZA_SCIASCIA_POLYGON,
+  TORRE_SARACENA_CENTER,
+  piazzaEuropaGroundHeight,
+} from './lungomare/piazzaEuropaLayout';
 
 interface RawOsmNetworkRoad {
   c: string;
@@ -771,6 +784,64 @@ test('Minimap street & place resolver matches real 1:1 OSM roads without synthet
     'Minimap around Quattro Canti should include Via Antonino di Sangiuliano label',
   );
 });
+
+test('1:1 Piazza Europa, Borghetto Europa (-1), Torre Saracena, Piazza Sciascia, Deposito Locomotive & Punta Europa buildings', () => {
+  // 1. All Piazza Europa & Deposito polygons sit strictly on land (west of Punta Europa headland)
+  const polys = [
+    PIAZZA_EUROPA_PARCO_OVEST_POLYGON,
+    PIAZZA_EUROPA_EAST_POLYGON,
+    PIAZZA_SCIASCIA_POLYGON,
+    DEPOSITO_OFFICINE_POLYGON,
+    DEPOSITO_ROTONDA_POLYGON,
+  ];
+  for (const poly of polys) {
+    for (const [wx, wz] of poly) {
+      assert.equal(isPointInSea(wx, wz), false, `Polygon vertex (${wx}, ${wz}) must remain inland of Punta Europa shoreline`);
+    }
+  }
+
+  // 2. Multi-level elevations match Fontana, Torre Saracena mound (2.65m), Borghetto (-1 = -2.84m), ramp, Sciascia, & Turntable
+  assert.equal(piazzaEuropaGroundHeight(PIAZZA_EUROPA_TELEPORTS.parcoOvest.x, PIAZZA_EUROPA_TELEPORTS.parcoOvest.z, 0.24), 0.34);
+  assert.equal(piazzaEuropaGroundHeight(FONTANA_VELA_CENTER.x + 10, FONTANA_VELA_CENTER.z, 0.24), 0.36);
+  assert.equal(piazzaEuropaGroundHeight(TORRE_SARACENA_CENTER.x, TORRE_SARACENA_CENTER.z, 0.24), 2.65);
+  assert.equal(piazzaEuropaGroundHeight(PIAZZA_EUROPA_TELEPORTS.borghettoFloor.x, PIAZZA_EUROPA_TELEPORTS.borghettoFloor.z, 0.24, -2.8), -2.84);
+  assert.equal(piazzaEuropaGroundHeight(PIAZZA_EUROPA_TELEPORTS.sciascia.x, PIAZZA_EUROPA_TELEPORTS.sciascia.z, 0.24), 0.42);
+  assert.equal(piazzaEuropaGroundHeight(DEPOSITO_ROTONDA_CENTER.x, DEPOSITO_ROTONDA_CENTER.z, 0.24), -0.22);
+
+  // 3. Location toponymy resolves sub-landmarks accurately without hijacking Corso Italia anchor
+  assert.equal(getLocationName(PIAZZA_EUROPA_TELEPORTS.parcoOvest.x, PIAZZA_EUROPA_TELEPORTS.parcoOvest.z), 'Piazza Europa · Parco');
+  assert.equal(getLocationName(FONTANA_VELA_CENTER.x, FONTANA_VELA_CENTER.z), 'Piazza Europa · Fontana della Vela');
+  assert.equal(getLocationName(TORRE_SARACENA_CENTER.x, TORRE_SARACENA_CENTER.z), 'Torre Saracena · Piazza Europa');
+  assert.equal(getLocationName(PIAZZA_EUROPA_TELEPORTS.borghettoFloor.x, PIAZZA_EUROPA_TELEPORTS.borghettoFloor.z), 'Borghetto Europa · Piazza Europa');
+  assert.equal(getLocationName(PIAZZA_EUROPA_TELEPORTS.sciascia.x, PIAZZA_EUROPA_TELEPORTS.sciascia.z), 'Piazza Leonardo Sciascia · Lungomare');
+  assert.equal(getLocationName(DEPOSITO_ROTONDA_CENTER.x, DEPOSITO_ROTONDA_CENTER.z), 'Deposito Locomotive di Catania');
+
+  // 4. Coastal chunk c_5_-5 (Punta Europa / Deposito coast) is populated & quadrant buildings have realistic multi-story heights
+  const c55 = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', 'c_5_-5.json'), 'utf8')) as RawChunkFile;
+  assert.ok((c55.b?.length ?? 0) >= 15, `Expected >= 15 coastal buildings in c_5_-5.json, got ${c55.b?.length ?? 0}`);
+
+  let minH = Infinity;
+  let maxH = 0;
+  let leaked = 0;
+  for (const fname of ['c_4_-5.json', 'c_4_-6.json', 'c_5_-5.json', 'c_5_-6.json']) {
+    const chunk = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'chunks', fname), 'utf8')) as RawChunkFile;
+    for (const b of chunk.b ?? []) {
+      minH = Math.min(minH, b.h);
+      maxH = Math.max(maxH, b.h);
+      const cx = b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length;
+      const cz = b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length;
+      const insideExcluded =
+        pointInPolygon2D(cx, cz, PIAZZA_EUROPA_PARCO_OVEST_POLYGON) ||
+        pointInPolygon2D(cx, cz, BORGHETTO_PIT_CUTOUT_WORLD);
+      if (insideExcluded && !isPolygonExcludedFromOSM(b.fp, 2)) {
+        leaked++;
+      }
+    }
+  }
+  assert.ok(minH < 6.0 && maxH >= 20.0, `Expected authentic multi-story Sicilian height spread (min < 6m, max >= 20m), got [${minH}, ${maxH}]`);
+  assert.equal(leaked, 0, 'Zero OSM chunk buildings may leak inside Parco Ovest or Borghetto (-1) well');
+});
+
 
 
 

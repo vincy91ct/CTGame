@@ -113,20 +113,14 @@ export function getTargetUrbanCorridors(): TargetCorridor[] {
   return out;
 }
 
+import { isPointOnCataniaLand } from '../cataniaCoastline';
+
 /** True if world point (x, z) is safely inland of the Ionian Sea and Catania harbor basin. */
 export function isPointInlandOfSea(x: number, z: number, coastMargin = 14.0): boolean {
   if (z > HARBOR_NORTH_EDGE_Z - coastMargin && x > 220) {
     return false;
   }
-  const coastLocal = lungomareWorldToLocal(x, z);
-  if (
-    coastLocal.z <= LUNGOMARE_METRICS.zSouthEnd + 200 &&
-    coastLocal.z >= LUNGOMARE_METRICS.zNorthEnd - 200 &&
-    coastLocal.x > LUNGOMARE_METRICS.coastX + 3.0 - coastMargin
-  ) {
-    return false;
-  }
-  return true;
+  return isPointOnCataniaLand(x, z, coastMargin);
 }
 
 /**
