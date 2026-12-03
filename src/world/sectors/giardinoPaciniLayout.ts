@@ -35,7 +35,7 @@ export const GIARDINO_PACINI_POLYGON: readonly Point2D[] =
 export const PIAZZA_BORSELLINO_POLYGON: readonly Point2D[] =
   STRUCTURE_BY_ID.piazza_borsellino.worldPolygon!;
 
-/** Real 1:1 curved centerline points of the Archi della Marina railway viaduct (`image_05c44538.png`). */
+/** Real 1:1 curved centerline points of the Archi della Marina viaduct from Giardino Pacini along Via Dusmet to Stazione Centrale rail fan (~1.25 km). */
 export const ARCHI_MARINA_SPLINE_POINTS: readonly Point2D[] = [
   [10, 102],
   [28, 92],
@@ -45,6 +45,19 @@ export const ARCHI_MARINA_SPLINE_POINTS: readonly Point2D[] = [
   [145, 70],
   [176, 74],
   [212, 82],
+  [265, 86],
+  [325, 92],
+  [395, 102],
+  [475, 109],
+  [555, 97],
+  [628, 70],
+  [702, 26],
+  [768, -56],
+  [816, -142],
+  [870, -225],
+  [968, -296],
+  [1048, -354],
+  [1128, -412],
 ];
 
 /** Open-air Fiume Amenano canal flowing through Giardino Pacini toward Ponticello (`WAY 415155342`). */
@@ -229,7 +242,7 @@ export function giardinoPaciniGroundHeight(wx: number, wz: number): number | nul
 /** World-space place label for HUD street banner inside Giardino Pacini & Piazza Paolo Borsellino. */
 export function giardinoPaciniLocationName(wx: number, wz: number): string | null {
   if (minDistanceToPolyline(wx, wz, ARCHI_MARINA_SPLINE_POINTS) <= 4.5) {
-    return 'Archi della Marina · Giardino Pacini';
+    return wx < 220 ? 'Archi della Marina · Giardino Pacini' : 'Archi della Marina · Via Cardinale Dusmet';
   }
   if (pointInPolygon2D(wx, wz, GIARDINO_PACINI_POLYGON)) {
     return 'Giardino Pacini';

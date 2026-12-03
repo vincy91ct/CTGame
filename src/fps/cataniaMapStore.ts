@@ -3,7 +3,7 @@ import { PIAZZA_CAVOUR_TELEPORTS } from '../world/sectors/piazzaCavourLayout';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import { coastXAtZ, isPointInSea } from '../world/cataniaCoastline';
-import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
+import { latLonToWorld } from '../world/geoProjection';
 import { PIAZZA_ROMA_CENTER, VILLA_BELLINI_MONUMENTS } from '../world/sectors/villaBelliniLayout';
 import {
   GIARDINO_PACINI_SPAWN,
@@ -19,6 +19,13 @@ import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayo
 import { VIALE_AFRICA_TELEPORTS } from '../world/monuments/vialeAfricaLayout';
 import { CIBALI_CAMERA_PRESETS } from '../world/cibali/cibaliLayout';
 import { MONUMENT_CAMERA_PRESETS } from '../world/monuments/monumentsLayout';
+import { CENTRO_STORICO_TELEPORTS } from '../world/centroStorico/index';
+import {
+  CITTADELLA_REAL_SPECS,
+  POLICLINICO_REAL_SPECS,
+  TONDO_GIOENI_REAL_COORDS,
+} from '../world/borgoNord/borgoNordLayout';
+import { LA_PLAYA_LIDI, PT_FARO_BISCARI_BEACON } from '../world/portoSud/index';
 import type { CataniaDistrictEntry } from '../world/osmCataniaStreamer';
 import type { MinimapCityData } from '../ui/HUD';
 import type { MapPlace, MapPlaceItemCategory } from './cataniaMapLogic';
@@ -149,11 +156,10 @@ export function buildCataniaPlaceCatalog(
   const vbTp = VILLA_BELLINI_MONUMENTS.scaloneBottom; // Piazzale Scalone Monumentale Via Etnea
   const romaTp = { x: -370.0, z: PIAZZA_ROMA_CENTER.z + 16.4 }; // Viale centrale Piazza Roma (a sud della fontana)
   const borgoTp = PIAZZA_CAVOUR_TELEPORTS.cerere;
-  const gioeniTp = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
   const trentoTp = TRENTO_CENTER;
   const vergaTp = TRENTO_VERGA_TELEPORTS.vergaMalavoglia;
   const tribunaleTp = TRENTO_VERGA_TELEPORTS.vergaTribunale;
-  const metroItaliaTp = latLonToWorld(37.51575, 15.10085);
+  const metroItaliaTp = { x: 1244.5, z: -1556.6 };
   const europaTp = latLonToWorld(37.51660, 15.10455);
   const liCutiTp = { x: LUNGOMARE_STATIONS.sanGiovanniLiCuti.x, z: LUNGOMARE_STATIONS.sanGiovanniLiCuti.z };
   const cadutiTp = LUNGOMARE_CAMERA_PRESETS.find((p) => p.id === 'monumento_caduti')?.teleportPos ?? [2182, -2062];
@@ -267,10 +273,102 @@ export function buildCataniaPlaceCatalog(
     name: 'Corso Italia & Metro Italia',
     shortName: 'Corso Italia',
     category: 'Centro',
-    subtitle: 'Asse commerciale est',
+    subtitle: 'Viale alberato · Metro FCE Italia · Viale Vittorio Veneto',
     x: metroItaliaTp.x,
     z: metroItaliaTp.z,
-    keywords: ['metro', 'negozi', 'viale liberta'],
+    keywords: ['metro', 'negozi', 'viale liberta', 'vittorio veneto', 'spartitraffico'],
+  });
+
+  // Centro Storico Monumentale 1:1 (Via Crociferi, Via Vittorio Emanuele II, Via Garibaldi & Mazzini, Piazza Bellini)
+  add({
+    id: 'via_crociferi',
+    name: 'Via Crociferi (Patrimonio UNESCO)',
+    shortName: 'Via Crociferi',
+    category: 'Monumenti',
+    subtitle: 'San Benedetto · San Giuliano · San Camillo · S.F. Borgia',
+    x: CENTRO_STORICO_TELEPORTS.viaCrociferi.x,
+    z: CENTRO_STORICO_TELEPORTS.viaCrociferi.z,
+    keywords: ['crociferi', 'barocco', 'unesco', 'san benedetto', 'san giuliano', 'gesuiti'],
+  });
+  add({
+    id: 'arco_san_benedetto',
+    name: 'Arco di San Benedetto · Via Crociferi',
+    shortName: 'Arco S. Benedetto',
+    category: 'Monumenti',
+    subtitle: 'Arco barocco · Badia di San Benedetto',
+    x: CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.x,
+    z: CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.z,
+    keywords: ['arco', 'san benedetto', 'crociferi', 'barocco'],
+  });
+  add({
+    id: 'villa_cerami',
+    name: 'Villa Cerami · Università di Giurisprudenza',
+    shortName: 'Villa Cerami',
+    category: 'Monumenti',
+    subtitle: 'Portale Settecentesco · Parco Storico · Via Crociferi Nord',
+    x: CENTRO_STORICO_TELEPORTS.villaCerami.x,
+    z: CENTRO_STORICO_TELEPORTS.villaCerami.z,
+    keywords: ['villa cerami', 'giurisprudenza', 'universita', 'crociferi'],
+  });
+  add({
+    id: 'piazza_san_francesco_assisi',
+    name: "Piazza San Francesco d'Assisi",
+    shortName: 'S. Francesco',
+    category: 'Monumenti',
+    subtitle: "Via Vittorio Emanuele II · Chiesa dell'Immacolata · Statua Dusmet",
+    x: CENTRO_STORICO_TELEPORTS.piazzaSanFrancescoAssisi.x,
+    z: CENTRO_STORICO_TELEPORTS.piazzaSanFrancescoAssisi.z,
+    keywords: ['vittorio emanuele', 'san francesco', 'dusmet', 'casa bellini'],
+  });
+  add({
+    id: 'piazza_san_placido',
+    name: 'Piazza San Placido & Palazzo Platamone',
+    shortName: 'P. San Placido',
+    category: 'Monumenti',
+    subtitle: 'Via Vittorio Emanuele II · Palazzo della Cultura',
+    x: CENTRO_STORICO_TELEPORTS.piazzaSanPlacido.x,
+    z: CENTRO_STORICO_TELEPORTS.piazzaSanPlacido.z,
+    keywords: ['san placido', 'platamone', 'palazzo cultura', 'vittorio emanuele'],
+  });
+  add({
+    id: 'palazzo_biscari',
+    name: 'Palazzo Biscari · Mura di Carlo V',
+    shortName: 'Palazzo Biscari',
+    category: 'Monumenti',
+    subtitle: 'Salone delle Feste · Via Museo Biscari · Via Dusmet',
+    x: CENTRO_STORICO_TELEPORTS.palazzoBiscari.x,
+    z: CENTRO_STORICO_TELEPORTS.palazzoBiscari.z,
+    keywords: ['biscari', 'palazzo', 'carlo v', 'dusmet', 'barocco'],
+  });
+  add({
+    id: 'convitto_cutelli',
+    name: 'Convitto Nazionale Mario Cutelli',
+    shortName: 'Cutelli',
+    category: 'Monumenti',
+    subtitle: 'Via Vittorio Emanuele II Est · Cortile Neoclassico',
+    x: CENTRO_STORICO_TELEPORTS.convittoCutelli.x,
+    z: CENTRO_STORICO_TELEPORTS.convittoCutelli.z,
+    keywords: ['cutelli', 'convitto', 'vittorio emanuele', 'liceo'],
+  });
+  add({
+    id: 'piazza_mazzini',
+    name: 'Piazza Mazzini · Via Giuseppe Garibaldi',
+    shortName: 'P. Mazzini',
+    category: 'Centro',
+    subtitle: 'Quattro Portici Dorici · Asse Piazza Duomo - Fortino',
+    x: CENTRO_STORICO_TELEPORTS.piazzaMazzini.x,
+    z: CENTRO_STORICO_TELEPORTS.piazzaMazzini.z,
+    keywords: ['mazzini', 'garibaldi', 'colonne', 'portici', 'centro'],
+  });
+  add({
+    id: 'piazza_bellini_esplanade',
+    name: 'Piazza Vincenzo Bellini · Esplanade Teatro Massimo',
+    shortName: 'P. Teatro Massimo',
+    category: 'Centro',
+    subtitle: 'Caffè storici · Palazzi Umbertini · Centro',
+    x: CENTRO_STORICO_TELEPORTS.piazzaBelliniEast.x,
+    z: CENTRO_STORICO_TELEPORTS.piazzaBelliniEast.z,
+    keywords: ['teatro massimo', 'piazza bellini', 'movida', 'centro'],
   });
 
   // Monuments & historic landmarks from curated layout presets
@@ -504,13 +602,33 @@ export function buildCataniaPlaceCatalog(
   });
   add({
     id: 'tondo_gioeni',
-    name: 'Tondo Gioeni · Circonvallazione',
+    name: 'Tondo Gioeni · Parco Gioeni Belvedere',
     shortName: 'Tondo Gioeni',
     category: 'Nord',
-    subtitle: 'Viale Andrea Doria',
-    x: gioeniTp.x,
-    z: gioeniTp.z,
-    keywords: ['circonvallazione', 'parco gioeni', 'etna'],
+    subtitle: 'Viale Andrea Doria · Viale Odorico da Pordenone',
+    x: TONDO_GIOENI_REAL_COORDS.belvedereX,
+    z: TONDO_GIOENI_REAL_COORDS.belvedereZ,
+    keywords: ['circonvallazione', 'parco gioeni', 'etna', 'tondo gioeni', 'pordenone', 'doria'],
+  });
+  add({
+    id: 'cittadella_universitaria',
+    name: 'Cittadella Universitaria · CUS Catania',
+    shortName: 'Cittadella CUS',
+    category: 'Nord',
+    subtitle: 'Viale Andrea Doria · Via Santa Sofia · Impianti Sportivi',
+    x: CITTADELLA_REAL_SPECS.gate[0],
+    z: CITTADELLA_REAL_SPECS.gate[1] + 10,
+    keywords: ['cittadella', 'cus', 'universita', 'stadio atletica', 'circonvallazione'],
+  });
+  add({
+    id: 'policlinico_universitario',
+    name: 'Policlinico Universitario · Elisoccorso',
+    shortName: 'Policlinico',
+    category: 'Nord',
+    subtitle: 'Via Santa Sofia · Piastra Elisoccorso · Circonvallazione',
+    x: POLICLINICO_REAL_SPECS.helipad[0],
+    z: POLICLINICO_REAL_SPECS.helipad[1],
+    keywords: ['policlinico', 'ospedale', 'santa sofia', 'elisoccorso', 'nord'],
   });
   for (const p of STADIO_CAMERA_PRESETS) {
     if (p.id !== 'stadio_massimino') continue;
@@ -538,7 +656,7 @@ export function buildCataniaPlaceCatalog(
     });
   }
 
-  // Porto & Sud (strictly on land along Via Cardinale Dusmet / Piazza Alcalà)
+  // Porto & Sud (strictly on land along Via Cardinale Dusmet / Piazza Alcalà / La Playa)
   if (porto) {
     const portoLand = latLonToWorld(37.4988, 15.0912);
     add({
@@ -546,23 +664,46 @@ export function buildCataniaPlaceCatalog(
       name: 'Porto di Catania',
       shortName: 'Porto',
       category: 'Porto & Sud',
-      subtitle: 'Via Cardinale Dusmet · Moli',
+      subtitle: 'Via Cardinale Dusmet · Moli · Stazione Marittima',
       x: Math.min(portoLand.x, coastXAtZ(portoLand.z) - 24),
       z: portoLand.z,
       keywords: ['mare', 'nave', 'dusmet', 'sud', 'stazione marittima'],
     });
   }
+  add({
+    id: 'faro_sciara_biscari',
+    name: 'Faro Sciara Biscari · La Playa',
+    shortName: 'Faro Biscari',
+    category: 'Porto & Sud',
+    subtitle: 'Ingresso Litorale La Playa · Viale Kennedy',
+    x: PT_FARO_BISCARI_BEACON[0] - 18,
+    z: PT_FARO_BISCARI_BEACON[1],
+    keywords: ['faro', 'sciara biscari', 'playa', 'kennedy', 'sud'],
+  });
   const playaTp = latLonToWorld(37.4865, 15.0842);
   add({
     id: 'la_playa_catania',
     name: 'La Playa · Viale Kennedy',
     shortName: 'La Playa',
     category: 'Porto & Sud',
-    subtitle: 'Litorale sabbioso · Costa Sud',
+    subtitle: 'Litorale sabbioso · Pineta & Lidi Balneari',
     x: Math.min(playaTp.x, coastXAtZ(playaTp.z) - 28),
     z: playaTp.z,
     keywords: ['playa', 'spiaggia', 'kennedy', 'mare', 'sud', 'faro biscari'],
   });
+  for (const lido of LA_PLAYA_LIDI) {
+    if (lido.id !== 'lido_azzurro' && lido.id !== 'lido_capannine') continue;
+    add({
+      id: lido.id,
+      name: lido.name,
+      shortName: lido.id === 'lido_azzurro' ? 'Lido Azzurro' : 'Le Capannine',
+      category: 'Porto & Sud',
+      subtitle: 'Viale Presidente Kennedy · Litorale La Playa',
+      x: Math.min(-120, coastXAtZ(lido.zCenter) - 36),
+      z: lido.zCenter,
+      keywords: ['playa', 'lido', 'spiaggia', 'kennedy', 'mare'],
+    });
+  }
 
   // Append unique OSM districts for comprehensive neighborhood search (clamped strictly inland of shoreline)
   for (const d of districts) {

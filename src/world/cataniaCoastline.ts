@@ -29,13 +29,13 @@ export type CoastPoint = readonly [number, number];
  */
 export const CATANIA_COASTLINE_POINTS: readonly CoastPoint[] = [
   // Far South extension beyond Playa
-  [-340, 3600],
-  [-300, 2600],
-  // La Playa (Viale Presidente Kennedy sandy beach, east of Viale Kennedy)
-  [-285, 2400],
-  [-265, 2150],
-  [-245, 1900],
-  [-215, 1650],
+  [-240, 3600],
+  [-190, 2600],
+  // La Playa (Viale Presidente Kennedy ~100-130m golden sandy beach & pinewood, east of Viale Kennedy)
+  [-185, 2400],
+  [-165, 2150],
+  [-145, 1900],
+  [-115, 1650],
   // Transition from Playa to Porto Sud / Faro Biscari
   [-50, 1520],
   [20, 1410],

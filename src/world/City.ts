@@ -139,26 +139,44 @@ import {
   PORTO_SUD_BOUNDS,
   PORTO_SUD_LANDMARKS,
   PORTO_SUD_POLYLINES,
+  buildPortoSudModule,
+  laPlayaGroundHeight,
+  laPlayaLocationName,
+  portoCataniaGroundHeight,
+  portoCataniaLocationName,
   portoSudGroundHeight,
+  portoSudLocationName,
 } from './portoSud/index';
 import {
   OVEST_NESIMA_BOUNDS,
   OVEST_NESIMA_LANDMARKS,
   OVEST_NESIMA_POLYLINES,
+  buildOvestNesimaModule,
   ovestNesimaGroundHeight,
+  ovestNesimaLocationName,
 } from './ovestNesima/index';
 import {
   BORGO_NORD_BOUNDS,
   BORGO_NORD_LANDMARKS,
   BORGO_NORD_POLYLINES,
   borgoNordGroundHeight,
+  borgoNordLocationName,
+  buildBorgoNordModule,
 } from './borgoNord/index';
 import {
   EST_PICANELLO_BOUNDS,
   EST_PICANELLO_LANDMARKS,
   EST_PICANELLO_POLYLINES,
+  buildEstPicanelloModule,
   estPicanelloGroundHeight,
+  estPicanelloLocationName,
 } from './estPicanello/index';
+import {
+  CENTRO_STORICO_TELEPORTS,
+  buildCentroStoricoModule,
+  centroStoricoGroundHeight,
+  centroStoricoLocationName,
+} from './centroStorico/index';
 
 export type AABB = OrientedAABB;
 export interface CircleCollider { x: number; z: number; r: number }
@@ -591,9 +609,39 @@ export function buildCity(isSoftwareGl = false): City {
   const monumentPlazasHandle = buildCataniaMonumentPlazas(colliders, circles, isSoftwareGl);
   group.add(monumentPlazasHandle.group);
 
+  // —— 1:1 Centro Storico Monumentale (Via Crociferi, Via Vittorio Emanuele II, Via Garibaldi & Piazza Mazzini, Piazza Bellini) ——
+  const centroStoricoGroup = buildCentroStoricoModule(colliders, circles, isSoftwareGl);
+  group.add(centroStoricoGroup);
+
+  // —— 1:1 La Playa, Faro Sciara Biscari & Coastal Dune Shore ——
+  const portoSudGroup = buildPortoSudModule(colliders, circles, isSoftwareGl);
+  group.add(portoSudGroup);
+
+  // —— 1:1 Northern Catania & Circonvallazione (Pordenone, Doria, Tondo Gioeni, Cittadella CUS, Policlinico) ——
+  const borgoNordGroup = buildBorgoNordModule(colliders, circles, isSoftwareGl);
+  group.add(borgoNordGroup);
+
+  // —— 1:1 Circonvallazione Est (Viale Ulisse) & Ovest (Usodimare / Bolano) ——
+  const estPicanelloGroup = buildEstPicanelloModule(circles, isSoftwareGl);
+  group.add(estPicanelloGroup);
+  const ovestNesimaGroup = buildOvestNesimaModule(circles, isSoftwareGl);
+  group.add(ovestNesimaGroup);
+
   landmarks.push(
     { name: CIBALI_LANDMARKS.metroCibali.name, x: CIBALI_LANDMARKS.metroCibali.x, z: CIBALI_LANDMARKS.metroCibali.z },
     { name: CIBALI_LANDMARKS.piazzaBonadies.name, x: CIBALI_LANDMARKS.piazzaBonadies.x, z: CIBALI_LANDMARKS.piazzaBonadies.z },
+    { name: 'Via Crociferi · Patrimonio UNESCO', x: CENTRO_STORICO_TELEPORTS.viaCrociferi.x, z: CENTRO_STORICO_TELEPORTS.viaCrociferi.z },
+    { name: 'Arco di San Benedetto · Via Crociferi', x: CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.x, z: CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.z },
+    { name: 'Villa Cerami · Via Crociferi', x: CENTRO_STORICO_TELEPORTS.villaCerami.x, z: CENTRO_STORICO_TELEPORTS.villaCerami.z },
+    { name: "Piazza San Francesco d'Assisi", x: CENTRO_STORICO_TELEPORTS.piazzaSanFrancescoAssisi.x, z: CENTRO_STORICO_TELEPORTS.piazzaSanFrancescoAssisi.z },
+    { name: 'Piazza San Placido · Palazzo Platamone', x: CENTRO_STORICO_TELEPORTS.piazzaSanPlacido.x, z: CENTRO_STORICO_TELEPORTS.piazzaSanPlacido.z },
+    { name: 'Palazzo Biscari', x: CENTRO_STORICO_TELEPORTS.palazzoBiscari.x, z: CENTRO_STORICO_TELEPORTS.palazzoBiscari.z },
+    { name: 'Convitto Cutelli', x: CENTRO_STORICO_TELEPORTS.convittoCutelli.x, z: CENTRO_STORICO_TELEPORTS.convittoCutelli.z },
+    { name: 'Piazza Mazzini · Via Garibaldi', x: CENTRO_STORICO_TELEPORTS.piazzaMazzini.x, z: CENTRO_STORICO_TELEPORTS.piazzaMazzini.z },
+    { name: 'Piazza Vincenzo Bellini · Teatro Massimo', x: CENTRO_STORICO_TELEPORTS.piazzaBelliniEast.x, z: CENTRO_STORICO_TELEPORTS.piazzaBelliniEast.z },
+    { name: 'Tondo Gioeni · Parco Gioeni Belvedere', x: -362.7, z: -2702.9 },
+    { name: 'Cittadella Universitaria · CUS Catania', x: -1378.5, z: -2693.4 },
+    { name: 'Policlinico Universitario · Elisoccorso', x: -1416.9, z: -2853.8 },
     ...Object.values(PLEBISCITO_LANDMARKS),
     ...Object.values(PORTO_SUD_LANDMARKS),
     ...OVEST_NESIMA_LANDMARKS,
@@ -617,6 +665,11 @@ export function buildCity(isSoftwareGl = false): City {
       monumentPlazasHandle.group,
       piazzaCavourHandle.group,
       giardinoPaciniGroup,
+      centroStoricoGroup,
+      portoSudGroup,
+      borgoNordGroup,
+      estPicanelloGroup,
+      ovestNesimaGroup,
     ],
     seenLampCells,
     lampPoolPositions,
@@ -626,6 +679,9 @@ export function buildCity(isSoftwareGl = false): City {
   mergeStaticMeshes(giardinoPaciniGroup);
   mergeStaticMeshes(piazzaCavourHandle.group);
   mergeStaticMeshes(cibaliDistrictGroup);
+  mergeStaticMeshes(centroStoricoGroup);
+  mergeStaticMeshes(portoSudGroup);
+  mergeStaticMeshes(borgoNordGroup);
 
   let lampPoolMat: THREE.MeshBasicMaterial | undefined;
   if (lampPoolPositions.length > 0) {
@@ -679,7 +735,7 @@ export function buildCity(isSoftwareGl = false): City {
   // —— Phase 5: 60 FPS Spatial LOD Chunk Streamer for Full-City 1:1 Catania Buildings ——
   const runtimeBounds = {
     xMin: Math.min(
-      -2600,
+      -3250,
       CIBALI_BOUNDS.minX - 60,
       PLEBISCITO_BOUNDS.minX - 60,
       PORTO_SUD_BOUNDS.minX - 60,
@@ -688,7 +744,7 @@ export function buildCity(isSoftwareGl = false): City {
       EST_PICANELLO_BOUNDS.minX - 60,
     ),
     xMax: Math.max(
-      2600,
+      2950,
       PLEBISCITO_BOUNDS.maxX + 60,
       PORTO_SUD_BOUNDS.maxX + 60,
       OVEST_NESIMA_BOUNDS.maxX + 60,
@@ -696,7 +752,7 @@ export function buildCity(isSoftwareGl = false): City {
       EST_PICANELLO_BOUNDS.maxX + 60,
     ),
     zMin: Math.min(
-      -3400,
+      -4550,
       PLEBISCITO_BOUNDS.minZ - 60,
       PORTO_SUD_BOUNDS.minZ - 60,
       OVEST_NESIMA_BOUNDS.minZ - 60,
@@ -704,7 +760,7 @@ export function buildCity(isSoftwareGl = false): City {
       EST_PICANELLO_BOUNDS.minZ - 60,
     ),
     zMax: Math.max(
-      1400,
+      3650,
       PLEBISCITO_BOUNDS.maxZ + 60,
       PORTO_SUD_BOUNDS.maxZ + 60,
       OVEST_NESIMA_BOUNDS.maxZ + 60,
@@ -1014,6 +1070,12 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (peName) return peName;
   const ciName = corsoItaliaLocationName(x, z);
   if (ciName) return ciName;
+  const centroName = centroStoricoLocationName(x, z);
+  if (centroName) return centroName;
+  const portoCataniaName = portoCataniaLocationName(x, z);
+  if (portoCataniaName) return portoCataniaName;
+  const playaName = laPlayaLocationName(x, z);
+  if (playaName) return playaName;
 
   // 1a. Real-aligned standalone structures (strict worldPolygon when present so bounding OBBs never bleed onto adjacent streets)
   let matchedGroundPlaza: string | null = null;
@@ -1049,6 +1111,16 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   // 3. Coastal Lungomare waterfront beaches, solariums & boardwalk (off paved OSM roads)
   const lmName = lungomareLocationName(x, z);
   if (lmName) return lmName;
+
+  // 3b. District, Circonvallazione, Campus & Port toponymy resolvers
+  const borgoName = borgoNordLocationName(x, z);
+  if (borgoName) return borgoName;
+  const estName = estPicanelloLocationName(x, z);
+  if (estName) return estName;
+  const ovestName = ovestNesimaLocationName(x, z);
+  if (ovestName) return ovestName;
+  const portoSudName = portoSudLocationName(x, z);
+  if (portoSudName) return portoSudName;
 
   // 4. Authoritative OSM district / neighborhood fallback (strictly within district radius)
   if (_activeOsmStreamer) {
@@ -1094,12 +1166,18 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   if (benedettiniY !== null) return benedettiniY;
   const monumentY = monumentsGroundHeight(x, z, sidewalk);
   if (monumentY !== null) return monumentY;
+  const centroY = centroStoricoGroundHeight(x, z, sidewalk);
+  if (centroY !== null) return centroY;
   const cibaliY = cibaliGroundHeight(x, z, sidewalk);
   if (cibaliY !== null) return cibaliY;
   const ciY = corsoItaliaGroundHeight(x, z, sidewalk);
   if (ciY !== null) return ciY;
   const plebY = plebiscitoGroundHeight(x, z, sidewalk);
   if (plebY !== null) return plebY;
+  const portoCatY = portoCataniaGroundHeight(x, z);
+  if (portoCatY !== null) return portoCatY;
+  const playaY = laPlayaGroundHeight(x, z);
+  if (playaY !== null) return playaY;
   const portoY = portoSudGroundHeight(x, z, sidewalk);
   if (portoY !== null) return portoY;
   const ovestY = ovestNesimaGroundHeight(x, z, sidewalk);

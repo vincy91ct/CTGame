@@ -166,6 +166,51 @@ import {
   vialeAfricaGroundHeight,
   vialeAfricaLocationName,
 } from './monuments/vialeAfricaLayout';
+import type { AABB, CircleCollider } from './City';
+import { polygonToCollider, resolveCircleAgainstCollider } from './orientedFrame';
+import {
+  CENTRO_STORICO_TELEPORTS,
+  buildCentroStoricoModule,
+  centroStoricoGroundHeight,
+  centroStoricoLocationName,
+} from './centroStorico/index';
+import {
+  CORSO_NORTH_MEDIAN_SPANS,
+  CORSO_SOUTH_MEDIAN_SPANS,
+  METRO_ITALIA_PLAZAS,
+  corsoItaliaGroundHeight,
+  corsoItaliaLocationName,
+  corsoOsmPoint,
+} from './corsoItaliaLayout';
+import {
+  CITTADELLA_REAL_SPECS,
+  DORIA_MEDIAN_POSTS,
+  POLICLINICO_REAL_SPECS,
+  PORDENONE_MEDIAN_POSTS,
+  TONDO_GIOENI_REAL_COORDS,
+  borgoNordGroundHeight,
+  borgoNordLocationName,
+  buildBorgoNordModule,
+} from './borgoNord/index';
+import {
+  ULISSE_MEDIAN_POSTS,
+  buildEstPicanelloModule,
+  estPicanelloLocationName,
+} from './estPicanello/index';
+import {
+  BOLANO_MEDIAN_POSTS,
+  USODIMARE_MEDIAN_POSTS,
+  buildOvestNesimaModule,
+  ovestNesimaLocationName,
+} from './ovestNesima/index';
+import {
+  LA_PLAYA_LIDI,
+  PT_FARO_BISCARI_BEACON,
+  laPlayaGroundHeight,
+  laPlayaLocationName,
+  portoCataniaGroundHeight,
+  portoCataniaLocationName,
+} from './portoSud/index';
 
 interface RawOsmNetworkRoad {
   c: string;
@@ -1332,6 +1377,210 @@ test('1:1 Viale Africa, Stazione Catania Centrale, Piazza Papa Giovanni XXIII, M
   assert.ok(catalog.some((p) => p.id === 'teatro_le_ciminiere'));
   assert.ok(catalog.some((p) => p.id === 'zo_centro_culture'));
   assert.ok(catalog.some((p) => p.id === 'viale_africa_galatea'));
+});
+
+test('1:1 Zero invisible walls (polygon/OBB narrow-phase collision), Centro Storico Monumentale, Archi della Marina, Porto & La Playa', () => {
+  // 1. L-shaped courtyard polygon allows walking deep into concave pocket (zero AABB phantom blocking)
+  const lPoly: readonly [number, number][] = [
+    [0, 0],
+    [20, 0],
+    [20, 4],
+    [4, 4],
+    [4, 20],
+    [0, 20],
+  ];
+  const lCol = polygonToCollider(lPoly, 0.5);
+  assert.ok(lCol?.poly, 'Concave L-shaped polygon collider must preserve exact concave vertex polygon');
+  assert.equal(
+    resolveCircleAgainstCollider(12, 12, 0.4, lCol),
+    null,
+    'Open courtyard pocket of concave L-shaped building must be 100% walkable with zero invisible wall',
+  );
+
+  // 2. Centro Storico 1:1 module mounts cleanly with zero colliders blocking roads, arches, or squares
+  const centroColliders: AABB[] = [];
+  const centroCircles: CircleCollider[] = [];
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const noopGrad = { addColorStop: () => {} };
+  const dummyCtx = new Proxy(
+    {
+      createRadialGradient: () => noopGrad,
+      createLinearGradient: () => noopGrad,
+      createImageData: (w = 1, h = 1) => ({ width: w, height: h, data: new Uint8ClampedArray(Math.max(1, w) * Math.max(1, h) * 4) }),
+      getImageData: (_x = 0, _y = 0, w = 1, h = 1) => ({ width: w, height: h, data: new Uint8ClampedArray(Math.max(1, w) * Math.max(1, h) * 4) }),
+      measureText: () => ({ width: 10 }),
+    } as Record<string, unknown>,
+    {
+      get(target, prop: string) {
+        if (prop in target) return target[prop];
+        return () => {};
+      },
+    },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({
+      width: 64,
+      height: 64,
+      style: {},
+      getContext: () => dummyCtx,
+    }),
+  };
+  try {
+    buildCentroStoricoModule(centroColliders, centroCircles, true);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+
+  const openHistoricWalkways: [string, number, number][] = [
+    ['Arco San Benedetto carriageway', CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.x, CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.z],
+    ['Via Crociferi San Giuliano roadway', CENTRO_STORICO_TELEPORTS.viaCrociferi.x, CENTRO_STORICO_TELEPORTS.viaCrociferi.z],
+    ['Villa Cerami gate', CENTRO_STORICO_TELEPORTS.villaCerami.x, CENTRO_STORICO_TELEPORTS.villaCerami.z],
+    ["Piazza San Francesco d'Assisi", CENTRO_STORICO_TELEPORTS.piazzaSanFrancescoAssisi.x, CENTRO_STORICO_TELEPORTS.piazzaSanFrancescoAssisi.z],
+    ['Piazza San Placido', CENTRO_STORICO_TELEPORTS.piazzaSanPlacido.x, CENTRO_STORICO_TELEPORTS.piazzaSanPlacido.z],
+    ['Piazza Mazzini central axis', CENTRO_STORICO_TELEPORTS.piazzaMazzini.x, CENTRO_STORICO_TELEPORTS.piazzaMazzini.z],
+    ['Piazza Vincenzo Bellini East esplanade', CENTRO_STORICO_TELEPORTS.piazzaBelliniEast.x, CENTRO_STORICO_TELEPORTS.piazzaBelliniEast.z],
+  ];
+  for (const [label, px, pz] of openHistoricWalkways) {
+    for (const c of centroColliders) {
+      assert.equal(
+        resolveCircleAgainstCollider(px, pz, 0.45, c),
+        null,
+        `Zero invisible wall allowed at ${label} (${px}, ${pz})`,
+      );
+    }
+    for (const ci of centroCircles) {
+      assert.ok(
+        Math.hypot(px - ci.x, pz - ci.z) > ci.r + 0.45,
+        `Circle collider must stay clear of ${label} (${px}, ${pz})`,
+      );
+    }
+  }
+
+  // 3. All Centro Storico 1:1 standalone structures keep natural proportions (aspect <= 1.35) & zero precinct overlaps
+  for (const spec of CATANIA_STANDALONE_STRUCTURES) {
+    const ar = Math.max(spec.scaleX / spec.scaleZ, spec.scaleZ / spec.scaleX);
+    assert.ok(ar <= 1.35, `Standalone structure ${spec.id} aspect ratio ${ar.toFixed(2)} exceeds 1.35`);
+  }
+  assert.equal(LANDMARK_ZONES.length, 10);
+  assert.equal(verifyNoPrecinctOverlaps().length, 0);
+
+  // 4. Historic toponymy, walkable ground height & expanded Archi della Marina viaduct
+  assert.equal(centroStoricoLocationName(CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.x, CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.z), 'Arco di San Benedetto · Via Crociferi');
+  assert.equal(centroStoricoLocationName(CENTRO_STORICO_TELEPORTS.piazzaMazzini.x, CENTRO_STORICO_TELEPORTS.piazzaMazzini.z), 'Piazza Mazzini · Via Giuseppe Garibaldi');
+  assert.equal(centroStoricoGroundHeight(CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.x, CENTRO_STORICO_TELEPORTS.arcoSanBenedetto.z), 0.068);
+  assert.ok(ARCHI_MARINA_SPLINE_POINTS.length >= 16, 'Expanded Archi della Marina spline must span full Via Dusmet corridor');
+  for (const [ax, az] of ARCHI_MARINA_SPLINE_POINTS) {
+    assert.equal(isPointInSea(ax, az), false, `Archi della Marina point (${ax}, ${az}) must stay inland of harbor`);
+  }
+
+  // 5. Realigned Porto di Catania quays & full La Playa shoreline + Faro Sciara Biscari stay inland with accurate elevation
+  assert.equal(portoCataniaGroundHeight(480, 320), 0.88);
+  assert.equal(portoCataniaLocationName(480, 320), 'Porto di Catania · Molo Crispi & Stazione Marittima');
+  assert.equal(isPointInSea(PT_FARO_BISCARI_BEACON[0], PT_FARO_BISCARI_BEACON[1]), false, 'Faro Sciara Biscari must stay on dry land');
+  assert.equal(laPlayaGroundHeight(PT_FARO_BISCARI_BEACON[0], PT_FARO_BISCARI_BEACON[1]), 0.72);
+  assert.equal(laPlayaLocationName(PT_FARO_BISCARI_BEACON[0], PT_FARO_BISCARI_BEACON[1]), 'Faro Sciara Biscari · La Playa');
+  for (const lido of LA_PLAYA_LIDI) {
+    const lx = Math.min(-120, coastXAtZ(lido.zCenter) - 36);
+    assert.equal(isPointInSea(lx, lido.zCenter), false, `${lido.name} must remain inland of waterline`);
+  }
+});
+
+test('1:1 Complete Corso Italia medians, Metro Italia, Circonvallazione Nord/Est/Ovest, Tondo Gioeni, Cittadella CUS, Policlinico & full Map Catalog', () => {
+  // 1. Corso Italia real OSM median ground & toponymy
+  assert.ok(CORSO_NORTH_MEDIAN_SPANS.length >= 9 && CORSO_SOUTH_MEDIAN_SPANS.length >= 8);
+  const midCorso = corsoOsmPoint(1050, 0);
+  assert.equal(corsoItaliaLocationName(midCorso.x, midCorso.z), 'Corso Italia');
+  const midNorthMed = corsoOsmPoint(1050, -7.5);
+  assert.equal(corsoItaliaGroundHeight(midNorthMed.x, midNorthMed.z, 0.24), 0.24);
+  assert.equal(corsoItaliaLocationName(midNorthMed.x, midNorthMed.z), 'Corso Italia · Spartitraffico Alberato');
+  for (const pad of METRO_ITALIA_PLAZAS) {
+    assert.equal(corsoItaliaLocationName(pad.x, pad.z), 'Metro Italia · Corso Italia');
+    assert.equal(isPointInSea(pad.x, pad.z), false);
+  }
+
+  // 2. Circonvallazione medians, Tondo Gioeni, Cittadella CUS gate, and Policlinico Helipad have zero blocking colliders
+  const borgoCols: AABB[] = [];
+  const borgoCircs: CircleCollider[] = [];
+  buildBorgoNordModule(borgoCols, borgoCircs, true);
+  buildEstPicanelloModule(borgoCircs, true);
+  buildOvestNesimaModule(borgoCircs, true);
+
+  const openCirconvPoints: [string, number, number][] = [
+    ['Cittadella CUS monumental gate center', CITTADELLA_REAL_SPECS.gate[0], CITTADELLA_REAL_SPECS.gate[1]],
+    ['Policlinico Helipad center', POLICLINICO_REAL_SPECS.helipad[0], POLICLINICO_REAL_SPECS.helipad[1]],
+    ['CUS Athletics Track center', CITTADELLA_REAL_SPECS.track[0], CITTADELLA_REAL_SPECS.track[1]],
+  ];
+  for (const [label, px, pz] of openCirconvPoints) {
+    for (const c of borgoCols) {
+      assert.equal(resolveCircleAgainstCollider(px, pz, 0.45, c), null, `Zero blocking collider at ${label}`);
+    }
+    for (const ci of borgoCircs) {
+      assert.ok(Math.hypot(px - ci.x, pz - ci.z) > ci.r + 0.45, `Zero circle obstacle at ${label}`);
+    }
+  }
+
+  assert.ok(PORDENONE_MEDIAN_POSTS.length >= 12);
+  assert.ok(DORIA_MEDIAN_POSTS.length >= 20);
+  assert.ok(ULISSE_MEDIAN_POSTS.length >= 24);
+  assert.ok(USODIMARE_MEDIAN_POSTS.length >= 20);
+  assert.ok(BOLANO_MEDIAN_POSTS.length >= 20);
+
+  // 3. Toponymy & ground height for northern Circonvallazione & City getLocationName integration
+  assert.equal(borgoNordGroundHeight(TONDO_GIOENI_REAL_COORDS.belvedereX, TONDO_GIOENI_REAL_COORDS.belvedereZ), 0.28);
+  assert.equal(
+    borgoNordLocationName(TONDO_GIOENI_REAL_COORDS.belvedereX, TONDO_GIOENI_REAL_COORDS.belvedereZ),
+    'Tondo Gioeni · Parco Gioeni Belvedere',
+  );
+  assert.equal(
+    borgoNordLocationName(CITTADELLA_REAL_SPECS.gate[0], CITTADELLA_REAL_SPECS.gate[1]),
+    'Cittadella Universitaria · CUS Catania',
+  );
+  assert.equal(
+    borgoNordLocationName(POLICLINICO_REAL_SPECS.helipad[0], POLICLINICO_REAL_SPECS.helipad[1]),
+    'Policlinico Universitario · Elisoccorso',
+  );
+  assert.equal(
+    estPicanelloLocationName(ULISSE_MEDIAN_POSTS[0][0], ULISSE_MEDIAN_POSTS[0][1]),
+    'Viale Ulisse · Circonvallazione Est',
+  );
+  assert.equal(
+    ovestNesimaLocationName(USODIMARE_MEDIAN_POSTS[0][0], USODIMARE_MEDIAN_POSTS[0][1]),
+    'Viale Antoniotto Usodimare · Circonvallazione',
+  );
+  assert.equal(
+    ovestNesimaLocationName(BOLANO_MEDIAN_POSTS[0][0], BOLANO_MEDIAN_POSTS[0][1]),
+    'Viale Lorenzo Bolano · Circonvallazione',
+  );
+  assert.equal(getLocationName(CENTRO_STORICO_TELEPORTS.viaCrociferi.x, CENTRO_STORICO_TELEPORTS.viaCrociferi.z), 'Via Crociferi · Chiesa di San Giuliano');
+  assert.equal(getLocationName(POLICLINICO_REAL_SPECS.helipad[0], POLICLINICO_REAL_SPECS.helipad[1]), 'Policlinico Universitario · Elisoccorso');
+
+  // 4. Expanded Map Catalog contains all Centro Storico, Nord, Circonvallazione, Porto & La Playa places strictly on land
+  const catalog = buildCataniaPlaceCatalog([]);
+  for (const requiredId of [
+    'via_crociferi',
+    'arco_san_benedetto',
+    'villa_cerami',
+    'piazza_san_francesco_assisi',
+    'piazza_san_placido',
+    'palazzo_biscari',
+    'convitto_cutelli',
+    'piazza_mazzini',
+    'piazza_bellini_esplanade',
+    'tondo_gioeni',
+    'cittadella_universitaria',
+    'policlinico_universitario',
+    'faro_sciara_biscari',
+    'lido_azzurro',
+    'lido_capannine',
+  ]) {
+    const place = catalog.find((p) => p.id === requiredId);
+    assert.ok(place, `Missing catalog entry ${requiredId}`);
+    assert.equal(isPointInSea(place.x, place.z), false, `Catalog entry ${requiredId} must be strictly on land`);
+  }
 });
 
 

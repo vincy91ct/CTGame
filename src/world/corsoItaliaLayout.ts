@@ -453,15 +453,126 @@ export function rectIntersectsCorsoItaliaCorridor(
   return false;
 }
 
-/** Exact walkable & drivable ground elevation across 1:1 Piazza Trento, Piazza Giovanni Verga & Piazza Europa. */
+/** Exact walkable & drivable ground elevation across 1:1 Piazza Trento, Piazza Giovanni Verga, Piazza Europa & Corso Italia medians. */
 export function corsoItaliaGroundHeight(x: number, z: number, sidewalk: number): number | null {
-  return trentoVergaGroundHeight(x, z, sidewalk);
+  const plazaH = trentoVergaGroundHeight(x, z, sidewalk);
+  if (plazaH !== null) return plazaH;
+
+  const { s, u } = worldToCorsoOsm(x, z);
+  if (s >= 900 && s <= 1865) {
+    // North planted spartitraffico median island (u: -9.0..-6.0)
+    if (u >= -9.0 && u <= -6.0) {
+      for (const [a, b] of CORSO_NORTH_MEDIAN_SPANS) {
+        if (s >= a && s <= b) return 0.24;
+      }
+    }
+    // South planted spartitraffico median island (u: +5.9..+8.5)
+    if (u >= 5.9 && u <= 8.5) {
+      for (const [a, b] of CORSO_SOUTH_MEDIAN_SPANS) {
+        if (s >= a && s <= b) return 0.24;
+      }
+    }
+    // Outer pedestrian sidewalks (u: -19.2..-16.2 and +15.8..+18.6)
+    if ((u >= -19.2 && u <= -16.2) || (u >= 15.8 && u <= 18.6)) {
+      return 0.22;
+    }
+  }
+  return null;
 }
 
-/** High-precision dynamic toponymy for 1:1 Piazza Trento and Piazza Giovanni Verga. */
+/** High-precision dynamic toponymy for 1:1 Piazza Trento, Piazza Giovanni Verga, Viale XX Settembre & Corso Italia. */
 export function corsoItaliaLocationName(x: number, z: number): string | null {
-  return trentoVergaLocationName(x, z);
+  const tvName = trentoVergaLocationName(x, z);
+  if (tvName) return tvName;
+
+  for (const pad of METRO_ITALIA_PLAZAS) {
+    if (Math.hypot(x - pad.x, z - pad.z) <= 13.0) {
+      return 'Metro Italia · Corso Italia';
+    }
+  }
+
+  const { s, u } = worldToCorsoOsm(x, z);
+  if (s >= 905 && s <= 1865 && Math.abs(u) <= 21.0) {
+    if (u >= -9.0 && u <= -6.0) {
+      for (const [a, b] of CORSO_NORTH_MEDIAN_SPANS) {
+        if (s >= a && s <= b) return 'Corso Italia · Spartitraffico Alberato';
+      }
+    }
+    return 'Corso Italia';
+  }
+  if (s >= 22 && s <= 490 && Math.abs(u) <= 14.5) {
+    return 'Viale Venti Settembre';
+  }
+  return null;
 }
+
+/** True 1:1 OSM centerline from Piazza Roma (-298.0, -1213.6) to Piazza Europa W (1583.5, -1602.1), -11.67° ENE. */
+export const CORSO_OSM_START = { x: -298.0, z: -1213.6 } as const;
+export const CORSO_OSM_END = { x: 1583.5, z: -1602.1 } as const;
+const OSM_DX = CORSO_OSM_END.x - CORSO_OSM_START.x;
+const OSM_DZ = CORSO_OSM_END.z - CORSO_OSM_START.z;
+export const CORSO_OSM_LENGTH = Math.hypot(OSM_DX, OSM_DZ);
+export const CORSO_OSM_TX = OSM_DX / CORSO_OSM_LENGTH;
+export const CORSO_OSM_TZ = OSM_DZ / CORSO_OSM_LENGTH;
+export const CORSO_OSM_NX = -CORSO_OSM_TZ;
+export const CORSO_OSM_NZ = CORSO_OSM_TX;
+export const CORSO_OSM_YAW_RAD = -Math.atan2(OSM_DZ, OSM_DX);
+
+export function corsoOsmPoint(s: number, u = 0): { x: number; z: number } {
+  return {
+    x: CORSO_OSM_START.x + CORSO_OSM_TX * s + CORSO_OSM_NX * u,
+    z: CORSO_OSM_START.z + CORSO_OSM_TZ * s + CORSO_OSM_NZ * u,
+  };
+}
+
+export function worldToCorsoOsm(x: number, z: number): { s: number; u: number } {
+  const dx = x - CORSO_OSM_START.x;
+  const dz = z - CORSO_OSM_START.z;
+  return {
+    s: dx * CORSO_OSM_TX + dz * CORSO_OSM_TZ,
+    u: dx * CORSO_OSM_NX + dz * CORSO_OSM_NZ,
+  };
+}
+
+/** Verified cross-street-free spartitraffico spans along Corso Italia North (u = -7.5 m) & South (u = +7.2 m). */
+export const CORSO_NORTH_MEDIAN_SPANS: readonly [number, number][] = [
+  [902, 974],
+  [986, 1104],
+  [1116, 1228],
+  [1248, 1294],
+  [1312, 1358],
+  [1378, 1508],
+  [1528, 1604],
+  [1622, 1734],
+  [1752, 1808],
+  [1826, 1864],
+];
+
+export const CORSO_SOUTH_MEDIAN_SPANS: readonly [number, number][] = [
+  [902, 974],
+  [986, 1128],
+  [1146, 1228],
+  [1248, 1288],
+  [1382, 1508],
+  [1528, 1604],
+  [1622, 1704],
+  [1752, 1808],
+  [1826, 1864],
+];
+
+/** Viale XX Settembre sidewalk planting & lamp spans (skipping Via Etnea, Caronda, Vespri, Grotte Bianche). */
+export const XX_SETTEMBRE_SIDEWALK_SPANS: readonly [number, number][] = [
+  [28, 92],
+  [160, 206],
+  [234, 376],
+  [398, 480],
+];
+
+/** Verified Metro Italia (FCE) open corner entrance plazas along Corso Italia / Viale Vittorio Veneto. */
+export const METRO_ITALIA_PLAZAS: readonly { id: string; x: number; z: number; yaw: number; side: 'N' | 'S' }[] = [
+  { id: 'metro_italia_nord', x: 1244.5, z: -1556.6, yaw: CORSO_OSM_YAW_RAD, side: 'N' },
+  { id: 'metro_italia_sud', x: 1224.4, z: -1505.5, yaw: CORSO_OSM_YAW_RAD + Math.PI, side: 'S' },
+];
 
 /** Master 1:1 polyline waypoints following real OSM centerlines for Viale Venti Settembre and Corso Italia. */
 export const VIALE_XX_SETTEMBRE_POINTS: [number, number][] = [
@@ -495,8 +606,11 @@ export const CORSO_FULL_CORRIDOR_POINTS: [number, number][] = [
 ];
 
 export const CORSO_ITALIA_LANDMARKS: { name: string; x: number; z: number }[] = [
+  { name: 'Viale XX Settembre · Piazza Roma', x: -199.4, z: -1234.5 },
   { name: 'Piazza Trento', x: TRENTO_CENTER.x, z: TRENTO_CENTER.z },
   { name: 'Palazzo di Giustizia · Piazza Verga', x: PALAZZO_GIUSTIZIA_CENTER.x, z: PALAZZO_GIUSTIZIA_CENTER.z },
   { name: 'Fontana dei Malavoglia · Piazza Verga', x: FONTANA_MALAVOGLIA_CENTER.x, z: FONTANA_MALAVOGLIA_CENTER.z },
+  { name: 'Metro Italia · Corso Italia', x: 1244.5, z: -1556.6 },
+  { name: 'Corso Italia · Viale della Libertà', x: 914.6, z: -1463.9 },
   { name: 'Piazza Europa · Lungomare', ...corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter) },
 ];

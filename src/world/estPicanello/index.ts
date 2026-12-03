@@ -3,6 +3,7 @@ export {
   EST_PICANELLO_JUNCTIONS,
   EST_PICANELLO_LANDMARKS,
   EST_PICANELLO_POLYLINES,
+  ULISSE_MEDIAN_POSTS,
   estPicanelloGroundHeight,
   estPicanelloLocationName,
   isPointInEstPicanelloRoad,

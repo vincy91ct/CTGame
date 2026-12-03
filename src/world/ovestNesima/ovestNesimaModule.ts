@@ -1,23 +1,22 @@
-import type * as THREE from 'three';
-import { buildRoadNetworkGroup } from '../roadRibbonBuilder';
-import {
-  OVEST_NESIMA_JUNCTIONS,
-  OVEST_NESIMA_POLYLINES,
-} from './ovestNesimaLayout';
+import * as THREE from 'three';
+import type { CircleCollider } from '../City';
+import { buildCirconvallazioneMedianStrip } from '../circonvallazioneShared';
+import { BOLANO_MEDIAN_POSTS, USODIMARE_MEDIAN_POSTS } from './ovestNesimaLayout';
 
 /**
- * Modular 3D road-network builder for Western Catania & Nesima / Rapisardi / Monte Po / San Nullo.
- * Emits batched asphalt ribbons, curbs, road markings, and roundabout islands via `buildRoadNetworkGroup`.
+ * Modular 1:1 3D builder for Western Circonvallazione (Viale Antoniotto Usodimare -> Viale Lorenzo Bolano).
+ * Emits OSM-verified planted medians, coastal umbrella pines, and twin-arm LED streetlamps
+ * with zero legacy road-ribbon overlap and zero invisible walls.
  */
-export function buildOvestNesimaModule(isSoftwareGl = false): THREE.Group {
-  const group = buildRoadNetworkGroup({
-    name: 'ovest-nesima-road-network',
-    polylines: OVEST_NESIMA_POLYLINES,
-    junctions: OVEST_NESIMA_JUNCTIONS,
-    isSoftwareGl,
-  });
+export function buildOvestNesimaModule(
+  circles: CircleCollider[] = [],
+  isSoftwareGl = false,
+): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'ovest-nesima-1to1-district';
 
-  // TODO(details-pass): Add district architectural blocks, Metro Nesima pavilion,
-  // Piazza Eroi d'Ungheria monument, streetlamps, Mediterranean trees, and props.
-  return group;
+  buildCirconvallazioneMedianStrip(root, circles, USODIMARE_MEDIAN_POSTS, isSoftwareGl);
+  buildCirconvallazioneMedianStrip(root, circles, BOLANO_MEDIAN_POSTS, isSoftwareGl);
+
+  return root;
 }

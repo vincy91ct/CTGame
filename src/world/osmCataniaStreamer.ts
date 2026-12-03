@@ -19,7 +19,7 @@ import {
 import { isPointInExpandedVillaBellini } from './sectors/villaBelliniLayout';
 import { isPointInSea } from './cataniaCoastline';
 import { markCollidersDirty } from './colliderGrid';
-import { pointInOBB, pointInPolygon2D } from './orientedFrame';
+import { pointInOBB, pointInPolygon2D, polygonToCollider } from './orientedFrame';
 import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import {
   findNearestDistrictWithinRadius,
@@ -1042,21 +1042,8 @@ export class OsmCataniaStreamer {
     for (let i = 0; i < data.b.length; i++) {
       const fp = data.b[i].fp;
       if (isPolygonExcludedFromOSM(fp, 3)) continue;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (let j = 0; j < fp.length; j++) {
-        const x = fp[j][0];
-        const z = fp[j][1];
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (z < minZ) minZ = z;
-        if (z > maxZ) maxZ = z;
-      }
-      if (maxX - minX >= 1.2 && maxZ - minZ >= 1.2) {
-        out.push({ minX, maxX, minZ, maxZ });
-      }
+      const col = polygonToCollider(fp, 1.0);
+      if (col) out.push(col);
     }
     return out;
   }

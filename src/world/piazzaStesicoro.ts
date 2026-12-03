@@ -4,6 +4,7 @@ import { PAVE_Y } from './duomoEtneaLayout';
 import { STESICORO_LAYOUT, STESICORO_Z } from './stesicoroLayout';
 import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import { mountStandaloneStructure } from './standaloneMount';
+import { makeOBB, obbToCollider } from './orientedFrame';
 import { mulberry32 } from '../utils';
 
 /* ─────────────────────────── procedural PBR textures & materials ─────────────────────────── */
@@ -1064,13 +1065,7 @@ function addFencedSpan(
   }
 
   if (colliders) {
-    const pad = 0.22;
-    colliders.push({
-      minX: Math.min(x1, x2) - pad,
-      maxX: Math.max(x1, x2) + pad,
-      minZ: Math.min(z1, z2) - pad,
-      maxZ: Math.max(z1, z2) + pad,
-    });
+    colliders.push(obbToCollider(makeOBB(cx, cz, len * 0.5 + 0.12, 0.24, ang)));
   }
 }
 

@@ -1,5 +1,6 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
+import type { MedianPostSpec } from '../circonvallazioneShared';
 import { legacyWorldToGeoWorld, latLonToWorld } from '../geoProjection';
 import { MONUMENT_ORIGINS } from '../monuments/monumentsLayout';
 import { STADIO_ORIGIN } from '../stadio/stadioLayout';
@@ -566,6 +567,23 @@ export function ovestNesimaGroundHeight(x: number, z: number, _sidewalk = 0.24):
  * Strictly returns `null` outside roads and junctions so surrounding districts keep their names.
  */
 export function ovestNesimaLocationName(x: number, z: number): string | null {
+  let bestUsoDist = Infinity;
+  for (const [px, pz] of USODIMARE_MEDIAN_POSTS) {
+    const d = Math.hypot(x - px, z - pz);
+    if (d < bestUsoDist) bestUsoDist = d;
+  }
+  let bestBolanoDist = Infinity;
+  for (const [px, pz] of BOLANO_MEDIAN_POSTS) {
+    const d = Math.hypot(x - px, z - pz);
+    if (d < bestBolanoDist) bestBolanoDist = d;
+  }
+  if (bestBolanoDist <= 24.0 && bestBolanoDist <= bestUsoDist) {
+    return 'Viale Lorenzo Bolano · Circonvallazione';
+  }
+  if (bestUsoDist <= 24.0) {
+    return 'Viale Antoniotto Usodimare · Circonvallazione';
+  }
+
   if (
     x < OVEST_NESIMA_BOUNDS.minX - 36 ||
     x > OVEST_NESIMA_BOUNDS.maxX + 36 ||
@@ -605,3 +623,55 @@ export function ovestNesimaLocationName(x: number, z: number): string | null {
 
   return bestName;
 }
+
+export const USODIMARE_MEDIAN_POSTS: readonly MedianPostSpec[] = [
+  [-2057.1, -2219.7, 1.88],
+  [-2015.6, -2227.8, 1.75],
+  [-1982.7, -2233.7, 1.75],
+  [-1955.9, -2238.4, 1.75],
+  [-1929.2, -2243.2, 1.75],
+  [-1902.5, -2248.2, 1.75],
+  [-1876.4, -2253.0, 1.75],
+  [-1853.2, -2257.4, 1.75],
+  [-2149.4, -2145.3, -0.3],
+  [-2161.3, -2119.3, -0.41],
+  [-2173.3, -2092.0, -0.41],
+  [-2185.4, -2064.7, -0.41],
+  [-2200.5, -2031.6, -0.46],
+  [-2215.8, -2004.4, -0.61],
+  [-2229.7, -1986.6, -0.88],
+  [-2264.6, -1956.6, -0.92],
+  [-2286.7, -1941.3, -0.97],
+  [-2310.3, -1929.1, -1.05],
+  [-2340.0, -1916.6, -1.2],
+  [-2371.2, -1904.5, -1.2],
+  [-2399.8, -1893.5, -1.2],
+  [-2428.3, -1882.5, -1.2],
+  [-2456.8, -1871.4, -1.2],
+] as const;
+
+export const BOLANO_MEDIAN_POSTS: readonly MedianPostSpec[] = [
+  [-2477.8, -1863.3, -1.2],
+  [-2521.7, -1846.6, -1.21],
+  [-2546.5, -1837.2, -1.21],
+  [-2571.4, -1827.8, -1.21],
+  [-2596.2, -1818.4, -1.21],
+  [-2621.0, -1809.0, -1.21],
+  [-2645.9, -1799.6, -1.21],
+  [-2670.7, -1790.1, -1.21],
+  [-2695.5, -1780.7, -1.21],
+  [-2720.4, -1771.3, -1.21],
+  [-2750.7, -1759.8, -1.21],
+  [-2774.1, -1751.0, -1.2],
+  [-2816.3, -1734.9, -1.21],
+  [-2840.8, -1725.6, -1.21],
+  [-2865.3, -1716.3, -1.21],
+  [-2889.9, -1707.0, -1.21],
+  [-2914.4, -1697.7, -1.21],
+  [-2938.9, -1688.3, -1.21],
+  [-2963.4, -1679.0, -1.21],
+  [-2990.2, -1668.8, -1.21],
+  [-3019.2, -1657.7, -1.21],
+  [-3056.6, -1643.3, -1.2],
+  [-3084.0, -1629.8, -1.31],
+] as const;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../utils';
 import {
   makeOBB,
-  obbToAABB,
+  obbToCollider,
   pointInPolygon2D,
   polygonCentroid2D,
   scalePolygonAboutCenter,
@@ -385,7 +385,7 @@ function addFenceSpan(
   }
 
   parent.add(seg);
-  colliders.push(obbToAABB(makeOBB(cx, cz, 0.28, len * 0.5, ang)));
+  colliders.push(obbToCollider(makeOBB(cx, cz, 0.28, len * 0.5, ang)));
 }
 
 function addFlowerAiuola(
@@ -553,12 +553,12 @@ function buildCurvedArchiDellaMarina(
   const curvePts = ARCHI_MARINA_SPLINE_POINTS.map(([x, z]) => new THREE.Vector3(x, baseY, z));
   const curve = new THREE.CatmullRomCurve3(curvePts, false, 'centripetal', 0.4);
   const totalLen = curve.getLength();
-  const bayCount = Math.max(12, Math.round(totalLen / 10.6));
+  const refBayW = 14.8;
+  const bayCount = Math.max(18, Math.round(totalLen / refBayW));
   const pierCount = bayCount + 1;
-  const pierW = 2.35;
+  const pierW = 2.4;
 
   const pierPositions: THREE.Vector3[] = [];
-  const pierYaws: number[] = [];
 
   const plinthGeo = new THREE.BoxGeometry(pierW + 0.36, 0.92, depth + 0.36);
   const pierGeo = new THREE.BoxGeometry(pierW, springH + 0.25, depth);
@@ -568,10 +568,8 @@ function buildCurvedArchiDellaMarina(
     const u = i / bayCount;
     const pt = curve.getPointAt(u);
     const tan = curve.getTangentAt(u);
-    // Align pier local +X along tangent (tan.x, tan.z) -> rotation.y = atan2(-tan.z, tan.x)
     const yaw = Math.atan2(-tan.z, tan.x);
     pierPositions.push(pt);
-    pierYaws.push(yaw);
 
     const pGroup = new THREE.Group();
     pGroup.position.set(pt.x, baseY, pt.z);
@@ -581,23 +579,21 @@ function buildCurvedArchiDellaMarina(
     addMesh(pGroup, impostGeo, M.lime, 0, springH + 0.08, 0);
     parent.add(pGroup);
 
-    colliders.push(obbToAABB(makeOBB(pt.x, pt.z, pierW * 0.5 + 0.14, depth * 0.5 + 0.14, yaw)));
+    colliders.push(obbToCollider(makeOBB(pt.x, pt.z, pierW * 0.5 + 0.14, depth * 0.5 + 0.14, yaw)));
   }
 
-  // Semicircular red-brick vaulted arch bays & upper railway deck connecting adjacent piers
-  const archR = 3.85;
-  const spandrelTopY = springH + archR + 0.95; // ~9.6 m
-  const spandrelH = spandrelTopY - springH;
-  const keystoneGeo = new THREE.BoxGeometry(0.46, 0.74, depth + 0.24);
-
-  // Build canonical 10.6m arch bay geometry once and scale X gently per chord length
-  const refBayW = 10.6;
+  // Elliptical red-brick vaulted arch bays & upper dual-track railway deck connecting adjacent piers
   const refHalfW = refBayW * 0.5;
-  const refArchR = refHalfW - pierW * 0.5;
+  const refArchRx = refHalfW - pierW * 0.5;
+  const archRise = 4.25;
+  const spandrelTopY = springH + archRise + 0.95; // ~10.0 m
+  const spandrelH = spandrelTopY - springH;
+  const keystoneGeo = new THREE.BoxGeometry(0.48, 0.78, depth + 0.24);
+
   const spandrelShape = new THREE.Shape();
   spandrelShape.moveTo(-refHalfW, 0);
-  spandrelShape.lineTo(-refArchR, 0);
-  spandrelShape.absarc(0, 0, refArchR, Math.PI, 0, true);
+  spandrelShape.lineTo(-refArchRx, 0);
+  spandrelShape.absellipse(0, 0, refArchRx, archRise, Math.PI, 0, true, 0);
   spandrelShape.lineTo(refHalfW, 0);
   spandrelShape.lineTo(refHalfW, spandrelH);
   spandrelShape.lineTo(-refHalfW, spandrelH);
@@ -630,10 +626,10 @@ function buildCurvedArchiDellaMarina(
     sp.receiveShadow = true;
     bay.add(sp);
 
-    addMesh(bay, keystoneGeo, M.lime, 0, springH + refArchR + 0.28, 0);
+    addMesh(bay, keystoneGeo, M.lime, 0, springH + archRise + 0.24, 0);
 
     // Cornice, parapets, ballast & steel railway rails
-    const deckLen = chord + 0.25;
+    const deckLen = chord + 0.28;
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.36, depth + 0.52), M.lime, 0, spandrelTopY + 0.18, 0);
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.85, 0.32), M.lava, 0, spandrelTopY + 0.78, -depth * 0.5 - 0.08);
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.85, 0.32), M.lava, 0, spandrelTopY + 0.78, depth * 0.5 + 0.08);
@@ -873,7 +869,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
             pk.baseY + 0.22,
           );
         }
-        colliders.push(obbToAABB(makeOBB((a[0] + ax1) * 0.5, (a[1] + az1) * 0.5, 1.75, bridgeStartLen * 0.5, ang)));
+        colliders.push(obbToCollider(makeOBB((a[0] + ax1) * 0.5, (a[1] + az1) * 0.5, 1.75, bridgeStartLen * 0.5, ang)));
       }
     } else {
       for (const sgn of [-1, 1]) {
@@ -888,7 +884,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
           pk.baseY + 0.22,
         );
       }
-      colliders.push(obbToAABB(makeOBB((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, 1.75, segLen * 0.5, ang)));
+      colliders.push(obbToCollider(makeOBB((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, 1.75, segLen * 0.5, ang)));
     }
   }
 
@@ -1062,7 +1058,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
       shelter.position.set(sx, pa.baseY + 0.03, sz);
       shelter.rotation.y = sYaw;
       root.add(shelter);
-      colliders.push(obbToAABB(makeOBB(sx + 0.75, sz, 0.42, 3.8, sYaw)));
+      colliders.push(obbToCollider(makeOBB(sx + 0.75, sz, 0.42, 3.8, sYaw)));
     }
   }
 
@@ -1087,7 +1083,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
     false,
   );
   root.add(stele);
-  colliders.push(obbToAABB(makeOBB(steleX, steleZ, 1.3, 0.6, -0.35)));
+  colliders.push(obbToCollider(makeOBB(steleX, steleZ, 1.3, 0.6, -0.35)));
 
   // Raised Lava-Stone Palm Planters, Benches & 5-Globe Lamps inside Piazza Paolo Borsellino
   const borsellinoPlanters: readonly [number, number][] = [

@@ -28,7 +28,15 @@ import {
   makeSidewalkRoughnessMap,
   makeSidewalkTexture,
 } from './Textures';
-import { CORSO_TREES } from './corsoItaliaLayout';
+import {
+  CORSO_NORTH_MEDIAN_SPANS,
+  CORSO_OSM_YAW_RAD,
+  CORSO_SOUTH_MEDIAN_SPANS,
+  CORSO_TREES,
+  METRO_ITALIA_PLAZAS,
+  XX_SETTEMBRE_SIDEWALK_SPANS,
+  corsoOsmPoint,
+} from './corsoItaliaLayout';
 import {
   localToWorld,
   transformLocalCollider,
@@ -1022,7 +1030,183 @@ export function buildCorsoItaliaCorridor(
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 3. COMPOSITE INSTANCED SHADE TREES (TRENTO & VERGA) + PIAZZA EUROPA PALMS
+  // 2C. COMPLETE CORSO ITALIA SPARTITRAFFICO MEDIANS, VIALE XX SETTEMBRE & METRO ITALIA
+  // ═══════════════════════════════════════════════════════════════════════════
+  const extraCorsoPalms: { x: number; z: number; baseY: number; scale: number; yaw: number }[] = [];
+  {
+    const boulevardGroup = new THREE.Group();
+    boulevardGroup.name = 'corso-italia-complete-boulevard';
+
+    const buildMedianSide = (spans: readonly [number, number][], uCenter: number, width: number, seedOffset: number) => {
+      const mRng = mulberry32(20260401 + seedOffset);
+      for (const [sStart, sEnd] of spans) {
+        const len = sEnd - sStart;
+        if (len < 6.0) continue;
+        const midS = (sStart + sEnd) * 0.5;
+        const center = corsoOsmPoint(midS, uCenter);
+
+        const island = new THREE.Group();
+        island.position.set(center.x, 0, center.z);
+        island.rotation.y = CORSO_OSM_YAW_RAD;
+
+        // Raised basalt-curbed planted median (ground height = 0.24 m; no box collider)
+        addLocalBox(island, len, 0.24, width, 0, 0.12, 0, curbMat, false, true);
+        addLocalBox(island, Math.max(2.0, len - 1.0), 0.26, Math.max(1.2, width - 0.55), 0, 0.13, 0, grassMat, false, true);
+        addLocalBox(island, Math.max(1.6, len - 2.2), 0.44, 0.52, 0, 0.44, 0, hedgeMat, true, true);
+        boulevardGroup.add(island);
+
+        // Twin-arm LED streetlamps along spartitraffico (~30 m spacing)
+        const lampStep = 30.0;
+        for (let s = sStart + 8.0; s <= sEnd - 8.0; s += lampStep) {
+          const lp = corsoOsmPoint(s, uCenter);
+          const lamp = new THREE.Group();
+          lamp.position.set(lp.x, 0.24, lp.z);
+          lamp.rotation.y = CORSO_OSM_YAW_RAD;
+          addLocalBox(lamp, 0.18, 6.2, 0.18, 0, 3.1, 0, modernPoleMat, true, true);
+          addLocalBox(lamp, 0.14, 0.12, 2.5, 0, 6.18, 0, modernPoleMat, false, true);
+          addLocalBox(lamp, 0.44, 0.11, 0.28, 0, 6.12, -1.12, ledLampMat, false, false);
+          addLocalBox(lamp, 0.44, 0.11, 0.28, 0, 6.12, +1.12, ledLampMat, false, false);
+          boulevardGroup.add(lamp);
+          circles.push({ x: lp.x, z: lp.z, r: 0.22 });
+        }
+
+        // Alternating Ficus trees & Washingtonia palms + boulevard benches
+        const treeStep = 17.5;
+        let idx = 0;
+        for (let s = sStart + 5.5; s <= sEnd - 5.5; s += treeStep, idx++) {
+          const tp = corsoOsmPoint(s, uCenter);
+          if ((idx + seedOffset) % 3 === 1) {
+            extraCorsoPalms.push({
+              x: tp.x,
+              z: tp.z,
+              baseY: 0.24,
+              scale: 0.94 + mRng() * 0.2,
+              yaw: mRng() * Math.PI * 2,
+            });
+          } else {
+            shadeTrees.push({
+              x: tp.x,
+              z: tp.z,
+              baseY: 0.24,
+              scale: 0.96 + mRng() * 0.2,
+              tint: mRng(),
+              yaw: mRng() * Math.PI * 2,
+              frameYaw: CORSO_OSM_YAW_RAD,
+            });
+          }
+
+          if (idx % 2 === 0 && s + 6.5 <= sEnd - 4.0) {
+            const bp = corsoOsmPoint(s + 5.5, uCenter);
+            const bench = new THREE.Group();
+            bench.position.set(bp.x, 0.24, bp.z);
+            bench.rotation.y = CORSO_OSM_YAW_RAD;
+            addLocalBox(bench, 2.0, 0.12, 0.56, 0, 0.48, 0, woodMat, true, true);
+            addLocalBox(bench, 2.0, 0.42, 0.1, 0, 0.82, -0.22, woodMat, true, true);
+            addLocalBox(bench, 0.12, 0.48, 0.48, -0.78, 0.24, 0, ironMat, false, true);
+            addLocalBox(bench, 0.12, 0.48, 0.48, +0.78, 0.24, 0, ironMat, false, true);
+            boulevardGroup.add(bench);
+          }
+        }
+      }
+    };
+
+    buildMedianSide(CORSO_NORTH_MEDIAN_SPANS, -7.5, 2.75, 11);
+    buildMedianSide(CORSO_SOUTH_MEDIAN_SPANS, +7.2, 2.25, 29);
+
+    // Outer Corso Italia sidewalk modern lamps (u = ±16.8 m along non-cross-street spans)
+    for (const [sStart, sEnd] of CORSO_NORTH_MEDIAN_SPANS) {
+      for (let s = sStart + 10.0; s <= sEnd - 6.0; s += 32.0) {
+        for (const uSide of [-16.8, +16.8]) {
+          const lp = corsoOsmPoint(s, uSide);
+          const lamp = new THREE.Group();
+          lamp.position.set(lp.x, 0.22, lp.z);
+          lamp.rotation.y = CORSO_OSM_YAW_RAD;
+          addLocalBox(lamp, 0.15, 5.4, 0.15, 0, 2.7, 0, modernPoleMat, true, true);
+          addLocalBox(lamp, 0.12, 0.1, 1.3, 0, 5.36, uSide < 0 ? 0.55 : -0.55, modernPoleMat, false, true);
+          addLocalBox(lamp, 0.38, 0.1, 0.24, 0, 5.29, uSide < 0 ? 1.1 : -1.1, ledLampMat, false, false);
+          boulevardGroup.add(lamp);
+        }
+      }
+    }
+
+    // Viale XX Settembre historic sidewalk Ficus trees & Liberty globes
+    const xxRng = mulberry32(19040920);
+    for (const [sStart, sEnd] of XX_SETTEMBRE_SIDEWALK_SPANS) {
+      for (let s = sStart + 4.0; s <= sEnd - 4.0; s += 16.0) {
+        for (const uSide of [-7.2, +7.2]) {
+          const tp = corsoOsmPoint(s, uSide);
+          shadeTrees.push({
+            x: tp.x,
+            z: tp.z,
+            baseY: 0.22,
+            scale: 0.92 + xxRng() * 0.18,
+            tint: xxRng(),
+            yaw: xxRng() * Math.PI * 2,
+            frameYaw: CORSO_OSM_YAW_RAD,
+          });
+        }
+      }
+      for (let s = sStart + 10.0; s <= sEnd - 6.0; s += 26.0) {
+        for (const uSide of [-6.8, +6.8]) {
+          const lp = corsoOsmPoint(s, uSide);
+          historicLamps.push({ x: lp.x, z: lp.z, y: 0.22 });
+        }
+      }
+    }
+
+    // Metro Italia (FCE) twin glass & anthracite-steel canopies + glowing red 'M' totems
+    const metroRedMat = new THREE.MeshStandardMaterial({
+      color: 0xd92626,
+      roughness: 0.32,
+      emissive: 0xc91e1e,
+      emissiveIntensity: 1.35,
+    });
+    const metroLetterMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.25,
+      emissive: 0xfff6e5,
+      emissiveIntensity: 0.9,
+    });
+    for (const pad of METRO_ITALIA_PLAZAS) {
+      const metro = new THREE.Group();
+      metro.position.set(pad.x, 0.22, pad.z);
+      metro.rotation.y = pad.yaw;
+
+      // Travertine entrance apron + balustrade rails (open front & sides for smooth walking)
+      addLocalBox(metro, 5.2, 0.08, 3.0, 0, 0.04, 0, travertineStoneMat, false, true);
+      addLocalBox(metro, 4.4, 0.95, 0.1, 0, 0.52, -1.3, modernRailMat, true, true);
+      addLocalBox(metro, 0.1, 0.95, 2.5, -2.15, 0.52, -0.05, modernRailMat, true, true);
+      addLocalBox(metro, 0.1, 0.95, 2.5, +2.15, 0.52, -0.05, modernRailMat, true, true);
+
+      // 4 steel support columns + cantilevered glass roof
+      for (const [px, pz] of [[-2.05, -1.2], [2.05, -1.2], [-2.05, 1.0], [2.05, 1.0]] as const) {
+        addLocalBox(metro, 0.16, 3.15, 0.16, px, 1.6, pz, modernPoleMat, true, true);
+        const worldPostX = pad.x + px * Math.cos(pad.yaw) + pz * Math.sin(pad.yaw);
+        const worldPostZ = pad.z - px * Math.sin(pad.yaw) + pz * Math.cos(pad.yaw);
+        circles.push({ x: worldPostX, z: worldPostZ, r: 0.22 });
+      }
+      addLocalBox(metro, 5.0, 0.14, 2.9, 0, 3.22, -0.1, modernPoleMat, true, true);
+      addLocalBox(metro, 4.7, 0.06, 2.6, 0, 3.28, -0.1, glassPanelMat, false, false);
+
+      // Illuminated FCE Metro 'M' totem pylon
+      const totemX = -2.85;
+      addLocalBox(metro, 0.24, 3.8, 0.24, totemX, 1.9, 0.9, modernPoleMat, true, true);
+      addLocalBox(metro, 0.86, 0.86, 0.26, totemX, 3.65, 0.9, metroRedMat, false, false);
+      addLocalBox(metro, 0.12, 0.52, 0.28, totemX - 0.2, 3.65, 0.9, metroLetterMat, false, false);
+      addLocalBox(metro, 0.12, 0.52, 0.28, totemX + 0.2, 3.65, 0.9, metroLetterMat, false, false);
+      addLocalBox(metro, 0.28, 0.26, 0.28, totemX, 3.74, 0.9, metroLetterMat, false, false);
+      const totemWX = pad.x + totemX * Math.cos(pad.yaw) + 0.9 * Math.sin(pad.yaw);
+      const totemWZ = pad.z - totemX * Math.sin(pad.yaw) + 0.9 * Math.cos(pad.yaw);
+      circles.push({ x: totemWX, z: totemWZ, r: 0.32 });
+
+      boulevardGroup.add(metro);
+    }
+
+    staticGroup.add(boulevardGroup);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 3. COMPOSITE INSTANCED SHADE TREES (TRENTO & VERGA) + PIAZZA EUROPA & CORSO PALMS
   // ═══════════════════════════════════════════════════════════════════════════
   if (shadeTrees.length > 0) {
     const n = shadeTrees.length;
@@ -1166,7 +1350,16 @@ export function buildCorsoItaliaCorridor(
     }
   }
 
-  const palmTrees = CORSO_TREES.filter((t) => t.kind === 'palm');
+  const palmTrees: { x: number; z: number; baseY: number; scale: number; yaw: number }[] = [
+    ...CORSO_TREES.filter((t) => t.kind === 'palm').map((t) => ({
+      x: t.x,
+      z: t.z,
+      baseY: PAVE_Y,
+      scale: t.scale,
+      yaw: t.yaw,
+    })),
+    ...extraCorsoPalms,
+  ];
   if (palmTrees.length > 0) {
     const pBarkMat = new THREE.MeshStandardMaterial({
       map: makePalmBarkTexture(),
@@ -1198,7 +1391,7 @@ export function buildCorsoItaliaCorridor(
     for (const t of palmTrees) {
       const sc = t.scale;
       const g = new THREE.Group();
-      g.position.set(t.x, PAVE_Y, t.z);
+      g.position.set(t.x, t.baseY, t.z);
       g.rotation.y = t.yaw;
 
       const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.12, 0.24, 12), pPitMat);
@@ -1224,7 +1417,7 @@ export function buildCorsoItaliaCorridor(
 
       _euler.set(0, t.yaw, 0);
       _quat.setFromEuler(_euler);
-      _pos.set(t.x, PAVE_Y, t.z);
+      _pos.set(t.x, t.baseY, t.z);
       _scale.set(1, 1, 1);
       palmRootM4.compose(_pos, _quat, _scale);
 

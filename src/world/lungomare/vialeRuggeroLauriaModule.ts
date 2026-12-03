@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
 import { coastXAtZ } from '../cataniaCoastline';
+import { polygonToCollider } from '../orientedFrame';
 import {
   LIDO_COCOA_POLYGON,
   LIDO_COCOA_POOL,
@@ -514,7 +515,8 @@ export function buildVialeRuggeroLauriaModule(
     }
 
     circles.push({ x: 2200.0, z: -2045.8, r: 4.8 });
-    colliders.push({ minX: 2188, maxX: 2212, minZ: -2053, maxZ: -2040 });
+    const veleCol = polygonToCollider(MONUMENTO_VELE_FOOTPRINT, 0.8);
+    if (veleCol) colliders.push(veleCol);
   }
 
   // 3. LIDO BIKINI / COCOA BEACH TERRACE & POOL

@@ -31,7 +31,8 @@ const PT_PIAZZA_PALESTRO: [number, number] = [
 ];
 const PT_COLOMBO_TEMPIO_GATE: [number, number] = l2g(73.0, 211.0);
 const PT_FARO_BISCARI_NORTH: [number, number] = l2g(-158.4, 502.0);
-const PT_FARO_BISCARI_ROTO: [number, number] = geoPt(37.486, 15.087);
+export const PT_FARO_BISCARI_BEACON: [number, number] = geoPt(37.48889, 15.08500);
+const PT_FARO_BISCARI_ROTO: [number, number] = [-255.9, 1576.5];
 const PT_TONDICELLO_PLAIA: [number, number] = l2g(-245.1, 497.0);
 const PT_NODO_ZIA_LISA_ACQUICELLA: [number, number] = l2g(-628.1, 300.6);
 const PT_ZIA_LISA_SUD: [number, number] = l2g(-992.6, 664.9);
@@ -233,22 +234,26 @@ export const PORTO_SUD_POLYLINES: readonly StreetPolyline[] = [
       l2g(-496.6, 336.6),
     ],
   },
-  // 9. Viale Kennedy / Lungomare della Plaia (Faro Biscari 37.486,15.087 -> South Plaia 37.456,15.084)
+  // 9. Viale Presidente Kennedy / Lungomare della Plaia (Faro Biscari -> La Playa Sud along real OSM points)
   {
     id: 'porto_sud_viale_kennedy_plaia',
-    name: 'Viale Kennedy (Lungomare della Plaia)',
-    width: 11.0,
+    name: 'Viale Presidente Kennedy (Lungomare della Plaia)',
+    width: 12.0,
     roadClass: 'peripheral',
     major: true,
     customRender: true,
     points: [
-      PT_FARO_BISCARI_NORTH,
+      PT_FARO_BISCARI_BEACON,
+      [-176.7, 1567.1],
+      [-208.8, 1566.4],
       PT_FARO_BISCARI_ROTO,
-      geoPt(37.481, 15.0865),
-      geoPt(37.475, 15.086),
-      geoPt(37.469, 15.0853),
-      geoPt(37.463, 15.0846),
-      PT_PLAIA_SUD,
+      [-260.5, 1759.5],
+      [-270.6, 1805.0],
+      [-284.4, 1935.7],
+      [-299.8, 2121.2],
+      [-315.9, 2338.9],
+      [-320.1, 2395.4],
+      [-328.0, 2600.0],
     ],
   },
   // 10. Via Zia Lisa (Nodo Zia Lisa / Acquicella southwest through Zia Lisa toward Librino / Asse dei Servizi)
@@ -513,9 +518,9 @@ export const PORTO_SUD_LANDMARKS = {
     z: PT_PIAZZA_BORSELLINO[1],
   },
   faroBiscari: {
-    name: 'Faro Biscari · Rotatoria Plaia',
-    x: PT_FARO_BISCARI_ROTO[0],
-    z: PT_FARO_BISCARI_ROTO[1],
+    name: 'Faro Sciara Biscari · La Playa',
+    x: PT_FARO_BISCARI_BEACON[0],
+    z: PT_FARO_BISCARI_BEACON[1],
   },
   tondicelloPlaia: {
     name: 'Tondicello della Plaia · Via Domenico Tempio',

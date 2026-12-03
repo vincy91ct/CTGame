@@ -1,24 +1,22 @@
 import * as THREE from 'three';
-import { buildRoadNetworkGroup } from '../roadRibbonBuilder';
-import { PORTO_SUD_JUNCTIONS, PORTO_SUD_POLYLINES } from './portoSudLayout';
+import type { AABB, CircleCollider } from '../City';
+import { buildLaPlayaModule } from './laPlayaModule';
 
 /**
- * Modular 3D road-network builder for Southern & Port Catania
- * (Porto Sud, Via Cristoforo Colombo, Via Cardinale Dusmet Est / SS114,
- * Via Domenico Tempio, Via Acquicella, Via Zia Lisa, Viale Kennedy / Plaia,
- * Via San Giuseppe La Rena, Viale Fontanarossa, Asse dei Servizi, and Librino).
- *
- * Uses `buildRoadNetworkGroup` to emit ~6-7 merged draw calls for 60 FPS performance.
+ * Modular 1:1 coastal & southern beach builder for Catania (Faro Sciara Biscari & full La Playa shoreline).
+ * Renders the sand shoreline, Pineta della Plaia, boardwalks, and beaches directly atop 1:1 OSM chunks
+ * without overlapping legacy road ribbons.
  */
-export function buildPortoSudModule(isSoftwareGl = false): THREE.Group {
-  const root = buildRoadNetworkGroup({
-    name: 'porto-sud-module',
-    polylines: PORTO_SUD_POLYLINES,
-    junctions: PORTO_SUD_JUNCTIONS,
-    isSoftwareGl,
-  });
+export function buildPortoSudModule(
+  colliders: AABB[] = [],
+  circles: CircleCollider[] = [],
+  isSoftwareGl = false,
+): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'porto-sud-module';
 
-  // TODO(details-pass): Add southern & port architectural landmarks, Aeroporto Fontanarossa terminal,
-  // Plaia lidos, Faro Biscari lighthouse, streetlamps, trees, and neighborhood buildings.
+  const playa = buildLaPlayaModule(colliders, circles, isSoftwareGl);
+  root.add(playa);
+
   return root;
 }

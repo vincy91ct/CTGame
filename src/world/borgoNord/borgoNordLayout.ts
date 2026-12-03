@@ -1,5 +1,6 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
+import type { MedianPostSpec } from '../circonvallazioneShared';
 import { legacyWorldToGeoWorld } from '../geoProjection';
 import { CATANIA_Z, etneaLocalToWorld } from '../duomoEtneaLayout';
 import { CORSO_METRICS, corsoPoint } from '../corsoItaliaLayout';
@@ -676,6 +677,19 @@ export function isPointInBorgoNordRoad(x: number, z: number, extraMargin = 0): b
 }
 
 export function borgoNordGroundHeight(x: number, z: number, _sidewalk = 0.24): number | null {
+  if (Math.hypot(x - TONDO_GIOENI_REAL_COORDS.belvedereX, z - TONDO_GIOENI_REAL_COORDS.belvedereZ) <= 5.5) {
+    return 0.28;
+  }
+  if (Math.hypot(x - TONDO_GIOENI_REAL_COORDS.islandX, z - TONDO_GIOENI_REAL_COORDS.islandZ) <= 2.6) {
+    return 0.26;
+  }
+  if (Math.hypot(x - POLICLINICO_REAL_SPECS.helipad[0], z - POLICLINICO_REAL_SPECS.helipad[1]) <= 13.0) {
+    return 0.14;
+  }
+  if (Math.hypot(x - CITTADELLA_REAL_SPECS.gate[0], z - CITTADELLA_REAL_SPECS.gate[1]) <= 12.0) {
+    return 0.16;
+  }
+
   if (!withinBorgoNordBounds(x, z, 28)) {
     return null;
   }
@@ -705,6 +719,31 @@ export function borgoNordGroundHeight(x: number, z: number, _sidewalk = 0.24): n
 }
 
 export function borgoNordLocationName(x: number, z: number): string | null {
+  if (
+    Math.hypot(x - TONDO_GIOENI_REAL_COORDS.belvedereX, z - TONDO_GIOENI_REAL_COORDS.belvedereZ) <= 28.0 ||
+    Math.hypot(x - TONDO_GIOENI_REAL_COORDS.islandX, z - TONDO_GIOENI_REAL_COORDS.islandZ) <= 28.0
+  ) {
+    return 'Tondo Gioeni · Parco Gioeni Belvedere';
+  }
+  if (Math.hypot(x - TONDO_GIOENI_REAL_COORDS.southLawnX, z - TONDO_GIOENI_REAL_COORDS.southLawnZ) <= 26.0) {
+    return 'Parco Gioeni · Belvedere Etna';
+  }
+  if (Math.hypot(x - POLICLINICO_REAL_SPECS.helipad[0], z - POLICLINICO_REAL_SPECS.helipad[1]) <= 46.0) {
+    return 'Policlinico Universitario · Elisoccorso';
+  }
+  if (
+    Math.hypot(x - CITTADELLA_REAL_SPECS.gate[0], z - CITTADELLA_REAL_SPECS.gate[1]) <= 36.0 ||
+    Math.hypot(x - CITTADELLA_REAL_SPECS.track[0], z - CITTADELLA_REAL_SPECS.track[1]) <= 135.0
+  ) {
+    return 'Cittadella Universitaria · CUS Catania';
+  }
+  for (const [px, pz] of PORDENONE_MEDIAN_POSTS) {
+    if (Math.hypot(x - px, z - pz) <= 24.0) return 'Viale Odorico da Pordenone';
+  }
+  for (const [px, pz] of DORIA_MEDIAN_POSTS) {
+    if (Math.hypot(x - px, z - pz) <= 24.0) return 'Viale Andrea Doria';
+  }
+
   if (!withinBorgoNordBounds(x, z, 28)) {
     return null;
   }
@@ -744,3 +783,66 @@ export function borgoNordLocationName(x: number, z: number): string | null {
 
   return bestStreetName;
 }
+
+export const TONDO_GIOENI_REAL_COORDS = {
+  belvedereX: -362.7,
+  belvedereZ: -2702.9,
+  islandX: -392.0,
+  islandZ: -2758.0,
+  southLawnX: -343.4,
+  southLawnZ: -2358.0,
+} as const;
+
+export const CITTADELLA_REAL_SPECS = {
+  gate: [-1418.0, -2370.0] as const,
+  pitchW: [-1445.1, -2623.1] as const,
+  pitchE: [-1320.7, -2657.4] as const,
+  track: [-1378.5, -2693.4] as const,
+  meadow: [-1245.5, -2656.8] as const,
+  garden: [-1169.4, -2615.7] as const,
+} as const;
+
+export const POLICLINICO_REAL_SPECS = {
+  helipad: [-1416.9, -2853.8] as const,
+} as const;
+
+export const PORDENONE_MEDIAN_POSTS: readonly MedianPostSpec[] = [
+  [-348.4, -2774.5, 1.99],
+  [-321.9, -2786.3, 1.99],
+  [-293.8, -2798.8, 1.99],
+  [-265.8, -2811.4, 1.99],
+  [-237.7, -2824.1, 1.99],
+  [-211.5, -2835.6, 1.94],
+  [-182.0, -2846.2, 1.78],
+  [25.0, -2869.3, -1.52],
+  [-11.2, -2868.1, -1.62],
+  [-42.1, -2867.6, -1.56],
+  [-69.1, -2866.9, -1.64],
+  [182.8, -2874.7, 1.59],
+  [214.0, -2875.3, 1.59],
+] as const;
+
+export const DORIA_MEDIAN_POSTS: readonly MedianPostSpec[] = [
+  [-1436.2, -2336.9, -1.26],
+  [-1467.7, -2327.6, -1.34],
+  [-1412.2, -2345.0, 1.94],
+  [-1387.3, -2354.9, 1.98],
+  [-1367.1, -2364.1, 2.01],
+  [-1339.1, -2379.2, 2.07],
+  [-1308.6, -2396.0, 2.08],
+  [-1283.2, -2412.0, 2.01],
+  [-786.3, -2649.3, 1.86],
+  [-746.0, -2661.9, 1.89],
+  [-714.1, -2672.7, 1.89],
+  [-682.0, -2683.2, 1.89],
+  [-652.7, -2692.5, 1.88],
+  [-996.6, -2569.7, 2.14],
+  [-970.3, -2585.0, 2.02],
+  [-925.8, -2601.7, 1.91],
+  [-875.5, -2619.2, 1.91],
+  [-850.3, -2628.0, 1.91],
+  [-823.2, -2637.3, 1.9],
+  [-1138.6, -2491.0, -1.23],
+  [-1016.0, -2558.3, -1.07],
+  [-1044.6, -2542.0, -0.99],
+] as const;

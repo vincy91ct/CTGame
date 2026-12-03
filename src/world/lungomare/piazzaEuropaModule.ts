@@ -5,7 +5,7 @@ import type { LungomareMaterials } from './materials';
 import {
   frameGroupPosition,
   makeOBB,
-  obbToAABB,
+  obbToCollider,
   transformLocalCollider,
   type Point2D,
 } from '../orientedFrame';
@@ -111,7 +111,7 @@ export function buildPiazzaEuropaModule(
     kCap.position.y = 3.12;
     kiosk.add(kBase, kBody, kWindow, kAwning, kCap);
     group.add(kiosk);
-    colliders.push(obbToAABB(makeOBB(1613.8, -1632.8, 2.2, 2.9, 0.24)));
+    colliders.push(obbToCollider(makeOBB(1613.8, -1632.8, 2.2, 2.9, 0.24)));
 
     // Canopy-shaded umbrella stone pines (Pinus pinea) across Parco Ovest + Torre Saracena hillside
     const pineCoords: Array<[number, number, number]> = [
@@ -380,7 +380,7 @@ export function buildPiazzaEuropaModule(
     mGroup.add(tower);
     group.add(mGroup);
 
-    colliders.push(obbToAABB(makeOBB(TORRE_SARACENA_CENTER.x, TORRE_SARACENA_CENTER.z, 2.55, 2.55, TORRE_SARACENA_CENTER.yaw)));
+    colliders.push(obbToCollider(makeOBB(TORRE_SARACENA_CENTER.x, TORRE_SARACENA_CENTER.z, 2.55, 2.55, TORRE_SARACENA_CENTER.yaw)));
   }
 
   // ── 5. BORGHETTO EUROPA (-1) WALKABLE SUNKEN URBAN VILLAGE & RAMP/STAIRS ───
@@ -592,7 +592,7 @@ export function buildPiazzaEuropaModule(
     bmRoof.castShadow = cast;
     bagnomaria.add(bmDeck, bmKiosk, bmGlass, bmRoof);
     group.add(bagnomaria);
-    colliders.push(obbToAABB(makeOBB(1805.6, -1712.0, 4.4, 2.9, -0.18)));
+    colliders.push(obbToCollider(makeOBB(1805.6, -1712.0, 4.4, 2.9, -0.18)));
 
     // Coastal seaside balustrade along the eastern edge of Piazza Sciascia + coastal lamp posts
     const seaEdgePts: Point2D[] = [
