@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mulberry32 } from '../utils';
 import type { AABB, CircleCollider } from './City';
-import { STRUCTURE_BY_ID, type StandaloneStructureSpec } from './cataniaRegistry';
+import { STRUCTURE_BY_ID, specLocalToWorld, type StandaloneStructureSpec } from './cataniaRegistry';
 import { worldToLocal } from './orientedFrame';
 import { mountStandaloneStructure } from './standaloneMount';
 import {
@@ -264,27 +264,44 @@ function railingMat(): THREE.MeshStandardMaterial {
 let _gardenFenceMat: THREE.MeshStandardMaterial | null = null;
 function gardenFenceMat(): THREE.MeshStandardMaterial {
   if (_gardenFenceMat) return _gardenFenceMat;
-  const tex = makeCanvasTex(128, 96, (ctx, w, h) => {
+  const tex = makeCanvasTex(256, 160, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#181a1f';
-    ctx.fillRect(0, 14, w, 5);
-    ctx.fillRect(0, h - 8, w, 6);
-    ctx.fillRect(0, h * 0.48, w, 4);
-    for (let x = 5; x < w; x += 12) {
-      ctx.fillRect(x, 12, 3.5, h - 14);
-      // spear finial tip
+    ctx.fillStyle = '#16191e';
+    ctx.strokeStyle = '#16191e';
+    // Traverse orizzontali principali (superiore, mediana del fregio, inferiore)
+    ctx.fillRect(0, 22, w, 6);
+    ctx.fillRect(0, 50, w, 5);
+    ctx.fillRect(0, h - 10, w, 7);
+    // Barre verticali in ferro battuto + punte di lancia forgiate
+    for (let x = 8; x < w; x += 16) {
+      ctx.fillRect(x, 20, 4, h - 24);
+      // Punta di lancia superiore (alternata alta/bassa come nella cancellata del Duomo)
+      const tall = Math.round(x / 16) % 2 === 0;
+      const tipY = tall ? 2 : 9;
       ctx.beginPath();
-      ctx.moveTo(x + 1.75, 2);
-      ctx.lineTo(x + 5, 13);
-      ctx.lineTo(x - 1.5, 13);
+      ctx.moveTo(x + 2, tipY);
+      ctx.lineTo(x + 6.5, 19);
+      ctx.lineTo(x + 2, 23);
+      ctx.lineTo(x - 2.5, 19);
       ctx.closePath();
       ctx.fill();
+      // Collare dorato/bronzo alla base della punta
+      ctx.fillStyle = '#b9963e';
+      ctx.fillRect(x - 1, 18, 6, 3);
+      ctx.fillStyle = '#16191e';
     }
-    ctx.strokeStyle = '#181a1f';
-    ctx.lineWidth = 2.5;
-    for (let x = 11; x < w; x += 24) {
+    // Fregio superiore con anelli e volute barocche
+    ctx.lineWidth = 3.2;
+    for (let x = 16; x < w; x += 32) {
       ctx.beginPath();
-      ctx.arc(x + 6, 28, 5, 0, Math.PI * 2);
+      ctx.arc(x + 2, 36, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      // Voluta inferiore centrale
+      ctx.beginPath();
+      ctx.arc(x + 2, h * 0.64, 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x + 2, h * 0.64, 5, 0, Math.PI * 2);
       ctx.stroke();
     }
   });
@@ -295,8 +312,8 @@ function gardenFenceMat(): THREE.MeshStandardMaterial {
     transparent: true,
     alphaTest: 0.35,
     side: THREE.DoubleSide,
-    roughness: 0.48,
-    metalness: 0.42,
+    roughness: 0.44,
+    metalness: 0.52,
   });
   return _gardenFenceMat;
 }
@@ -609,23 +626,80 @@ function balustradeRun(
 
 function makeSaint(h: number, mat: THREE.Material, raise: -1 | 0 | 1 = 0): THREE.Group {
   const s = new THREE.Group();
-  s.add(mesh(new THREE.CylinderGeometry(0.1 * h, 0.17 * h, 0.58 * h, 10), mat, 0, 0.29 * h, 0));
-  s.add(mesh(new THREE.CylinderGeometry(0.1 * h, 0.12 * h, 0.2 * h, 10), mat, 0, 0.68 * h, 0));
-  s.add(mesh(new THREE.SphereGeometry(0.065 * h, 10, 8), mat, 0, 0.84 * h, 0));
+  const M = mats();
+  // Basamento sagomato della statua
+  pBox(s, mat, 0.36 * h, 0.06 * h, 0.36 * h, 0, 0, 0);
+  // Veste drappeggiata inferiore e pieghe del mantello
+  const robe = mesh(new THREE.CylinderGeometry(0.105 * h, 0.175 * h, 0.54 * h, 12), mat, 0, 0.33 * h, 0);
+  robe.scale.set(1.06, 1.0, 0.88);
+  s.add(robe);
+  const cloak = mesh(new THREE.CylinderGeometry(0.115 * h, 0.155 * h, 0.38 * h, 10), mat, -0.02 * h, 0.42 * h, -0.015 * h);
+  cloak.rotation.z = 0.08;
+  s.add(cloak);
+  // Busto in contrapposto e spalle drappeggiate
+  const torso = mesh(new THREE.CylinderGeometry(0.115 * h, 0.105 * h, 0.22 * h, 10), mat, 0, 0.69 * h, 0.01 * h);
+  torso.scale.set(1.12, 1.0, 0.78);
+  s.add(torso);
+  // Testa scolpita rivolta verso +Z + leggera aureola dorata
+  const head = mesh(new THREE.SphereGeometry(0.066 * h, 12, 10), mat, 0, 0.855 * h, 0.015 * h);
+  head.scale.set(0.92, 1.08, 0.96);
+  s.add(head);
+  const halo = mesh(new THREE.TorusGeometry(0.088 * h, 0.009 * h, 6, 16), M.gold, 0, 0.875 * h, -0.03 * h);
+  halo.castShadow = false;
+  s.add(halo);
+  // Braccio benedicente / palma del martirio + braccio opposto al petto
   const side = raise === -1 ? -1 : 1;
   const arm = mesh(
-    new THREE.CylinderGeometry(0.025 * h, 0.03 * h, 0.3 * h, 6),
+    new THREE.CylinderGeometry(0.024 * h, 0.032 * h, 0.3 * h, 7),
     mat,
-    0.12 * h * side,
-    raise === 0 ? 0.58 * h : 0.76 * h,
-    0
+    0.125 * h * side,
+    raise === 0 ? 0.6 * h : 0.76 * h,
+    0.035 * h
   );
-  arm.rotation.z = -(raise === 0 ? 0.08 : 0.9) * side;
+  arm.rotation.z = -(raise === 0 ? 0.12 : 0.88) * side;
+  arm.rotation.x = 0.22;
   s.add(arm);
+  const offArm = mesh(
+    new THREE.CylinderGeometry(0.022 * h, 0.028 * h, 0.24 * h, 7),
+    mat,
+    -0.11 * h * side,
+    0.62 * h,
+    0.045 * h
+  );
+  offArm.rotation.z = 0.38 * side;
+  offArm.rotation.x = 0.25;
+  s.add(offArm);
   if (raise !== 0) {
-    s.add(mesh(new THREE.ConeGeometry(0.03 * h, 0.2 * h, 5), mat, 0.22 * h * side, 0.93 * h, 0));
+    // Palma del martirio / pastorale dorato
+    const palm = mesh(new THREE.CylinderGeometry(0.008 * h, 0.012 * h, 0.42 * h, 6), M.gold, 0.21 * h * side, 0.84 * h, 0.06 * h);
+    palm.rotation.z = -0.22 * side;
+    palm.castShadow = false;
+    s.add(palm);
   }
   return s;
+}
+
+function makeBaroqueUrn(scale = 1, mat?: THREE.Material): THREE.Group {
+  const g = new THREE.Group();
+  const M = mats();
+  const m = mat ?? M.marble;
+  const profile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.24, 0.0),
+    new THREE.Vector2(0.22, 0.10),
+    new THREE.Vector2(0.11, 0.22),
+    new THREE.Vector2(0.26, 0.42),
+    new THREE.Vector2(0.28, 0.58),
+    new THREE.Vector2(0.18, 0.72),
+    new THREE.Vector2(0.25, 0.80),
+    new THREE.Vector2(0.14, 0.86),
+    new THREE.Vector2(0.05, 1.04),
+    new THREE.Vector2(0.0, 1.12),
+  ];
+  const body = mesh(new THREE.LatheGeometry(profile, 14), m, 0, 0, 0);
+  body.scale.setScalar(scale);
+  g.add(body);
+  return g;
 }
 
 function addColumn(
@@ -638,10 +712,30 @@ function addColumn(
   shaftMat: THREE.Material,
   capMat: THREE.Material
 ) {
-  pBox(g, capMat, r * 2.5, 0.22, r * 2.5, x, y, z);
-  g.add(mesh(new THREE.CylinderGeometry(r * 0.86, r, Math.max(0.4, h - 0.82), 16), shaftMat, x, y + 0.22 + Math.max(0.4, h - 0.82) / 2, z));
-  g.add(mesh(new THREE.CylinderGeometry(r * 1.45, r * 0.9, 0.44, 14), capMat, x, y + h - 0.16 - 0.22, z));
-  pBox(g, capMat, r * 3.1, 0.16, r * 3.1, x, y + h - 0.16, z);
+  // Base attica (plinto + doppio toro)
+  pBox(g, capMat, r * 2.65, 0.22, r * 2.65, x, y, z);
+  const torusBot = mesh(new THREE.TorusGeometry(r * 1.05, r * 0.18, 8, 18), capMat, x, y + 0.27, z);
+  torusBot.rotation.x = Math.PI / 2;
+  g.add(torusBot);
+  const torusTop = mesh(new THREE.TorusGeometry(r * 0.96, r * 0.13, 8, 18), capMat, x, y + 0.42, z);
+  torusTop.rotation.x = Math.PI / 2;
+  g.add(torusTop);
+  // Fusto con rastremazione classica
+  const shaftH = Math.max(0.4, h - 1.14);
+  g.add(mesh(new THREE.CylinderGeometry(r * 0.84, r, shaftH, 18), shaftMat, x, y + 0.46 + shaftH / 2, z));
+  // Astragalo + Capitello corinzio con foglie d'acanto e abaco sagomato
+  const neckY = y + 0.46 + shaftH;
+  const astragal = mesh(new THREE.TorusGeometry(r * 0.86, r * 0.08, 6, 16), capMat, x, neckY, z);
+  astragal.rotation.x = Math.PI / 2;
+  g.add(astragal);
+  g.add(mesh(new THREE.CylinderGeometry(r * 1.42, r * 0.86, 0.48, 14), capMat, x, neckY + 0.24, z));
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    const vol = mesh(new THREE.SphereGeometry(r * 0.28, 8, 6), capMat, x + Math.cos(a) * r * 1.22, neckY + 0.42, z + Math.sin(a) * r * 1.22);
+    vol.castShadow = false;
+    g.add(vol);
+  }
+  pBox(g, capMat, r * 3.15, 0.18, r * 3.15, x, y + h - 0.18, z);
 }
 
 function addWindow(
@@ -655,39 +749,79 @@ function addWindow(
 ) {
   const M = mats();
   const fm = o.frame ?? M.lime;
-  pBox(g, fm, w + 0.42, h + 0.38, 0.18, x, y - 0.19, z);
+  // Cornice modanata in pietra calcarea e paraste laterali
+  pBox(g, fm, w + 0.44, h + 0.40, 0.18, x, y - 0.19, z);
   pBox(g, M.glass, w, h, 0.12, x, y, z + 0.08);
-  if (o.sill !== false) pBox(g, fm, w + 0.62, 0.16, 0.45, x, y - 0.34, z + 0.13);
+  for (const sx of [-1, 1]) {
+    pBox(g, fm, 0.14, h + 0.28, 0.22, x + sx * (w / 2 + 0.15), y - 0.12, z + 0.04).castShadow = false;
+  }
+  // Architrave superiore aggettante
+  pBox(g, fm, w + 0.72, 0.18, 0.30, x, y + h + 0.16, z + 0.08).castShadow = false;
+
+  if (o.sill !== false) {
+    pBox(g, fm, w + 0.66, 0.16, 0.45, x, y - 0.34, z + 0.13);
+    // Mensoline scolpite sotto il davanzale
+    for (const sx of [-1, 1]) {
+      pBox(g, fm, 0.18, 0.28, 0.32, x + sx * (w * 0.38), y - 0.62, z + 0.10).castShadow = false;
+    }
+  }
   if (o.ped === 'tri') {
-    triPrism(g, fm, w + 0.78, 0.56, 0.26, x, y + h + 0.18, z + 0.06);
+    triPrism(g, fm, w + 0.86, 0.62, 0.28, x, y + h + 0.32, z + 0.08);
+    // Cartiglio/chiave al vertice
+    pBox(g, fm, 0.22, 0.24, 0.16, x, y + h + 0.22, z + 0.22).castShadow = false;
   } else if (o.ped === 'seg') {
-    const r = (w + 0.78) / 2;
+    const r = (w + 0.82) / 2;
     const s = new THREE.Shape();
     s.moveTo(-r, 0);
     s.lineTo(r, 0);
     s.absarc(0, 0, r, 0, Math.PI, false);
     s.closePath();
-    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.26, bevelEnabled: false });
-    geo.translate(0, 0, -0.13);
-    geo.scale(1, 0.48, 1);
-    g.add(mesh(geo, fm, x, y + h + 0.18, z + 0.06));
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.28, bevelEnabled: false });
+    geo.translate(0, 0, -0.14);
+    geo.scale(1, 0.50, 1);
+    g.add(mesh(geo, fm, x, y + h + 0.32, z + 0.08));
+    // Medaglione barocco centrale in rilievo
+    const boss = mesh(new THREE.SphereGeometry(0.15, 10, 8), M.marble, x, y + h + 0.52, z + 0.22);
+    boss.scale.set(0.95, 1.2, 0.5);
+    boss.castShadow = false;
+    g.add(boss);
+  } else {
+    // Chiave di volta centrale sobria
+    pBox(g, fm, 0.24, 0.28, 0.16, x, y + h + 0.10, z + 0.16).castShadow = false;
   }
 }
 
 function addBalcony(g: THREE.Object3D, x: number, y: number, z: number, w: number, depth: number, rail = true) {
   const M = mats();
-  pBox(g, M.lime, w, 0.2, depth, x, y, z + depth / 2 - 0.06);
+  // Soletta modanata con gocciolatoio
+  pBox(g, M.lime, w, 0.20, depth, x, y, z + depth / 2 - 0.06);
+  pBox(g, M.lime, w + 0.12, 0.07, depth + 0.08, x, y + 0.14, z + depth / 2 - 0.04).castShadow = false;
   if (rail) {
     const rm = railingMat();
-    const front = mesh(new THREE.PlaneGeometry(w - 0.12, 0.98), rm, x, y + 0.2 + 0.49, z + depth - 0.08);
+    const front = mesh(new THREE.PlaneGeometry(w - 0.10, 0.98), rm, x, y + 0.20 + 0.49, z + depth - 0.08);
     g.add(front);
     for (const sx of [-1, 1]) {
-      const side = mesh(new THREE.PlaneGeometry(depth - 0.1, 0.98), rm, x + sx * (w / 2 - 0.06), y + 0.2 + 0.49, z + depth / 2 - 0.06);
+      const side = mesh(new THREE.PlaneGeometry(depth - 0.10, 0.98), rm, x + sx * (w / 2 - 0.05), y + 0.20 + 0.49, z + depth / 2 - 0.06);
       side.rotation.y = Math.PI / 2;
       g.add(side);
+      // Montanti angolari con pomolo in ferro battuto
+      pCyl(g, M.iron, 0.03, 0.035, 1.04, x + sx * (w / 2 - 0.05), y + 0.20, z + depth - 0.08, 6).castShadow = false;
+      const knob = mesh(new THREE.SphereGeometry(0.055, 8, 6), M.iron, x + sx * (w / 2 - 0.05), y + 1.28, z + depth - 0.08);
+      knob.castShadow = false;
+      g.add(knob);
     }
   }
-  for (const sx of [-0.36, 0.36]) pBox(g, M.lime, 0.24, 0.36, 0.46, x + sx * w, y - 0.36, z + 0.22);
+  // Mensole barocche catanesi a voluta proporzionate alla larghezza del balcone
+  const nCorbels = Math.max(2, Math.round(w / 0.85));
+  for (let i = 0; i < nCorbels; i++) {
+    const f = nCorbels === 1 ? 0 : i / (nCorbels - 1) - 0.5;
+    const cx = x + f * (w - 0.44);
+    pBox(g, M.lime, 0.22, 0.48, depth * 0.78, cx, y - 0.48, z + depth * 0.34).castShadow = false;
+    const scroll = mesh(new THREE.SphereGeometry(0.14, 8, 6), M.lime, cx, y - 0.22, z + depth * 0.66);
+    scroll.scale.set(0.85, 1.35, 0.9);
+    scroll.castShadow = false;
+    g.add(scroll);
+  }
 }
 
 function addCoatOfArms(g: THREE.Object3D, x: number, y: number, z: number, scale = 1) {
@@ -868,6 +1002,272 @@ function makeElephantFountainHero(): THREE.Group {
  * Placed at (27.6, PAVE_Y, -26.2), rotation.y = -Math.PI/2 (facade faces -x).
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/** Voluta barocca a ricciolo (S-scroll) con urna sommitale per gli ordini della facciata del Vaccarini. */
+function addBaroqueVolute(
+  g: THREE.Object3D,
+  mat: THREE.Material,
+  spanW: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  mirror = false
+) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.lineTo(spanW, 0);
+  s.lineTo(spanW, h * 0.24);
+  s.bezierCurveTo(spanW * 0.68, h * 0.16, spanW * 0.42, h * 0.88, 0, h);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 });
+  geo.translate(0, 0, -d / 2);
+  const m = mesh(geo, mat, x, y, z);
+  if (mirror) m.scale.x = -1;
+  g.add(m);
+  // Riccioli cilindrici inferiore e superiore + urna fiammeggiante esterna
+  const dir = mirror ? -1 : 1;
+  const botCurl = mesh(new THREE.CylinderGeometry(0.32, 0.32, d + 0.16, 12), mat, x + dir * (spanW - 0.28), y + 0.36, z);
+  botCurl.rotation.x = Math.PI / 2;
+  g.add(botCurl);
+  const topCurl = mesh(new THREE.CylinderGeometry(0.26, 0.26, d + 0.16, 12), mat, x + dir * 0.26, y + h - 0.28, z);
+  topCurl.rotation.x = Math.PI / 2;
+  g.add(topCurl);
+  const urn = makeBaroqueUrn(0.95, mats().marble);
+  urn.position.set(x + dir * (spanW - 0.28), y + 0.64, z);
+  g.add(urn);
+}
+
+/** Nicchia barocca incassata a conchiglia con piedistallo modanato e statua in marmo di Carrara. */
+function addSaintNiche(
+  g: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  saintH: number,
+  raise: -1 | 0 | 1
+) {
+  const M = mats();
+  // Cornice in pietra calcarea e sfondo concavo scuro
+  pBox(g, M.lime, w + 0.36, h + 0.35, 0.20, x, y, z - 0.04);
+  pBox(g, M.lava, w, h - w * 0.4, 0.16, x, y + 0.12, z + 0.03);
+  const shell = mesh(new THREE.CircleGeometry(w * 0.5, 16, 0, Math.PI), M.lava, x, y + h - w * 0.32, z + 0.12);
+  shell.castShadow = false;
+  g.add(shell);
+  const archRim = mesh(new THREE.TorusGeometry(w * 0.5 + 0.10, 0.10, 6, 16, Math.PI), M.lime, x, y + h - w * 0.32, z + 0.10);
+  g.add(archRim);
+  // Piedistallo sporgente con cornicetta
+  pBox(g, M.lime, w * 0.92, 0.26, 0.72, x, y - 0.02, z + 0.22);
+  pBox(g, M.lime, w * 0.72, 0.38, 0.52, x, y - 0.40, z + 0.16);
+  const st = makeSaint(saintH, M.marble, raise);
+  st.position.set(x, y + 0.24, z + 0.26);
+  g.add(st);
+}
+
+/**
+ * Segmento del muro perimetrale storico del Duomo di Catania (Sagrato + Giardino "La Floretta"):
+ *  - 'garden': basamento lavico + muro pieno calcareo con specchiature + cornicione + cancellata in ferro battuto
+ *              + pilastri monumentali con statue dei Santi (rivolte verso l'esterno) o urne barocche.
+ *  - 'sagrato': parapetto calcareo con specchiature su base lavica (lascia piena vista della facciata)
+ *               + cancellata in ferro battuto + pilastri con statue dei Santi.
+ *  - 'rear': muro perimetrale pieno in pietra lavica e calcare con cancellata e urne sui pilastri.
+ */
+function addWallFenceSegment(
+  g: THREE.Object3D,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  baseY: number,
+  withStatues = false,
+  mode: 'garden' | 'sagrato' | 'rear' = 'garden',
+  outwardYaw?: number,
+  skipStartPier = false,
+  skipEndPier = false
+) {
+  const M = mats();
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.25) return;
+  const ang = -Math.atan2(dz, dx);
+  const cx = (x1 + x2) / 2;
+  const cz = (z1 + z2) / 2;
+
+  const lavaH = mode === 'sagrato' ? 0.28 : mode === 'garden' ? 0.54 : 0.62;
+  const stoneH = mode === 'sagrato' ? 0.82 : mode === 'rear' ? 1.52 : 1.28;
+  const copingH = 0.20;
+  const wallTopH = lavaH + stoneH + copingH; // sagrato: 1.30m sopra Y0 (=2.02m da Piazza); garden: 2.02m allineato al sagrato!
+  const fenceH = mode === 'rear' ? 1.38 : 1.24;
+  const pierH = wallTopH + fenceH + 0.08;
+  const wallThick = mode === 'sagrato' ? 0.48 : 0.54;
+
+  // 1. Basamento in pietra lavica dell'Etna
+  const baseBand = mesh(new THREE.BoxGeometry(len + 0.04, lavaH, wallThick + 0.12), M.lavaTex, cx, baseY + lavaH / 2, cz);
+  baseBand.rotation.y = ang;
+  g.add(baseBand);
+
+  // 2. Corpo murario pieno in pietra calcarea bianca di Siracusa
+  const wallCore = mesh(new THREE.BoxGeometry(len, stoneH, wallThick), M.limeTex, cx, baseY + lavaH + stoneH / 2, cz);
+  wallCore.rotation.y = ang;
+  g.add(wallCore);
+
+  // 3. Cornicione modanato di coronamento (doppio gradino aggettante)
+  const copingUnder = mesh(new THREE.BoxGeometry(len + 0.08, 0.08, wallThick + 0.10), M.lime, cx, baseY + lavaH + stoneH + 0.04, cz);
+  copingUnder.rotation.y = ang;
+  g.add(copingUnder);
+  const copingTop = mesh(new THREE.BoxGeometry(len + 0.14, 0.12, wallThick + 0.20), M.lime, cx, baseY + lavaH + stoneH + 0.14, cz);
+  copingTop.rotation.y = ang;
+  g.add(copingTop);
+
+  // 4. Cancellata barocca in ferro battuto + corrimano e traversa 3D
+  const fMat = gardenFenceMat().clone();
+  fMat.map = gardenFenceMat().map!.clone();
+  fMat.map.repeat.set(Math.max(1, Math.round(len / 2.2)), 1);
+  fMat.map.needsUpdate = true;
+  const fence = mesh(new THREE.PlaneGeometry(len, fenceH), fMat, cx, baseY + wallTopH + fenceH / 2, cz);
+  fence.rotation.y = ang;
+  fence.castShadow = false;
+  g.add(fence);
+  for (const ry of [0.06, fenceH - 0.16]) {
+    const bar = mesh(new THREE.BoxGeometry(len, 0.05, 0.06), M.iron, cx, baseY + wallTopH + ry, cz);
+    bar.rotation.y = ang;
+    bar.castShadow = false;
+    g.add(bar);
+  }
+
+  // 5. Pilastri monumentali + specchiature barocche incassate tra ogni campata
+  const targetSpan = mode === 'sagrato' ? 4.4 : 4.8;
+  const spans = Math.max(1, Math.round(len / targetSpan));
+  const segLen = len / spans;
+  const statueYaw = outwardYaw ?? ang;
+
+  // Specchiature incorniciate sulle due facce del muro pieno in ogni campata
+  if (segLen > 1.35) {
+    const panelW = segLen - 0.98;
+    const panelH = stoneH - 0.30;
+    if (panelW > 0.45 && panelH > 0.35) {
+      for (let i = 0; i < spans; i++) {
+        const f = (i + 0.5) / spans;
+        const sx = x1 + dx * f;
+        const sz = z1 + dz * f;
+        // Cornice sporgente + specchiatura incassata tono su tono
+        const frame = mesh(
+          new THREE.BoxGeometry(panelW, panelH, wallThick + 0.06),
+          M.lime,
+          sx,
+          baseY + lavaH + stoneH / 2,
+          sz
+        );
+        frame.rotation.y = ang;
+        frame.castShadow = false;
+        g.add(frame);
+        const inset = mesh(
+          new THREE.BoxGeometry(panelW - 0.24, panelH - 0.22, wallThick + 0.08),
+          M.plasterWarm,
+          sx,
+          baseY + lavaH + stoneH / 2,
+          sz
+        );
+        inset.rotation.y = ang;
+        inset.castShadow = false;
+        g.add(inset);
+      }
+    }
+  }
+
+  const pierW = mode === 'sagrato' ? 0.72 : 0.78;
+  for (let i = 0; i <= spans; i++) {
+    if (i === 0 && skipStartPier) continue;
+    if (i === spans && skipEndPier) continue;
+    const px = x1 + (dx * i) / spans;
+    const pz = z1 + (dz * i) / spans;
+    // Zoccolo lavico + fusto calcareo con specchiatura + capitello modanato
+    pBox(g, M.lavaTex, pierW + 0.14, lavaH + 0.12, pierW + 0.14, px, baseY, pz);
+    pBox(g, M.limeTex, pierW, pierH - lavaH - 0.12, pierW, px, baseY + lavaH + 0.12, pz);
+    pBox(g, M.lime, pierW + 0.12, 0.14, pierW + 0.12, px, baseY + wallTopH - 0.12, pz).castShadow = false;
+    pBox(g, M.lime, pierW + 0.24, 0.22, pierW + 0.24, px, baseY + pierH, pz);
+    // Coronamento: Statue dei Santi sui pilastri principali, urne barocche sui restanti
+    if (withStatues && (mode === 'sagrato' ? i % 2 === 0 || i === spans : i % 2 === 0)) {
+      pBox(g, M.lime, pierW * 0.76, 0.24, pierW * 0.76, px, baseY + pierH + 0.22, pz);
+      const st = makeSaint(mode === 'sagrato' ? 2.35 : 2.05, M.marble, i % 4 === 0 ? 1 : -1);
+      st.position.set(px, baseY + pierH + 0.46, pz);
+      st.rotation.y = statueYaw;
+      g.add(st);
+    } else {
+      const urn = makeBaroqueUrn(mode === 'sagrato' ? 0.78 : 0.85, M.marble);
+      urn.position.set(px, baseY + pierH + 0.22, pz);
+      g.add(urn);
+    }
+  }
+}
+
+/** Cancello monumentale del Giardino della Cattedrale ("La Floretta") in asse col muro del sagrato su Piazza del Duomo. */
+function addFlorettaGate(
+  g: THREE.Object3D,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  baseY: number,
+  outwardYaw: number,
+  skipEndPier = false
+) {
+  const M = mats();
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const span = Math.hypot(dx, dz);
+  if (span < 1.2) return;
+  const ang = -Math.atan2(dz, dx);
+  const cx = (x1 + x2) / 2;
+  const cz = (z1 + z2) / 2;
+  const pierH = 3.34; // allineato in quota ai pilastri del sagrato della Cattedrale
+
+  // Pilastri monumentali con statue dei Santi in linea col sagrato (il pilastro sud può già essere fornito dal sagrato)
+  const gatePiers: [number, number, -1 | 1][] = [[x1, z1, 1]];
+  if (!skipEndPier) gatePiers.push([x2, z2, -1]);
+  for (const [px, pz, raise] of gatePiers) {
+    pBox(g, M.lavaTex, 0.96, 0.64, 0.96, px, baseY, pz);
+    pBox(g, M.limeTex, 0.82, pierH - 0.64, 0.82, px, baseY + 0.64, pz);
+    pBox(g, M.lime, 0.94, 0.14, 0.94, px, baseY + 1.90, pz).castShadow = false;
+    pBox(g, M.lime, 1.06, 0.22, 1.06, px, baseY + pierH, pz);
+    pBox(g, M.lime, 0.68, 0.24, 0.68, px, baseY + pierH + 0.22, pz);
+    const st = makeSaint(2.35, M.marble, raise);
+    st.position.set(px, baseY + pierH + 0.46, pz);
+    st.rotation.y = outwardYaw;
+    g.add(st);
+  }
+
+  // Fastigio ad arco barocco in ferro battuto + croce dorata sopra il cancello
+  const archGrp = new THREE.Group();
+  archGrp.position.set(cx, baseY + pierH - 0.05, cz);
+  archGrp.rotation.y = ang;
+  const archR = Math.max(0.9, span * 0.44);
+  archGrp.add(mesh(new THREE.TorusGeometry(archR, 0.052, 6, 24, Math.PI), M.iron, 0, 0, 0));
+  archGrp.add(mesh(new THREE.TorusGeometry(archR - 0.20, 0.030, 6, 20, Math.PI), M.iron, 0, 0, 0));
+  pBox(archGrp, M.gold, 0.07, 0.56, 0.07, 0, archR + 0.02, 0).castShadow = false;
+  pBox(archGrp, M.gold, 0.38, 0.07, 0.07, 0, archR + 0.36, 0).castShadow = false;
+  g.add(archGrp);
+
+  // Ante in ferro battuto semiaperte verso il corridoio interno lungo il fianco della Cattedrale
+  const nx = Math.sin(outwardYaw);
+  const nz = Math.cos(outwardYaw);
+  const leafW = Math.min(1.65, span * 0.42);
+  const leafMat = gardenFenceMat();
+  for (const [hx, hz, sign] of [[x1, z1, 1], [x2, z2, -1]] as [number, number, number][]) {
+    const ux = (dx / span) * sign;
+    const uz = (dz / span) * sign;
+    const leafCenterX = hx + ux * (leafW * 0.42) - nx * (leafW * 0.36);
+    const leafCenterZ = hz + uz * (leafW * 0.42) - nz * (leafW * 0.36);
+    const leaf = mesh(new THREE.PlaneGeometry(leafW, 2.55), leafMat, leafCenterX, baseY + 1.38, leafCenterZ);
+    leaf.rotation.y = ang + sign * 0.68;
+    leaf.castShadow = false;
+    g.add(leaf);
+  }
+}
+
 function makeCathedralMonument(realScale = false): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
@@ -883,30 +1283,49 @@ function makeCathedralMonument(realScale = false): THREE.Group {
   const zc = realScale ? -74.0 : -32.0; // transept crossing
   const sagHalf = W * 0.5 + 1.2;
 
-  /* — Sagrato: wide marble forecourt, steps, balustrade, patron saint statues — */
+  /* — Sagrato: platea marmorea, scalinata con spalle, muro calcareo + cancellata e statue dei Santi — */
   pBox(g, M.lavaTex, W + 1.4, Y0, 2.4, 0, 0, -0.6);
   pBox(g, M.limeTex, W + 3.0, Y0, 4.4, 0, 0, 2.2);
+  // Scalinata centrale in marmo bianco + muretti laterali (spalle)
+  const stepBaseW = realScale ? 11.2 : 8.6;
   for (let k = 0; k < 3; k++) {
-    pBox(g, M.lime, (realScale ? 11.2 : 8.6) - k * 0.7, Y0 * (1 - (k + 1) * 0.25), 0.72, 0, 0, 4.55 + k * 0.72);
+    pBox(g, M.marble, stepBaseW - k * 0.65, Y0 * (1 - (k + 1) * 0.25), 0.72, 0, 0, 4.55 + k * 0.72);
   }
   const bz = 3.95;
   const stepGap = realScale ? 5.8 : 4.4;
-  for (const [a, b] of [[-sagHalf, -stepGap], [stepGap, sagHalf]] as [number, number][]) {
-    balustradeRun(g, M.marble, a, bz, b, bz, Y0, 1.08);
-  }
-  for (const sx of [-1, 1]) balustradeRun(g, M.marble, sx * sagHalf, 0.4, sx * sagHalf, bz, Y0, 1.08);
-  const saintXs = realScale
-    ? [-sagHalf, -sagHalf * 0.62, -stepGap, stepGap, sagHalf * 0.62, sagHalf]
-    : [-11.2, -4.4, 4.4, 11.2];
-  for (const x of saintXs) {
-    pBox(g, M.lime, 0.65, 1.48, 0.65, x, Y0, bz);
-    pBox(g, M.lime, 0.84, 0.16, 0.84, x, Y0 + 1.48, bz);
-    const st = makeSaint(2.55, M.marble, x < 0 ? -1 : 1);
-    st.position.set(x, Y0 + 1.64, bz);
-    g.add(st);
+  for (const sx of [-1, 1]) {
+    pBox(g, M.limeTex, 0.52, Y0 + 0.14, 2.2, sx * (stepGap - 0.15), 0, 5.25);
+    pBox(g, M.lime, 0.62, 0.10, 2.3, sx * (stepGap - 0.15), Y0 + 0.14, 5.25);
   }
 
-  /* — Order 1: 6 tall Roman granite columns, Vaccarini carved portal, niches — */
+  // Muro perimetrale reale del sagrato (zoccolo lavico + muro calcareo a specchiature + cancellata barocca + statue)
+  // Fronte Piazza del Duomo (local +Z, statue rivolte verso +Z -> outwardYaw = 0)
+  addWallFenceSegment(g, -sagHalf, bz, -stepGap, bz, Y0, true, 'sagrato', 0, false, true);
+  addWallFenceSegment(g, stepGap, bz, sagHalf, bz, Y0, true, 'sagrato', 0, true, false);
+  // Risvolto Sud verso Palazzo Arcivescovile; a Nord (-sagHalf) prosegue in asse diritto tramite il cancello della Floretta!
+  if (!realScale) {
+    addWallFenceSegment(g, -sagHalf, 0.2, -sagHalf, bz, Y0, false, 'sagrato', -Math.PI / 2, false, true);
+  }
+  addWallFenceSegment(g, sagHalf, 0.2, sagHalf, bz, Y0, false, 'sagrato', Math.PI / 2, false, true);
+
+  // Pilastri monumentali all'ingresso della scalinata centrale + ante del cancello in ferro battuto aperte
+  for (const sx of [-1, 1]) {
+    const gx = sx * stepGap;
+    pBox(g, M.lavaTex, 1.06, 0.42, 1.06, gx, Y0, bz);
+    pBox(g, M.limeTex, 0.90, 2.32, 0.90, gx, Y0 + 0.42, bz);
+    pBox(g, M.lime, 1.12, 0.22, 1.12, gx, Y0 + 2.74, bz);
+    const st = makeSaint(2.65, M.marble, sx === -1 ? -1 : 1);
+    st.position.set(gx, Y0 + 2.96, bz);
+    st.rotation.y = 0;
+    g.add(st);
+    // Anta aperta verso l'interno del sagrato
+    const leaf = mesh(new THREE.PlaneGeometry(2.15, 2.35), gardenFenceMat(), gx - sx * 0.55, Y0 + 1.26, bz - 0.85);
+    leaf.rotation.y = sx * 1.15;
+    leaf.castShadow = false;
+    g.add(leaf);
+  }
+
+  /* — Order 1: 6 colonne romane in granito grigio, portale del Vaccarini, nicchie a conchiglia — */
   const h1 = realScale ? 11.2 : 9.6;
   pBox(g, M.limeTex, W, h1, 2.6, 0, Y0, -1.8); // front face z = -0.5
   const s1 = W / 21.0;
@@ -919,92 +1338,122 @@ function makeCathedralMonument(realScale = false): THREE.Group {
     [9.1 * s1, -0.1],
   ];
   for (const [x, z] of cols1) {
-    pBox(g, M.lime, 1.45, 1.35, 1.45, x, Y0, z);
-    addColumn(g, x, Y0 + 1.35, z, h1 - 2.6, realScale ? 0.6 : 0.52, M.granite, M.lime);
+    // Alto dado con zoccolo lavico e specchiatura calcarea
+    pBox(g, M.lavaTex, 1.62, 0.32, 1.62, x, Y0, z);
+    pBox(g, M.limeTex, 1.48, 0.96, 1.48, x, Y0 + 0.32, z);
+    pBox(g, M.lime, 1.66, 0.16, 1.66, x, Y0 + 1.28, z);
+    addColumn(g, x, Y0 + 1.44, z, h1 - 2.68, realScale ? 0.58 : 0.50, M.granite, M.lime);
+    // Lesena binata di sfondo dietro ogni colonna
+    pBox(g, M.lime, 0.95, h1 - 1.3, 0.24, x, Y0, -0.52).castShadow = false;
   }
   const ent1 = Y0 + h1 - 1.25;
-  pBox(g, M.lime, W + 0.6, 0.68, 2.2, 0, ent1, -0.2);
-  pBox(g, M.limeTex, W + 0.3, 0.84, 1.9, 0, ent1 + 0.68, -0.4);
-  pBox(g, M.lime, W + 1.5, 0.58, 2.8, 0, ent1 + 1.52, 0.15);
+  pBox(g, M.lime, W + 0.6, 0.66, 2.2, 0, ent1, -0.2);
+  pBox(g, M.limeTex, W + 0.35, 0.86, 1.9, 0, ent1 + 0.66, -0.4);
+  pBox(g, M.lime, W + 1.55, 0.58, 2.85, 0, ent1 + 1.52, 0.18);
+  // Dentelli sotto il cornicione del 1° ordine
+  for (let dx = -W * 0.48; dx <= W * 0.48; dx += 1.25) {
+    pBox(g, M.lime, 0.24, 0.26, 0.36, dx, ent1 + 1.26, 0.62).castShadow = false;
+  }
 
-  // Monumental central wooden portal
-  pBox(g, M.lime, 4.6, 7.4, 0.48, 0, Y0, -0.45);
-  pBox(g, M.cathedralPortal, 3.2, 5.6, 0.26, 0, Y0, -0.3);
-  g.add(mesh(new THREE.CircleGeometry(1.6, 22, 0, Math.PI), M.door, 0, Y0 + 5.6, -0.16));
-  pBox(g, M.lime, 5.1, 0.48, 0.72, 0, Y0 + 7.35, -0.2);
+  // Portale centrale monumentale di Sant'Agata (colonnine binate, lunetta dorata, timpano spezzato + stemma)
+  pBox(g, M.lime, 5.1, 7.6, 0.56, 0, Y0, -0.44);
+  pBox(g, M.cathedralPortal, 3.25, 5.65, 0.28, 0, Y0, -0.28);
+  g.add(mesh(new THREE.CircleGeometry(1.62, 24, 0, Math.PI), M.door, 0, Y0 + 5.65, -0.14));
+  g.add(mesh(new THREE.TorusGeometry(1.66, 0.14, 8, 24, Math.PI), M.marble, 0, Y0 + 5.65, -0.14));
+  for (const sx of [-1, 1]) {
+    addColumn(g, sx * 2.1, Y0 + 0.35, -0.02, 6.8, 0.24, M.marble, M.lime);
+  }
+  pBox(g, M.lime, 5.6, 0.46, 0.82, 0, Y0 + 7.25, -0.12);
+  // Timpano spezzato barocco sopra il portale con stemma borbonico/civico centrale
+  for (const sx of [-1, 1]) {
+    const halfPed = mesh(new THREE.BoxGeometry(1.85, 0.32, 0.58), M.lime, sx * 1.55, Y0 + 8.05, -0.05);
+    halfPed.rotation.z = -sx * 0.36;
+    g.add(halfPed);
+  }
+  addCoatOfArms(g, 0, Y0 + 8.35, 0.14, 1.15);
 
   for (const sx of [-1, 1]) {
-    pBox(g, M.lava, 1.8, 4.4, 0.16, sx * 4.4 * s1, Y0 + 1.5, -0.44);
-    pBox(g, M.lime, 1.6, 1.5, 0.9, sx * 4.4 * s1, Y0, -0.15);
-    const st = makeSaint(3.3, M.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 4.4 * s1, Y0 + 1.5, -0.1);
-    g.add(st);
+    addSaintNiche(g, sx * 4.4 * s1, Y0 + 1.55, -0.44, 1.85, 4.45, 3.25, sx === -1 ? -1 : 1);
     addWindow(g, sx * 7.55 * s1, Y0 + 2.8, -0.48, 1.65, 4.0, { ped: 'tri' });
   }
 
-  /* — Order 2: 4 granite columns, central arched choir window, niches & volutes — */
+  /* — Order 2: 4 colonne granitiche, finestrone centrale con balaustra, nicchie e volute barocche a S — */
   const y2 = ent1 + 2.1;
   const W2 = W * 0.74;
   const h2 = realScale ? 7.8 : 6.8;
   pBox(g, M.limeTex, W2, h2, 2.2, 0, y2, -2.0);
   for (const x of [-5.5 * s1, -2.0 * s1, 2.0 * s1, 5.5 * s1]) {
-    pBox(g, M.lime, 1.15, 0.9, 1.15, x, y2, -0.65);
-    addColumn(g, x, y2 + 0.9, -0.65, h2 - 2.3, realScale ? 0.48 : 0.42, M.granite, M.lime);
+    pBox(g, M.limeTex, 1.18, 0.92, 1.18, x, y2, -0.65);
+    addColumn(g, x, y2 + 0.92, -0.65, h2 - 2.32, realScale ? 0.46 : 0.40, M.granite, M.lime);
   }
   const ent2 = y2 + h2 - 1.4;
   pBox(g, M.lime, W2 + 0.6, 0.55, 1.9, 0, ent2, -0.75);
   pBox(g, M.limeTex, W2 + 0.3, 0.65, 1.6, 0, ent2 + 0.55, -0.9);
-  pBox(g, M.lime, W2 + 1.3, 0.55, 2.3, 0, ent2 + 1.2, -0.35);
-  addWindow(g, 0, y2 + 1.4, -1.0, 2.5, 3.8, { ped: 'seg', sill: false });
+  pBox(g, M.lime, W2 + 1.35, 0.55, 2.35, 0, ent2 + 1.2, -0.35);
+  // Finestrone del coro con balaustra marmorea sporgente
+  addWindow(g, 0, y2 + 1.55, -0.98, 2.55, 3.85, { ped: 'seg', sill: false });
+  balustradeRun(g, M.marble, -1.65, -0.58, 1.65, -0.58, y2 + 0.35, 1.05, 0.36);
   for (const sx of [-1, 1]) {
-    pBox(g, M.lava, 1.7, 4.0, 0.15, sx * 3.75 * s1, y2 + 1.0, -0.98);
-    const st = makeSaint(2.8, M.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 3.75 * s1, y2 + 1.1, -0.72);
-    g.add(st);
+    addSaintNiche(g, sx * 3.75 * s1, y2 + 1.1, -0.98, 1.72, 4.05, 2.75, sx === -1 ? -1 : 1);
     addWindow(g, sx * 6.8 * s1, y2 + 1.8, -1.0, 1.25, 3.0, { ped: 'none' });
   }
 
-  /* — Order 3 Attic, Pediment, Volutes & St. Agatha Statue — */
+  /* — Order 3: Attico, Rosone con raggiera, Timpano, Volute a S e Sant'Agata tra S. Pietro e S. Paolo — */
   const y3 = ent2 + 1.75;
   const W3 = realScale ? 11.4 : 8.2;
   const h3 = realScale ? 4.2 : 3.6;
   pBox(g, M.limeTex, W3, h3, 1.8, 0, y3, -2.4);
-  for (const sx of [-1, 1]) pBox(g, M.lime, 0.72, h3, 0.5, sx * (W3 * 0.44), y3, -1.4);
-  const rose = mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.18, 24), M.glass, 0, y3 + h3 * 0.5, -1.5);
+  for (const sx of [-1, 1]) {
+    pBox(g, M.lime, 0.76, h3, 0.54, sx * (W3 * 0.44), y3, -1.4);
+  }
+  const roseY = y3 + h3 * 0.5;
+  const rose = mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.18, 24), M.glass, 0, roseY, -1.5);
   rose.rotation.x = Math.PI / 2;
   g.add(rose);
-  g.add(mesh(new THREE.TorusGeometry(1.4, 0.15, 8, 26), M.lime, 0, y3 + h3 * 0.5, -1.46));
-  pBox(g, M.lime, W3 + 1.2, 0.48, 1.9, 0, y3 + h3, -1.35);
-  triPrism(g, M.lime, W3 + 1.2, 2.5, 1.6, 0, y3 + h3 + 0.48, -1.35);
-  pBox(g, M.lime, 0.95, 0.95, 0.95, 0, y3 + h3 + 2.98, -1.35);
-  const agata = makeSaint(3.4, M.marble, 1);
-  agata.position.set(0, y3 + h3 + 3.93, -1.35);
+  g.add(mesh(new THREE.TorusGeometry(1.40, 0.16, 8, 28), M.lime, 0, roseY, -1.46));
+  // Raggiera scolpita del rosone
+  for (let k = 0; k < 4; k++) {
+    const spoke = mesh(new THREE.BoxGeometry(2.45, 0.11, 0.12), M.lime, 0, roseY, -1.39);
+    spoke.rotation.z = (k * Math.PI) / 4;
+    spoke.castShadow = false;
+    g.add(spoke);
+  }
+  pBox(g, M.lime, W3 + 1.3, 0.48, 1.95, 0, y3 + h3, -1.35);
+  triPrism(g, M.lime, W3 + 1.3, 2.55, 1.65, 0, y3 + h3 + 0.48, -1.35);
+  // Statua sommitale di Sant'Agata (con palma)
+  pBox(g, M.lime, 1.0, 0.98, 1.0, 0, y3 + h3 + 3.03, -1.35);
+  const agata = makeSaint(3.45, M.marble, 1);
+  agata.position.set(0, y3 + h3 + 4.01, -1.35);
   g.add(agata);
   for (const sx of [-1, 1]) {
-    pBox(g, M.lime, 0.75, 0.8, 0.75, sx * (W3 * 0.5), y3 + h3 + 0.48, -1.35);
-    const an = makeSaint(2.1, M.marble, sx === -1 ? -1 : 1);
-    an.position.set(sx * (W3 * 0.5), y3 + h3 + 1.28, -1.35);
+    pBox(g, M.lime, 0.80, 0.85, 0.80, sx * (W3 * 0.5), y3 + h3 + 0.48, -1.35);
+    const an = makeSaint(2.25, M.marble, sx === -1 ? -1 : 1);
+    an.position.set(sx * (W3 * 0.5), y3 + h3 + 1.33, -1.35);
     g.add(an);
-    wedge(g, M.lime, (W2 - W3) * 0.5, 3.2, 1.6, sx * (W3 * 0.5), y3, -2.4, sx === -1);
-    wedge(g, M.lime, (W - W2) * 0.5, 2.6, 1.9, sx * (W2 * 0.5), y2, -2.0, sx === -1);
+    // Volute barocche scolpite a S con urne fiammeggianti (sostituiscono i vecchi prismi piatti!)
+    addBaroqueVolute(g, M.limeTex, (W2 - W3) * 0.5, 3.3, 1.45, sx * (W3 * 0.5), y3, -2.25, sx === -1);
+    addBaroqueVolute(g, M.limeTex, (W - W2) * 0.5, 2.8, 1.75, sx * (W2 * 0.5), y2, -1.9, sx === -1);
   }
 
-  /* — Nave, Side Aisles, Transept & Clerestory — */
+  /* — Navata, Navate Laterali, Transetto, Paraste e Portale Settentrionale sul Giardino — */
   const naveLen = realScale ? 86.0 : 38.0;
   const naveCZ = realScale ? -46.0 : -21.8;
   pBox(g, M.plasterWarm, AISLE_W, AISLE_TOP - Y0, naveLen, 0, Y0, naveCZ);
   pBox(g, M.lavaTex, AISLE_W + 0.25, 3.6, naveLen + 0.25, 0, Y0, naveCZ);
+  pBox(g, M.lime, AISLE_W + 0.55, 0.36, naveLen + 0.5, 0, AISLE_TOP - 0.36, naveCZ);
   for (const sx of [-1, 1]) {
     wedge(g, M.terracotta, (AISLE_W - NAVE_W) / 2 + 0.6, 2.2, naveLen + 0.4, sx * (NAVE_W / 2 - 0.1), AISLE_TOP, naveCZ, sx === -1);
   }
   pBox(g, M.plasterWarm, NAVE_W, NAVE_TOP - Y0, naveLen, 0, Y0, naveCZ);
+  pBox(g, M.lime, NAVE_W + 0.55, 0.42, naveLen + 0.5, 0, NAVE_TOP - 0.42, naveCZ);
   gableRoof(g, M.terracotta, NAVE_W + 1.2, 3.8, naveLen + 0.6, 0, NAVE_TOP, naveCZ);
 
-  // Monumental Cruciform Transept (authentic ~64 m N-S width at crossing zc = -74.0)
+  // Transetto cruciforme
   const tranW = realScale ? 64.0 : 28.0;
   const tranD = realScale ? 21.0 : 10.5;
   pBox(g, M.plasterWarm, tranW, NAVE_TOP - Y0, tranD, 0, Y0, zc);
   pBox(g, M.lavaTex, tranW + 0.25, 3.6, tranD + 0.25, 0, Y0, zc);
+  pBox(g, M.lime, tranW + 0.55, 0.42, tranD + 0.55, 0, NAVE_TOP - 0.42, zc);
   gableRoof(g, M.terracotta, tranD + 1.2, 3.8, tranW + 0.6, 0, NAVE_TOP, zc, 'x');
 
   const bayZs = realScale ? [-10, -20, -30, -40, -50, -60] : [-8.0, -15.5, -23.0];
@@ -1013,6 +1462,9 @@ function makeCathedralMonument(realScale = false): THREE.Group {
     for (const wz of bayZs) {
       addWindow(onWall(g, sx * (NAVE_W / 2), 0, wz, ry), 0, NAVE_TOP - 5.2, 0, 1.5, 3.5, { ped: 'seg' });
       addWindow(onWall(g, sx * (AISLE_W / 2), 0, wz, ry), 0, 5.8, 0, 1.4, 3.4, { ped: 'tri' });
+      // Paraste strutturali in pietra calcarea tra le campate
+      pBox(g, M.lime, 0.34, AISLE_TOP - Y0 - 0.36, 0.68, sx * (AISLE_W / 2 + 0.08), Y0, wz + 5.0).castShadow = false;
+      pBox(g, M.lime, 0.34, NAVE_TOP - AISLE_TOP, 0.62, sx * (NAVE_W / 2 + 0.08), AISLE_TOP, wz + 5.0).castShadow = false;
     }
     const te = onWall(g, sx * (tranW / 2), 0, zc, ry);
     for (const wx of realScale ? [-5.5, 0, 5.5] : [-2.4, 2.4]) {
@@ -1020,25 +1472,58 @@ function makeCathedralMonument(realScale = false): THREE.Group {
     }
   }
 
-  /* — 3 Norman Lava-Stone Apses (easternmost medieval core at zEnd = -91.0 -> -96.5) — */
-  const apse = (x: number, r: number, h: number) => {
-    const cg = new THREE.CylinderGeometry(r, r + 0.2, h, 20, 1, false, Math.PI / 2, Math.PI);
-    g.add(mesh(cg, M.lavaTex, x, Y0 + h / 2, zEnd));
-    g.add(mesh(new THREE.ConeGeometry(r + 0.3, 3.4, 20, 1, false, Math.PI / 2, Math.PI), M.terracotta, x, Y0 + h + 1.7, zEnd));
-  };
-  apse(0, realScale ? 6.2 : 4.5, realScale ? 18.0 : 14.8);
-  apse(realScale ? -9.5 : -6.2, realScale ? 3.8 : 2.8, realScale ? 13.5 : 10.8);
-  apse(realScale ? 9.5 : 6.2, realScale ? 3.8 : 2.8, realScale ? 13.5 : 10.8);
+  // Portale barocco settentrionale (fianco nord -X affacciato sul Giardino della Floretta!)
+  {
+    const northPortalZ = realScale ? -25.0 : -15.5;
+    const np = onWall(g, -(AISLE_W / 2), Y0, northPortalZ, -Math.PI / 2);
+    pBox(np, M.limeTex, 4.2, 6.2, 0.42, 0, 0, 0.08);
+    pBox(np, M.cathedralPortal, 2.4, 4.4, 0.22, 0, 0, 0.20);
+    for (const sx of [-1, 1]) addColumn(np, sx * 1.55, 0.25, 0.42, 4.8, 0.22, M.marble, M.lime);
+    pBox(np, M.lime, 4.6, 0.38, 0.72, 0, 5.15, 0.22);
+    triPrism(np, M.lime, 4.4, 1.35, 0.56, 0, 5.53, 0.22);
+    addCoatOfArms(np, 0, 6.2, 0.55, 0.78);
+  }
 
-  /* — Tall Octagonal Drum, Leaden Ribbed Dome, Lantern & Cross (1:1 Circular) — */
+  /* — 3 Absidi Normanne in pietra lavica (1094) con arcate cieche e monofore — */
+  const apse = (x: number, r: number, h: number, nArches: number) => {
+    const cg = new THREE.CylinderGeometry(r, r + 0.2, h, 22, 1, false, Math.PI / 2, Math.PI);
+    g.add(mesh(cg, M.lavaTex, x, Y0 + h / 2, zEnd));
+    // Cornice calcarea sommitale
+    g.add(mesh(new THREE.CylinderGeometry(r + 0.28, r + 0.28, 0.45, 22, 1, false, Math.PI / 2, Math.PI), M.lime, x, Y0 + h - 0.22, zEnd));
+    g.add(mesh(new THREE.ConeGeometry(r + 0.35, 3.5, 22, 1, false, Math.PI / 2, Math.PI), M.terracotta, x, Y0 + h + 1.75, zEnd));
+    // Arcate cieche normanne e strette monofore
+    for (let i = 0; i < nArches; i++) {
+      const a = Math.PI * 0.5 + ((i + 0.5) / nArches) * Math.PI;
+      const ax = x + Math.sin(a) * (r + 0.14);
+      const az = zEnd + Math.cos(a) * (r + 0.14);
+      const pier = mesh(new THREE.BoxGeometry(0.32, h - 1.2, 0.30), M.lava, ax, Y0 + (h - 1.2) / 2, az);
+      pier.rotation.y = a;
+      g.add(pier);
+      // Stretta monofora incassata
+      const slit = mesh(new THREE.BoxGeometry(0.42, 2.35, 0.18), M.glass, x + Math.sin(a) * (r + 0.06), Y0 + h * 0.56, zEnd + Math.cos(a) * (r + 0.06));
+      slit.rotation.y = a;
+      slit.castShadow = false;
+      g.add(slit);
+    }
+  };
+  apse(0, realScale ? 6.2 : 4.5, realScale ? 18.0 : 14.8, 5);
+  apse(realScale ? -9.5 : -6.2, realScale ? 3.8 : 2.8, realScale ? 13.5 : 10.8, 3);
+  apse(realScale ? 9.5 : 6.2, realScale ? 3.8 : 2.8, realScale ? 13.5 : 10.8, 3);
+
+  /* — Tamburo Ottagonale, Cupola a Costoloni, Lanterna e Croce — */
   const drumR = realScale ? 7.4 : 5.2;
   const drumH = realScale ? 6.8 : 5.4;
   g.add(mesh(new THREE.CylinderGeometry(drumR, drumR + 0.25, drumH, 8), M.plasterWarm, 0, NAVE_TOP + drumH / 2, zc));
   for (let k = 0; k < 8; k++) {
     const a = ((k + 0.5) * Math.PI) / 4;
     addWindow(onWall(g, Math.sin(a) * (drumR - 0.3), NAVE_TOP + 1.3, zc + Math.cos(a) * (drumR - 0.3), a), 0, 0, 0, 1.45, 3.2, { ped: 'seg', sill: false });
+    // Paraste angolari del tamburo
+    const ca = (k * Math.PI) / 4;
+    const pil = mesh(new THREE.BoxGeometry(0.55, drumH, 0.55), M.limeTex, Math.sin(ca) * (drumR + 0.06), NAVE_TOP + drumH / 2, zc + Math.cos(ca) * (drumR + 0.06));
+    pil.rotation.y = ca;
+    g.add(pil);
   }
-  pCyl(g, M.lime, drumR + 0.7, drumR + 0.7, 0.5, 0, NAVE_TOP + drumH, zc, 24);
+  pCyl(g, M.lime, drumR + 0.72, drumR + 0.72, 0.52, 0, NAVE_TOP + drumH, zc, 24);
   const ringR = drumR + 0.35;
   const ring: [number, number][] = [];
   for (let i = 0; i < 40; i++) {
@@ -1053,6 +1538,7 @@ function makeCathedralMonument(realScale = false): THREE.Group {
     const a = (k * Math.PI) / 4;
     const st = makeSaint(1.85, M.marble, 0);
     st.position.set(Math.sin(a) * ringR, NAVE_TOP + drumH + 0.5, zc + Math.cos(a) * ringR);
+    st.rotation.y = a;
     g.add(st);
   }
   const dBase = NAVE_TOP + drumH + 0.5;
@@ -1061,25 +1547,25 @@ function makeCathedralMonument(realScale = false): THREE.Group {
   dome.scale.y = 0.98;
   g.add(dome);
   for (let k = 0; k < 4; k++) {
-    const rib = mesh(new THREE.TorusGeometry(domeR + 0.08, 0.12, 6, 28, Math.PI), M.lime, 0, dBase, zc);
+    const rib = mesh(new THREE.TorusGeometry(domeR + 0.09, 0.13, 6, 28, Math.PI), M.lime, 0, dBase, zc);
     rib.rotation.y = (k * Math.PI) / 4;
     rib.scale.y = 0.98;
     g.add(rib);
   }
   const ly = dBase + domeR * 0.96;
-  pCyl(g, M.lime, 2.0, 2.3, 0.8, 0, ly - 0.3, zc, 12);
-  pCyl(g, M.iron, 1.5, 1.5, 2.6, 0, ly + 0.5, zc, 12);
+  pCyl(g, M.lime, 2.05, 2.35, 0.8, 0, ly - 0.3, zc, 12);
+  pCyl(g, M.glass, 1.48, 1.48, 2.6, 0, ly + 0.5, zc, 12);
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4;
-    pCyl(g, M.lime, 0.15, 0.15, 2.6, Math.sin(a) * 1.7, ly + 0.5, zc + Math.cos(a) * 1.7, 8);
+    pCyl(g, M.lime, 0.16, 0.16, 2.6, Math.sin(a) * 1.72, ly + 0.5, zc + Math.cos(a) * 1.72, 8);
   }
-  pCyl(g, M.lime, 2.1, 2.1, 0.5, 0, ly + 3.1, zc, 12);
+  pCyl(g, M.lime, 2.15, 2.15, 0.5, 0, ly + 3.1, zc, 12);
   g.add(mesh(new THREE.SphereGeometry(1.65, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, ly + 3.6, zc));
   g.add(mesh(new THREE.SphereGeometry(0.32, 10, 8), M.gold, 0, ly + 5.4, zc));
   pBox(g, M.gold, 0.14, 1.6, 0.14, 0, ly + 5.6, zc);
   pBox(g, M.gold, 0.9, 0.14, 0.14, 0, ly + 6.5, zc);
 
-  /* — Monumental South Bell Tower (Campanile Sciuto-Patti, 1:1 Square ~52 m) — */
+  /* — Campanile Sud (Carmelo Sciuto-Patti, 1869 — con campane, orologi, bugnato e cuspide ramata) — */
   const tx = realScale ? 17.0 : 13.0;
   const tz = realScale ? -58.0 : -15.5;
   const tw = realScale ? 6.2 : 4.8;
@@ -1087,18 +1573,31 @@ function makeCathedralMonument(realScale = false): THREE.Group {
   const th2 = realScale ? 10.5 : 8.8;
   const th3 = realScale ? 6.8 : 5.5;
   pBox(g, M.lavaTex, tw, th1, tw, tx, Y0, tz);
+  pBox(g, M.lime, tw + 0.35, 0.45, tw + 0.35, tx, Y0 + th1 - 0.22, tz);
   pBox(g, M.limeTex, tw - 0.5, th2, tw - 0.5, tx, Y0 + th1, tz);
-  pBox(g, M.lime, tw + 0.1, 0.55, tw + 0.1, tx, Y0 + th1 + th2, tz);
+  pBox(g, M.lime, tw + 0.25, 0.58, tw + 0.25, tx, Y0 + th1 + th2, tz);
   pBox(g, M.limeTex, tw - 1.2, th3, tw - 1.2, tx, Y0 + th1 + th2 + 0.55, tz);
+  // Bugnato d'angolo e campana in bronzo visibile nella cella campanaria
   const hw2 = (tw - 0.5) * 0.5;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      pBox(g, M.lime, 0.42, th2, 0.42, tx + sx * (hw2 - 0.08), Y0 + th1, tz + sz * (hw2 - 0.08)).castShadow = false;
+    }
+  }
+  const mainBell = mesh(new THREE.ConeGeometry(0.95, 1.45, 14), M.bronze, tx, Y0 + th1 + 3.4, tz);
+  g.add(mainBell);
   for (const [dx, dz, ry] of [
     [hw2, 0, Math.PI / 2],
     [-hw2, 0, -Math.PI / 2],
     [0, hw2, 0],
     [0, -hw2, Math.PI],
   ] as [number, number, number][]) {
-    addWindow(onWall(g, tx + dx, Y0 + th1 + 1.8, tz + dz, ry), 0, 0.6, 0, 1.7, 3.8, { ped: 'seg', sill: false });
+    const face2 = onWall(g, tx + dx, Y0 + th1 + 1.8, tz + dz, ry);
+    addWindow(face2, 0, 0.6, 0, 1.85, 4.1, { ped: 'seg', sill: false });
+    // Balconcino in pietra sulla cella campanaria
+    balustradeRun(face2, M.marble, -1.1, 0.25, 1.1, 0.25, 0.2, 0.72, 0.35);
   }
+  // 3° ordine con quadranti d'orologio illuminati su tutti e 4 i lati
   const hw3 = (tw - 1.2) * 0.5;
   for (const [dx, dz, ry] of [
     [hw3, 0, Math.PI / 2],
@@ -1106,24 +1605,43 @@ function makeCathedralMonument(realScale = false): THREE.Group {
     [0, hw3, 0],
     [0, -hw3, Math.PI],
   ] as [number, number, number][]) {
-    addWindow(onWall(g, tx + dx, Y0 + th1 + th2 + 1.2, tz + dz, ry), 0, 0.4, 0, 1.45, 3.0, { ped: 'tri', sill: false });
+    const face3 = onWall(g, tx + dx, Y0 + th1 + th2 + 0.6, tz + dz, ry);
+    addWindow(face3, 0, 0.5, 0, 1.45, 2.7, { ped: 'tri', sill: false });
+    const clockY = th3 - 1.55;
+    const dial = mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.10, 20), M.lampGlass, 0, clockY, 0.08);
+    dial.rotation.x = Math.PI / 2;
+    dial.castShadow = false;
+    face3.add(dial);
+    face3.add(mesh(new THREE.TorusGeometry(0.92, 0.08, 6, 20), M.gold, 0, clockY, 0.12));
+    pBox(face3, M.iron, 0.07, 0.55, 0.04, 0, clockY, 0.16).castShadow = false;
+    const hHand = pBox(face3, M.iron, 0.44, 0.07, 0.04, 0.16, clockY, 0.16);
+    hHand.rotation.z = 0.55;
+    hHand.castShadow = false;
   }
   const spireBase = Y0 + th1 + th2 + 0.55 + th3;
-  pBox(g, M.lime, tw - 0.6, 0.5, tw - 0.6, tx, spireBase, tz);
+  pBox(g, M.lime, tw - 0.5, 0.55, tw - 0.5, tx, spireBase, tz);
+  // Pinnacoli angolari alla base della cuspide
+  const pinOff = (tw - 0.8) * 0.5;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const urn = makeBaroqueUrn(0.9, M.marble);
+      urn.position.set(tx + sx * pinOff, spireBase + 0.55, tz + sz * pinOff);
+      g.add(urn);
+    }
+  }
   const spireH = realScale ? 13.5 : 10.8;
-  const cap = mesh(new THREE.ConeGeometry(tw * 0.66, spireH, 8), M.copper, tx, spireBase + 0.5 + spireH * 0.5, tz);
+  const cap = mesh(new THREE.ConeGeometry(tw * 0.66, spireH, 8), M.copper, tx, spireBase + 0.55 + spireH * 0.5, tz);
   cap.rotation.y = Math.PI / 8;
   g.add(cap);
-  const tipY = spireBase + 0.5 + spireH;
-  g.add(mesh(new THREE.SphereGeometry(0.32, 10, 8), M.gold, tx, tipY + 0.25, tz));
-  pBox(g, M.gold, 0.12, 1.3, 0.12, tx, tipY + 0.45, tz);
-  pBox(g, M.gold, 0.72, 0.12, 0.12, tx, tipY + 1.15, tz);
+  const tipY = spireBase + 0.55 + spireH;
+  g.add(mesh(new THREE.SphereGeometry(0.34, 10, 8), M.gold, tx, tipY + 0.25, tz));
+  pBox(g, M.gold, 0.12, 1.35, 0.12, tx, tipY + 0.45, tz);
+  pBox(g, M.gold, 0.74, 0.12, 0.12, tx, tipY + 1.18, tz);
 
-  /* — Terme Achilliane Archaeological Roman Bath Entrance on SW Sagrato Flank — */
+  /* — Terme Achilliane (Ingresso archeologico sul fianco SW del sagrato) — */
   if (realScale) {
     const ax = sagHalf - 2.3;
     const az = -1.8;
-    // Recessed dark volcanic Roman masonry surround + carved Carrara balustrade & descending steps
     pBox(g, M.lavaTex, 4.6, 0.48, 7.2, ax, 0.02, az);
     pBox(g, M.lava, 3.4, 0.12, 5.8, ax, 0.4, az);
     balustradeRun(g, M.marble, ax - 2.1, az - 3.4, ax + 2.1, az - 3.4, 0.48, 0.96);
@@ -1140,10 +1658,8 @@ function makeCathedralMonument(realScale = false): THREE.Group {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * Giardino della Cattedrale ("La Floretta") — External Stone Wall,
- * Wrought-Iron Palisade, Monumental Gate & Mediterranean Trees
- * Placed in world space on north flank of Cathedral along Piazza Duomo
- * and Via Vittorio Emanuele II.
+ * Giardino della Cattedrale ("La Floretta") — Muro di Cinta Storico,
+ * Cancellata Barocca con Statue dei Santi, Cancello Monumentale & Alberature
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 function makeGardenTree(rng: () => number, kind: 'ficus' | 'cypress' | 'citrus'): THREE.Group {
@@ -1166,86 +1682,53 @@ function makeGardenTree(rng: () => number, kind: 'ficus' | 'cypress' | 'citrus')
     const crown = mesh(new THREE.IcosahedronGeometry(1.55, 1), leaf, 0, 2.6, 0);
     crown.scale.set(1.15, 0.9, 1.15);
     g.add(crown);
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + rng() * 0.4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + rng() * 0.4;
       const or = mesh(new THREE.SphereGeometry(0.12, 6, 5), M.orangeFruit, Math.cos(a) * 1.32, 2.3 + (i % 3) * 0.38, Math.sin(a) * 1.32);
       or.castShadow = false;
       g.add(or);
     }
     return g;
   }
-  // Broad spreading Ficus / Magnolia (Catania's iconic Cathedral garden trees)
-  pCyl(g, M.bark, 0.36, 0.56, 3.6, 0, 0, 0, 9);
+  // Ficus / Magnolia mediterranea con tronco diramato
+  pCyl(g, M.bark, 0.36, 0.58, 3.6, 0, 0, 0, 9);
+  for (const [bx, bz, tilt] of [[-0.55, 0.35, 0.38], [0.55, -0.35, -0.35]] as [number, number, number][]) {
+    const limb = mesh(new THREE.CylinderGeometry(0.16, 0.26, 2.0, 7), M.bark, bx, 4.1, bz);
+    limb.rotation.z = tilt;
+    g.add(limb);
+  }
   const greens = [0x3d7d3a, 0x4b8f44, 0x2e6b32, 0x589f4e];
   const branches: [number, number, number, number][] = [
-    [0, 5.8, 0, 2.75],
-    [-1.65, 5.1, 0.95, 2.15],
-    [1.65, 5.2, -0.85, 2.25],
-    [0.95, 5.0, 1.55, 2.0],
-    [-1.1, 5.3, -1.45, 2.1],
-    [0, 7.1, 0.2, 1.95],
+    [0, 5.8, 0, 2.8],
+    [-1.7, 5.1, 0.95, 2.2],
+    [1.7, 5.2, -0.85, 2.3],
+    [0.95, 5.0, 1.6, 2.05],
+    [-1.1, 5.3, -1.5, 2.15],
+    [0, 7.2, 0.2, 2.0],
   ];
   branches.forEach(([bx, by, bz, br], idx) => {
     const canopy = mesh(new THREE.IcosahedronGeometry(br * (0.92 + rng() * 0.18), 1), solidMat(greens[idx % greens.length], 0.9), bx, by, bz);
-    canopy.scale.set(1.15, 0.78, 1.12);
+    canopy.scale.set(1.18, 0.78, 1.15);
     g.add(canopy);
   });
   return g;
 }
 
-function addWallFenceSegment(
-  g: THREE.Object3D,
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number,
-  baseY: number,
-  withStatues = false
-) {
+/** Monumento "Fortes in Fide" (piedistallo ottagonale in lava/calcare, stele e statua) nel Giardino della Floretta. */
+function makeFortesInFideMonument(): THREE.Group {
+  const g = new THREE.Group();
   const M = mats();
-  const dx = x2 - x1;
-  const dz = z2 - z1;
-  const len = Math.hypot(dx, dz);
-  const ang = -Math.atan2(dz, dx);
-  const cx = (x1 + x2) / 2;
-  const cz = (z1 + z2) / 2;
-
-  // Solid lava & limestone plinth wall (1.35 m tall)
-  const plinth = mesh(new THREE.BoxGeometry(len, 1.15, 0.54), M.limeTex, cx, baseY + 0.575, cz);
-  plinth.rotation.y = ang;
-  g.add(plinth);
-  const baseBand = mesh(new THREE.BoxGeometry(len + 0.04, 0.42, 0.6), M.lavaTex, cx, baseY + 0.21, cz);
-  baseBand.rotation.y = ang;
-  g.add(baseBand);
-  const coping = mesh(new THREE.BoxGeometry(len + 0.1, 0.16, 0.64), M.lime, cx, baseY + 1.23, cz);
-  coping.rotation.y = ang;
-  g.add(coping);
-
-  // Wrought-iron fence above the stone wall (1.55 m tall -> total ~2.85 m)
-  const fMat = gardenFenceMat().clone();
-  fMat.map = gardenFenceMat().map!.clone();
-  fMat.map.repeat.set(Math.max(1, Math.round(len / 2.2)), 1);
-  fMat.map.needsUpdate = true;
-  const fence = mesh(new THREE.PlaneGeometry(len, 1.55), fMat, cx, baseY + 1.31 + 0.775, cz);
-  fence.rotation.y = ang;
-  fence.castShadow = false;
-  g.add(fence);
-
-  // Carved stone piers every ~4.2 m
-  const spans = Math.max(1, Math.round(len / 4.2));
-  for (let i = 0; i <= spans; i++) {
-    const px = x1 + (dx * i) / spans;
-    const pz = z1 + (dz * i) / spans;
-    pBox(g, M.limeTex, 0.62, 2.85, 0.62, px, baseY, pz);
-    pBox(g, M.lime, 0.78, 0.18, 0.78, px, baseY + 2.85, pz);
-    if (withStatues && i % 2 === 0) {
-      const st = makeSaint(1.55, M.marble, i % 4 === 0 ? 1 : -1);
-      st.position.set(px, baseY + 3.03, pz);
-      g.add(st);
-    } else {
-      g.add(mesh(new THREE.SphereGeometry(0.24, 10, 8), M.lime, px, baseY + 3.24, pz));
-    }
-  }
+  pCyl(g, M.lavaTex, 1.65, 1.82, 0.28, 0, 0, 0, 8);
+  pCyl(g, M.lime, 1.38, 1.48, 0.24, 0, 0.28, 0, 8);
+  pBox(g, M.limeTex, 1.45, 2.05, 1.45, 0, 0.52, 0);
+  pBox(g, M.lime, 1.68, 0.22, 1.68, 0, 2.57, 0);
+  const plaque = makeSignPlaqueMat('FORTES IN FIDE', '#2b2824', '#f2e4c2');
+  pBox(g, plaque, 0.98, 0.42, 0.06, -0.74, 1.45, 0).rotation.y = -Math.PI / 2;
+  const faith = makeSaint(2.55, M.marble, 1);
+  faith.position.set(0, 2.79, 0);
+  faith.rotation.y = -Math.PI / 2;
+  g.add(faith);
+  return g;
 }
 
 function makeCathedralFlorettaGarden(customBounds?: { minX: number; maxX: number; minZ: number; maxZ: number; gateZ: number }): THREE.Group {
@@ -1255,7 +1738,6 @@ function makeCathedralFlorettaGarden(customBounds?: { minX: number; maxX: number
   const baseY = PAVE_Y;
   const rng = mulberry32(4242);
 
-  // Lush garden soil/lawn bed & gravel promenade path inside wall
   const gw = F.maxX - F.minX - 1.4;
   const gd = F.maxZ - F.minZ - 1.2;
   const gcx = (F.minX + F.maxX) / 2;
@@ -1265,46 +1747,29 @@ function makeCathedralFlorettaGarden(customBounds?: { minX: number; maxX: number
   bed.castShadow = false;
   g.add(bed);
 
-  // Gravel walkway from the Piazza Duomo iron gate along the north flank of the Cathedral
+  // Viale inghiaiato + cordoli d'aiuola in pietra calcarea e lavica
   pBox(g, M.gravel, gw - 1.6, 0.04, 3.2, gcx, baseY + 0.16, F.gateZ);
-
-  // Low limestone flowerbed curbs
   pBox(g, M.lime, gw - 4.0, 0.24, 0.28, gcx + 0.5, baseY + 0.16, F.gateZ - 3.3);
   pBox(g, M.lime, gw - 4.0, 0.24, 0.28, gcx + 0.5, baseY + 0.16, F.gateZ + 3.3);
 
-  // Monumental External Wall + Wrought-Iron Palisade wrapping Piazza Duomo & Via Vittorio Emanuele II:
-  // 1) West front facing Piazza Duomo (x = F.minX), split by ornate wrought-iron entrance gate at F.gateZ
-  addWallFenceSegment(g, F.minX, F.minZ, F.minX, F.gateZ - 1.8, baseY, true);
-  addWallFenceSegment(g, F.minX, F.gateZ + 1.8, F.minX, F.maxZ, baseY, true);
-  for (const gz of [F.gateZ - 1.85, F.gateZ + 1.85]) {
-    pBox(g, M.limeTex, 0.85, 3.6, 0.85, F.minX, baseY, gz);
-    pBox(g, M.lime, 1.04, 0.22, 1.04, F.minX, baseY + 3.6, gz);
-    const urn = mesh(new THREE.SphereGeometry(0.32, 10, 8), M.marble, F.minX, baseY + 4.1, gz);
-    g.add(urn);
-  }
-  const gateLeafMat = gardenFenceMat();
-  for (const [gz, rot] of [[F.gateZ - 1.1, 0.55], [F.gateZ + 1.1, -0.55]] as [number, number][]) {
-    const leaf = mesh(new THREE.PlaneGeometry(1.5, 2.65), gateLeafMat, F.minX + 0.5, baseY + 1.42, gz);
-    leaf.rotation.y = Math.PI / 2 + rot;
-    leaf.castShadow = false;
-    g.add(leaf);
-  }
+  // 1) Fronte Ovest su Piazza del Duomo (muro pieno + cancellata + statue rivolte a Ovest = -PI/2)
+  addWallFenceSegment(g, F.minX, F.minZ, F.minX, F.gateZ - 1.85, baseY, true, 'garden', -Math.PI / 2, false, true);
+  addWallFenceSegment(g, F.minX, F.gateZ + 1.85, F.minX, F.maxZ, baseY, true, 'garden', -Math.PI / 2, true, false);
+  addFlorettaGate(g, F.minX, F.gateZ - 1.85, F.minX, F.gateZ + 1.85, baseY, -Math.PI / 2);
 
-  // 2) Long north wall along Via Vittorio Emanuele II (z = F.minZ)
-  addWallFenceSegment(g, F.minX, F.minZ, F.maxX, F.minZ, baseY, true);
-  // 3) East return wall closing garden
-  addWallFenceSegment(g, F.maxX, F.minZ, F.maxX, F.maxZ, baseY, false);
+  // 2) Lungo muro Nord su Via Vittorio Emanuele II (statue rivolte a Nord = Math.PI)
+  addWallFenceSegment(g, F.minX, F.minZ, F.maxX, F.minZ, baseY, true, 'garden', Math.PI, true, false);
 
-  // Garden monument (pedestal + statue) visible through the gate & Via Vittorio Emanuele II fence
+  // 3) Chiusura Est verso Via Sant'Agata
+  addWallFenceSegment(g, F.maxX, F.minZ, F.maxX, F.maxZ, baseY, false, 'rear', Math.PI / 2, true, false);
+
+  // Monumento "Fortes in Fide" + panchine storiche
   const statX = F.minX + Math.min(10.0, gw * 0.28);
-  pBox(g, M.lime, 2.2, 0.35, 2.2, statX, baseY + 0.16, F.gateZ);
-  pBox(g, M.limeTex, 1.35, 1.9, 1.35, statX, baseY + 0.51, F.gateZ);
-  const faith = makeSaint(2.4, M.marble, 1);
-  faith.position.set(statX, baseY + 2.41, F.gateZ);
-  faith.rotation.y = -Math.PI / 2;
-  g.add(faith);
+  const mon = makeFortesInFideMonument();
+  mon.position.set(statX, baseY + 0.16, F.gateZ);
+  g.add(mon);
 
-  // Mediterranean Garden Trees dynamically distributed inside garden width
+  // Alberature mediterranee
   const northRowZ = F.minZ + 2.8;
   const southRowZ = F.maxZ - 2.6;
   const spanX = Math.max(12, F.maxX - F.minX - 8.5);
@@ -1334,23 +1799,23 @@ function makeUmbrellaPine(rng: () => number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
   const trunkH = 7.4 + rng() * 1.4;
-  pCyl(g, M.bark, 0.28, 0.42, trunkH, 0, 0, 0, 9);
+  pCyl(g, M.bark, 0.28, 0.44, trunkH, 0, 0, 0, 9);
   const pineLeaf = solidMat(0x2d5e31, 0.9);
   const pineHighlight = solidMat(0x3a723d, 0.88);
   for (const [bx, by, bz, r, h] of [
-    [0, trunkH + 0.9, 0, 3.1, 1.9],
-    [-1.4, trunkH + 0.5, 0.9, 2.1, 1.5],
-    [1.5, trunkH + 0.6, -0.7, 2.2, 1.5],
-    [0.3, trunkH + 1.4, 1.1, 1.9, 1.4],
+    [0, trunkH + 0.9, 0, 3.2, 1.9],
+    [-1.45, trunkH + 0.5, 0.95, 2.2, 1.5],
+    [1.55, trunkH + 0.6, -0.75, 2.3, 1.5],
+    [0.3, trunkH + 1.45, 1.15, 1.95, 1.4],
   ] as [number, number, number, number, number][]) {
     const cap = mesh(new THREE.SphereGeometry(r, 12, 8), bx === 0 ? pineLeaf : pineHighlight, bx, by, bz);
-    cap.scale.set(1.15, h / (r * 2), 1.15);
+    cap.scale.set(1.16, h / (r * 2), 1.16);
     g.add(cap);
   }
   return g;
 }
 
-/** Standalone exact-polygon builder for La Floretta (WAY 58102763) + Fortes in Fide stele & pines. */
+/** Standalone exact-polygon builder for La Floretta (WAY 58102763) + Muro storico del Duomo + Fortes in Fide. */
 function makeCathedralFlorettaGardenPolygon(spec: StandaloneStructureSpec): {
   group: THREE.Group;
   localBoxes: LayoutAABB[];
@@ -1367,9 +1832,21 @@ function makeCathedralFlorettaGardenPolygon(spec: StandaloneStructureSpec): {
   });
 
   // Exact extruded grass lawn matching WAY 58102763
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let sumX = 0;
+  let sumZ = 0;
   if (localPts.length >= 3) {
     const shape = new THREE.Shape();
     localPts.forEach(([x, z], idx) => {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+      sumX += x;
+      sumZ += z;
       if (idx === 0) shape.moveTo(x, -z);
       else shape.lineTo(x, -z);
     });
@@ -1381,43 +1858,124 @@ function makeCathedralFlorettaGardenPolygon(spec: StandaloneStructureSpec): {
     bed.receiveShadow = true;
     g.add(bed);
   }
+  const polyCX = localPts.length ? sumX / localPts.length : 0;
+  const polyCZ = localPts.length ? sumZ / localPts.length : 0;
 
-  // Gravel walkway across the garden toward Fortes in Fide stele
-  pBox(g, M.gravel, 24.0, 0.04, 2.8, -1.0, baseY + 0.16, 1.5);
+  // Viale inghiaiato interno verso il monumento "Fortes in Fide"
+  pBox(g, M.gravel, 2.4, 0.04, 10.6, -6.4, baseY + 0.16, 2.2);
+  pBox(g, M.lime, 0.24, 0.22, 9.6, -7.75, baseY + 0.16, 2.2).castShadow = false;
+  pBox(g, M.lime, 0.24, 0.22, 9.6, -5.05, baseY + 0.16, 2.2).castShadow = false;
 
-  // Perimeter stone wall + wrought-iron palisade along exterior edges (with wrought-iron gate opening at west Piazza edge)
+  // Muro perimetrale monumentale unificato in asse perfetto col sagrato della Cattedrale:
+  // - Lato Ovest (Piazza del Duomo): rettilineo continuo allineato al muro del sagrato fino all'angolo di Via V. Emanuele II
+  // - Cancello della Floretta: esattamente in asse tra l'angolo SW del giardino e l'estremità NW del sagrato
+  // - Lato Nord (Via Vittorio Emanuele II): muro continuo con cancellata + statue rivolte a Nord
+  // - Lato Sud (corridoio lungo la navata della Cattedrale): solo cordolo basso d'aiuola, NESSUN falso muro!
   const localBoxes: LayoutAABB[] = [];
+  const pushEdgeCollider = (ax: number, az: number, bx: number, bz: number) => {
+    localBoxes.push({
+      minX: Math.min(ax, bx) - 0.34,
+      maxX: Math.max(ax, bx) + 0.34,
+      minZ: Math.min(az, bz) - 0.34,
+      maxZ: Math.max(az, bz) + 0.34,
+    });
+  };
+
+  let gateJoinPt: [number, number] | null = null;
+  let westOutwardYaw = -Math.PI / 2;
+
   for (let i = 0; i < localPts.length; i++) {
     const a = localPts[i];
     const b = localPts[(i + 1) % localPts.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.25) continue;
     const mx = (a[0] + b[0]) * 0.5;
     const mz = (a[1] + b[1]) * 0.5;
-    // Leave gate gap open on west edge facing Piazza Duomo
-    if (mx < -10.5 && mz > -1.5 && mz < 3.0) continue;
-    addWallFenceSegment(g, a[0], a[1], b[0], b[1], baseY, i < 5);
-    const minX = Math.min(a[0], b[0]) - 0.3;
-    const maxX = Math.max(a[0], b[0]) + 0.3;
-    const minZ = Math.min(a[1], b[1]) - 0.3;
-    const maxZ = Math.max(a[1], b[1]) + 0.3;
-    localBoxes.push({ minX, maxX, minZ, maxZ });
+
+    // Normale uscente dal centroide del giardino per orientare correttamente le statue verso l'esterno
+    let nx = -dz / len;
+    let nz = dx / len;
+    if (nx * (mx - polyCX) + nz * (mz - polyCZ) < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    const outwardYaw = Math.atan2(nx, nz);
+
+    // Lato Sud adiacente al corridoio lungo la navata della Cattedrale: cordolo basso in pietra calcarea
+    const isSouthChurchEdge = nz > 0.65 && mz > polyCZ + 1.2;
+    if (isSouthChurchEdge) {
+      const ang = -Math.atan2(dz, dx);
+      const curb = mesh(new THREE.BoxGeometry(len, 0.34, 0.36), M.lime, mx, baseY + 0.17, mz);
+      curb.rotation.y = ang;
+      curb.castShadow = false;
+      g.add(curb);
+      continue;
+    }
+
+    // Lato Ovest su Piazza del Duomo: rettilineo continuo fino al pilastro del cancello in asse col sagrato
+    const isWestPiazzaEdge = nx < -0.65 && mx < polyCX - 2.0;
+    if (isWestPiazzaEdge) {
+      westOutwardYaw = outwardYaw;
+      gateJoinPt = a[1] > b[1] ? [a[0], a[1]] : [b[0], b[1]];
+      const northCornerPt: [number, number] = a[1] < b[1] ? [a[0], a[1]] : [b[0], b[1]];
+      addWallFenceSegment(
+        g,
+        northCornerPt[0],
+        northCornerPt[1],
+        gateJoinPt[0],
+        gateJoinPt[1],
+        baseY,
+        true,
+        'garden',
+        outwardYaw,
+        false,
+        true
+      );
+      pushEdgeCollider(northCornerPt[0], northCornerPt[1], gateJoinPt[0], gateJoinPt[1]);
+      continue;
+    }
+
+    // Lato Nord su Via Vittorio Emanuele II (muro monumentale con statue) vs chiusura Est
+    const isNorthStreetEdge = nz < -0.50;
+    addWallFenceSegment(
+      g,
+      a[0],
+      a[1],
+      b[0],
+      b[1],
+      baseY,
+      isNorthStreetEdge,
+      isNorthStreetEdge ? 'garden' : 'rear',
+      outwardYaw
+    );
+    pushEdgeCollider(a[0], a[1], b[0], b[1]);
   }
 
-  // "Fortes in Fide" stepped octagonal marble pedestal & stele visible from Piazza del Duomo (image_8a2d01ec.png)
-  const fx = -5.5;
-  const fz = 1.6;
-  pBox(g, M.lime, 2.4, 0.36, 2.4, fx, baseY + 0.16, fz);
-  pBox(g, M.limeTex, 1.5, 2.1, 1.5, fx, baseY + 0.52, fz);
-  const faith = makeSaint(2.5, M.marble, 1);
-  faith.position.set(fx, baseY + 2.62, fz);
-  faith.rotation.y = -Math.PI / 2;
-  g.add(faith);
+  // Cancello della Floretta esattamente in asse tra l'angolo SW del giardino e l'estremità NW del sagrato Cattedrale
+  if (gateJoinPt) {
+    const catSpec = STRUCTURE_BY_ID.cattedrale_sant_agata;
+    const sagNWWorld = specLocalToWorld(-45.5 - 3.95, -(32.0 * 0.5 + 1.2), catSpec);
+    const sagNWLocal = worldToLocal(sagNWWorld.x, sagNWWorld.z, spec.frame);
+    const sx = sagNWLocal.lx / spec.scaleX;
+    const sz = sagNWLocal.lz / spec.scaleZ;
+    addFlorettaGate(g, gateJoinPt[0], gateJoinPt[1], sx, sz, baseY, westOutwardYaw, true);
+  }
 
-  // Tall Italian umbrella pines + cypress & citrus along Via Vittorio Emanuele II flank
+  // Monumento "Fortes in Fide" al centro dell'aiuola occidentale
+  const fx = -6.4;
+  const fz = -0.5;
+  const mon = makeFortesInFideMonument();
+  mon.position.set(fx, baseY + 0.16, fz);
+  g.add(mon);
+
+  // Pini domestici (Pinus pinea) + agrumi/oleandri mediterranei dentro il perimetro unificato
   const pineSpots: [number, number][] = [
-    [-9.2, -3.5],
-    [-1.2, -3.2],
-    [6.5, -2.5],
-    [11.8, 1.2],
+    [-11.2, 2.8],
+    [-2.4, -4.2],
+    [5.8, -3.2],
+    [11.4, 1.8],
   ];
   const localCircles: LayoutCircle[] = [{ x: fx, z: fz, r: 1.5 }];
   for (const [px, pz] of pineSpots) {
@@ -1428,9 +1986,10 @@ function makeCathedralFlorettaGardenPolygon(spec: StandaloneStructureSpec): {
     localCircles.push({ x: px, z: pz, r: 0.65 });
   }
   for (const [cx, cz] of [
-    [-11.0, 4.2],
-    [-4.2, 4.6],
-    [4.0, 3.8],
+    [-11.8, -5.8],
+    [-7.4, -6.2],
+    [1.8, 3.6],
+    [9.4, 3.4],
   ] as [number, number][]) {
     const citrus = makeGardenTree(rng, 'citrus');
     citrus.position.set(cx, baseY + 0.16, cz);
@@ -1769,10 +2328,17 @@ function makePalazzoDegliElefanti(customW?: number, customD?: number): THREE.Gro
   const H3 = 4.0;
   const top = H1 + H2 + H3; // 14.4 m
 
-  // Inner courtyard paving
+  // Cortile interno pavimentato in pietra lavica + colonnato perimetrale
   const yard = mesh(new THREE.BoxGeometry(W - T * 2 + 1.0, 0.1, D - T * 2 + 1.0), M.lavaTex, 0, 0.05, 0);
   yard.castShadow = false;
   g.add(yard);
+  const cHalfX = Math.max(3.5, W * 0.5 - T - 1.0);
+  const cHalfZ = Math.max(4.0, D * 0.5 - T - 1.2);
+  for (let i = -2; i <= 2; i++) {
+    const cz = (i / 2) * (cHalfZ - 1.2);
+    addColumn(g, -cHalfX, 0.05, cz, 4.6, 0.30, M.marble, M.lime);
+    addColumn(g, cHalfX, 0.05, cz, 4.6, 0.30, M.marble, M.lime);
+  }
 
   // Build the 4 wings cleanly
   const wings: [number, number, number, number][] = [
@@ -1786,10 +2352,10 @@ function makePalazzoDegliElefanti(customW?: number, customD?: number): THREE.Gro
     pBox(g, M.limeTex, ww, H2 + H3, wd, wx, H1, wz);
     pBox(g, M.lime, ww + 0.5, 0.35, wd + 0.5, wx, H1 - 0.18, wz);
     pBox(g, M.lime, ww + 0.45, 0.3, wd + 0.45, wx, H1 + H2 - 0.15, wz);
-    pBox(g, M.lime, ww + 0.9, 0.6, wd + 0.9, wx, top - 0.6, wz);
+    pBox(g, M.lime, ww + 0.96, 0.62, wd + 0.96, wx, top - 0.6, wz);
   }
 
-  // Alternating lava/limestone corner quoins on outer corners
+  // Bugnato d'angolo bicolore (calcare e pietra lavica)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       for (let i = 0; i < 10; i++) {
@@ -1808,8 +2374,12 @@ function makePalazzoDegliElefanti(customW?: number, customD?: number): THREE.Gro
     }
   }
 
-  // South Facade (local +z, facing Piazza del Duomo / Via Vittorio Emanuele II) — dynamically spaced across W
+  // South Facade (local +z, facing Piazza del Duomo / Via Vittorio Emanuele II)
   const sf = onWall(g, 0, 0, D / 2, 0);
+  // Modiglioni scolpiti sotto il cornicione principale
+  for (let mx = -W * 0.46; mx <= W * 0.46; mx += 1.35) {
+    pBox(sf, M.lime, 0.22, 0.30, 0.36, mx, top - 0.90, 0.28).castShadow = false;
+  }
   const sHalfSpan = W / 2 - 2.6;
   const sPerSide = Math.max(4, Math.round((sHalfSpan - 4.8) / 3.9) + 1);
   for (const side of [-1, 1]) {
@@ -1821,42 +2391,52 @@ function makePalazzoDegliElefanti(customW?: number, customD?: number): THREE.Gro
       addWindow(sf, x, H1 + H2 + 0.75, 0, 1.15, 2.2, { ped: 'none' });
     }
   }
-  // Central Vaccarini Portal + Balcony + Faith/Justice + Coat of Arms
-  for (const sx of [-1, 1]) addColumn(sf, sx * 2.15, 0, 0.7, 4.6, 0.4, M.lime, M.lime);
+  // Portale centrale del Vaccarini con colonne binate, balcone d'onore, Fede/Giustizia e Stemma
+  for (const sx of [-1, 1]) {
+    addColumn(sf, sx * 2.05, 0, 0.72, 4.6, 0.36, M.marble, M.lime);
+    addColumn(sf, sx * 2.65, 0, 0.45, 4.6, 0.34, M.marble, M.lime);
+  }
   pBox(sf, M.door, 2.9, 3.6, 0.25, 0, 0, 0.04);
   sf.add(mesh(new THREE.CircleGeometry(1.45, 22, 0, Math.PI), M.door, 0, 3.6, 0.16));
-  pBox(sf, M.lime, 5.8, 0.7, 1.8, 0, 4.6, 0.45);
-  addBalcony(sf, 0, 5.3, 0, 6.4, 1.8);
+  sf.add(mesh(new THREE.TorusGeometry(1.48, 0.12, 6, 22, Math.PI), M.lime, 0, 3.6, 0.18));
+  pBox(sf, M.lime, 6.2, 0.7, 1.85, 0, 4.6, 0.45);
+  addBalcony(sf, 0, 5.3, 0, 6.6, 1.85);
   for (const sx of [-1, 1]) {
-    const st = makeSaint(2.2, M.marble, sx === -1 ? -1 : 1);
-    st.position.set(sx * 2.8, 5.5, 1.4);
+    const st = makeSaint(2.25, M.marble, sx === -1 ? -1 : 1);
+    st.position.set(sx * 2.85, 5.5, 1.42);
     sf.add(st);
   }
-  addWindow(sf, 0, H1 + 1.3, 0, 2.0, 3.4, { ped: 'seg', sill: false });
+  addWindow(sf, 0, H1 + 1.3, 0, 2.05, 3.45, { ped: 'seg', sill: false });
   addCoatOfArms(sf, 0, H1 + H2 + 1.35, 0.18, 1.9);
 
-  // Roofline balustrade, central clock attic, flags & twin lava elephants
+  // Balaustra di coronamento, attico dell'orologio con volute laterali, bandiere e coppia di elefanti lavici
   balustradeRun(sf, M.lime, -W / 2 - 0.1, 0.5, W / 2 + 0.1, 0.5, top, 1.05);
-  pBox(sf, M.lime, 6.6, 2.6, 1.2, 0, top, -0.2);
-  triPrism(sf, M.lime, 7.2, 1.25, 1.2, 0, top + 2.6, -0.2);
-  const clockFace = mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 24), M.marble, 0, top + 1.35, 0.42);
+  pBox(sf, M.limeTex, 6.6, 2.65, 1.25, 0, top, -0.2);
+  triPrism(sf, M.lime, 7.3, 1.3, 1.25, 0, top + 2.65, -0.2);
+  for (const sx of [-1, 1]) {
+    addBaroqueVolute(sf, M.lime, 1.75, 2.15, 0.65, sx * 3.3, top, -0.2, sx === -1);
+  }
+  const clockFace = mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.12, 24), M.lampGlass, 0, top + 1.35, 0.44);
   clockFace.rotation.x = Math.PI / 2;
+  clockFace.castShadow = false;
   sf.add(clockFace);
-  pBox(sf, M.iron, 0.07, 0.55, 0.05, 0, top + 1.35, 0.5);
-  const hand = pBox(sf, M.iron, 0.46, 0.07, 0.05, 0.16, top + 1.35, 0.5);
+  sf.add(mesh(new THREE.TorusGeometry(0.92, 0.08, 6, 24), M.gold, 0, top + 1.35, 0.49));
+  pBox(sf, M.iron, 0.07, 0.56, 0.05, 0, top + 1.35, 0.52).castShadow = false;
+  const hand = pBox(sf, M.iron, 0.46, 0.07, 0.05, 0.16, top + 1.35, 0.52);
   hand.rotation.z = 0.55;
-  addFlag(sf, -3.1, top + 2.6, -0.2, 'it', 4.4);
-  addFlag(sf, 0.5, top + 3.85, -0.2, 'eu', 3.4);
-  addFlag(sf, 2.9, top + 2.6, -0.2, 'ct', 4.0);
+  hand.castShadow = false;
+  addFlag(sf, -3.1, top + 2.65, -0.2, 'it', 4.4);
+  addFlag(sf, 0.5, top + 3.9, -0.2, 'eu', 3.4);
+  addFlag(sf, 2.9, top + 2.65, -0.2, 'ct', 4.0);
   for (const sx of [-1, 1]) {
     const el = makeElephant(true);
     el.scale.setScalar(0.55);
     el.rotation.y = -Math.PI / 2;
-    el.position.set(sx * 5.2, top, -0.35);
+    el.position.set(sx * 5.6, top, -0.35);
     sf.add(el);
   }
 
-  // East Facade (flanking Via Etnea) & West Facade (Via Merletta) — dynamically spaced bays across full N-S depth D
+  // East Facade (Via Etnea) & West Facade (Via Merletta)
   const bayHalfSpan = D / 2 - 4.0;
   const bayCount = Math.max(6, Math.round((bayHalfSpan * 2) / 4.4) + 1);
   for (const side of [1, -1]) {
@@ -1884,14 +2464,13 @@ function makeBadiaSantAgata(customW?: number, customD?: number): THREE.Group {
   const M = mats();
   const W = customW ?? 28.0;
   const D = customD ?? 24.0;
-  const domeZ = D * 0.5 - 11.0; // Dome centered over southern church rotunda overlooking Via Vittorio Emanuele II
+  const domeZ = D * 0.5 - 11.0;
 
-  // Main monastic body & church hall spanning full exact OSM footprint (26.5 m × 44.0 m)
   pBox(g, M.lavaTex, W, 4.8, D, 0, 0, 0);
   pBox(g, M.plasterWarm, W, 11.8, D, 0, 4.8, 0);
-  pBox(g, M.lime, W + 0.7, 0.55, D + 0.7, 0, 16.6, 0);
+  pBox(g, M.lime, W + 0.45, 0.34, D + 0.45, 0, 4.8, 0);
+  pBox(g, M.lime, W + 0.76, 0.58, D + 0.76, 0, 16.6, 0);
 
-  // Side monastery elevations along Via Raddusa & Via Sant'Agata
   const nSideBays = Math.max(4, Math.round((D - 6.0) / 5.2));
   for (const sx of [-1, 1]) {
     const face = onWall(g, sx * (W / 2), 0, 0, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
@@ -1903,46 +2482,61 @@ function makeBadiaSantAgata(customW?: number, customD?: number): THREE.Group {
     }
   }
 
-  // Vaccarini convex-concave sculpted front facing +z (South onto Via Vittorio Emanuele II)
+  // Facciata barocca del Vaccarini affacciata su Via Vittorio Emanuele II (+Z)
   const sf = onWall(g, 0, 0, D / 2, 0);
-  pCyl(sf, M.limeTex, 4.6, 4.7, 17.2, 0, 0, -1.6, 20);
+  pCyl(sf, M.limeTex, 4.6, 4.7, 17.2, 0, 0, -1.6, 22);
   for (const sx of [-1, 1]) {
-    addColumn(sf, sx * 2.4, 0.4, 2.5, 6.2, 0.44, M.lime, M.lime);
-    addColumn(sf, sx * 4.5, 0.4, 1.8, 6.2, 0.4, M.lime, M.lime);
+    addColumn(sf, sx * 2.4, 0.4, 2.5, 6.4, 0.42, M.marble, M.lime);
+    addColumn(sf, sx * 4.5, 0.4, 1.8, 6.4, 0.38, M.marble, M.lime);
     addWindow(sf, sx * 7.6, 2.2, 0, 1.35, 3.0, { ped: 'tri' });
     addWindow(sf, sx * 7.6, 8.8, 0, 1.35, 3.2, { ped: 'seg', sill: false });
     addBalcony(sf, sx * 7.6, 8.4, 0, 2.2, 0.75);
     addWindow(sf, sx * (W * 0.5 - 2.2), 2.2, 0, 1.25, 2.8, { ped: 'none' });
     addWindow(sf, sx * (W * 0.5 - 2.2), 8.8, 0, 1.25, 3.0, { ped: 'none' });
+    // Volute laterali e urne marmoree in sommità
+    addBaroqueVolute(sf, M.lime, 2.35, 2.2, 0.72, sx * 4.6, 17.2, 0.9, sx === -1);
+    const urn = makeBaroqueUrn(0.95, M.marble);
+    urn.position.set(sx * (W * 0.46), 18.2, 0.25);
+    sf.add(urn);
   }
   pBox(sf, M.cathedralPortal, 2.6, 4.6, 0.3, 0, 0, 2.9);
+  addCoatOfArms(sf, 0, 5.55, 3.12, 0.95);
   addBalcony(sf, 0, 7.0, 2.8, 4.8, 1.2);
   addWindow(sf, 0, 8.8, 2.9, 1.8, 3.4, { ped: 'seg', sill: false });
   pBox(sf, M.lime, 9.6, 0.55, 2.2, 0, 17.2, 1.0);
   triPrism(sf, M.lime, 9.0, 2.4, 1.4, 0, 17.75, 1.0);
+  const topSaint = makeSaint(2.15, M.marble, 1);
+  topSaint.position.set(0, 20.15, 1.0);
+  sf.add(topSaint);
   balustradeRun(sf, M.lime, -W / 2, 0.25, W / 2, 0.25, 17.15, 1.05);
 
-  // Famous Tall Octagonal Dome overlooking Via Vittorio Emanuele II & Piazza Duomo (~33.5 m, 1:1 circular!)
+  // Celebre cupola ottagonale con paraste angolari, costoloni e lanterna coronata da croce dorata
   const drumH = 6.5;
   g.add(mesh(new THREE.CylinderGeometry(6.1, 6.4, drumH, 8), M.limeTex, 0, 17.15 + drumH / 2, domeZ));
   for (let k = 0; k < 8; k++) {
     const a = ((k + 0.5) * Math.PI) / 4;
     addWindow(onWall(g, Math.sin(a) * 5.8, 17.8, domeZ + Math.cos(a) * 5.8, a), 0, 0, 0, 1.5, 3.4, { ped: 'seg', sill: false });
+    const ca = (k * Math.PI) / 4;
+    const pil = mesh(new THREE.BoxGeometry(0.48, drumH, 0.48), M.lime, Math.sin(ca) * 6.25, 17.15 + drumH / 2, domeZ + Math.cos(ca) * 6.25);
+    pil.rotation.y = ca;
+    g.add(pil);
   }
-  pCyl(g, M.lime, 6.7, 6.7, 0.5, 0, 17.15 + drumH, domeZ, 16);
-  const dBase = 17.15 + drumH + 0.5;
-  const dome = mesh(new THREE.SphereGeometry(5.9, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, dBase, domeZ);
+  pCyl(g, M.lime, 6.75, 6.75, 0.52, 0, 17.15 + drumH, domeZ, 16);
+  const dBase = 17.15 + drumH + 0.52;
+  const dome = mesh(new THREE.SphereGeometry(5.9, 26, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.lead, 0, dBase, domeZ);
   dome.scale.y = 1.08;
   g.add(dome);
   for (let k = 0; k < 4; k++) {
-    const rib = mesh(new THREE.TorusGeometry(5.96, 0.11, 6, 24, Math.PI), M.lime, 0, dBase, domeZ);
+    const rib = mesh(new THREE.TorusGeometry(5.98, 0.12, 6, 24, Math.PI), M.lime, 0, dBase, domeZ);
     rib.rotation.y = (k * Math.PI) / 4;
     rib.scale.y = 1.08;
     g.add(rib);
   }
-  pCyl(g, M.lime, 1.35, 1.55, 2.6, 0, dBase + 6.0, domeZ, 8);
-  g.add(mesh(new THREE.ConeGeometry(1.45, 2.2, 8), M.lead, 0, dBase + 9.7, domeZ));
+  pCyl(g, M.lime, 1.38, 1.58, 2.6, 0, dBase + 6.0, domeZ, 8);
+  g.add(mesh(new THREE.ConeGeometry(1.48, 2.2, 8), M.lead, 0, dBase + 9.7, domeZ));
   g.add(mesh(new THREE.SphereGeometry(0.24, 8, 6), M.gold, 0, dBase + 10.9, domeZ));
+  pBox(g, M.gold, 0.10, 1.15, 0.10, 0, dBase + 11.1, domeZ);
+  pBox(g, M.gold, 0.62, 0.10, 0.10, 0, dBase + 11.78, domeZ);
 
   return g;
 }
@@ -2076,15 +2670,15 @@ function makePalazzoSeminario(customW?: number, customD?: number): THREE.Group {
 function makeWidePortaUzeda(customArchHalfW?: number, customPierW?: number, customDepth?: number): THREE.Group {
   const g = new THREE.Group();
   const M = mats();
-  const R = customArchHalfW ?? DUOMO_PLACEMENTS.portaUzeda.archHalfW; // 3.1 -> 6.2 m clear passable arch
-  const PW = customPierW ?? DUOMO_PLACEMENTS.portaUzeda.pierW;        // 3.6
-  const D = customDepth ?? DUOMO_PLACEMENTS.portaUzeda.depth;         // 4.8
+  const R = customArchHalfW ?? DUOMO_PLACEMENTS.portaUzeda.archHalfW;
+  const PW = customPierW ?? DUOMO_PLACEMENTS.portaUzeda.pierW;
+  const D = customDepth ?? DUOMO_PLACEMENTS.portaUzeda.depth;
   const fullW = (R + PW) * 2;
   const spring = 4.5;
-  const volcanicPlaster = solidMat(0x4c4f56, 0.9);
+  const volcanicPlaster = getCataniaLavaStuccoMat();
   const H_TOP = 14.8;
+  const uzedaPlaque = makeSignPlaqueMat('PORTA UZEDA · 1696', '#f2ece0', '#2a2622');
 
-  // Ground piers flanking the passable arch
   for (const sx of [-1, 1]) {
     const px = sx * (R + PW / 2);
     pBox(g, volcanicPlaster, PW, 7.8, D, px, 0, 0);
@@ -2094,17 +2688,23 @@ function makeWidePortaUzeda(customArchHalfW?: number, customPierW?: number, cust
       const f = onWall(g, 0, 0, sz * (D / 2), sz > 0 ? 0 : Math.PI);
       addBugnatoPilaster(f, sx * (R + 0.65), 0, H_TOP - 0.55, 0.85);
       addBugnatoPilaster(f, sx * (R + PW - 0.55), 0, H_TOP - 0.55, 0.85);
+      // Lanterna murale storica sui pilastri dell'arco
+      const lx = sx * (R + 0.65);
+      pBox(f, M.iron, 0.08, 0.08, 0.45, lx, 3.85, 0.22).castShadow = false;
+      const globe = mesh(new THREE.SphereGeometry(0.18, 10, 8), M.lampGlass, lx, 3.65, 0.42);
+      globe.castShadow = false;
+      f.add(globe);
     }
   }
 
-  // Semicircular limestone & lava voussoir arch + deep coffered barrel-vault soffit ribs (WAY 74451611)
+  // Conci radiali bicolore calcare/lava + costoloni interni della volta a botte
   const nV = 15;
   for (let i = 0; i < nV; i++) {
     const phi = (Math.PI * (i + 0.5)) / nV;
     const key = i === 7;
     const rr = R + 0.44;
     const vs = mesh(
-      new THREE.BoxGeometry(0.62 * (key ? 1.35 : 1), key ? 1.15 : 0.78, D + 0.18),
+      new THREE.BoxGeometry(0.62 * (key ? 1.38 : 1), key ? 1.22 : 0.78, D + 0.20),
       i % 2 ? M.lava : M.limeTex,
       Math.cos(phi) * rr,
       spring + Math.sin(phi) * rr,
@@ -2125,15 +2725,16 @@ function makeWidePortaUzeda(customArchHalfW?: number, customPierW?: number, cust
     }
   }
 
-  // Upper gallery (Sovrappassaggio) spanning over the arch to match Palazzo dei Chierici & Curia height
+  // Sovrappassaggio superiore
   pBox(g, volcanicPlaster, fullW, H_TOP - 7.6, D, 0, 7.6, 0);
   pBox(g, M.lime, fullW + 0.45, 0.34, D + 0.45, 0, 7.45, 0);
   pBox(g, M.lime, fullW + 0.45, 0.3, D + 0.45, 0, 11.4, 0);
-  pBox(g, M.lime, fullW + 0.9, 0.58, D + 0.9, 0, H_TOP - 0.55, 0);
+  pBox(g, M.lime, fullW + 0.96, 0.58, D + 0.96, 0, H_TOP - 0.55, 0);
 
   for (const sz of [-1, 1]) {
     const f = onWall(g, 0, 0, sz * (D / 2), sz > 0 ? 0 : Math.PI);
-    addBalcony(f, 0, 7.82, 0, 3.0, 0.95);
+    pBox(f, uzedaPlaque, 2.75, 0.52, 0.08, 0, 11.15, 0.18).castShadow = false;
+    addBalcony(f, 0, 7.82, 0, 3.1, 0.95);
     addWindow(f, 0, 8.15, 0, 1.5, 2.7, { ped: 'seg', sill: false, frame: M.limeTex });
     addWindow(f, 0, 11.95, 0, 1.25, 2.1, { ped: 'none', sill: true, frame: M.limeTex });
     balustradeRun(f, M.lime, -fullW / 2 + 0.25, 0.35, -2.1, 0.35, H_TOP, 1.05);
@@ -2149,12 +2750,12 @@ function makeWidePortaUzeda(customArchHalfW?: number, customPierW?: number, cust
     crestGeo.translate(0, 0, -0.24);
     f.add(mesh(crestGeo, M.limeTex, 0, H_TOP + 2.1, 0.14));
     pBox(f, M.lime, 4.15, 0.24, 0.62, 0, H_TOP + 2.0, 0.14);
-    const med = mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.16, 20), M.gold, 0, H_TOP + 1.45, 0.42);
-    med.rotation.x = Math.PI / 2;
-    f.add(med);
+    addCoatOfArms(f, 0, H_TOP + 1.55, 0.40, 1.12);
     for (const sx of [-1, 1]) {
-      pBox(f, M.lime, 0.55, 1.15, 0.55, sx * 2.15, H_TOP, 0.2);
-      g.add(mesh(new THREE.SphereGeometry(0.28, 10, 8), M.lime, sx * 2.15, H_TOP + 1.38, sz * (D / 2 + 0.2)));
+      pBox(f, M.lime, 0.58, 1.15, 0.58, sx * 2.15, H_TOP, 0.2);
+      const urn = makeBaroqueUrn(0.75, M.marble);
+      urn.position.set(sx * 2.15, H_TOP + 1.15, 0.2);
+      f.add(urn);
     }
   }
 

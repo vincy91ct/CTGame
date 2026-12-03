@@ -148,10 +148,10 @@ export function buildCataniaPlaceCatalog(
   const romaTp = { x: -370.0, z: PIAZZA_ROMA_CENTER.z + 16.4 }; // Viale centrale Piazza Roma (a sud della fontana)
   const borgoTp = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
   const gioeniTp = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
-  const trentoTp = corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter - 4.5);
-  const vergaTp = corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter + 12);
+  const trentoTp = latLonToWorld(37.51346, 15.09060);
+  const vergaTp = latLonToWorld(37.51417, 15.09287);
   const metroItaliaTp = latLonToWorld(37.51575, 15.10085);
-  const europaTp = corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter + 8);
+  const europaTp = latLonToWorld(37.51660, 15.10455);
   const liCutiTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter);
   const nettunoTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.piazzaNettuno.zCenter);
   const ogninaTp = lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, LUNGOMARE_STATIONS.porticcioloOgnina.zCenter + 18);

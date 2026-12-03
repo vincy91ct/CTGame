@@ -982,26 +982,27 @@ function addBaroqueWindow(
   withSill = true
 ) {
   const M = getAmenanoMats();
-  // Carved limestone surround & recessed dark glass/shutter reveal
   pBox(parent, M.limestoneTrim, w + 0.44, h + 0.40, 0.16, x, y - 0.18, 0.04, false);
   pBox(parent, M.windowGlass, w, h, 0.10, x, y, 0.09, false);
-  // Subtle flanking carved pilasters
   for (const sx of [-1, 1]) {
     pBox(parent, M.limestoneTrim, 0.18, h + 0.26, 0.22, x + sx * (w / 2 + 0.16), y - 0.10, 0.06, false);
   }
   if (withSill) {
-    pBox(parent, M.limestoneTrim, w + 0.64, 0.20, 0.28, x, y - 0.28, 0.08, false);
+    pBox(parent, M.limestoneTrim, w + 0.66, 0.20, 0.30, x, y - 0.28, 0.08, false);
+    for (const sx of [-1, 1]) {
+      pBox(parent, M.limestoneTrim, 0.18, 0.28, 0.24, x + sx * (w * 0.38), y - 0.56, 0.07, false);
+    }
   }
   const topY = y + h + 0.20;
-  pBox(parent, M.limestoneTrim, w + 0.68, 0.22, 0.30, x, topY, 0.08, false);
+  pBox(parent, M.limestoneTrim, w + 0.72, 0.22, 0.32, x, topY, 0.08, false);
 
   if (ped === 'tri') {
     const s = new THREE.Shape();
-    s.moveTo(-(w + 0.72) / 2, 0);
-    s.lineTo((w + 0.72) / 2, 0);
-    s.lineTo(0, 0.62);
+    s.moveTo(-(w + 0.76) / 2, 0);
+    s.lineTo((w + 0.76) / 2, 0);
+    s.lineTo(0, 0.64);
     s.closePath();
-    const g = new THREE.ExtrudeGeometry(s, { depth: 0.26, bevelEnabled: false });
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.28, bevelEnabled: false });
     parent.add(mkMesh(g, M.limestoneTrim, x, topY + 0.22, 0.04, false, true));
   } else if (ped === 'seg' || ped === 'omega') {
     const arch = mkMesh(
@@ -1013,11 +1014,16 @@ function addBaroqueWindow(
       false,
       true
     );
-    arch.scale.set(1.08, ped === 'omega' ? 0.72 : 0.56, 1.0);
+    arch.scale.set(1.08, ped === 'omega' ? 0.74 : 0.56, 1.0);
     parent.add(arch);
     if (ped === 'omega') {
-      // Baroque central carved keystone shell finial
-      parent.add(mkMesh(new THREE.SphereGeometry(0.16, 10, 8), M.carraraSculpt, x, topY + 0.52, 0.18, false, true));
+      // Conchiglia barocca centrale + riccioli laterali catanesi
+      const shell = mkMesh(new THREE.SphereGeometry(0.18, 10, 8), M.carraraSculpt, x, topY + 0.56, 0.20, false, true);
+      shell.scale.set(1.1, 1.25, 0.55);
+      parent.add(shell);
+      for (const sx of [-1, 1]) {
+        parent.add(mkMesh(new THREE.SphereGeometry(0.11, 8, 6), M.limestoneTrim, x + sx * (w * 0.48), topY + 0.28, 0.18, false, true));
+      }
     }
   }
 }
@@ -1032,16 +1038,15 @@ function addBaroqueBalcony(
   whiteRail = false
 ) {
   const M = getAmenanoMats();
-  // Molded balcony floor slab
   pBox(parent, corbelMat, w, 0.24, d, x, y, d / 2, false);
-  // Sculpted Baroque stone scroll corbels beneath slab
-  const nC = Math.max(2, Math.round(w / 0.85));
+  pBox(parent, M.limestoneTrim, w + 0.10, 0.06, d + 0.06, x, y + 0.20, d / 2, false);
+  const nC = Math.max(2, Math.round(w / 0.80));
   for (let i = 0; i < nC; i++) {
     const f = nC === 1 ? 0 : i / (nC - 1) - 0.5;
     const cx = x + f * (w - 0.42);
     pBox(parent, corbelMat, 0.22, 0.62, d * 0.84, cx, y - 0.62, d * 0.42, false);
     const vol = mkMesh(new THREE.SphereGeometry(0.16, 8, 6), corbelMat, cx, y - 0.24, d * 0.76, false, true);
-    vol.scale.set(0.85, 1.25, 0.85);
+    vol.scale.set(0.85, 1.3, 0.85);
     parent.add(vol);
   }
   const railMat = whiteRail ? M.whiteRailingAlpha : M.railingAlpha;
@@ -1052,6 +1057,8 @@ function addBaroqueBalcony(
     const sideR = mkMesh(new THREE.PlaneGeometry(d, hR), railMat, x + sx * (w / 2), y + 0.24 + hR / 2, d / 2, false, true);
     sideR.rotation.y = Math.PI / 2;
     parent.add(sideR);
+    pCyl(parent, M.wroughtIron, 0.028, 0.032, hR + 0.06, x + sx * (w / 2), y + 0.24, d, 6, false);
+    parent.add(mkMesh(new THREE.SphereGeometry(0.055, 8, 6), M.wroughtIron, x + sx * (w / 2), y + 0.24 + hR + 0.08, d, false, false));
   }
 }
 

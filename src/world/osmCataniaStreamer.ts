@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import type { AABB } from './City';
 import {
-  makeAsphaltBumpMap,
-  makeAsphaltRoughnessMap,
   makeAsphaltTexture,
   makeFacadeBumpMap,
   makeFacadeEmissiveMap,
@@ -21,11 +19,22 @@ import {
 import { isPointInExpandedVillaBellini } from './sectors/villaBelliniLayout';
 import { isPointInSea } from './cataniaCoastline';
 import { markCollidersDirty } from './colliderGrid';
-import { pointInOBB } from './orientedFrame';
+import { pointInOBB, pointInPolygon2D } from './orientedFrame';
+import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import {
-  getBasolatoLavicoMaterial,
+  findNearestDistrictWithinRadius,
+  isRealOsmStreetName,
+  resolveNearestOsmStreet,
+  type NamedRoadCandidate,
+} from './osmStreetResolver';
+import {
+  getLightweightBasolatoLavicoMaterial,
   getLimestoneTrimMaterial,
 } from './urban/cataniaMaterials';
+import {
+  BASOLATO_TILE_METERS,
+  splitRoadPolylineForBasolato,
+} from './urban/viaEtneaBasolato';
 
 export interface OsmBuildingRecord {
   id: number;
@@ -366,11 +375,19 @@ function appendCorniceTrim(b: OsmBuildingRecord, corniceBuf: GeoBuilderBuf) {
   }
 }
 
-/** Append an asphalt ribbon polyline into a road buffer at height y. */
-function appendRoadRibbon(road: OsmRoadRecord, buf: GeoBuilderBuf, y: number) {
+/** Append a road ribbon polyline into a road buffer at height y with optional 1:1 metric UV tiling. */
+function appendRoadRibbon(
+  road: OsmRoadRecord,
+  buf: GeoBuilderBuf,
+  y: number,
+  tileMeters = 10,
+  centerU = false,
+) {
   const pts = road.pts;
   if (pts.length < 2) return;
   const hw = Math.max(1.0, road.w * 0.5);
+  const uL = centerU ? -hw / tileMeters : 0;
+  const uR = centerU ? hw / tileMeters : (road.w / tileMeters);
   let dist = 0;
 
   for (let i = 0; i < pts.length - 1; i++) {
@@ -383,8 +400,8 @@ function appendRoadRibbon(road: OsmRoadRecord, buf: GeoBuilderBuf, y: number) {
 
     const px = (-dz / len) * hw;
     const pz = (dx / len) * hw;
-    const v0 = dist / 10;
-    const v1 = (dist + len) / 10;
+    const v0 = dist / tileMeters;
+    const v1 = (dist + len) / tileMeters;
     dist += len;
 
     const axL = a[0] - px;
@@ -396,8 +413,8 @@ function appendRoadRibbon(road: OsmRoadRecord, buf: GeoBuilderBuf, y: number) {
     const bxR = b[0] + px;
     const bzR = b[1] + pz;
 
-    pushTri(buf, axL, y, azL, bxL, y, bzL, bxR, y, bzR, 0, 1, 0, 0, v0, 0, v1, 1, v1);
-    pushTri(buf, axL, y, azL, bxR, y, bzR, axR, y, azR, 0, 1, 0, 0, v0, 1, v1, 1, v0);
+    pushTri(buf, axL, y, azL, bxR, y, bzR, bxL, y, bzL, 0, 1, 0, uL, v0, uR, v1, uL, v1);
+    pushTri(buf, axL, y, azL, axR, y, azR, bxR, y, bzR, 0, 1, 0, uL, v0, uR, v0, uR, v1);
   }
 }
 
@@ -539,25 +556,16 @@ export class OsmCataniaStreamer {
     const asphaltTex = makeAsphaltTexture();
     asphaltTex.wrapS = THREE.RepeatWrapping;
     asphaltTex.wrapT = THREE.RepeatWrapping;
-    const asphaltRough = makeAsphaltRoughnessMap();
-    asphaltRough.wrapS = THREE.RepeatWrapping;
-    asphaltRough.wrapT = THREE.RepeatWrapping;
-    const asphaltBump = makeAsphaltBumpMap();
-    asphaltBump.wrapS = THREE.RepeatWrapping;
-    asphaltBump.wrapT = THREE.RepeatWrapping;
     this.roadMaterial = new THREE.MeshStandardMaterial({
       map: asphaltTex,
-      roughnessMap: asphaltRough,
-      bumpMap: asphaltBump,
-      bumpScale: 0.035,
       color: 0xffffff,
-      roughness: 1.0,
-      metalness: 0.04,
+      roughness: 0.90,
+      metalness: 0.03,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
-    this.historicRoadMaterial = getBasolatoLavicoMaterial(false);
+    this.historicRoadMaterial = getLightweightBasolatoLavicoMaterial(true);
 
     this.cycleMaterial = new THREE.MeshStandardMaterial({
       color: 0x9c493b,
@@ -982,6 +990,7 @@ export class OsmCataniaStreamer {
     const roofBuf = makeBuf(false);
     const corniceBuf = makeBuf(false);
     const roadBuf = makeBuf(false);
+    const basolatoBuf = makeBuf(false);
     const cycleBuf = makeBuf(false);
     const parkBuf = makeBuf(false);
 
@@ -1026,20 +1035,45 @@ export class OsmCataniaStreamer {
       const rd = data.r[i];
       const pieces = clipPolylineOutsideMasks(rd.pts, isPointInMonumentalRoadMask);
       for (let p = 0; p < pieces.length; p++) {
-        const clipped = { ...rd, pts: pieces[p] };
         if (rd.c === 'cycleway') {
-          appendRoadRibbon(clipped, cycleBuf, OSM_ROAD_Y + 0.02);
+          appendRoadRibbon({ ...rd, pts: pieces[p] }, cycleBuf, OSM_ROAD_Y + 0.02, 10, false);
         } else {
-          appendRoadRibbon(clipped, roadBuf, OSM_ROAD_Y);
+          const { basolatoPieces, asphaltPieces } = splitRoadPolylineForBasolato(
+            pieces[p],
+            rd.n,
+            rd.c,
+          );
+          for (let k = 0; k < basolatoPieces.length; k++) {
+            appendRoadRibbon(
+              { ...rd, pts: basolatoPieces[k] },
+              basolatoBuf,
+              OSM_ROAD_Y + 0.005,
+              BASOLATO_TILE_METERS,
+              true,
+            );
+          }
+          for (let k = 0; k < asphaltPieces.length; k++) {
+            appendRoadRibbon(
+              { ...rd, pts: asphaltPieces[k] },
+              roadBuf,
+              OSM_ROAD_Y,
+              8,
+              false,
+            );
+          }
         }
       }
     }
+    const basolatoGeo = finalizeBuf(basolatoBuf);
+    if (basolatoGeo) {
+      const basolatoMesh = new THREE.Mesh(basolatoGeo, this.historicRoadMaterial);
+      basolatoMesh.name = `osm-lod0-basolato-${data.cx}_${data.cz}`;
+      basolatoMesh.receiveShadow = true;
+      g.add(basolatoMesh);
+    }
     const roadGeo = finalizeBuf(roadBuf);
     if (roadGeo) {
-      const roadMesh = new THREE.Mesh(
-        roadGeo,
-        isHistoricCenterChunk ? this.historicRoadMaterial : this.roadMaterial,
-      );
+      const roadMesh = new THREE.Mesh(roadGeo, this.roadMaterial);
       roadMesh.receiveShadow = true;
       g.add(roadMesh);
     }
@@ -1169,67 +1203,79 @@ export class OsmCataniaStreamer {
     return 0;
   }
 
-  /** Dynamic toponymy fallback across all of Catania (landmarks, OSM streets, and districts.json). */
+  /**
+   * Resolves the exact real 1:1 OSM street or square name at world (x, z),
+   * searching BOTH the 3x3 loaded OSM chunks (all alleys & pedestrian streets)
+   * AND the city-wide indexed `roads_network.json` (instant coverage everywhere).
+   */
+  getNearestStreetName(x: number, z: number, maxEdgeDist = 22): string | null {
+    const candidates: NamedRoadCandidate[] = [];
+    const pad = maxEdgeDist + 14;
+
+    // 1. Loaded chunks in 3x3 neighborhood (covers minor/pedestrian historic streets & chunk borders)
+    if (this.manifest) {
+      const cs = this.manifest.chunkSize;
+      const pcx = Math.floor(x / cs);
+      const pcz = Math.floor(z / cs);
+      for (let dcx = -1; dcx <= 1; dcx++) {
+        for (let dcz = -1; dcz <= 1; dcz++) {
+          const ch = this.chunks.get(`${pcx + dcx}_${pcz + dcz}`);
+          if (!ch?.data) continue;
+          const roads = ch.data.r;
+          for (let i = 0; i < roads.length; i++) {
+            const rd = roads[i];
+            if (!isRealOsmStreetName(rd.n) || rd.pts.length < 2) continue;
+            // Fast AABB reject per chunk road
+            let minX = Infinity;
+            let maxX = -Infinity;
+            let minZ = Infinity;
+            let maxZ = -Infinity;
+            for (let j = 0; j < rd.pts.length; j++) {
+              const px = rd.pts[j][0];
+              const pz = rd.pts[j][1];
+              if (px < minX) minX = px;
+              if (px > maxX) maxX = px;
+              if (pz < minZ) minZ = pz;
+              if (pz > maxZ) maxZ = pz;
+            }
+            if (x < minX - pad || x > maxX + pad || z < minZ - pad || z > maxZ + pad) continue;
+            candidates.push({ name: rd.n, c: rd.c, w: rd.w, pts: rd.pts });
+          }
+        }
+      }
+    }
+
+    // 2. City-wide indexed OSM road network (instant coverage even before chunks finish loading)
+    this.forEachNetworkRoadInAABB(x - pad, x + pad, z - pad, z + pad, (rd) => {
+      if (!isRealOsmStreetName(rd.name) || rd.pts.length < 2) return;
+      candidates.push({ name: rd.name, c: rd.c, w: rd.w, pts: rd.pts });
+    });
+
+    const match = resolveNearestOsmStreet(x, z, candidates, maxEdgeDist);
+    return match ? match.name : null;
+  }
+
+  /** Dynamic toponymy fallback across all of Catania (exact landmarks, real OSM streets, and districts.json). */
   getCataniaDistrictName(x: number, z: number): string | null {
-    // 1. Phase 3 Iconic Landmarks (exact OBB check when available)
+    // 1. Iconic Landmarks (strict polygon when available so bounding boxes never bleed onto adjacent streets)
     for (let i = 0; i < LANDMARK_ZONES.length; i++) {
       const lm = LANDMARK_ZONES[i];
-      if (lm.box.obb) {
+      if (lm.id === 'villa_bellini' || lm.id === 'giardino_pacini') continue;
+      const spec = STRUCTURE_BY_ID[lm.id];
+      if (spec?.worldPolygon) {
+        if (pointInPolygon2D(x, z, spec.worldPolygon)) return lm.name;
+      } else if (lm.box.obb) {
         if (pointInOBB(x, z, lm.box.obb, 0)) return lm.name;
       } else if (x >= lm.box.minX && x <= lm.box.maxX && z >= lm.box.minZ && z <= lm.box.maxZ) {
         return lm.name;
       }
     }
 
-    // 2. Named OSM street in the current loaded chunk
-    if (this.manifest) {
-      const cs = this.manifest.chunkSize;
-      const ch = this.chunks.get(`${Math.floor(x / cs)}_${Math.floor(z / cs)}`);
-      if (ch?.data) {
-        let bestRoadName: string | null = null;
-        let bestDistSq = 18 * 18;
-        for (let i = 0; i < ch.data.r.length; i++) {
-          const rd = ch.data.r[i];
-          if (!rd.n) continue;
-          for (let j = 0; j < rd.pts.length - 1; j++) {
-            const a = rd.pts[j];
-            const b = rd.pts[j + 1];
-            const dx = b[0] - a[0];
-            const dz = b[1] - a[1];
-            const l2 = dx * dx + dz * dz;
-            if (l2 < 1e-4) continue;
-            const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
-            const d2 = (x - (a[0] + t * dx)) ** 2 + (z - (a[1] + t * dz)) ** 2;
-            if (d2 < bestDistSq) {
-              bestDistSq = d2;
-              bestRoadName = rd.n;
-            }
-          }
-        }
-        if (bestRoadName) {
-          const distLabel = this.nearestDistrictLabel(x, z);
-          return distLabel ? `${bestRoadName} · ${distLabel}` : bestRoadName;
-        }
-      }
-    }
+    // 2. Real 1:1 OSM street name (chunks + city-wide network, no misleading distant quarter suffix)
+    const streetName = this.getNearestStreetName(x, z, 22);
+    if (streetName) return streetName;
 
-    // 3. Nearest Catania neighborhood/quarter from districts.json
-    return this.nearestDistrictLabel(x, z);
-  }
-
-  private nearestDistrictLabel(x: number, z: number): string | null {
-    if (this.districts.length === 0) return null;
-    let best: CataniaDistrictEntry | null = null;
-    let bestScore = Infinity;
-    for (let i = 0; i < this.districts.length; i++) {
-      const d = this.districts[i];
-      const dist = Math.hypot(x - d.x, z - d.z);
-      const score = dist / Math.max(120, d.r);
-      if (score < bestScore) {
-        bestScore = score;
-        best = d;
-      }
-    }
-    return best ? best.name : null;
+    // 3. Catania neighborhood/quarter from districts.json ONLY if actually inside its geographic radius
+    return findNearestDistrictWithinRadius(x, z, this.districts);
   }
 }

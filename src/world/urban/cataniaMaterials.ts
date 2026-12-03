@@ -249,6 +249,98 @@ export function getBasolatoLavicoMaterial(polygonOffset = true): THREE.MeshStand
   return mat;
 }
 
+let _lightweightBasolatoMap: THREE.CanvasTexture | null = null;
+let _lightweightBasolatoMat: THREE.MeshStandardMaterial | null = null;
+
+/**
+ * High-FPS single-texture pre-baked Etna Basolato Lavico material:
+ * - Uniform dark volcanic basalt slabs (#212428 - #2c3035) in staggered 8x4 courses
+ *   with baked bevel lighting, subtle volcanic pores, and recessed dark mortar joints.
+ * - Strictly NO light side borders or lane stripes.
+ * - Strictly NO normalMap / roughnessMap / bumpMap so urban chunk shaders stay fast
+ *   and hitch-free across Via Etnea and historic intersections.
+ */
+export function getLightweightBasolatoLavicoMaterial(polygonOffset = true): THREE.MeshStandardMaterial {
+  if (_lightweightBasolatoMat && polygonOffset) return _lightweightBasolatoMat;
+
+  if (!_lightweightBasolatoMap) {
+    const W = 256;
+    const H = 256;
+    const rng = mulberry32(42179);
+    const [canvas, ctx] = makeCanvas(W, H);
+
+    // Dark volcanic mortar bed
+    ctx.fillStyle = '#15171a';
+    ctx.fillRect(0, 0, W, H);
+
+    const rows = 8;
+    const cols = 4;
+    const rowH = H / rows;
+    const colW = W / cols;
+    const joint = 2.5;
+    const basePalette = ['#212428', '#25282d', '#2a2d33', '#23262a'].map(hexToRgb);
+
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * (colW * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const x = Math.round(c * colW + offset) + joint * 0.5;
+        const y = Math.round(r * rowH) + joint * 0.5;
+        const bw = Math.round(colW) - joint;
+        const bh = Math.round(rowH) - joint;
+
+        const [br, bg, bb] = basePalette[Math.floor(rng() * basePalette.length)];
+        const jitter = (rng() - 0.5) * 9;
+        const sr = clampByte(br + jitter);
+        const sg = clampByte(bg + jitter);
+        const sb = clampByte(bb + jitter);
+
+        // Pre-baked directional stone shading (subtle top-left sheen, darker bottom-right bevel)
+        const grad = ctx.createLinearGradient(x, y, x + bw, y + bh);
+        grad.addColorStop(0, `rgb(${clampByte(sr + 8)},${clampByte(sg + 8)},${clampByte(sb + 10)})`);
+        grad.addColorStop(0.45, `rgb(${sr},${sg},${sb})`);
+        grad.addColorStop(1, `rgb(${clampByte(sr - 7)},${clampByte(sg - 7)},${clampByte(sb - 6)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, bw, bh);
+
+        // Crisp baked top/left stone edge catchlight + bottom/right joint shadow
+        ctx.fillStyle = 'rgba(84,90,98,0.22)';
+        ctx.fillRect(x + 1, y + 1, bw - 2, 1.5);
+        ctx.fillRect(x + 1, y + 1, 1.5, bh - 2);
+        ctx.fillStyle = 'rgba(10,11,13,0.34)';
+        ctx.fillRect(x + 1, y + bh - 2.5, bw - 2, 1.5);
+        ctx.fillRect(x + bw - 2.5, y + 1, 1.5, bh - 2);
+      }
+    }
+
+    // Fine Etna volcanic basalt micro-grain
+    for (let i = 0; i < 1650; i++) {
+      const px = rng() * W;
+      const py = rng() * H;
+      const sz = 1 + rng() * 1.4;
+      ctx.fillStyle = rng() < 0.6 ? 'rgba(14,15,18,0.32)' : 'rgba(70,74,82,0.20)';
+      ctx.fillRect(px, py, sz, sz);
+    }
+
+    const map = new THREE.CanvasTexture(canvas);
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 2;
+    _lightweightBasolatoMap = map;
+  }
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: _lightweightBasolatoMap,
+    roughness: 0.85,
+    metalness: 0.03,
+    ...(polygonOffset
+      ? { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }
+      : {}),
+  });
+  if (polygonOffset) _lightweightBasolatoMat = mat;
+  return mat;
+}
+
 let _lavaCurbMat: THREE.MeshStandardMaterial | null = null;
 export function getLavaCurbMaterial(): THREE.MeshStandardMaterial {
   if (_lavaCurbMat) return _lavaCurbMat;

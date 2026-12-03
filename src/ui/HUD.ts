@@ -6,8 +6,6 @@ import {
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
-import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
-import { LUNGOMARE_METRICS, lungomareLocalToWorld } from '../world/lungomare/lungomareLayout';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import {
   CATANIA_STANDALONE_STRUCTURES,
@@ -17,6 +15,11 @@ import {
 } from '../world/cataniaRegistry';
 import { CATANIA_COASTLINE_POINTS, getCataniaSeaPolygon } from '../world/cataniaCoastline';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from '../world/geoProjection';
+import {
+  isRealOsmStreetName,
+  pickMinimapRoadLabels,
+  type NamedRoadCandidate,
+} from '../world/osmStreetResolver';
 
 export interface MinimapStreetNS {
   x: number;
@@ -60,7 +63,7 @@ export interface MinimapCityData {
     maxX: number,
     minZ: number,
     maxZ: number,
-    visitor: (road: { c: string; w: number; pts: [number, number][] }) => void,
+    visitor: (road: { name?: string; c: string; w: number; pts: [number, number][] }) => void,
   ) => void;
 }
 
@@ -156,13 +159,13 @@ const MINIMAP_SEA_POLY = getCataniaSeaPolygon(5200);
 const MINIMAP_ROMA_PT = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_ANCHORS.roma.lon);
 const MINIMAP_BORGO_PT = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
 const MINIMAP_GIOENI_PT = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
-const MINIMAP_SANT_EUPLIO_PT = { x: -198.0, z: -895.0 };
 const MINIMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
+// Exact 1:1 WGS84 coordinates for Corso Italia & Lungomare squares/waterfront
 const MINIMAP_CORSO_LABEL_PTS = [
-  { pt: corsoPoint(CORSO_PLAZAS.trento.sCenter, CORSO_PLAZAS.trento.uCenter), text: 'P. Trento', color: '#ffe3a8' },
-  { pt: corsoPoint(CORSO_PLAZAS.verga.sCenter, CORSO_PLAZAS.verga.uCenter - 16), text: 'P. Giovanni Verga', color: '#ffe3a8' },
-  { pt: corsoPoint(CORSO_PLAZAS.europa.sCenter, CORSO_PLAZAS.europa.uCenter), text: 'Piazza Europa', color: '#ffe3a8' },
-  { pt: lungomareLocalToWorld(LUNGOMARE_METRICS.roadX, 0), text: 'Lungomare', color: '#9cd4f5' },
+  { pt: latLonToWorld(37.51346, 15.09060), text: 'P. Trento', color: '#ffe3a8' },
+  { pt: latLonToWorld(37.51417, 15.09287), text: 'P. Giovanni Verga', color: '#ffe3a8' },
+  { pt: latLonToWorld(37.51660, 15.10455), text: 'Piazza Europa', color: '#ffe3a8' },
+  { pt: { x: 2320.0, z: -2121.5 }, text: 'Lungomare', color: '#9cd4f5' },
 ] as const;
 
 /** Flat / vector HUD (GTA2-inspired, modernized) */
@@ -395,6 +398,10 @@ export class HUD {
 
   setMinimapClickHandler(fn: () => void) {
     this.minimapClickHandler = fn;
+  }
+
+  setMatchHidden(hidden: boolean) {
+    this.root.style.display = hidden ? 'none' : '';
   }
 
   updateHearts(hp: number) {
@@ -800,6 +807,7 @@ export class HUD {
     }
 
     // Single authoritative full-city 1:1 OSM road network in visible radar AABB
+    const visibleNamedRoads: NamedRoadCandidate[] = [];
     if (data.forEachOsmRoadInAABB) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -820,6 +828,9 @@ export class HUD {
           ctx.lineTo(pts[p][0], pts[p][1]);
         }
         ctx.stroke();
+        if (isRealOsmStreetName(rd.name)) {
+          visibleNamedRoads.push(rd);
+        }
       });
       ctx.restore();
     }
@@ -877,51 +888,100 @@ export class HUD {
       ctx.restore();
     }
 
-    // Upright micro street/landmark labels inside radar (exact 1:1 Pure Geographic North)
-    const drawUprightLabel = (lx: number, lz: number, text: string, color = 'rgba(244,246,248,0.78)') => {
-      if (Math.hypot(lx - state.x, lz - state.z) > visRadiusM * 0.78) return;
+    // Upright micro landmark & real 1:1 OSM street labels inside radar (collision-avoided in screen space)
+    const cosYaw = Math.cos(state.camYaw);
+    const sinYaw = Math.sin(state.camYaw);
+    const placedLabels: Array<{ sx: number; sy: number; hw: number; hh: number }> = [];
+    const maxLabelRimPx = cx - 26;
+
+    const tryDrawUprightLabel = (
+      lx: number,
+      lz: number,
+      text: string,
+      color = 'rgba(244,246,248,0.84)',
+      fontPx = 16,
+      avoidPlayerCenter = false,
+    ): boolean => {
+      const dx = lx - state.x;
+      const dz = lz - state.z;
+      const sx = (dx * cosYaw - dz * sinYaw) * pxPerMeter;
+      const sy = (dx * sinYaw + dz * cosYaw) * pxPerMeter;
+      const distPx = Math.hypot(sx, sy);
+      if (distPx > maxLabelRimPx) return false;
+      if (avoidPlayerCenter && distPx < 18) return false;
+
+      const font = `700 ${fontPx}px "Avenir Next", "Segoe UI", sans-serif`;
+      const estW = Math.max(36, text.length * fontPx * 0.56) + 10;
+      const hw = estW * 0.5;
+      const hh = fontPx * 0.68;
+
+      for (let i = 0; i < placedLabels.length; i++) {
+        const b = placedLabels[i];
+        if (Math.abs(b.sx - sx) < b.hw + hw && Math.abs(b.sy - sy) < b.hh + hh) {
+          return false;
+        }
+      }
+      placedLabels.push({ sx, sy, hw, hh });
+
       ctx.save();
       ctx.translate(lx, lz);
       ctx.rotate(-state.camYaw);
       ctx.scale(1 / pxPerMeter, 1 / pxPerMeter);
-      ctx.font = '700 17px "Avenir Next", "Segoe UI", sans-serif';
+      ctx.font = font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(12, 16, 22, 0.88)';
+      ctx.strokeStyle = 'rgba(10, 14, 20, 0.92)';
       ctx.strokeText(text, 0, 0);
       ctx.fillStyle = color;
       ctx.fillText(text, 0, 0);
       ctx.restore();
+      return true;
     };
 
     const duomoSpec = STRUCTURE_BY_ID.piazza_duomo_plaza;
     const uniSpec = STRUCTURE_BY_ID.piazza_universita_plaza;
-    drawUprightLabel(duomoSpec.x, duomoSpec.z, 'P. Duomo');
-    drawUprightLabel(STRUCTURE_BY_ID.cattedrale_sant_agata.x, STRUCTURE_BY_ID.cattedrale_sant_agata.z, 'Cattedrale', '#ffe3a8');
-    drawUprightLabel(uniSpec.x, uniSpec.z, 'P. Università');
-    drawUprightLabel(-18.8, -315.6, 'Q. Canti');
-    drawUprightLabel(-74.0, -305.0, 'Salita S. Giuliano');
-    drawUprightLabel(STESICORO_WORLD_ANCHOR.x, STESICORO_WORLD_ANCHOR.z, 'P. Stesicoro');
-    drawUprightLabel(VILLA_BELLINI_WORLD_CENTER.x, VILLA_BELLINI_WORLD_CENTER.z, 'Villa Bellini', '#9be3b4');
-    drawUprightLabel(MINIMAP_SANT_EUPLIO_PT.x, MINIMAP_SANT_EUPLIO_PT.z, 'Via S. Euplio', '#f2d98b');
-    drawUprightLabel(MINIMAP_ROMA_PT.x, MINIMAP_ROMA_PT.z, 'Piazza Roma', '#ffe3a8');
-    drawUprightLabel(MINIMAP_BORGO_PT.x, MINIMAP_BORGO_PT.z, 'P. Cavour · Borgo', '#ffe3a8');
-    drawUprightLabel(MINIMAP_GIOENI_PT.x, MINIMAP_GIOENI_PT.z, 'Tondo Gioeni · Circonv.');
-    drawUprightLabel(56.0, 58.0, 'Via Dusmet');
-    drawUprightLabel(MINIMAP_PACINI_GEO.piazzettaCenter[0], MINIMAP_PACINI_GEO.piazzettaCenter[1], 'Giardino Pacini', '#9be3b4');
-    drawUprightLabel(MINIMAP_PACINI_GEO.fountainCenter[0], MINIMAP_PACINI_GEO.fountainCenter[1], 'P. Borsellino (Alcalà)', '#ffe3a8');
+    tryDrawUprightLabel(duomoSpec.x, duomoSpec.z, 'P. Duomo', '#ffe3a8');
+    tryDrawUprightLabel(STRUCTURE_BY_ID.cattedrale_sant_agata.x, STRUCTURE_BY_ID.cattedrale_sant_agata.z, 'Cattedrale', '#ffe3a8');
+    tryDrawUprightLabel(uniSpec.x, uniSpec.z, 'P. Università', '#ffe3a8');
+    tryDrawUprightLabel(-18.8, -315.6, 'Q. Canti', '#ffe3a8');
+    tryDrawUprightLabel(STESICORO_WORLD_ANCHOR.x, STESICORO_WORLD_ANCHOR.z, 'P. Stesicoro', '#ffe3a8');
+    tryDrawUprightLabel(VILLA_BELLINI_WORLD_CENTER.x, VILLA_BELLINI_WORLD_CENTER.z, 'Villa Bellini', '#9be3b4');
+    tryDrawUprightLabel(MINIMAP_ROMA_PT.x, MINIMAP_ROMA_PT.z, 'Piazza Roma', '#ffe3a8');
+    tryDrawUprightLabel(MINIMAP_BORGO_PT.x, MINIMAP_BORGO_PT.z, 'P. Cavour · Borgo', '#ffe3a8');
+    tryDrawUprightLabel(MINIMAP_GIOENI_PT.x, MINIMAP_GIOENI_PT.z, 'Tondo Gioeni', '#ffe3a8');
+    tryDrawUprightLabel(MINIMAP_PACINI_GEO.piazzettaCenter[0], MINIMAP_PACINI_GEO.piazzettaCenter[1], 'Giardino Pacini', '#9be3b4');
+    tryDrawUprightLabel(MINIMAP_PACINI_GEO.fountainCenter[0], MINIMAP_PACINI_GEO.fountainCenter[1], 'P. Borsellino', '#ffe3a8');
 
     // Major 1:1 Iconic Landmarks
     for (let li = 0; li < MINIMAP_LANDMARK_IDS.length; li++) {
       const lm = LANDMARK_BY_ID[MINIMAP_LANDMARK_IDS[li]];
-      if (lm) drawUprightLabel(lm.x, lm.z, lm.name.split('·')[0].trim(), '#ffe3a8');
+      if (lm) tryDrawUprightLabel(lm.x, lm.z, lm.name.split('·')[0].trim(), '#ffe3a8');
     }
 
-    // Viale XX Settembre -> Piazza Trento -> Corso Italia -> Piazza Giovanni Verga -> Piazza Europa -> Lungomare
+    // Real 1:1 Piazza Trento, Piazza Giovanni Verga, Piazza Europa & Lungomare
     for (let ci = 0; ci < MINIMAP_CORSO_LABEL_PTS.length; ci++) {
       const item = MINIMAP_CORSO_LABEL_PTS[ci];
-      drawUprightLabel(item.pt.x, item.pt.z, item.text, item.color);
+      tryDrawUprightLabel(item.pt.x, item.pt.z, item.text, item.color);
+    }
+
+    // Dynamic real 1:1 OSM street names anchored directly onto visible road geometry
+    if (visibleNamedRoads.length > 0) {
+      const roadLabels = pickMinimapRoadLabels(
+        state.x,
+        state.z,
+        (maxLabelRimPx / pxPerMeter) * 0.96,
+        visibleNamedRoads,
+        5,
+      );
+      let drawnStreets = 0;
+      for (let ri = 0; ri < roadLabels.length && drawnStreets < 5; ri++) {
+        const rl = roadLabels[ri];
+        const col = rl.major ? '#f2d98b' : 'rgba(224, 232, 244, 0.84)';
+        if (tryDrawUprightLabel(rl.x, rl.z, rl.text, col, rl.major ? 15 : 14, true)) {
+          drawnStreets++;
+        }
+      }
     }
 
     // Nearby hostile / alerted gang members (subtle crimson indicators)

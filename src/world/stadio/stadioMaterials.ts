@@ -51,6 +51,7 @@ function makeCanvasTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   repeatX = 1,
   repeatY = 1,
+  anisotropy = 4,
 ): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w;
@@ -59,7 +60,7 @@ function makeCanvasTex(
   draw(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = anisotropy;
   if (repeatX !== 1 || repeatY !== 1) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -69,111 +70,122 @@ function makeCanvasTex(
 }
 
 function createPitchTexture(): THREE.CanvasTexture {
-  return makeCanvasTex(1024, 512, (ctx, w, h) => {
-    // Alternating mowed hybrid emerald grass stripes
-    const stripes = 18;
-    const sw = w / stripes;
-    for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#1d6e35' : '#288242';
-      ctx.fillRect(i * sw, 0, sw + 1, h);
-    }
+  return makeCanvasTex(
+    2048,
+    1024,
+    (ctx, w, h) => {
+      // Natural mowed hybrid grass stripes (balanced broadcast contrast, zero glare)
+      const stripes = 18;
+      const sw = w / stripes;
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#1f6634' : '#26753d';
+        ctx.fillRect(i * sw, 0, sw + 1, h);
+      }
 
-    // Subtle cross-cut turf sheen
-    for (let j = 0; j < 8; j++) {
-      ctx.fillStyle = j % 2 === 0 ? 'rgba(255, 255, 255, 0.025)' : 'rgba(10, 36, 18, 0.025)';
-      ctx.fillRect(0, (h / 8) * j, w, h / 8);
-    }
+      // Subtle cross-cut turf sheen
+      for (let j = 0; j < 8; j++) {
+        ctx.fillStyle = j % 2 === 0 ? 'rgba(255, 255, 255, 0.016)' : 'rgba(10, 36, 18, 0.02)';
+        ctx.fillRect(0, (h / 8) * j, w, h / 8);
+      }
 
-    // Organic turf grain
-    for (let i = 0; i < 4200; i++) {
-      const gx = (i * 73) % w;
-      const gy = (i * 197 + Math.floor(i / 7) * 31) % h;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(16, 56, 26, 0.14)' : 'rgba(130, 215, 130, 0.08)';
-      ctx.fillRect(gx, gy, 3, 2);
-    }
+      // Organic turf grain
+      for (let i = 0; i < 8400; i++) {
+        const gx = (i * 137) % w;
+        const gy = (i * 389 + Math.floor(i / 7) * 53) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(16, 56, 26, 0.13)' : 'rgba(124, 198, 124, 0.06)';
+        ctx.fillRect(gx, gy, 4, 3);
+      }
 
-    // Crisp FIFA white pitch lines
-    const padX = 42;
-    const padY = 28;
-    const fw = w - padX * 2;
-    const fh = h - padY * 2;
+      // Exact normalized FIFA line margins matching STADIO_METRICS (42/1024, 28/512)
+      const padX = 84;
+      const padY = 56;
+      const fw = w - padX * 2;
+      const fh = h - padY * 2;
 
-    // Subtle worn goalmouth grass tint
-    const drawGoalWear = (gx: number) => {
-      const grad = ctx.createRadialGradient(gx, h / 2, 4, gx, h / 2, 34);
-      grad.addColorStop(0, 'rgba(128, 114, 72, 0.24)');
-      grad.addColorStop(1, 'rgba(128, 114, 72, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(gx - 36, h / 2 - 42, 72, 84);
-    };
-    drawGoalWear(padX + 10);
-    drawGoalWear(w - padX - 10);
+      // Subtle worn goalmouth grass tint
+      const drawGoalWear = (gx: number) => {
+        const grad = ctx.createRadialGradient(gx, h / 2, 8, gx, h / 2, 68);
+        grad.addColorStop(0, 'rgba(122, 110, 72, 0.22)');
+        grad.addColorStop(1, 'rgba(122, 110, 72, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(gx - 72, h / 2 - 84, 144, 168);
+      };
+      drawGoalWear(padX + 20);
+      drawGoalWear(w - padX - 20);
 
-    ctx.strokeStyle = 'rgba(248, 252, 250, 0.96)';
-    ctx.fillStyle = 'rgba(248, 252, 250, 0.96)';
-    ctx.lineWidth = 4.2;
+      // Matte grass-painted chalk lines (natural off-white chalk prevents HDR bloom & eyestrain)
+      const chalkColor = 'rgba(210, 218, 208, 0.85)';
+      ctx.strokeStyle = chalkColor;
+      ctx.fillStyle = chalkColor;
+      ctx.lineWidth = 3.8;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
-    // Outer touchlines & goal lines
-    ctx.strokeRect(padX, padY, fw, fh);
+      // Outer touchlines & goal lines
+      ctx.strokeRect(padX, padY, fw, fh);
 
-    // Halfway line & center circle
-    ctx.beginPath();
-    ctx.moveTo(w / 2, padY);
-    ctx.lineTo(w / 2, h - padY);
-    ctx.stroke();
+      // Halfway line & center circle
+      ctx.beginPath();
+      ctx.moveTo(w / 2, padY);
+      ctx.lineTo(w / 2, h - padY);
+      ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, fh * 0.178, 0, Math.PI * 2);
-    ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, fh * 0.178, 0, Math.PI * 2);
+      ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, 7.5, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Penalty areas (18-yard) & 6-yard goal boxes
-    const penW = fw * 0.156;
-    const penH = fh * 0.56;
-    const box6W = fw * 0.055;
-    const box6H = fh * 0.25;
-    const penY = (h - penH) / 2;
-    const box6Y = (h - box6H) / 2;
+      // Penalty areas (18-yard) & 6-yard goal boxes
+      const penW = fw * 0.156;
+      const penH = fh * 0.56;
+      const box6W = fw * 0.055;
+      const box6H = fh * 0.25;
+      const penY = (h - penH) / 2;
+      const box6Y = (h - box6H) / 2;
 
-    // Left penalty area
-    ctx.strokeRect(padX, penY, penW, penH);
-    ctx.strokeRect(padX, box6Y, box6W, box6H);
-    ctx.beginPath();
-    ctx.arc(padX + fw * 0.108, h / 2, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(padX + fw * 0.108, h / 2, fh * 0.15, -0.64, 0.64);
-    ctx.stroke();
+      // Left penalty area
+      ctx.strokeRect(padX, penY, penW, penH);
+      ctx.strokeRect(padX, box6Y, box6W, box6H);
+      ctx.beginPath();
+      ctx.arc(padX + fw * 0.108, h / 2, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(padX + fw * 0.108, h / 2, fh * 0.15, -0.64, 0.64);
+      ctx.stroke();
 
-    // Right penalty area
-    ctx.strokeRect(w - padX - penW, penY, penW, penH);
-    ctx.strokeRect(w - padX - box6W, box6Y, box6W, box6H);
-    ctx.beginPath();
-    ctx.arc(w - padX - fw * 0.108, h / 2, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(w - padX - fw * 0.108, h / 2, fh * 0.15, Math.PI - 0.64, Math.PI + 0.64);
-    ctx.stroke();
+      // Right penalty area
+      ctx.strokeRect(w - padX - penW, penY, penW, penH);
+      ctx.strokeRect(w - padX - box6W, box6Y, box6W, box6H);
+      ctx.beginPath();
+      ctx.arc(w - padX - fw * 0.108, h / 2, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(w - padX - fw * 0.108, h / 2, fh * 0.15, Math.PI - 0.64, Math.PI + 0.64);
+      ctx.stroke();
 
-    // Four corner arcs
-    const cr = 13;
-    ctx.beginPath(); ctx.arc(padX, padY, cr, 0, Math.PI / 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(w - padX, padY, cr, Math.PI / 2, Math.PI); ctx.stroke();
-    ctx.beginPath(); ctx.arc(w - padX, h - padY, cr, Math.PI, Math.PI * 1.5); ctx.stroke();
-    ctx.beginPath(); ctx.arc(padX, h - padY, cr, Math.PI * 1.5, Math.PI * 2); ctx.stroke();
+      // Four corner arcs
+      const cr = 26;
+      ctx.beginPath(); ctx.arc(padX, padY, cr, 0, Math.PI / 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w - padX, padY, cr, Math.PI / 2, Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w - padX, h - padY, cr, Math.PI, Math.PI * 1.5); ctx.stroke();
+      ctx.beginPath(); ctx.arc(padX, h - padY, cr, Math.PI * 1.5, Math.PI * 2); ctx.stroke();
 
-    // Technical area dashed boxes along Tribuna A touchline (top edge of canvas -> -Z)
-    ctx.save();
-    ctx.setLineDash([7, 5]);
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = 'rgba(244, 248, 246, 0.72)';
-    ctx.strokeRect(w * 0.28, 6, w * 0.14, padY - 10);
-    ctx.strokeRect(w * 0.58, 6, w * 0.14, padY - 10);
-    ctx.restore();
-  });
+      // Technical area dashed boxes along Tribuna A touchline (top edge of canvas -> -Z)
+      ctx.save();
+      ctx.setLineDash([14, 10]);
+      ctx.lineWidth = 3.0;
+      ctx.strokeStyle = 'rgba(204, 212, 202, 0.56)';
+      ctx.strokeRect(w * 0.28, 12, w * 0.14, padY - 20);
+      ctx.strokeRect(w * 0.58, 12, w * 0.14, padY - 20);
+      ctx.restore();
+    },
+    1,
+    1,
+    8,
+  );
 }
 
 function createCibalinoPitchTexture(): THREE.CanvasTexture {
@@ -254,17 +266,17 @@ function createTrackTexture(): THREE.CanvasTexture {
     // Slightly deeper sky-blue outer apron border
     strokeCapsule(rOut - 0.3, 'rgba(14, 58, 108, 0.32)', 5);
 
-    // 8 crisp white concentric stadion running lanes
+    // 8 balanced matte white concentric stadion running lanes
     const lanes = 8;
     for (let l = 0; l <= lanes; l++) {
       const r = rIn + ((rOut - rIn) * l) / lanes;
-      strokeCapsule(r, l === 0 ? 'rgba(252, 253, 255, 0.98)' : 'rgba(244, 248, 255, 0.88)', l === 0 ? 3.5 : 1.7);
+      strokeCapsule(r, l === 0 ? 'rgba(216, 224, 232, 0.84)' : 'rgba(208, 216, 226, 0.72)', l === 0 ? 2.6 : 1.5);
     }
 
     // White finish line on Tribuna A (-Z) straightaway
     const finX = toX(36.0);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(218, 226, 234, 0.84)';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(finX, toY(-rIn));
     ctx.lineTo(finX, toY(-rOut));
@@ -725,10 +737,30 @@ export function createStadioMaterials(): StadioMaterials {
     apronAsphalt: new THREE.MeshStandardMaterial({ color: 0x363a42, roughness: 0.92 }),
     piazzaStone: new THREE.MeshStandardMaterial({ map: piazzaTex, roughness: 0.84 }),
     sidewalkCurb: new THREE.MeshStandardMaterial({ color: 0xc5bfb2, roughness: 0.82 }),
-    pitchMat: new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.86 }),
-    infieldTurfMat: new THREE.MeshStandardMaterial({ color: 0x22773b, roughness: 0.88 }),
-    cibalinoPitchMat: new THREE.MeshStandardMaterial({ map: cibalinoTex, roughness: 0.88 }),
-    trackMat: new THREE.MeshStandardMaterial({ map: trackTex, roughness: 0.84 }),
+    pitchMat: new THREE.MeshStandardMaterial({
+      map: pitchTex,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.18,
+    }),
+    infieldTurfMat: new THREE.MeshStandardMaterial({
+      color: 0x216a37,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.18,
+    }),
+    cibalinoPitchMat: new THREE.MeshStandardMaterial({
+      map: cibalinoTex,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.2,
+    }),
+    trackMat: new THREE.MeshStandardMaterial({
+      map: trackTex,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.24,
+    }),
     seatsRossazzurri: new THREE.MeshStandardMaterial({ map: seatsStdTex, roughness: 0.76 }),
     seatsTribunaBMosaic: new THREE.MeshStandardMaterial({ map: seatsMosaicTex, roughness: 0.76 }),
     muralCifaliMat: new THREE.MeshStandardMaterial({ map: muralTex, roughness: 0.82 }),
@@ -744,8 +776,8 @@ export function createStadioMaterials(): StadioMaterials {
       map: ledBoardTex,
       emissive: 0xffffff,
       emissiveMap: ledBoardTex,
-      emissiveIntensity: 0.45,
-      roughness: 0.40,
+      emissiveIntensity: 0.3,
+      roughness: 0.44,
     }),
     concrete1937: new THREE.MeshStandardMaterial({ map: travertineTex, roughness: 0.82 }),
     concreteDark: new THREE.MeshStandardMaterial({ color: 0x5c636d, roughness: 0.86 }),
@@ -773,7 +805,7 @@ export function createStadioMaterials(): StadioMaterials {
       opacity: 0.34,
       side: THREE.DoubleSide,
     }),
-    goalPostWhite: new THREE.MeshStandardMaterial({ color: 0xf6f9fc, roughness: 0.32, metalness: 0.26 }),
+    goalPostWhite: new THREE.MeshStandardMaterial({ color: 0xdce2e8, roughness: 0.44, metalness: 0.18 }),
     goalNetMat: new THREE.MeshStandardMaterial({
       map: goalNetTex,
       transparent: true,

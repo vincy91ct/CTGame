@@ -1,14 +1,30 @@
 import * as THREE from 'three';
 import { CONFIG, VEHICLE_PROFILES, type VehicleProfile } from '../config';
 import { clamp, damp } from '../utils';
-import { buildCar, getSharedRiderMaterials, getTaillightMaterial, type CarType, type BuiltCar } from '../world/CarFactory';
+import {
+  buildCar,
+  getSharedRiderMaterials,
+  getTaillightMaterial,
+  updateLiveCockpitDisplay,
+  type CarType,
+  type BuiltCar,
+} from '../world/CarFactory';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
 import { getColliderGrid } from '../world/colliderGrid';
+import {
+  createNfsDriveState,
+  registerNfsNearMiss,
+  resolveArcadeWallImpact,
+  stepNfsDriving,
+  type NfsDriveState,
+  type NfsVehicleSpec,
+} from './nfsDrivingPhysics';
 
 export interface CarInput {
   throttle: number;    // -1..1 (1 = forward)
   steer: number;       // -1..1 (+ = right)
   handbrake: boolean;
+  boost?: boolean;     // Shift NOS boost (player-controlled only)
 }
 
 export interface CollisionInfo {
@@ -79,8 +95,14 @@ export class ArcadeCar {
   private suspRollVel = 0;
   suspHeave = 0;
   private suspHeaveVel = 0;
-  private terrainPitch = 0;
-  private terrainRoll = 0;
+  terrainPitch = 0;
+  terrainRoll = 0;
+
+  /** ---- NFS Arcade Driving state (strictly active while player-controlled) ---- */
+  nfs: NfsDriveState = createNfsDriveState(75);
+  private nfsSpec: NfsVehicleSpec | null = null;
+  wallScrapeIntensity = 0;
+  lastBankedDriftScore = 0;
 
   /** ---- damage & progressive fire ---- */
   health = 100;
@@ -321,27 +343,47 @@ export class ArcadeCar {
     }
   }
 
-  /** world-space driver eye position for 1st-person cockpit camera */
+  /** world-space driver eye position locked cleanly to chassis/lean transform for 1st-person cockpit camera */
   getEyeWorld(out: THREE.Vector3): THREE.Vector3 {
     const cp = this.mesh.cockpit;
-    const sc = this.group.scale.x;
-    let sx = cp.seatLocal.x * sc;
-    let sy = cp.seatLocal.y * sc;
-    const sz = cp.seatLocal.z * sc;
-    if (this.mesh.leanGroup && Math.abs(this.leanAngle) > 1e-4) {
-      const cosL = Math.cos(this.leanAngle);
-      const sinL = Math.sin(this.leanAngle);
-      const rx = sx * cosL - sy * sinL;
-      const ry = sx * sinL + sy * cosL;
-      sx = rx;
-      sy = ry;
-    }
-    out.set(
-      this.x + this.forwardX * sz + this.sideX * sx,
-      this.y + sy,
-      this.z + this.forwardZ * sz + this.sideZ * sx
-    );
+    const host = this.mesh.chassisGroup ?? this.mesh.leanGroup ?? this.group;
+    this.group.updateMatrixWorld(true);
+    out.set(cp.seatLocal.x, cp.seatLocal.y, cp.seatLocal.z);
+    host.localToWorld(out);
     return out;
+  }
+
+  /** Lazily build NFS vehicle physics spec from profile */
+  private getNfsSpec(): NfsVehicleSpec {
+    if (!this.nfsSpec) {
+      const p = this.profile;
+      this.nfsSpec = {
+        type: this.type,
+        maxSpeed: p.maxSpeed,
+        reverseSpeed: p.reverseSpeed,
+        accel: p.accel,
+        brakeForce: p.brakeForce,
+        drag: p.drag,
+        grassDrag: p.grassDrag,
+        grassMaxSpeed: p.grassMaxSpeed,
+        grassAccelMul: p.grassAccelMul,
+        steerMaxLow: p.steerMaxLow,
+        steerMaxHigh: p.steerMaxHigh,
+        steerSpeedRef: p.steerSpeedRef,
+        yawResponse: p.yawResponse,
+        grip: p.grip,
+        handbrakeGrip: p.handbrakeGrip,
+        isMoto: this.type === 'motorcycle' || this.type === 'scooter',
+        isHeavy: this.type === 'bus' || this.type === 'truck' || this.type === 'van' || this.type === 'ambulance',
+      };
+    }
+    return this.nfsSpec;
+  }
+
+  /** Trigger NOS near-miss bonus when player passes traffic at speed */
+  registerNearMiss(): number {
+    if (!this.controlled) return 0;
+    return registerNfsNearMiss(this.nfs, this.speedAbs);
   }
 
   setGroundY(y: number) {
@@ -424,62 +466,102 @@ export class ArcadeCar {
     const fwdX = this.forwardX, fwdZ = this.forwardZ;
     const sideX = this.sideX, sideZ = this.sideZ;
 
-    // current speed components
-    let vF = this.vx * fwdX + this.vz * fwdZ;
-    let vL = this.vx * sideX + this.vz * sideZ;
-
-    // steering input (smoothed)
-    const targetSteer = input ? input.steer : 0;
-    this.steer = THREE.MathUtils.lerp(this.steer, targetSteer, damp(9, dt));
-
-    const speedAbs = Math.abs(vF);
     const engineHealthMul = this.onFire ? 0.62 : this.health < 45 ? 0.84 : 1.0;
-    const roadMax = p.maxSpeed * engineHealthMul;
-    const maxSpeed = (isGrass ? p.grassMaxSpeed : p.maxSpeed) * engineHealthMul;
+    let vF = 0;
+    let vL = 0;
+    let nfx = fwdX;
+    let nfz = fwdZ;
+    let nsx = sideX;
+    let nsz = sideZ;
+    let speedAbs = 0;
+    this.wallScrapeIntensity = 0;
+    this.lastBankedDriftScore = 0;
 
-    // throttle / brake
-    let engine = 0;
-    this.braking = false;
-    if (input) {
-      if (input.throttle > 0) {
-        engine = p.accel * Math.max(0, 1 - vF / maxSpeed) * (isGrass ? p.grassAccelMul : 1);
-      } else if (input.throttle < 0) {
-        if (vF > 0.8) {
-          engine = -p.brakeForce; // brake
-          this.braking = true;
-        } else {
-          engine = -p.accel * 0.55 * (isGrass ? p.grassAccelMul : 1); // reverse
+    if (this.controlled && input) {
+      // ---- Isolated NFS Arcade Driving Physics (player-controlled vehicle ONLY) ----
+      const nfsRes = stepNfsDriving(
+        this.vx,
+        this.vz,
+        this.heading,
+        this.nfs,
+        {
+          throttle: input.throttle,
+          steer: input.steer,
+          handbrake: input.handbrake,
+          boost: !!input.boost,
+        },
+        this.getNfsSpec(),
+        dt,
+        { isGrass, engineHealthMul },
+      );
+      this.vx = nfsRes.vx;
+      this.vz = nfsRes.vz;
+      this.heading = nfsRes.heading;
+      this.steer = nfsRes.steer;
+      this.braking = nfsRes.braking;
+      this.lastBankedDriftScore = nfsRes.bankedDriftScore;
+      vF = nfsRes.vF;
+      vL = nfsRes.vL;
+      speedAbs = Math.hypot(vF, vL);
+      nfx = Math.sin(this.heading);
+      nfz = Math.cos(this.heading);
+      nsx = Math.cos(this.heading);
+      nsz = -Math.sin(this.heading);
+
+      if (nfsRes.justShifted) {
+        // Tactile chassis squat pulse on gear upshift
+        this.kickSuspension(0.014, -0.022, 0);
+      }
+    } else {
+      // ---- Original untouched physics for AI traffic, police, ambulances & parked cars ----
+      vF = this.vx * fwdX + this.vz * fwdZ;
+      vL = this.vx * sideX + this.vz * sideZ;
+
+      const targetSteer = input ? input.steer : 0;
+      this.steer = THREE.MathUtils.lerp(this.steer, targetSteer, damp(9, dt));
+
+      speedAbs = Math.abs(vF);
+      const roadMax = p.maxSpeed * engineHealthMul;
+      const maxSpeed = (isGrass ? p.grassMaxSpeed : p.maxSpeed) * engineHealthMul;
+
+      let engine = 0;
+      this.braking = false;
+      if (input) {
+        if (input.throttle > 0) {
+          engine = p.accel * Math.max(0, 1 - vF / maxSpeed) * (isGrass ? p.grassAccelMul : 1);
+        } else if (input.throttle < 0) {
+          if (vF > 0.8) {
+            engine = -p.brakeForce;
+            this.braking = true;
+          } else {
+            engine = -p.accel * 0.55 * (isGrass ? p.grassAccelMul : 1);
+          }
         }
       }
+
+      engine -= vF * (isGrass ? p.grassDrag : p.drag);
+      vF += engine * dt;
+      if (vF > maxSpeed) {
+        vF = THREE.MathUtils.lerp(vF, maxSpeed, damp(2.2, dt));
+      }
+      vF = clamp(vF, -p.reverseSpeed, roadMax);
+
+      const steerMax = THREE.MathUtils.lerp(p.steerMaxLow, p.steerMaxHigh, clamp(speedAbs / p.steerSpeedRef, 0, 1));
+      const yawAuthority = clamp(speedAbs / 5, 0, 1) * 0.55 + 0.45 * clamp(speedAbs / 2, 0, 1);
+      const turnRate = this.steer * steerMax * p.yawResponse * yawAuthority * (vF < -0.5 ? -1 : 1);
+      this.heading -= turnRate * dt;
+
+      nfx = Math.sin(this.heading);
+      nfz = Math.cos(this.heading);
+      nsx = Math.cos(this.heading);
+      nsz = -Math.sin(this.heading);
+
+      const grip = input && input.handbrake ? p.handbrakeGrip : p.grip;
+      vL *= Math.exp(-grip * dt);
+
+      this.vx = nfx * vF + nsx * vL;
+      this.vz = nfz * vF + nsz * vL;
     }
-
-    // drag
-    engine -= vF * (isGrass ? p.grassDrag : p.drag);
-
-    vF += engine * dt;
-    if (vF > maxSpeed) {
-      // Smoothly ease down toward off-road cap instead of an abrupt 1-frame speed wall
-      vF = THREE.MathUtils.lerp(vF, maxSpeed, damp(2.2, dt));
-    }
-    vF = clamp(vF, -p.reverseSpeed, roadMax);
-
-    // steering / yaw
-    const steerMax = THREE.MathUtils.lerp(p.steerMaxLow, p.steerMaxHigh, clamp(speedAbs / p.steerSpeedRef, 0, 1));
-    const yawAuthority = clamp(speedAbs / 5, 0, 1) * 0.55 + 0.45 * clamp(speedAbs / 2, 0, 1);
-    const turnRate = this.steer * steerMax * p.yawResponse * yawAuthority * (vF < -0.5 ? -1 : 1);
-    this.heading -= turnRate * dt;
-
-    // re-decompose after heading change
-    const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
-    const nsx = Math.cos(this.heading), nsz = -Math.sin(this.heading);
-
-    // lateral grip
-    const grip = input && input.handbrake ? p.handbrakeGrip : p.grip;
-    vL *= Math.exp(-grip * dt);
-
-    // recompose velocity
-    this.vx = nfx * vF + nsx * vL;
-    this.vz = nfz * vF + nsz * vL;
 
     // integrate
     this.x += this.vx * dt;
@@ -504,12 +586,23 @@ export class ArcadeCar {
         if (!hit) return;
         pushX += hit.pushX;
         pushZ += hit.pushZ;
-        const vn = this.vx * hit.nx + this.vz * hit.nz;
-        if (vn < 0) {
-          const restitution = p.collisionRestitution;
-          this.vx -= (1 + restitution) * vn * hit.nx;
-          this.vz -= (1 + restitution) * vn * hit.nz;
-          this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
+        if (this.controlled) {
+          const slide = resolveArcadeWallImpact(this.vx, this.vz, hit.nx, hit.nz, p.collisionRestitution);
+          this.vx = slide.vx;
+          this.vz = slide.vz;
+          this.impactImpulse = Math.max(this.impactImpulse, slide.impactImpulse);
+          this.wallScrapeIntensity = Math.max(this.wallScrapeIntensity, slide.wallScrape);
+          if (slide.wallScrape > 0.15) {
+            this.nfs.wallScrape = Math.max(this.nfs.wallScrape, slide.wallScrape);
+          }
+        } else {
+          const vn = this.vx * hit.nx + this.vz * hit.nz;
+          if (vn < 0) {
+            const restitution = p.collisionRestitution;
+            this.vx -= (1 + restitution) * vn * hit.nx;
+            this.vz -= (1 + restitution) * vn * hit.nz;
+            this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
+          }
         }
       });
       this.x += pushX; this.z += pushZ;
@@ -534,8 +627,10 @@ export class ArcadeCar {
 
     this.speed = vF;
     this.lat = vL;
-    this.drift = Math.abs(vL) > p.driftLatThreshold;
-    this.drifting = this.drift || (!!input && !!input.handbrake && speedAbs > 6);
+    this.drift = this.controlled ? this.nfs.drifting || Math.abs(vL) > p.driftLatThreshold : Math.abs(vL) > p.driftLatThreshold;
+    this.drifting = this.controlled
+      ? this.nfs.drifting || this.nfs.driftIntensity > 0.24
+      : this.drift || (!!input && !!input.handbrake && speedAbs > 6);
 
     // Terrain slope alignment (Via Etnea hill, coastal ramps, bridges)
     if (getGroundHeight && !this.mesh.leanGroup) {
@@ -613,17 +708,67 @@ export class ArcadeCar {
     const cp = this.mesh.cockpit;
     const sw = cp?.steeringWheel;
     if (sw) {
+      const visualSteer = this.controlled ? this.nfs.steerVisual : this.steer;
       if (cp.steerAxis === 'y') {
-        sw.rotation.y = -this.steer * 0.38;
+        sw.rotation.y = -visualSteer * 0.38;
       } else {
-        sw.rotation.z = this.steer * 0.95;
+        sw.rotation.z = visualSteer * 1.15;
       }
     }
 
-    // live speedometer needle (8 o'clock = -2.0 rad -> clockwise through 12 o'clock -> 4 o'clock = +2.0 rad)
-    if (cp?.speedNeedle) {
+    // Live cockpit dual gauges, shift-light LEDs, and digital LCD (updated when in 1st-person)
+    if (this.firstPersonView && this.controlled) {
+      const kmh = this.nfs.speedKmh;
+      if (cp?.speedNeedle) {
+        const kmhFrac = clamp(kmh / 240, 0, 1.04);
+        cp.speedNeedle.rotation.z = -2.18 + kmhFrac * 4.36;
+      }
+      if (cp?.rpmNeedle) {
+        const rpmFrac = clamp(this.nfs.rpmNorm, 0, 1.02);
+        cp.rpmNeedle.rotation.z = -2.18 + rpmFrac * 4.36;
+      }
+      if (cp?.shiftLights && cp.shiftLights.length > 0) {
+        const rpm = this.nfs.rpmNorm;
+        const flashOn = rpm < 0.91 || Math.sin(this.time * 36) > 0;
+        const thresholds = [0.52, 0.64, 0.74, 0.83, 0.90];
+        for (let i = 0; i < cp.shiftLights.length; i++) {
+          const mat = cp.shiftLights[i].material as THREE.MeshStandardMaterial;
+          const lit = rpm >= (thresholds[i] ?? 0.9) && (i < 4 || flashOn);
+          mat.emissiveIntensity = lit ? 2.4 : 0.08;
+        }
+      }
+      updateLiveCockpitDisplay(
+        kmh,
+        this.nfs.gear,
+        this.nfs.nos,
+        this.nfs.nosActive,
+        this.nfs.drifting,
+      );
+    } else if (cp?.speedNeedle) {
       const ratio = clamp(speedAbs / Math.max(p.maxSpeed, 1), 0, 1.05);
-      cp.speedNeedle.rotation.z = -2.0 + ratio * 4.0;
+      cp.speedNeedle.rotation.z = -2.18 + ratio * 4.36;
+    }
+
+    // Additive NOS / Backfire exhaust flames (player-controlled vehicle ONLY)
+    if (this.mesh.exhaustFlames && this.mesh.exhaustFlames.length > 0) {
+      const showNos = this.controlled && !this.exploded && this.nfs.nosHeat > 0.08;
+      const showPop = this.controlled && !this.exploded && this.nfs.backfireTimer > 0;
+      const showFlame = showNos || showPop;
+      for (let i = 0; i < this.mesh.exhaustFlames.length; i++) {
+        const fm = this.mesh.exhaustFlames[i];
+        fm.visible = showFlame;
+        if (showFlame) {
+          const flicker = 0.78 + 0.42 * Math.sin(this.time * 68 + i * 2.1);
+          const lenScale = showNos
+            ? (0.85 + this.nfs.nosHeat * 0.95) * flicker
+            : clamp(this.nfs.backfireTimer / 0.22, 0.2, 1) * 0.85 * flicker;
+          const radScale = showNos ? 0.85 + 0.25 * flicker : 0.75 * flicker;
+          fm.scale.set(radScale, radScale, lenScale);
+          const mat = fm.material as THREE.MeshBasicMaterial;
+          mat.color.setHex(showNos ? 0x38eeff : 0xff922b);
+          mat.opacity = showNos ? 0.88 : 0.92;
+        }
+      }
     }
 
     // update 1st-person driver arms & 3rd-person motorcycle rider articulation
@@ -773,6 +918,18 @@ export class ArcadeCar {
     this.steer = 0;
     this.accelPitch = 0;
     this.prevSpeed = 0;
+    this.nfs.nosActive = false;
+    this.nfs.nosHeat = 0;
+    this.nfs.drifting = false;
+    this.nfs.driftIntensity = 0;
+    this.nfs.driftScore = 0;
+    this.nfs.driftCombo = 1;
+    this.nfs.backfireTimer = 0;
+    if (this.mesh.exhaustFlames) {
+      for (let i = 0; i < this.mesh.exhaustFlames.length; i++) {
+        this.mesh.exhaustFlames[i].visible = false;
+      }
+    }
     if (this.mesh.leanGroup && !this.exploded) {
       this.leanAngle = PARKED_KICKSTAND_LEAN;
       this.mesh.leanGroup.rotation.z = this.leanAngle;
@@ -784,6 +941,11 @@ export class ArcadeCar {
     this.aiDriven = false;
     this.controlled = true;
     this.prevSpeed = this.speed;
+    this.nfs.nos = Math.max(this.nfs.nos, 75);
+    this.nfs.nosLockout = false;
+    this.nfs.drifting = false;
+    this.nfs.driftScore = 0;
+    this.nfs.driftCombo = 1;
     if (this.mesh.leanGroup) {
       this.leanAngle = 0;
       this.mesh.leanGroup.rotation.z = 0;

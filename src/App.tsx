@@ -5,6 +5,10 @@ import { Game } from './game/Game';
 import { WeaponViewmodel } from './fps/WeaponViewmodel';
 import { FpsHudOverlay } from './fps/FpsHudOverlay';
 import { resetFpsHudStore } from './fps/fpsHudStore';
+import { NfsDrivingHud } from './vehicles/NfsDrivingHud';
+import { resetDrivingHudSnapshot } from './vehicles/drivingHudStore';
+import { Fifa98Hud } from './football/Fifa98Hud';
+import { resetFootballHudSnapshot } from './football/footballHudStore';
 import { CataniaFullMapModal } from './fps/CataniaFullMapModal';
 import { resetCataniaMapStore } from './fps/cataniaMapStore';
 import { StartScreenOverlay, type BootPhase } from './fps/StartScreenOverlay';
@@ -178,6 +182,8 @@ function FpsWorldBridge({
         gameRef.current = null;
       }
       resetFpsHudStore();
+      resetDrivingHudSnapshot();
+      resetFootballHudSnapshot();
       resetCataniaMapStore();
     };
   }, [gl, scene, camera, hostContainer, invalidate, onSoftwareDetected, onGameReady, onGameError]);
@@ -259,6 +265,8 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
         </CanvasErrorBoundary>
       </div>
       {bootPhase === 'playing' && <FpsHudOverlay />}
+      {bootPhase === 'playing' && <NfsDrivingHud />}
+      {bootPhase === 'playing' && <Fifa98Hud />}
       <CataniaFullMapModal />
       <StartScreenOverlay
         phase={bootPhase}

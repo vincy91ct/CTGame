@@ -103,8 +103,9 @@ import {
   STRUCTURE_BY_ID,
   CATANIA_STANDALONE_STRUCTURES,
 } from './cataniaRegistry';
-import { pointInOBB } from './orientedFrame';
-import { LANDMARK_ZONES } from './cataniaMasks';
+import { pointInOBB, pointInPolygon2D } from './orientedFrame';
+import { LANDMARK_ZONES, STESICORO_WORLD_ANCHOR } from './cataniaMasks';
+import { CATANIA_GEO_ANCHORS, latLonToWorld } from './geoProjection';
 import { buildCataniaLandmarks } from './cataniaLandmarks';
 import { buildCataniaEtnaBackdrop } from './cataniaEtnaBackdrop';
 import { OsmCataniaStreamer } from './osmCataniaStreamer';
@@ -1818,12 +1819,30 @@ function inStreetSpan(v: number, spans?: Span[]): boolean {
   return false;
 }
 
+const REAL_CATANIA_SQUARES: readonly { name: string; x: number; z: number; r: number }[] = [
+  { name: 'Quattro Canti · Via Etnea', x: -18.8, z: -315.6, r: 15.0 },
+  { name: 'Piazza Stesicoro', x: STESICORO_WORLD_ANCHOR.x, z: STESICORO_WORLD_ANCHOR.z, r: 34.0 },
+  { name: 'Piazza Trento', ...latLonToWorld(37.51346, 15.09060), r: 28.0 },
+  { name: 'Piazza Giovanni Verga', ...latLonToWorld(37.51417, 15.09287), r: 38.0 },
+  { name: 'Piazza Europa', ...latLonToWorld(37.51660, 15.10455), r: 40.0 },
+  {
+    name: 'Piazza Cavour (Borgo)',
+    ...latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon),
+    r: 40.0,
+  },
+  {
+    name: 'Tondo Gioeni · Circonvallazione',
+    ...latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon),
+    r: 44.0,
+  },
+];
+
 /**
  * Pure resolver returning the current Catania square, monument, street, or neighborhood
  * for the player's (or vehicle's) 1:1 Pure North world position (x, z).
  */
 export function getLocationName(x: number, z: number, currentY?: number): string {
-  // 1. High-precision 1:1 Hero Corridors & Monument Plazas
+  // 1. High-precision active 1:1 Hero Corridors & Monument Plazas
   const deName = duomoEtneaLocationName(x, z);
   if (deName) return deName;
   const gpName = giardinoPaciniLocationName(x, z);
@@ -1832,8 +1851,6 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (stName) return stName;
   const vbName = villaBelliniLocationName(x, z, currentY);
   if (vbName) return vbName;
-  const lmName = lungomareLocationName(x, z);
-  if (lmName) return lmName;
   const stadioName = stadioLocationName(x, z);
   if (stadioName) return stadioName;
   const cibaliModName = cibaliDistrictLocationName(x, z);
@@ -1842,83 +1859,51 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (benedettiniName) return benedettiniName;
   const monumentName = monumentsLocationName(x, z);
   if (monumentName) return monumentName;
-  const cibaliName = cibaliLocationName(x, z);
-  if (cibaliName) return cibaliName;
-  const ciName = corsoItaliaLocationName(x, z);
-  if (ciName) return ciName;
-  const plebName = plebiscitoLocationName(x, z);
-  if (plebName) return plebName;
-  const portoName = portoSudLocationName(x, z);
-  if (portoName) return portoName;
-  const ovestName = ovestNesimaLocationName(x, z);
-  if (ovestName) return ovestName;
-  const borgoName = borgoNordLocationName(x, z);
-  if (borgoName) return borgoName;
-  const estName = estPicanelloLocationName(x, z);
-  if (estName) return estName;
 
-  // 1a. Real-aligned standalone structures (solid monuments/palazzi/churches first, then open plazas)
+  // 1a. Real-aligned standalone structures (strict worldPolygon when present so bounding OBBs never bleed onto adjacent streets)
   let matchedGroundPlaza: string | null = null;
   for (let i = 0; i < CATANIA_STANDALONE_STRUCTURES.length; i++) {
     const s = CATANIA_STANDALONE_STRUCTURES[i];
-    if (!pointInOBB(x, z, s.obb, 1.5)) continue;
+    // Villa Bellini & Giardino Pacini are already resolved with exact polygons + dual-level Via Sant'Euplio above
+    if (s.id === 'villa_bellini' || s.id === 'giardino_pacini') continue;
+    const inside = s.worldPolygon
+      ? pointInPolygon2D(x, z, s.worldPolygon)
+      : pointInOBB(x, z, s.obb, 0.5);
+    if (!inside) continue;
     if (!s.isGroundSurface) return s.name;
     if (!matchedGroundPlaza) matchedGroundPlaza = s.name;
   }
   if (matchedGroundPlaza) return matchedGroundPlaza;
 
-  // Etnea-local check for Salita di Via Antonino di Sangiuliano, local streets & blocks
-  const et = etneaWorldToLocal(x, z);
-  if (Math.abs(et.z - SANGIULIANO_Z) <= 5.5) {
-    if (et.x < SANGIULIANO_START_X && et.x >= -100) return 'Salita di Via Antonino di Sangiuliano';
-    if (et.x >= SANGIULIANO_START_X && et.x <= 100) return 'Via Sangiuliano (Quattro Canti)';
-  }
-
-  // 1b. Curved & oblique primary streets (world space)
-  const polyName = polylineLocationName(x, z, 2.2);
-  if (polyName) return polyName;
-
-  // 2. Named Etnea-local North-South & East-West streets
-  const margin = 2.0;
-  for (let i = 0; i < NS_STREETS.length; i++) {
-    const s = NS_STREETS[i];
-    if (Math.abs(et.x - s.x) <= s.w / 2 + margin && inStreetSpan(et.z, s.spans)) {
-      return s.name;
-    }
-  }
-  for (let i = 0; i < EW_STREETS.length; i++) {
-    const s = EW_STREETS[i];
-    if (Math.abs(et.z - s.z) <= s.w / 2 + margin && inStreetSpan(et.x, s.xs)) {
-      return s.name;
+  // 1b. Iconic real 1:1 Catania squares (Quattro Canti, Stesicoro, Trento, Verga, Europa, Cavour, Tondo Gioeni)
+  for (let i = 0; i < REAL_CATANIA_SQUARES.length; i++) {
+    const sq = REAL_CATANIA_SQUARES[i];
+    const dx = x - sq.x;
+    const dz = z - sq.z;
+    if (dx * dx + dz * dz <= sq.r * sq.r) {
+      return sq.name;
     }
   }
 
-  // 3. Etnea-local sector blocks
-  if (!_locGrid) _locGrid = createBlockGrid(BLOCKS);
-  const gx = Math.floor((et.x - ETNEA_LOCAL_BOUNDS.xMin) / GRID_CELL);
-  const gz = Math.floor((et.z - ETNEA_LOCAL_BOUNDS.zMin) / GRID_CELL);
-  if (gx >= 0 && gx < GRID_COLS && gz >= 0 && gz < GRID_ROWS) {
-    const cell = _locGrid[gz * GRID_COLS + gx];
-    for (let i = 0; i < cell.length; i++) {
-      const b = cell[i];
-      if (
-        et.x >= b.x - b.w / 2 - 1.0 && et.x <= b.x + b.w / 2 + 1.0 &&
-        et.z >= b.z - b.d / 2 - 1.0 && et.z <= b.z + b.d / 2 + 1.0
-      ) {
-        return b.name;
-      }
-    }
-  }
-
-  // 3b. Full-city OSM Catania toponymy
+  // 2. Authoritative real 1:1 OSM Catania street name (3x3 loaded chunks + city-wide roads_network.json)
   if (_activeOsmStreamer) {
-    const osmName = _activeOsmStreamer.getCataniaDistrictName(x, z);
-    if (osmName) return osmName;
+    const osmStreet = _activeOsmStreamer.getNearestStreetName(x, z, 22);
+    if (osmStreet) return osmStreet;
   }
 
-  // 4. Nearest landmark fallback
-  let best = 'Catania';
-  let bestD2 = Infinity;
+  // 3. Coastal Lungomare waterfront beaches, solariums & boardwalk (off paved OSM roads)
+  const lmName = lungomareLocationName(x, z);
+  if (lmName) return lmName;
+
+  // 4. Authoritative OSM district / neighborhood fallback (strictly within district radius)
+  if (_activeOsmStreamer) {
+    const osmDistrict = _activeOsmStreamer.getCataniaDistrictName(x, z);
+    if (osmDistrict) return osmDistrict;
+  }
+
+  // 5. Tight nearby landmark fallback (<= 65m only — never attribute a monument hundreds of meters away)
+  let best: string | null = null;
+  let bestD2 = 65 * 65;
   for (let i = 0; i < LANDMARKS.length; i++) {
     const l = LANDMARKS[i];
     const d2 = (x - l.x) * (x - l.x) + (z - l.z) * (z - l.z);
@@ -1927,7 +1912,7 @@ export function getLocationName(x: number, z: number, currentY?: number): string
       best = l.name;
     }
   }
-  return best;
+  return best ?? 'Catania';
 }
 
 /**

@@ -27,6 +27,8 @@ export interface RigUpdateOptions {
   /** Per-weapon ADS FOV targets (e.g., 2x zoom on Magnum) */
   adsFovFirst?: number;
   adsFovThird?: number;
+  /** Vehicle-only rear-view glance (KeyB) */
+  lookBehind?: boolean;
 }
 
 const VEHICLE_THIRD_FRAME: Record<VehicleType, { dist: number; height: number; lookAheadY: number }> = {
@@ -67,6 +69,9 @@ export class CameraRig {
   private cockpitRoll = 0;
   private cockpitDynPitch = 0;
   private cockpitTurnLook = 0;
+  private cockpitHeadFwd = 0;
+  private cockpitHeadLat = 0;
+  private chaseBankRoll = 0;
   private vehicleLookIdle = 0;
   /** head-bob state */
   private bobT = 0;
@@ -115,7 +120,7 @@ export class CameraRig {
 
   resetVehicleLook(carHeading?: number) {
     this.cockpitYawOffset = 0;
-    this.cockpitPitch = -0.04;
+    this.cockpitPitch = -0.055;
     this.cockpitRoll = 0;
     this.cockpitDynPitch = 0;
     this.cockpitTurnLook = 0;
@@ -225,7 +230,7 @@ export class CameraRig {
     if (driving && vehicle) {
       this.wasShooter = false;
       this.adsBlend = 0;
-      this.updateVehicle(dt, mode, vehicle);
+      this.updateVehicle(dt, mode, vehicle, !!opts.lookBehind);
       return;
     }
     this.wasVehicleThird = false;
@@ -278,11 +283,16 @@ export class CameraRig {
     this.setFov(CONFIG.camera.fov, dt);
   }
 
-  /** third-person chase cam & first-person cockpit cam inside any vehicle (cars, motos, vans, buses, trucks) */
-  private updateVehicle(dt: number, mode: 'third' | 'first', car: ArcadeCar) {
+  /** NFS-style third-person dynamic chase cam & first-person cockpit cam (strictly inside vehicles) */
+  private updateVehicle(dt: number, mode: 'third' | 'first', car: ArcadeCar, lookBehind = false) {
     const VC = CONFIG.vehicleCam;
     const speedAbs = car.speedAbs;
-    const speedNorm = clamp(speedAbs / 48, 0, 1);
+    const speedNorm = clamp(speedAbs / 52, 0, 1.25);
+    const nfs = car.nfs;
+    const nosHeat = car.controlled ? nfs.nosHeat : 0;
+    const driftInt = car.controlled ? nfs.driftIntensity : 0;
+    const driftAng = car.controlled ? nfs.driftAngleRad : 0;
+    const shiftKick = car.controlled ? nfs.shiftKick : 0;
     this.vehicleLookIdle += dt;
 
     if (!this.wasVehicleThird && mode === 'third') {
@@ -291,7 +301,8 @@ export class CameraRig {
       this.smoothGroundY = lerp(this.smoothGroundY, car.y, damp(12, dt));
     }
 
-    const sh = this.shake * CONFIG.camera.shooterShakeMul;
+    const nosShake = nosHeat * 0.08 + (car.controlled ? nfs.wallScrape * 0.22 : 0);
+    const sh = (this.shake + nosShake) * CONFIG.camera.shooterShakeMul;
     const shPitch = this._shakeY * sh * 0.045;
     const shYaw = this._shakeX * sh * 0.045;
     const shRoll = this._shakeRoll * sh * 0.055;
@@ -299,75 +310,107 @@ export class CameraRig {
     if (mode === 'first') {
       this.wasVehicleThird = false;
       const isMoto = car.type === 'motorcycle' || car.type === 'scooter';
-      // Gentle recentring of head glance only after driving forward steadily without moving mouse
-      if (this.vehicleLookIdle > 1.5 && Math.abs(car.speed) > 2.5) {
-        this.cockpitYawOffset = lerp(this.cockpitYawOffset, 0, damp(1.8, dt));
+      // Smoothly recenter manual mouse glance when driving forward steadily
+      if (this.vehicleLookIdle > 1.35 && Math.abs(car.speed) > 2.0) {
+        this.cockpitYawOffset = lerp(this.cockpitYawOffset, 0, damp(2.4, dt));
+        this.cockpitPitch = lerp(this.cockpitPitch, -0.045, damp(2.2, dt));
       }
 
+      // Eye locked cleanly to suspended chassis/lean group (zero dashboard clipping!)
       const eye = car.getEyeWorld(this._eyePos);
-      // Road / engine micro-vibration (slightly more tactile on grass/off-road)
+
+      // Tactile road micro-vibration + engine rumble
       const surfaceMul = car.isOnRoad ? 1.0 : 2.1;
-      this.bobT += dt * (8 + speedAbs * 0.85);
-      const vibY = Math.sin(this.bobT * 1.7) * 0.009 * speedNorm * surfaceMul;
-      const vibLat = Math.cos(this.bobT * 0.9) * 0.004 * speedNorm * (surfaceMul - 0.5);
+      this.bobT += dt * (9 + speedAbs * 0.95 + nosHeat * 14);
+      const vibAmp = (0.0065 * clamp(speedNorm, 0, 1) + nosHeat * 0.0045) * surfaceMul;
+      const vibY = Math.sin(this.bobT * 1.8) * vibAmp;
+      const vibLat = Math.cos(this.bobT * 1.05) * vibAmp * 0.45;
 
-      // Dynamic cornering roll (moto leans into corners; cars have subtle lateral body roll)
+      // Subtle G-force head displacement inside cabin (pushed back slightly under NOS/accel, leans softly on turns)
+      const targetHeadFwd = clamp(-car.accelPitch * 0.34 - nosHeat * 0.022 + shiftKick * 0.016, -0.028, 0.022);
+      const targetHeadLat = clamp(car.steer * clamp(speedNorm, 0, 1) * 0.028 + driftAng * 0.032, -0.042, 0.042);
+      this.cockpitHeadFwd = lerp(this.cockpitHeadFwd, targetHeadFwd, damp(10, dt));
+      this.cockpitHeadLat = lerp(this.cockpitHeadLat, targetHeadLat, damp(9, dt));
+
+      // Dynamic cornering roll matched gently to chassis/bike lean
       const targetRoll = isMoto
-        ? -car.leanAngle * 0.58
-        : car.steer * speedNorm * 0.026;
-      this.cockpitRoll = lerp(this.cockpitRoll, targetRoll, damp(10, dt));
+        ? -car.leanAngle * 0.62
+        : -car.suspRoll * 0.45 - car.terrainRoll * 0.65 + car.steer * clamp(speedNorm, 0, 1) * 0.022;
+      this.cockpitRoll = lerp(this.cockpitRoll, targetRoll, damp(11, dt));
 
-      // Acceleration squat & braking dive
-      const targetDynPitch = car.accelPitch * (isMoto ? 0.72 : 0.48);
-      this.cockpitDynPitch = lerp(this.cockpitDynPitch, targetDynPitch, damp(8, dt));
+      // Acceleration squat, braking dive, terrain slope, and crisp upshift kick
+      const targetDynPitch =
+        car.accelPitch * (isMoto ? 0.65 : 0.42) -
+        car.terrainPitch * 0.72 +
+        shiftKick * 0.018;
+      this.cockpitDynPitch = lerp(this.cockpitDynPitch, targetDynPitch, damp(9.5, dt));
 
-      // Subtle natural cornering look-ahead into the turn
-      const turnLookTarget = -car.steer * speedNorm * (isMoto ? 0.105 : 0.055);
-      this.cockpitTurnLook = lerp(this.cockpitTurnLook, turnLookTarget, damp(5.5, dt));
+      // NFS Drift Apex Look: automatically looks smoothly into the corner / velocity vector during slides!
+      const apexSteerLook = -car.steer * clamp(speedNorm, 0, 1) * (isMoto ? 0.115 : 0.075);
+      const apexDriftLook = !isMoto ? clamp(-driftAng * 0.46, -0.34, 0.34) : 0;
+      const turnLookTarget = lookBehind ? 0 : apexSteerLook + apexDriftLook;
+      this.cockpitTurnLook = lerp(this.cockpitTurnLook, turnLookTarget, damp(7.2, dt));
 
-      const worldYaw = car.heading + Math.PI + this.cockpitYawOffset + this.cockpitTurnLook;
-      const worldPitch = this.cockpitPitch + this.cockpitDynPitch;
+      const rearFlip = lookBehind ? Math.PI : 0;
+      const worldYaw = car.heading + Math.PI + rearFlip + (lookBehind ? 0 : this.cockpitYawOffset + this.cockpitTurnLook);
+      const worldPitch = (lookBehind ? -0.03 : this.cockpitPitch) + this.cockpitDynPitch;
 
       this.camera.position.set(
-        eye.x + car.sideX * vibLat,
+        eye.x + car.forwardX * this.cockpitHeadFwd + car.sideX * (vibLat + this.cockpitHeadLat),
         eye.y + vibY,
-        eye.z + car.sideZ * vibLat,
+        eye.z + car.forwardZ * this.cockpitHeadFwd + car.sideZ * (vibLat + this.cockpitHeadLat),
       );
       this.camera.rotation.set(worldPitch + shPitch, worldYaw + shYaw, this.cockpitRoll + shRoll);
-      this.setFov(VC.firstFov + speedNorm * VC.firstSpeedFovKick, dt);
+
+      // Dramatic NFS sense-of-speed FOV surge (base + speed + NOS boost!)
+      const targetFov = VC.firstFov + clamp(speedNorm, 0, 1.15) * (VC.firstSpeedFovKick + 3.5) + nosHeat * 9.5;
+      this.setFov(targetFov, dt);
       return;
     }
 
-    // ---- third-person vehicle chase cam ----
+    // ---- NFS-style third-person dynamic chase cam ----
     const frame = VEHICLE_THIRD_FRAME[car.type] ?? VEHICLE_THIRD_FRAME.sedan;
-    // Gently swing camera behind the vehicle when steering/driving without manual mouse look
-    if (this.vehicleLookIdle > VC.autoCenterDelay && speedAbs > 1.2) {
-      const targetYaw = car.heading + Math.PI;
-      this.yaw = angleLerp(this.yaw, targetYaw, damp(VC.autoCenterRate, dt));
-      this.pitch = lerp(this.pitch, -0.18, damp(2.2, dt));
+
+    // Auto-align behind the car, blending subtly toward velocity vector during drifts so you see the car's side profile!
+    if (!lookBehind && this.vehicleLookIdle > Math.min(VC.autoCenterDelay, 0.48) && speedAbs > 1.2) {
+      const carBehindYaw = car.heading + Math.PI;
+      let targetYaw = carBehindYaw;
+      if (car.speed > 5.0 && driftInt > 0.12) {
+        const velBehindYaw = Math.atan2(car.vx, car.vz) + Math.PI;
+        targetYaw = angleLerp(carBehindYaw, velBehindYaw, clamp(driftInt * 0.52, 0, 0.52));
+      }
+      const centerRate = VC.autoCenterRate * (1.25 + driftInt * 0.65);
+      this.yaw = angleLerp(this.yaw, targetYaw, damp(centerRate, dt));
+      this.pitch = lerp(this.pitch, -0.165 - nosHeat * 0.025, damp(3.0, dt));
     }
 
-    const fwX = -Math.sin(this.yaw), fwZ = -Math.cos(this.yaw);
-    const cosP = Math.cos(this.pitch);
-    const sinP = Math.sin(this.pitch);
+    const effYaw = lookBehind ? car.heading : this.yaw;
+    const effPitch = lookBehind ? -0.12 : this.pitch;
+
+    const fwX = -Math.sin(effYaw), fwZ = -Math.cos(effYaw);
+    const cosP = Math.cos(effPitch);
+    const sinP = Math.sin(effPitch);
     const camFwdX = fwX * cosP;
     const camFwdY = sinP;
     const camFwdZ = fwZ * cosP;
 
-    const pivotY = this.smoothGroundY + frame.height;
-    const dist = frame.dist + speedNorm * 0.9;
+    const pivotY = this.smoothGroundY + frame.height - nosHeat * 0.18;
+    // Slight spring pull-back on NOS & drift swing-out for visceral NFS speed feel
+    const dist = frame.dist + clamp(speedNorm, 0, 1.2) * 0.72 + nosHeat * 0.65 - shiftKick * 0.18;
+    const driftSwingLat = !lookBehind ? clamp(driftAng * 0.85, -0.75, 0.75) * driftInt : 0;
     this._desired.set(
-      car.x - camFwdX * dist,
+      car.x - camFwdX * dist + car.sideX * driftSwingLat,
       Math.max(this.smoothGroundY + 0.72, pivotY - camFwdY * dist),
-      car.z - camFwdZ * dist
+      car.z - camFwdZ * dist + car.sideZ * driftSwingLat,
     );
     const pulled = this.pullIn(car.x, pivotY, car.z, this._desired);
     this.followPos.copy(pulled);
-    if (!this.wasVehicleThird) {
+    if (!this.wasVehicleThird || lookBehind) {
       this.camera.position.copy(pulled);
-      this.wasVehicleThird = true;
+      this.wasVehicleThird = !lookBehind;
     } else {
-      const posDamp = damp(18, dt);
+      // Tight responsive NFS chase spring (snappier laterally, slight elastic lag longitudinally)
+      const posDamp = damp(16.5 + nosHeat * 4.0, dt);
       this.camera.position.x = lerp(this.camera.position.x, this.followPos.x, posDamp);
       this.camera.position.y = lerp(this.camera.position.y, this.followPos.y, posDamp);
       this.camera.position.z = lerp(this.camera.position.z, this.followPos.z, posDamp);
@@ -379,11 +422,19 @@ export class CameraRig {
     this.camera.lookAt(
       car.x + (camFwdX + shYaw * 0.3) * lookDist,
       lookPivotY + (camFwdY + shPitch * 0.3) * lookDist,
-      car.z + camFwdZ * lookDist
+      car.z + camFwdZ * lookDist,
     );
-    if (shRoll !== 0) this.camera.rotation.z += shRoll * 0.7;
 
-    this.setFov(VC.thirdFov + speedNorm * VC.thirdSpeedFovKick, dt);
+    // Subtle arcade horizon banking during high-speed cornering & drifting
+    const targetBank = lookBehind
+      ? 0
+      : clamp(car.steer * clamp(speedNorm, 0, 1) * 0.024 + driftAng * 0.042, -0.058, 0.058);
+    this.chaseBankRoll = lerp(this.chaseBankRoll, targetBank, damp(8.5, dt));
+    this.camera.rotation.z += this.chaseBankRoll + shRoll * 0.7;
+
+    // Dramatic NFS chase FOV surge (speed + NOS boost)
+    const targetFov = VC.thirdFov + clamp(speedNorm, 0, 1.2) * (VC.thirdSpeedFovKick + 4.5) + nosHeat * 11.5;
+    this.setFov(targetFov, dt);
   }
 
   /** third-person over-the-shoulder / first-person look framing (on foot) */

@@ -12,6 +12,19 @@ import {
   signedCoastDistance,
 } from './cataniaCoastline';
 import {
+  isPointInProtectedPlazaPaving,
+  isPointInViaEtneaBasolatoCorridor,
+  splitRoadPolylineForBasolato,
+} from './urban/viaEtneaBasolato';
+import {
+  abbreviateStreetForRadar,
+  formatOsmStreetName,
+  isRealOsmStreetName,
+  pickMinimapRoadLabels,
+  resolveNearestOsmStreet,
+} from './osmStreetResolver';
+import { getLocationName } from './City';
+import {
   HERO_CORRIDOR_OBBS,
   LANDMARK_ZONES,
   STESICORO_WORLD_ANCHOR,
@@ -582,5 +595,182 @@ test('Stadio Angelo Massimino 1:1 scale, orientation, 15 Cibali modules, retired
   }
   assert.equal(leakedBuildings, 0, 'Zero OSM chunk buildings may leak inside rebuilt Stadio/Cibali modular precincts');
 });
+
+test('Via Etnea Basolato Lavico covers Duomo-to-Villa Bellini + immediate side approaches and leaves plazas untouched', () => {
+  // 1. Existing plaza pavings remain strictly untouched
+  const protectedPlazas: [string, number, number][] = [
+    ['Piazza del Duomo', 17.1, -37.5],
+    ['Piazza Università', 10.9, -165.2],
+    ['Monumento Bellini · Piazza Stesicoro', -48.0, -594.0],
+    ['Anfiteatro Romano · Piazza Stesicoro', -142.2, -582.5],
+    ['Villa Bellini interior (Vasca dei Cigni)', -224.6, -937.7],
+    ['Villa Bellini interior (Busto Bellini)', -280.0, -950.5],
+    ['Piazza Roma', -374.6, -1238.4],
+  ];
+  for (const [label, px, pz] of protectedPlazas) {
+    assert.equal(
+      isPointInProtectedPlazaPaving(px, pz),
+      true,
+      `Plaza "${label}" (${px}, ${pz}) must be protected from basolato overwrite`,
+    );
+    assert.equal(
+      isPointInViaEtneaBasolatoCorridor(px, pz, 'Via Etnea'),
+      false,
+      `Plaza "${label}" (${px}, ${pz}) must never be overwritten by basolato road mesh`,
+    );
+  }
+
+  // 2. Via Etnea segments from Duomo to Villa Bellini match basolato cleanly
+  const etneaCorridorPts: [string, number, number][] = [
+    ['Via Etnea (Duomo -> Università)', 22.6, -105.0],
+    ['Via Etnea (Collegiata -> Quattro Canti)', -9.0, -266.0],
+    ['Via Etnea (Quattro Canti -> Stesicoro)', -47.1, -459.8],
+    ['Via Etnea (Stesicoro center road)', -73.0, -592.0],
+    ['Via Etnea (Stesicoro -> Villa Bellini)', -111.7, -789.0],
+    ['Via Etnea (fronte Ingresso Villa Bellini)', -146.2, -964.1],
+    ['Via Etnea (fianco est Villa Bellini -> Regina Margherita)', -176.1, -1116.5],
+  ];
+  for (const [label, x, z] of etneaCorridorPts) {
+    assert.equal(
+      isPointInViaEtneaBasolatoCorridor(x, z, 'Via Etnea'),
+      true,
+      `Corridor point "${label}" (${x}, ${z}) must receive Basolato Lavico`,
+    );
+  }
+
+  // 3. Long lateral cross-street (Via Sangiuliano / Via Umberto) splits into basolato near Via Etnea and asphalt beyond ~56m
+  const sideStreet = splitRoadPolylineForBasolato(
+    [
+      [-18.8, -315.6],
+      [139.5, -320.5],
+    ],
+    'Via Antonino di Sangiuliano',
+    'secondary',
+  );
+  assert.ok(sideStreet.basolatoPieces.length >= 1, 'Immediate cross-street approach near Via Etnea must receive basolato');
+  assert.ok(sideStreet.asphaltPieces.length >= 1, 'Cross-street farther than ~56 m from Via Etnea must transition to asphalt');
+
+  // 4. Via Etnea traversing Piazza Università splits around the protected plaza without hiding/overlapping plaza paving
+  const uniCross = splitRoadPolylineForBasolato(
+    [
+      [25.0, -90.0],
+      [10.9, -165.2],
+      [-5.0, -245.0],
+    ],
+    'Via Etnea',
+    'pedestrian',
+  );
+  assert.ok(uniCross.basolatoPieces.length >= 2, 'Via Etnea should render basolato south and north of Piazza Università');
+  for (const piece of uniCross.basolatoPieces) {
+    for (const [px, pz] of piece) {
+      assert.equal(
+        isPointInProtectedPlazaPaving(px, pz),
+        false,
+        `Basolato endpoint (${px}, ${pz}) must never intrude into protected plaza interior`,
+      );
+    }
+  }
+
+  // 5. Distant roads (Corso Italia / Cibali / Lungomare) stay pure asphalt
+  const distantRoad = splitRoadPolylineForBasolato(
+    [
+      [-1437.5, -1657.8],
+      [-1525.2, -1632.0],
+    ],
+    'Via Cifali',
+    'residential',
+  );
+  assert.equal(distantRoad.basolatoPieces.length, 0);
+  assert.equal(distantRoad.asphaltPieces.length, 1);
+});
+
+test('Minimap street & place resolver matches real 1:1 OSM roads without synthetic grid drift or polygon leaks', () => {
+  // 1. Generic OSM highway class strings are rejected; real street names are cleanly formatted
+  assert.equal(isRealOsmStreetName('secondary'), false);
+  assert.equal(isRealOsmStreetName('residential'), false);
+  assert.equal(isRealOsmStreetName('pedestrian'), false);
+  assert.equal(isRealOsmStreetName('Via Etnea'), true);
+  assert.equal(formatOsmStreetName('piazza Galatea'), 'Piazza Galatea');
+  assert.equal(formatOsmStreetName('Via cappuccini'), 'Via Cappuccini');
+  assert.equal(formatOsmStreetName('Via Antonino di Sangiuliano'), 'Via Antonino di Sangiuliano');
+  assert.equal(
+    abbreviateStreetForRadar('Via Beato Cardinale Giuseppe Benedetto Dusmet'),
+    'Via C. Dusmet',
+  );
+
+  // 2. Real 1:1 OSM roads_network.json resolves exact street names across central & coastal Catania
+  const networkPath = path.join(DATA_ROOT, 'roads_network.json');
+  const rawNet = JSON.parse(fs.readFileSync(networkPath, 'utf8')) as
+    | { roads?: Array<{ name?: string; c: string; w: number; pts: [number, number][] }> }
+    | Array<{ name?: string; c: string; w: number; pts: [number, number][] }>;
+  const netRoads = Array.isArray(rawNet) ? rawNet : (rawNet.roads ?? []);
+
+  const expectedOsmStreets: [string, number, number, string][] = [
+    ['Via Etnea (Duomo -> Università)', 22.6, -105.0, 'Via Etnea'],
+    ['Via Etnea (Collegiata)', -5.0, -245.0, 'Via Etnea'],
+    ['Via Etnea (fronte Villa Bellini)', -142.0, -945.0, 'Via Etnea'],
+    ['Via Antonino di Sangiuliano (Salita)', -105.0, -314.0, 'Via Antonino di Sangiuliano'],
+    ["Via Sant'Euplio", -198.0, -895.0, "Via Sant'Euplio"],
+    ['Via Cardinale Dusmet', 56.0, 58.0, 'Via Beato Cardinale Giuseppe Benedetto Dusmet'],
+    ['Via Crociferi', -216.0, -151.0, 'Via Crociferi'],
+    ['Corso Italia', 1013.0, -1471.0, 'Corso Italia'],
+    ['Lungomare Viale Ruggero di Lauria', 2320.0, -2121.5, 'Viale Ruggero di Lauria'],
+  ];
+
+  for (const [desc, x, z, expected] of expectedOsmStreets) {
+    const hit = resolveNearestOsmStreet(x, z, netRoads, 22);
+    assert.ok(hit, `Expected real OSM street match for ${desc} (${x}, ${z})`);
+    assert.equal(
+      hit.name,
+      expected,
+      `${desc} (${x}, ${z}) resolved "${hit.name}" instead of "${expected}"`,
+    );
+  }
+
+  // 3. getLocationName never leaks retired synthetic grids or loose polygon OBBs onto real streets
+  assert.notEqual(
+    getLocationName(22.6, -105.0),
+    "Via della Loggetta / Via Sant'Agata",
+    'Via Etnea between Duomo and Università must never return retired synthetic street label',
+  );
+  assert.notEqual(
+    getLocationName(56.0, 58.0),
+    'Giardino Pacini (Villa Pacini)',
+    'Via Dusmet must never be hijacked by Giardino Pacini bounding OBB',
+  );
+  assert.notEqual(
+    getLocationName(-198.0, -895.0),
+    'Giardino Bellini (Villa Bellini)',
+    "Via Sant'Euplio outside Villa Bellini must never be hijacked by Villa Bellini bounding OBB",
+  );
+  assert.notEqual(
+    getLocationName(-870.0, -217.0),
+    'Anfiteatro Romano (Catania Vecchia)',
+    'Distant streets must never fall back to a landmark 800m away',
+  );
+
+  // 4. Real 1:1 Catania iconic squares resolve accurately
+  assert.equal(getLocationName(-18.8, -315.6), 'Quattro Canti · Via Etnea');
+  assert.equal(getLocationName(STESICORO_WORLD_ANCHOR.x, STESICORO_WORLD_ANCHOR.z), 'Piazza Stesicoro');
+  const pTrento = latLonToWorld(37.51346, 15.09060);
+  const pVerga = latLonToWorld(37.51417, 15.09287);
+  const pEuropa = latLonToWorld(37.51660, 15.10455);
+  assert.equal(getLocationName(pTrento.x, pTrento.z), 'Piazza Trento');
+  assert.equal(getLocationName(pVerga.x, pVerga.z), 'Piazza Giovanni Verga · Fontana dei Malavoglia');
+  assert.equal(getLocationName(pEuropa.x, pEuropa.z), 'Piazza Europa');
+
+  // 5. Dynamic minimap radar street labels pick real unique named streets near Via Etnea
+  const radarLabels = pickMinimapRoadLabels(-18.8, -315.6, 125, netRoads, 5);
+  assert.ok(radarLabels.length >= 2, 'Expected visible named OSM road labels around Quattro Canti');
+  assert.ok(
+    radarLabels.some((l) => l.fullName === 'Via Etnea'),
+    'Minimap around Quattro Canti should include Via Etnea label',
+  );
+  assert.ok(
+    radarLabels.some((l) => l.fullName === 'Via Antonino di Sangiuliano'),
+    'Minimap around Quattro Canti should include Via Antonino di Sangiuliano label',
+  );
+});
+
 
 

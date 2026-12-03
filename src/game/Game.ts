@@ -47,6 +47,25 @@ import {
 import { CataniaAtmosphere } from '../world/CataniaAtmosphere';
 import { IonianSea } from '../world/IonianSea';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
+import { publishDrivingHudSnapshot, resetDrivingHudSnapshot } from '../vehicles/drivingHudStore';
+import { STADIO_PITCH_TELEPORT_POS } from '../world/stadio/stadioLayout';
+import { OPPONENT_TEAMS, pickRandomOpponent } from '../football/footballTeams';
+import {
+  PITCH_HALF_X,
+  PITCH_HALF_Z,
+  createFootballMatch,
+  getMatchDisplayMinute,
+  isPointInsideMassiminoStadium,
+  stepFootballMatch,
+  type FootballInput,
+  type FootballMatchState,
+} from '../football/footballEngine';
+import { FootballMatchScene } from '../football/FootballMatchScene';
+import {
+  footballHudActions,
+  publishFootballHudSnapshot,
+  resetFootballHudSnapshot,
+} from '../football/footballHudStore';
 import { getSharedRiderMaterials, getTaillightMaterial } from '../world/CarFactory';
 import { Player } from '../player/Player';
 import { CameraRig } from '../player/CameraRig';
@@ -265,7 +284,30 @@ export class Game {
   private _blockingCircles: Array<{ x: number; z: number; r: number }> = [];
   private _objTarget = { x: 0, z: 0 };
   private _policeTarget: PoliceTarget = { x: 0, z: 0, y: 0, onFoot: true, speed: 0, alive: true };
-  private _carInput = { throttle: 0, steer: 0, handbrake: false };
+  private _carInput = { throttle: 0, steer: 0, handbrake: false, boost: false };
+  private lastDrivingHudPushAt = 0;
+  private driftBankFlash = 0;
+  private lastDriftBankValue = 0;
+  private nearMissCooldown = 0;
+  // ————— Isolated FIFA '98 Stadio Angelo Massimino match state —————
+  private footballMatch: FootballMatchState | null = null;
+  private footballScene: FootballMatchScene | null = null;
+  private footballShootPrev = false;
+  private footballPassPrev = false;
+  private footballRewardPaid = false;
+  private lastFootballHudPushAt = 0;
+  private lastOpponentId: string | undefined = undefined;
+  private _footballPitchInput = { moveX: 0, moveZ: 0 };
+  private _footballInput: FootballInput = {
+    moveX: 0,
+    moveZ: 0,
+    sprint: false,
+    passPressed: false,
+    shootHeld: false,
+    shootPressed: false,
+    shootReleased: false,
+    lobPressed: false,
+  };
   private _playerInput = {
     up: false,
     down: false,
@@ -1012,6 +1054,18 @@ export class Game {
       },
       beep: () => this.sfx.beep(),
     });
+    footballHudActions.onRematch = () => {
+      this.startFootballMatch();
+    };
+    footballHudActions.onExit = () => {
+      this.exitFootballMatch();
+    };
+    footballHudActions.onCycleCamera = () => {
+      if (!this.footballScene || !this.footballMatch) return;
+      this.footballScene.cycleCameraPreset();
+      this.sfx.beep();
+      this.publishFootballHud(true);
+    };
     window.addEventListener('resize', this.onResize);
     document.addEventListener('fullscreenchange', this.onFullscreenChange);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -1133,6 +1187,11 @@ export class Game {
     document.removeEventListener('pointerlockerror', this.onPointerLockError);
     this.renderer.domElement.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.renderer.domElement.removeEventListener('click', this.onCanvasClick);
+    this.sfx.updateStadiumCrowd(false);
+    this.cleanupFootballMatchScene();
+    footballHudActions.onRematch = undefined;
+    footballHudActions.onExit = undefined;
+    footballHudActions.onCycleCamera = undefined;
     this.sfx.suspend();
     const hudEl = this.container.querySelector('#hud');
     hudEl?.remove();
@@ -1487,6 +1546,7 @@ export class Game {
   }
 
   private usesPointerLock(): boolean {
+    if (this.footballMatch) return false;
     return this.activeInput === 'keyboard' && !this.touch?.enabled;
   }
 
@@ -1507,7 +1567,7 @@ export class Game {
       return `${loc} · Catania — Stick SX muovi · Stick DX guarda · RT spara · LT mira · X ricarica · Select mappa · R3 visuale · Y sali`;
     }
     if (this.held) {
-      return `${loc} · Catania — W A S D / frecce guida · Spazio freno a mano · V visuale · M mappa · E scendi`;
+      return `${loc} · Catania — W A S D guida · Spazio drift · Shift Nitro · V abitacolo/esterno · B retro · E scendi`;
     }
     const s = this.settings.cameraMode;
     if (s === 'top') return `${loc} · Catania — W A S D muovi · mouse mira · clic spara · R ricarica · V visuale · M mappa · E sali`;
@@ -1811,6 +1871,10 @@ export class Game {
       this.input.clear();
       this.sfx.resume();
       if (lockPointerOnResume) this.lockPointer();
+    }
+    if (this.footballMatch) {
+      if (v) this.sfx.updateStadiumCrowd(false);
+      this.publishFootballHud(true);
     }
     this.publishFpsHud(true);
   }
@@ -2173,6 +2237,18 @@ export class Game {
           const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
           this.hud.setPrompt(`<span class="key">${badge}</span> SALI SU ${label}`);
         }
+      } else if (isPointInsideMassiminoStadium(this.player.x, this.player.z)) {
+        this.canBoardVehicle = true;
+        if (wantInteract && this.exitCooldown <= 0) {
+          this.startFootballMatch();
+          return;
+        }
+        if (this.touch.visible) {
+          this.hud.setPrompt('TOCCA AZIONE · PARTITA CATANIA FC (3 MIN)');
+        } else {
+          const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
+          this.hud.setPrompt(`<span class="key">${badge}</span> GIOCA PARTITA · CATANIA FC (3 MIN)`);
+        }
       } else {
         this.hud.setPrompt(null);
       }
@@ -2202,6 +2278,9 @@ export class Game {
         this.hud.setSpeed(0, false);
         this.hud.setCarHealth(1, false);
         this.hud.setPrompt(null);
+        this.sfx.updateVehicleDriveAudio(false);
+        resetDrivingHudSnapshot();
+        this.driftBankFlash = 0;
         this.input.drainLook();
         // pointer capture is back for on-foot shooter modes (top-down keeps the cursor)
         const mode = this.settings.cameraMode;
@@ -2229,6 +2308,11 @@ export class Game {
   private tick(dt: number, unscaledDt: number = dt) {
     this.frameCount++;
     this.exitCooldown = Math.max(0, this.exitCooldown - dt);
+
+    if (this.footballMatch && this.footballScene) {
+      this.tickFootballMatch(dt);
+      return;
+    }
 
     this.checkGameOverRestart();
     // camera mode toggle — V / Gamepad R3 / Touch Visuale (toggles 1st ↔ 3rd person tailored for FPS/TPS!)
@@ -2334,6 +2418,9 @@ export class Game {
     }
 
     // player or car control (frozen while dead)
+    this.driftBankFlash = Math.max(0, this.driftBankFlash - dt * 0.72);
+    this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
+
     if (!this.gameOver && this.held) {
       const car = this.held;
       const fwd = this.input.down('KeyW') || this.input.down('ArrowUp');
@@ -2346,6 +2433,11 @@ export class Game {
       this._carInput.throttle = clamp(kbThrottle + gpThrottle + touchThrottle, -1, 1);
       this._carInput.steer = clamp(((right ? 1 : 0) - (left ? 1 : 0)) + this.gpFrame.steer + this.touchFrame.steer, -1, 1);
       this._carInput.handbrake = this.input.down('Space') || this.gpFrame.handbrake || this.touchFrame.handbrake;
+      this._carInput.boost =
+        this.input.down('ShiftLeft') ||
+        this.input.down('ShiftRight') ||
+        this.gpFrame.sprint ||
+        this.touchFrame.sprint;
       car.update(
         dt,
         this._carInput,
@@ -2354,11 +2446,22 @@ export class Game {
         this.city.getGroundHeight,
       );
 
+      // Bank completed drift combos cleanly into player cash
+      if (car.lastBankedDriftScore > 0) {
+        this.lastDriftBankValue = car.lastBankedDriftScore;
+        this.driftBankFlash = 1.0;
+        const cashBonus = Math.min(450, Math.max(15, Math.round(car.lastBankedDriftScore * 0.08)));
+        this.cash += cashBonus;
+        this.hud.setCash(this.cash, this.comboMult);
+      }
+
       // collide player vehicle against parked cars & active 118 ambulances with mass-weighted physics
+      let hitOtherVehicle = false;
       for (let i = 0; i < this.cars.length; i++) {
         const other = this.cars[i];
         if (other === car || other.exploded) continue;
         if (this.traffic.resolvePair(other, car, 1.05)) {
+          hitOtherVehicle = true;
           this.sfx.impact(0.7);
           this.rig.addShake(0.32);
           this.rumble(110, 0.35, 0.55);
@@ -2369,9 +2472,30 @@ export class Game {
         const other = activeAmbs[i];
         if (other === car || other.exploded) continue;
         if (this.traffic.resolvePair(other, car, 0.9)) {
+          hitOtherVehicle = true;
           this.sfx.impact(0.7);
           this.rig.addShake(0.32);
           this.rumble(110, 0.35, 0.55);
+        }
+      }
+
+      // NFS Near-Miss NOS recharge when blasting past traffic without hitting them
+      if (!hitOtherVehicle && this.nearMissCooldown <= 0 && car.speedAbs > 17.5) {
+        for (let i = 0; i < this.traffic.cars.length; i++) {
+          const tc = this.traffic.cars[i];
+          if (tc === car || tc.exploded) continue;
+          const dx = tc.x - car.x;
+          const dz = tc.z - car.z;
+          const d2 = dx * dx + dz * dz;
+          const minR = car.bodyRadius + tc.bodyRadius + 0.35;
+          const maxR = minR + 2.35;
+          if (d2 > minR * minR && d2 < maxR * maxR) {
+            if (car.registerNearMiss() > 0) {
+              this.nearMissCooldown = 1.35;
+              this.sfx.beep();
+              break;
+            }
+          }
         }
       }
 
@@ -2384,13 +2508,30 @@ export class Game {
         const dmg = Math.min(30, (car.impactImpulse - 5.5) * 2.6);
         if (car.addDamage(dmg)) this.onExplode(car);
       }
-      this.hud.setCarHealth(car.health / 100, true);
 
-      // HUD speed
-      this.hud.setSpeed(car.speedAbs * 3.1, true);
+      // Hide legacy plain speedo/health bar while driving (superseded by rich NfsDrivingHud)
+      this.hud.setCarHealth(1, false);
+      this.hud.setSpeed(0, false);
+
+      // Procedural NFS vehicle engine, turbo, tire screech & NOS audio (strictly while driving)
+      const isMoto = car.type === 'motorcycle' || car.type === 'scooter';
+      const isHeavy = car.type === 'bus' || car.type === 'truck' || car.type === 'van' || car.type === 'ambulance';
+      this.sfx.updateVehicleDriveAudio(true, {
+        rpmNorm: car.nfs.rpmNorm,
+        throttle: this._carInput.throttle,
+        speedNorm: clamp(car.speedAbs / 55, 0, 1.2),
+        driftIntensity: car.nfs.driftIntensity,
+        nosActive: car.nfs.nosActive,
+        justShifted: car.nfs.justShifted,
+        isMoto,
+        isHeavy,
+        inCockpit: this.settings.cameraMode === 'first',
+      });
 
       this.updateCarFx(dt, car);
     } else if (!this.gameOver) {
+      this.sfx.updateVehicleDriveAudio(false);
+      resetDrivingHudSnapshot();
       // Halo Classic jump (Space) + crouch (Ctrl hold / C toggle)
       const wantSprint =
         !aiming &&
@@ -2433,6 +2574,13 @@ export class Game {
 
     // interaction (entering/exiting)
     this.handleInteraction();
+    if (this.footballMatch && this.footballScene) {
+      this.footballScene.updateCamera(this.rig.camera, this.footballMatch, 0.016);
+      fpsWeaponViewState.visible = false;
+      this.renderFrame();
+      this.input.frameEnd();
+      return;
+    }
     this.touch.setContext({
       inVehicle: !!this.held,
       canBoard: this.canBoardVehicle,
@@ -2461,7 +2609,7 @@ export class Game {
     const activeSpec = getActiveSpec(this.fpsWeapons);
     const reloadPct = getReloadProgress(this.fpsWeapons);
     const swapPct = getSwapProgress(this.fpsWeapons);
-    fpsWeaponViewState.visible = isFirstPerson && !this.held && !this.paused && !this.gameOver;
+    fpsWeaponViewState.visible = isFirstPerson && !this.held && !this.paused && !this.gameOver && !this.footballMatch;
     fpsWeaponViewState.weaponId = activeSlot.id;
     fpsWeaponViewState.aiming = aiming;
     fpsWeaponViewState.recoil = this.fpsWeapons.recoil;
@@ -2609,6 +2757,7 @@ export class Game {
         airborne: onFoot ? !this.fpsMovement.grounded : false,
         adsFovFirst: activeWepSpec.adsFovFirst,
         adsFovThird: activeWepSpec.adsFovThird,
+        lookBehind: !!this.held && this.input.down('KeyB'),
       });
     }
 
@@ -2700,6 +2849,8 @@ export class Game {
 
     // Publish throttled React FPS HUD snapshot (<= 15Hz or immediate on combat/input events)
     this.publishFpsHud(false, aiming);
+    // Publish isolated NFS Driving HUD snapshot (strictly when inside a vehicle)
+    this.publishDrivingHud();
 
     // render
     this.renderFrame();
@@ -2768,11 +2919,352 @@ export class Game {
       stance,
       cameraMode: this.settings.cameraMode,
       onFoot,
-      paused: this.paused || this.fullMapOpen,
+      paused: this.paused || this.fullMapOpen || this.footballMatch !== null,
       gameOver: this.gameOver,
       damageFlashEnabled: this.settings.damageFlash,
       damageArcs: this.fpsDamage.arcs.map((a) => ({ ...a })),
       damageEdges: { ...this.fpsDamage.edges },
+    });
+  }
+
+  /** Fast-travels the player directly onto Stadio Angelo Massimino's pitch center. */
+  public teleportToMassiminoPitch(): void {
+    this.teleportPlayerTo(
+      STADIO_PITCH_TELEPORT_POS[0],
+      STADIO_PITCH_TELEPORT_POS[1],
+      'Stadio Angelo Massimino · Campo di Gioco',
+    );
+  }
+
+  /** Returns true while the player is currently playing a FIFA '98 stadium match. */
+  public isFootballMatchActive(): boolean {
+    return this.footballMatch !== null;
+  }
+
+  private cleanupFootballMatchScene(): void {
+    if (this.footballScene) {
+      this.scene.remove(this.footballScene.root);
+      this.footballScene.dispose();
+      this.footballScene = null;
+    }
+    this.footballMatch = null;
+  }
+
+  /**
+   * Starts a 3-minute FIFA '98 arcade match inside Stadio Angelo Massimino
+   * (Catania FC vs a randomly chosen rival team). Strictly isolated from open-world gameplay.
+   */
+  public startFootballMatch(options?: { opponentId?: string }): boolean {
+    if (this.gameOver) return false;
+    if (this.fullMapOpen) this.setFullMapOpen(false, false);
+    if (this.paused) this.setPaused(false, false);
+    if (this.held) {
+      this.held.exit();
+      this.held = null;
+      resetDrivingHudSnapshot();
+      this.sfx.updateVehicleDriveAudio(false);
+    }
+
+    this.cleanupFootballMatchScene();
+
+    const chosenOpp = options?.opponentId
+      ? OPPONENT_TEAMS.find((t) => t.id === options.opponentId) ?? pickRandomOpponent(Math.random, this.lastOpponentId)
+      : pickRandomOpponent(Math.random, this.lastOpponentId);
+    this.lastOpponentId = chosenOpp.id;
+
+    const match = createFootballMatch({ opponent: chosenOpp });
+    const matchScene = new FootballMatchScene(match);
+    this.footballMatch = match;
+    this.footballScene = matchScene;
+    this.footballShootPrev = false;
+    this.footballPassPrev = false;
+    this.footballRewardPaid = false;
+    this.exitCooldown = 0.65;
+
+    this.scene.add(matchScene.root);
+    this.csmManager.applyToObject(matchScene.root);
+
+    // Ensure Stadio Massimino & surrounding Cibali chunks are streamed and player is cleanly hidden
+    const [px, pz] = STADIO_PITCH_TELEPORT_POS;
+    this.city.streamer?.update(px, pz);
+    this.player.place(px, pz, 0, this.city.getGroundHeight(px, pz, 0.36));
+    this.player.group.visible = false;
+    this.player.setGunVisible(false);
+    this.arrow.group.visible = false;
+    fpsWeaponViewState.visible = false;
+
+    this.unlockPointer();
+    this.input.clear();
+    this.hud.setPrompt(null);
+    this.hud.setLockHint(false);
+    this.hud.setCrosshair(0, 0, false);
+    this.hud.setMatchHidden(true);
+    this.sfx.sirenStop();
+    this.sfx.ambulanceSirenStop();
+    this.sfx.ensure();
+    this.sfx.playRefereeWhistle('kickoff');
+    this.sfx.updateStadiumCrowd(true, match.crowdExcitement);
+
+    matchScene.updateCamera(this.rig.camera, match, 0.016);
+    this.publishFpsHud(true);
+    this.publishFootballHud(true);
+    return true;
+  }
+
+  /** Exits the stadium football match and seamlessly restores normal Catania on-foot gameplay. */
+  public exitFootballMatch(): void {
+    if (!this.footballMatch) return;
+    this.cleanupFootballMatchScene();
+    this.sfx.updateStadiumCrowd(false);
+    this.sfx.beep();
+    resetFootballHudSnapshot();
+
+    const [px, pz] = STADIO_PITCH_TELEPORT_POS;
+    const gy = this.city.getGroundHeight(px, pz, 0.36);
+    this.player.place(px, pz, 0, gy);
+    this.player.group.visible = true;
+    this.player.setGunVisible(this.settings.cameraMode !== 'first');
+    this.rig.snapTo(px, pz, gy);
+    this.hud.setMatchHidden(false);
+    this.hud.setHint(this.currentLocationHint());
+    this.exitCooldown = 0.7;
+    this.input.clear();
+    this.publishFpsHud(true);
+  }
+
+  private tickFootballMatch(dt: number): void {
+    const match = this.footballMatch;
+    const scene = this.footballScene;
+    if (!match || !scene) return;
+
+    // Exit match cleanly with E (or Gamepad Y)
+    const wantExit =
+      this.exitCooldown <= 0 &&
+      (this.input.pressed('KeyE') || this.gpFrame.interactPressed || this.touchFrame.interactPressed);
+    if (wantExit) {
+      this.exitFootballMatch();
+      this.input.frameEnd();
+      return;
+    }
+
+    // Cycle FIFA '98 broadcast camera angles with V
+    if (this.input.pressed('KeyV') || this.gpFrame.cameraPressed || this.touchFrame.cameraPressed) {
+      scene.cycleCameraPreset();
+      this.sfx.beep();
+      this.publishFootballHud(true);
+    }
+
+    // Read screen-space directional movement (WASD + Arrows + Gamepad stick)
+    const rightIn =
+      ((this.input.down('KeyD') || this.input.down('ArrowRight')) ? 1 : 0) -
+      ((this.input.down('KeyA') || this.input.down('ArrowLeft')) ? 1 : 0) +
+      this.gpFrame.moveX;
+    const upIn =
+      ((this.input.down('KeyW') || this.input.down('ArrowUp')) ? 1 : 0) -
+      ((this.input.down('KeyS') || this.input.down('ArrowDown')) ? 1 : 0) -
+      this.gpFrame.moveY;
+    scene.mapScreenInputToPitch(clamp(rightIn, -1, 1), clamp(upIn, -1, 1), this._footballPitchInput);
+
+    const shootDown =
+      this.input.down('KeyK') ||
+      this.input.down('Space') ||
+      this.input.leftMouseDown ||
+      this.gpFrame.fire;
+    const passDown =
+      this.input.down('KeyJ') ||
+      this.input.rightMouseDown ||
+      this.gpFrame.reloadPressed;
+
+    this._footballInput.moveX = this._footballPitchInput.moveX;
+    this._footballInput.moveZ = this._footballPitchInput.moveZ;
+    this._footballInput.sprint =
+      this.input.down('ShiftLeft') ||
+      this.input.down('ShiftRight') ||
+      this.gpFrame.sprint;
+    this._footballInput.passPressed =
+      this.input.pressed('KeyJ') ||
+      this.gpFrame.reloadPressed ||
+      (passDown && !this.footballPassPrev);
+    this._footballInput.shootHeld = shootDown;
+    this._footballInput.shootPressed =
+      this.input.pressed('KeyK') ||
+      this.input.pressed('Space') ||
+      (shootDown && !this.footballShootPrev);
+    this._footballInput.shootReleased = !shootDown && this.footballShootPrev;
+    this._footballInput.lobPressed =
+      this.input.pressed('KeyL') ||
+      this.input.pressed('KeyQ') ||
+      this.gpFrame.aimPressed;
+
+    this.footballShootPrev = shootDown;
+    this.footballPassPrev = passDown;
+
+    const prevPhase = match.phase;
+    const prevHomeScore = match.homeScore;
+    const prevAwayScore = match.awayScore;
+
+    const events = stepFootballMatch(match, this._footballInput, dt);
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.kind === 'kick' || ev.kind === 'pass') {
+        this.sfx.playBallKick(ev.power);
+      } else if (ev.kind === 'tackle') {
+        this.sfx.impact(0.45);
+      } else if (ev.kind === 'post') {
+        this.sfx.playPostHit();
+        this.rumble(140, 0.4, 0.7);
+      } else if (ev.kind === 'save') {
+        this.sfx.playBallKick(0.85);
+      } else if (ev.kind === 'goal') {
+        this.sfx.playGoalRoar(ev.team === 'home');
+        this.rumble(260, 0.65, 0.9);
+      } else if (ev.kind === 'whistle_kickoff') {
+        this.sfx.playRefereeWhistle('kickoff');
+      } else if (ev.kind === 'whistle_halftime') {
+        this.sfx.playRefereeWhistle('halftime');
+      } else if (ev.kind === 'whistle_fulltime') {
+        this.sfx.playRefereeWhistle('fulltime');
+      } else if (ev.kind === 'whistle_short') {
+        this.sfx.playRefereeWhistle('short');
+      }
+    }
+
+    // Award Catania match prize cash once when Full-Time whistle blows
+    if (match.phase === 'fulltime' && !this.footballRewardPaid) {
+      this.footballRewardPaid = true;
+      this.cash += match.rewardCash;
+      this.hud.setCash(this.cash, this.comboMult);
+    }
+
+    this.sfx.updateStadiumCrowd(true, match.crowdExcitement);
+
+    // Sync 3D footballers, spinning ball, selection ring & FIFA '98 broadcast camera
+    scene.syncVisuals(match, dt);
+    scene.updateCamera(this.rig.camera, match, dt);
+
+    // Keep Catania sky, lighting, and atmosphere alive around Stadio Angelo Massimino
+    const [sx, sz] = STADIO_PITCH_TELEPORT_POS;
+    this.updateEnvironmentAndLighting(dt, sx, 0.36, sz);
+    fpsWeaponViewState.visible = false;
+
+    const forceHud =
+      match.phase !== prevPhase ||
+      match.homeScore !== prevHomeScore ||
+      match.awayScore !== prevAwayScore;
+    this.publishFootballHud(forceHud);
+
+    this.renderFrame();
+    this.input.frameEnd();
+  }
+
+  private publishFootballHud(force = false): void {
+    const match = this.footballMatch;
+    const scene = this.footballScene;
+    if (!match || !scene) {
+      resetFootballHudSnapshot();
+      return;
+    }
+    const now = performance.now();
+    if (!force && now - this.lastFootballHudPushAt < 50) return;
+    this.lastFootballHudPushAt = now;
+
+    const controlled =
+      match.players.find((p) => p.id === match.controlledPlayerId) ?? match.players[6];
+    const totalPoss = match.homePossessionSec + match.awayPossessionSec;
+    const homePossPct =
+      totalPoss > 0.25 ? Math.round((match.homePossessionSec / totalPoss) * 100) : 50;
+
+    publishFootballHudSnapshot({
+      active: true,
+      paused: this.paused || this.fullMapOpen,
+      phase: match.phase,
+      half: match.half,
+      remainingSec: match.remainingSec,
+      matchMinute: getMatchDisplayMinute(match.elapsedSec),
+      homeName: match.homeTeam.name,
+      homeCode: match.homeTeam.shortCode,
+      homePrimary: match.homeTeam.primaryHex,
+      homeSecondary: match.homeTeam.secondaryHex,
+      homeScore: match.homeScore,
+      awayName: match.awayTeam.name,
+      awayCode: match.awayTeam.shortCode,
+      awayPrimary: match.awayTeam.primaryHex,
+      awaySecondary: match.awayTeam.secondaryHex,
+      awayScore: match.awayScore,
+      homeShots: match.homeShots,
+      awayShots: match.awayShots,
+      homeShotsOnTarget: match.homeShotsOnTarget,
+      awayShotsOnTarget: match.awayShotsOnTarget,
+      homePossessionPct: homePossPct,
+      controlledName: controlled.name,
+      controlledNumber: controlled.number,
+      controlledStamina: controlled.stamina,
+      humanHasBall: match.ball.ownerId === controlled.id,
+      shotCharging: match.shotCharging,
+      shotPower: match.shotPower,
+      cameraPreset: scene.cameraPreset,
+      bannerTitle: match.bannerTitle,
+      bannerSubtitle: match.bannerSubtitle,
+      bannerTeam: match.bannerTeam,
+      bannerVisible: match.bannerTimer > 0,
+      goals: match.goals.map((g) => ({ ...g })),
+      rewardCash: match.rewardCash,
+      radarPlayers: match.players.map((p) => ({
+        xNorm: clamp(p.x / PITCH_HALF_X, -1, 1),
+        zNorm: clamp(p.z / PITCH_HALF_Z, -1, 1),
+        team: p.team,
+        controlled: p.id === match.controlledPlayerId,
+        isGk: p.role === 'GK',
+      })),
+      radarBallX: clamp(match.ball.x / PITCH_HALF_X, -1, 1),
+      radarBallZ: clamp(match.ball.z / PITCH_HALF_Z, -1, 1),
+    });
+  }
+
+  private publishDrivingHud(force = false) {
+    if (!this.held || this.gameOver) {
+      resetDrivingHudSnapshot();
+      return;
+    }
+    const now = performance.now();
+    if (!force && now - this.lastDrivingHudPushAt < 42) return;
+    this.lastDrivingHudPushAt = now;
+
+    const car = this.held;
+    const labels: Record<string, string> = {
+      taxi: 'TAXI CATANIA',
+      sedan: 'BERLINA GT',
+      sports: 'SPORTIVA V8',
+      police: 'VOLANTE POLIZIA',
+      ambulance: 'AMBULANZA 118',
+      bus: 'AMTS BUS',
+      truck: 'CAMION TIR',
+      van: 'FURGONE',
+      motorcycle: 'SUPERBIKE',
+      scooter: 'SCOOTER',
+    };
+    publishDrivingHudSnapshot({
+      active: true,
+      paused: this.paused || this.fullMapOpen,
+      gameOver: this.gameOver,
+      vehicleLabel: labels[car.type] ?? car.type.toUpperCase(),
+      cameraMode: this.settings.cameraMode,
+      speedKmh: car.nfs.speedKmh,
+      rpmNorm: car.nfs.rpmNorm,
+      gear: car.nfs.gear,
+      nos: car.nfs.nos,
+      nosActive: car.nfs.nosActive,
+      nosLockout: car.nfs.nosLockout,
+      drifting: car.nfs.drifting,
+      driftScore: car.nfs.driftScore,
+      driftCombo: car.nfs.driftCombo,
+      driftAngleDeg: Math.abs(car.nfs.driftAngleRad) * (180 / Math.PI),
+      lastBankedScore: this.lastDriftBankValue,
+      bankedFlash: this.driftBankFlash,
+      nearMissFlash: car.nfs.nearMissFlash,
+      exitBoostActive: car.nfs.exitBoostTimer > 0,
+      healthPct: car.health / 100,
+      lookingBehind: this.input.down('KeyB'),
     });
   }
 
@@ -3304,40 +3796,55 @@ export class Game {
   }
 
 
-  /** skid marks + smoke for the driven car */
+  /** skid marks + drift/burnout smoke + wall-scrape sparks for the driven car */
   private updateCarFx(dt: number, car: ArcadeCar) {
     const speed = car.speedAbs;
     const rears = car.rearWheels();
+    const driftInt = car.nfs.driftIntensity;
+    const burnout = car.nfs.burnout;
 
-    // skid marks (drifting hard, or hard braking)
-    const wantMarks = car.drifting && (speed > 6 || car.braking);
+    // skid marks (drifting, burnout launch, or hard braking)
+    const wantMarks = (car.drifting && speed > 5.5) || burnout > 0.45 || (car.braking && speed > 7.5);
     if (wantMarks) {
       let moved = false;
       for (const w of rears) {
         const d = Math.hypot(w.x - this.lastSkidX, w.z - this.lastSkidZ);
         if (d > CONFIG.fx.skidMinDist) {
-          this.skids.add(w.x, w.z, car.heading, car.braking ? 0.44 : 0.58, car.y + 0.03);
+          const alpha = car.drifting ? clamp(0.42 + driftInt * 0.34, 0.42, 0.76) : car.braking ? 0.48 : 0.56;
+          this.skids.add(w.x, w.z, car.heading, alpha, car.y + 0.03);
           moved = true;
         }
       }
       if (moved) { this.lastSkidX = rears[0].x; this.lastSkidZ = rears[0].z; }
     }
 
-    // smoke from rear wheels (stronger when drifting)
-    const driftingHard = car.drifting;
+    // smoke from rear wheels (thick NFS drift plumes + burnout clouds)
+    const driftingHard = car.drifting || driftInt > 0.22;
     const hardBrake = car.braking && speed > 7;
-    if ((driftingHard || hardBrake) && speed > 3.5) {
+    if ((driftingHard && speed > 3.2) || hardBrake || burnout > 0.5) {
       const now = this.clockTime();
-      if (now - this.lastSmokeT > 0.055) {
+      const smokeInterval = driftingHard ? 0.038 : 0.055;
+      if (now - this.lastSmokeT > smokeInterval) {
         this.lastSmokeT = now;
         for (const w of rears) {
-          this.smoke.emit(w.x, car.y + 0.34, w.z, {
-            up: driftingHard ? 1.9 : 2.5,
-            scale: driftingHard ? 1.3 : 1.05,
-            life: [0.7, 1.5],
+          this.smoke.emit(w.x, car.y + 0.32, w.z, {
+            up: driftingHard ? 2.1 + driftInt * 0.9 : 2.3,
+            scale: driftingHard ? 1.2 + driftInt * 0.55 : 1.05,
+            life: [0.65, 1.45],
           });
         }
       }
+    }
+
+    // Golden wall-scrape spark shower when grazing barriers/buildings at speed
+    if (car.wallScrapeIntensity > 0.22 && speed > 5) {
+      const sparkCount = car.wallScrapeIntensity > 0.65 ? 8 : 4;
+      this.sparks.burst(car.x, car.y + 0.65, car.z, {
+        count: sparkCount,
+        color: 0xffcc5c,
+        speed: 7.5,
+        up: 3.2,
+      });
     }
   }
 
