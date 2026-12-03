@@ -17,7 +17,6 @@ import {
 import { PIAZZA_EUROPA_TELEPORTS } from '../world/lungomare/piazzaEuropaLayout';
 import { STADIO_CAMERA_PRESETS } from '../world/stadio/stadioLayout';
 import { BENEDETTINI_CAMERA_PRESETS } from '../world/benedettini/benedettiniLayout';
-import { VIALE_AFRICA_TELEPORTS } from '../world/monuments/vialeAfricaLayout';
 import { CIBALI_CAMERA_PRESETS } from '../world/cibali/cibaliLayout';
 import { MONUMENT_CAMERA_PRESETS } from '../world/monuments/monumentsLayout';
 import type { CataniaDistrictEntry } from '../world/osmCataniaStreamer';
@@ -317,68 +316,6 @@ export function buildCataniaPlaceCatalog(
       ],
     });
   }
-
-  // Viale Africa, Stazione Centrale & Le Ciminiere 1:1 sub-landmarks
-  add({
-    id: 'fontana_proserpina',
-    name: 'Fontana del Ratto di Proserpina',
-    shortName: 'Proserpina',
-    category: 'Monumenti',
-    subtitle: 'Piazza Papa Giovanni XXIII · Stazione Centrale',
-    x: VIALE_AFRICA_TELEPORTS.proserpina.x,
-    z: VIALE_AFRICA_TELEPORTS.proserpina.z,
-    keywords: ['proserpina', 'fontana', 'giovanni xxiii', 'stazione', 'moschetti'],
-  });
-  add({
-    id: 'metro_giovanni_xxiii',
-    name: 'Metro Catania · Giovanni XXIII',
-    shortName: 'Metro Stazione',
-    category: 'Lungomare',
-    subtitle: 'Viale Africa Sud · Rotonda Giovanni XXIII',
-    x: VIALE_AFRICA_TELEPORTS.metroGiovanniXXIII.x,
-    z: VIALE_AFRICA_TELEPORTS.metroGiovanniXXIII.z,
-    keywords: ['metro', 'giovanni xxiii', 'stazione centrale', 'fce', 'viale africa'],
-  });
-  add({
-    id: 'museo_sbarco_1943',
-    name: 'Museo dello Sbarco in Sicilia 1943',
-    shortName: 'Museo Sbarco',
-    category: 'Monumenti',
-    subtitle: 'Le Ciminiere · Viale Africa',
-    x: VIALE_AFRICA_TELEPORTS.museoSbarco.x,
-    z: VIALE_AFRICA_TELEPORTS.museoSbarco.z,
-    keywords: ['museo', 'sbarco', '1943', 'ciminiere', 'viale africa', 'guerra'],
-  });
-  add({
-    id: 'teatro_le_ciminiere',
-    name: 'Teatro & Auditorium Le Ciminiere',
-    shortName: 'Teatro Ciminiere',
-    category: 'Monumenti',
-    subtitle: 'Cupola C1 · Viale Africa · Ferrovia Costiera',
-    x: VIALE_AFRICA_TELEPORTS.teatroCiminiere.x,
-    z: VIALE_AFRICA_TELEPORTS.teatroCiminiere.z,
-    keywords: ['teatro', 'auditorium', 'cupola', 'ciminiere', 'viale africa'],
-  });
-  add({
-    id: 'zo_centro_culture',
-    name: 'Zō Centro Culture Contemporanee',
-    shortName: 'Zō Culture',
-    category: 'Monumenti',
-    subtitle: 'Le Ciminiere Nord · Piazzale Asia · Viale Africa',
-    x: VIALE_AFRICA_TELEPORTS.zoCulture.x,
-    z: VIALE_AFRICA_TELEPORTS.zoCulture.z,
-    keywords: ['zo', 'centro culture', 'ciminiere', 'viale africa', 'jacaranda'],
-  });
-  add({
-    id: 'viale_africa_galatea',
-    name: 'Viale Africa & Piazza Galatea',
-    shortName: 'Viale Africa',
-    category: 'Lungomare',
-    subtitle: 'Asse SS114 · Da Stazione Centrale a Piazza Europa',
-    x: VIALE_AFRICA_TELEPORTS.piazzaGalatea.x,
-    z: VIALE_AFRICA_TELEPORTS.piazzaGalatea.z,
-    keywords: ['viale africa', 'galatea', 'ss114', 'viale jonio', 'corso italia'],
-  });
 
   // Lungomare & Ionian waterfront
   add({

@@ -4,13 +4,6 @@ import {
   worldToSpecLocal,
   type StandaloneStructureSpec,
 } from '../cataniaRegistry';
-import {
-  METRO_GIOVANNI_XXIII_CENTER,
-  PROSERPINA_FOUNTAIN_CENTER,
-  VIALE_AFRICA_TELEPORTS,
-  vialeAfricaGroundHeight,
-  vialeAfricaLocationName,
-} from './vialeAfricaLayout';
 
 /**
  * Pure Three.js-free 1:1 spatial layout, ground elevations, walkability predicates,
@@ -74,8 +67,15 @@ const PALESTRO_Z = round1(PALESTRO_WORLD.z);
 
 const PROSERPINA_LOCAL_X = 0;
 const PROSERPINA_LOCAL_Z = -23.8;
+const PROSERPINA_WORLD = specLocalToWorld(PROSERPINA_LOCAL_X, PROSERPINA_LOCAL_Z, STAZIONE_SPEC);
+
 const METRO_LOCAL_X = -32.9;
 const METRO_LOCAL_Z = -23.3;
+const METRO_WORLD = specLocalToWorld(METRO_LOCAL_X, METRO_LOCAL_Z, STAZIONE_SPEC);
+
+const STAZIONE_JUNC_WORLD = specLocalToWorld(-13.9, -31.3, STAZIONE_SPEC);
+const STAZIONE_JUNC_X = round1(STAZIONE_JUNC_WORLD.x);
+const STAZIONE_JUNC_Z = round1(STAZIONE_JUNC_WORLD.z);
 
 export const MONUMENT_ORIGINS = {
   castelloUrsino: originFromSpec(URSINO_SPEC),
@@ -128,25 +128,25 @@ export const MONUMENT_METRICS = {
     palestroGardenCenterZ: PALESTRO_Z,
   },
   stazione: {
-    apronHalfW: 140.0,
-    apronHalfD: 55.0,
-    // Centerpiece Fontana del Ratto di Proserpina in Piazza Papa Giovanni XXIII (1:1 world coordinates)
+    apronHalfW: 52.0,
+    apronHalfD: 33.0,
+    // Centerpiece Fontana del Ratto di Proserpina in Piazza Papa Giovanni XXIII (north of station facade)
     proserpinaLocalX: PROSERPINA_LOCAL_X,
     proserpinaLocalZ: PROSERPINA_LOCAL_Z,
-    proserpinaWorldX: PROSERPINA_FOUNTAIN_CENTER.x,
-    proserpinaWorldZ: PROSERPINA_FOUNTAIN_CENTER.z,
-    proserpinaOuterR: PROSERPINA_FOUNTAIN_CENTER.outerRadius,
-    // Undulating Metro Catania Giovanni XXIII wave canopy on north landscaped plaza (1:1 world coordinates)
+    proserpinaWorldX: round1(PROSERPINA_WORLD.x),
+    proserpinaWorldZ: round1(PROSERPINA_WORLD.z),
+    proserpinaOuterR: 7.4,
+    // Undulating Metro Catania Stazione Centrale wave canopies on west side of forecourt
     metroLocalX: METRO_LOCAL_X,
     metroLocalZ: METRO_LOCAL_Z,
-    metroWorldX: METRO_GIOVANNI_XXIII_CENTER.x,
-    metroWorldZ: METRO_GIOVANNI_XXIII_CENTER.z,
+    metroWorldX: round1(METRO_WORLD.x),
+    metroWorldZ: round1(METRO_WORLD.z),
     plazaY: 0.16,
-    platformY: 0.42,
+    platformY: 0.48,
   },
   ciminiere: {
-    apronHalfW: 127.5,
-    apronHalfD: 87.5,
+    apronHalfW: 44.0,
+    apronHalfD: 32.0,
     plazaY: 0.16,
   },
 } as const;
@@ -238,9 +238,37 @@ export function monumentsGroundHeight(x: number, z: number, _sidewalk = 0.24): n
     }
   }
 
-  // 4. Eastern Coastal Corridor: Stazione Centrale, Piazza Papa Giovanni XXIII, Metro, Le Ciminiere & Viale Africa (1:1)
-  const vialeAfricaY = vialeAfricaGroundHeight(x, z);
-  if (vialeAfricaY !== null) return vialeAfricaY;
+  // 4A. Stazione Centrale & Piazza Papa Giovanni XXIII
+  {
+    const { lx, lz } = toMonumentLocal(x, z, MONUMENT_ORIGINS.stazioneCentrale);
+    const m = MONUMENT_METRICS.stazione;
+    if (Math.abs(lx) <= m.apronHalfW && Math.abs(lz) <= m.apronHalfD) {
+      const dJunc = Math.hypot(x - STAZIONE_JUNC_X, z - STAZIONE_JUNC_Z);
+      if (dJunc <= 10.5) return null;
+
+      const dPro = Math.hypot(x - m.proserpinaWorldX, z - m.proserpinaWorldZ);
+      if (dPro <= m.proserpinaOuterR) {
+        return 0.46;
+      }
+      if (lz >= 4.0 && lz <= 25.0 && Math.abs(lx) <= 44.0) {
+        return m.platformY;
+      }
+      if (lz >= -18.5 && lz <= -14.5 && Math.abs(lx) <= 22.0) {
+        const t = Math.max(0, Math.min(1, (lz - -18.5) / 4.0));
+        return m.plazaY + (m.platformY - m.plazaY) * t;
+      }
+      return m.plazaY;
+    }
+  }
+
+  // 4B. Le Ciminiere (Viale Africa)
+  {
+    const { lx, lz } = toMonumentLocal(x, z, MONUMENT_ORIGINS.leCiminiere);
+    const m = MONUMENT_METRICS.ciminiere;
+    if (Math.abs(lx) <= m.apronHalfW && Math.abs(lz) <= m.apronHalfD) {
+      return m.plazaY;
+    }
+  }
 
   return null;
 }
@@ -285,9 +313,29 @@ export function monumentsLocationName(x: number, z: number): string | null {
     }
   }
 
-  // 4. Eastern Coastal Corridor (Stazione Centrale, Proserpina, Metro Giovanni XXIII, Le Ciminiere, Zō, Sbarco, Viale Africa)
-  const vialeAfricaName = vialeAfricaLocationName(x, z);
-  if (vialeAfricaName) return vialeAfricaName;
+  // 4A. Stazione Centrale, Fontana del Ratto di Proserpina & Metro Stazione Centrale
+  {
+    const m = MONUMENT_METRICS.stazione;
+    if (Math.hypot(x - m.proserpinaWorldX, z - m.proserpinaWorldZ) <= m.proserpinaOuterR + 4.5) {
+      return 'Fontana del Ratto di Proserpina · Piazza Papa Giovanni XXIII';
+    }
+    if (Math.hypot(x - m.metroWorldX, z - m.metroWorldZ) <= 13.5) {
+      return 'Metro Catania · Stazione Centrale';
+    }
+    const { lx, lz } = toMonumentLocal(x, z, MONUMENT_ORIGINS.stazioneCentrale);
+    if (Math.abs(lx) <= m.apronHalfW + 4 && Math.abs(lz) <= m.apronHalfD + 4) {
+      return lz < -16 ? 'Piazza Papa Giovanni XXIII · Stazione Centrale' : 'Stazione Centrale di Catania';
+    }
+  }
+
+  // 4B. Le Ciminiere
+  {
+    const { lx, lz } = toMonumentLocal(x, z, MONUMENT_ORIGINS.leCiminiere);
+    const m = MONUMENT_METRICS.ciminiere;
+    if (Math.abs(lx) <= m.apronHalfW + 4 && Math.abs(lz) <= m.apronHalfD + 4) {
+      return 'Le Ciminiere · Viale Africa';
+    }
+  }
 
   return null;
 }
@@ -336,17 +384,17 @@ export const MONUMENT_CAMERA_PRESETS: readonly MonumentCameraPreset[] = [
     name: 'Stazione Centrale & Proserpina',
     shortName: 'Stazione',
     category: 'Centro',
-    pos: [1045.0, 28.0, -598.0],
-    target: [1142.0, 8.5, -514.0],
-    teleportPos: [VIALE_AFRICA_TELEPORTS.stazioneCentrale.x, VIALE_AFRICA_TELEPORTS.stazioneCentrale.z],
+    pos: monPos(STAZIONE_SPEC, -46, 22, -64),
+    target: monPos(STAZIONE_SPEC, -6, 6.5, -14),
+    teleportPos: monPt(STAZIONE_SPEC, -16, -28),
   },
   {
     id: 'le_ciminiere',
     name: 'Le Ciminiere · Viale Africa',
     shortName: 'Ciminiere',
     category: 'Lungomare',
-    pos: [1202.0, 42.0, -792.0],
-    target: [1372.0, 16.0, -808.0],
-    teleportPos: [VIALE_AFRICA_TELEPORTS.leCiminiere.x, VIALE_AFRICA_TELEPORTS.leCiminiere.z],
+    pos: monPos(CIMINIERE_SPEC, -74, 27, 44),
+    target: monPos(CIMINIERE_SPEC, 2, 14, -4),
+    teleportPos: monPt(CIMINIERE_SPEC, -42, 4),
   },
 ] as const;

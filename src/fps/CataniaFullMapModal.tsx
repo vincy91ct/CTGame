@@ -42,17 +42,6 @@ import {
   SOUTHERN_PINES_RECT,
 } from '../world/benedettini/benedettiniLayout';
 import {
-  CIMINIERE_CHIMNEYS,
-  CIMINIERE_HALLS,
-  COASTAL_RAIL_MASTER_SPINE,
-  PIAZZA_GALATEA_ROUNDABOUT,
-  PIAZZA_GIOVANNI_XXIII_CENTER,
-  PROSERPINA_FOUNTAIN_CENTER,
-  TEATRO_CIMINIERE_DOME,
-  VIALE_AFRICA_MEDIAN_SEGMENTS,
-  ZO_CULTURE_CENTER,
-} from '../world/monuments/vialeAfricaLayout';
-import {
   LIDO_COCOA_POOL,
   LI_CUTI_BEACH_POLYGON,
   LI_CUTI_MOLO_POINTS,
@@ -607,105 +596,6 @@ export function CataniaFullMapModal() {
       ctx.strokeStyle = 'rgba(220, 240, 250, 0.72)';
       ctx.lineWidth = Math.max(0.9, 1.2 / viewport.pxPerMeter);
       ctx.stroke();
-    }
-
-    // 2D-quater. Viale Africa 1:1 Corridor: Coastal Railway Fan, Green Median, Proserpina, Galatea, Le Ciminiere Halls, Teatro Dome & 7 Chimneys
-    if (maxVisX >= 1000 && minVisX <= 1780 && minVisZ <= -400 && maxVisZ >= -1600) {
-      // Coastal railway ballast & twin track rails from Stazione Centrale past Le Ciminiere to Deposito FS
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(92, 98, 108, 0.58)';
-      ctx.lineWidth = Math.max(4.0, 22.0);
-      ctx.beginPath();
-      ctx.moveTo(COASTAL_RAIL_MASTER_SPINE[0][0], COASTAL_RAIL_MASTER_SPINE[0][1]);
-      for (let i = 1; i < COASTAL_RAIL_MASTER_SPINE.length; i++) {
-        ctx.lineTo(COASTAL_RAIL_MASTER_SPINE[i][0], COASTAL_RAIL_MASTER_SPINE[i][1]);
-      }
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(182, 194, 208, 0.65)';
-      ctx.lineWidth = Math.max(1.0, 2.0 / viewport.pxPerMeter);
-      ctx.setLineDash([6, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Viale Africa segmented central green hedge median (SS114)
-      ctx.strokeStyle = '#2d6e43';
-      ctx.lineWidth = Math.max(2.0, 2.6);
-      for (const seg of VIALE_AFRICA_MEDIAN_SEGMENTS) {
-        ctx.beginPath();
-        ctx.moveTo(seg[0][0], seg[0][1]);
-        for (let i = 1; i < seg.length; i++) ctx.lineTo(seg[i][0], seg[i][1]);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // Piazza Galatea green roundabout island
-      ctx.fillStyle = '#255b3c';
-      ctx.beginPath();
-      ctx.ellipse(
-        PIAZZA_GALATEA_ROUNDABOUT.cx,
-        PIAZZA_GALATEA_ROUNDABOUT.cz,
-        PIAZZA_GALATEA_ROUNDABOUT.rx * 0.72,
-        PIAZZA_GALATEA_ROUNDABOUT.rz * 0.72,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
-
-      // Piazza Papa Giovanni XXIII central roundabout island + Fontana del Ratto di Proserpina
-      ctx.fillStyle = '#255b3c';
-      ctx.beginPath();
-      ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 21.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#38a2c8';
-      ctx.beginPath();
-      ctx.arc(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, PROSERPINA_FOUNTAIN_CENTER.outerRadius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(220, 240, 250, 0.78)';
-      ctx.lineWidth = Math.max(0.9, 1.3 / viewport.pxPerMeter);
-      ctx.stroke();
-
-      // Le Ciminiere 1:1 historic refinery halls, Teatro dark curved dome, Zō Jacaranda & 7 red-brick chimneys
-      for (const hall of CIMINIERE_HALLS) {
-        drawPoly(hall.polygon);
-        ctx.fillStyle =
-          hall.wallMaterial === 'modern_cream'
-            ? '#7d786e'
-            : hall.wallMaterial === 'sbarco_dark'
-              ? '#5b4b43'
-              : '#7c4c3c';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(226, 200, 174, 0.45)';
-        ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
-        ctx.stroke();
-      }
-      // Iconic curved dark Teatro / Auditorium dome
-      ctx.fillStyle = '#1f2633';
-      ctx.beginPath();
-      ctx.ellipse(TEATRO_CIMINIERE_DOME.cx, TEATRO_CIMINIERE_DOME.cz, TEATRO_CIMINIERE_DOME.rx, TEATRO_CIMINIERE_DOME.rz, -TEATRO_CIMINIERE_DOME.yaw, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(184, 198, 220, 0.65)';
-      ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
-      ctx.stroke();
-
-      // Blooming purple Jacaranda at Zō Centro Culture Contemporanee
-      ctx.fillStyle = '#976ee0';
-      ctx.beginPath();
-      ctx.arc(ZO_CULTURE_CENTER.jacarandaPos[0], ZO_CULTURE_CENTER.jacarandaPos[1], 4.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 7 Historic Red-Brick Smokestacks (Ciminiere)
-      for (const ch of CIMINIERE_CHIMNEYS) {
-        ctx.fillStyle = '#c8583c';
-        ctx.beginPath();
-        ctx.arc(ch.x, ch.z, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#f2d9c2';
-        ctx.lineWidth = Math.max(0.7, 0.9 / viewport.pxPerMeter);
-        ctx.stroke();
-      }
     }
 
     // 2D-ter. Lungomare 1:1 waterfront sub-landmarks: Li Cuti cove & jetty, Monumento ai Caduti, Cocoa Pool, Piazza Nettuno, Solariums & Ognina

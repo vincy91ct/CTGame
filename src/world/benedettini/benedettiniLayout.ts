@@ -62,7 +62,7 @@ export const SAN_NICOLO_ARENA_POLYGON: readonly Point2D[] = [
 ];
 
 /**
- * Exact 16-vertex concave 1:1 footprint of Monastero dei Benedettini (wrapping S, SW, W & NW
+ * Exact 14-vertex concave 1:1 footprint of Monastero dei Benedettini (wrapping S, SW, W & NW
  * of Chiesa di San Nicolò l'Arena with >= 1.5m clearance so pairwise overlap check = 0!).
  */
 export const MONASTERO_BENEDETTINI_POLYGON: readonly Point2D[] = [
@@ -225,14 +225,15 @@ export const BENEDETTINI_METRICS = {
   },
 
   // Monastery key interior rooms (exact walkable coordinates)
+  // Cleanly bounded at maxZ = -138.0 so the South Piano Nobile gallery (-138..-127) never clips the shaft
   scalone: {
     minX: -684.5,
     maxX: -667.5,
     minZ: -158.0,
-    maxZ: -135.0,
-    midLandingMinZ: -141.5,
-    lowerFlightMinX: -676.0, // East half climbs South (-157 -> -141.5): 1.65 -> 4.25
-    upperFlightMaxX: -676.0, // West half climbs North (-141.5 -> -157): 4.25 -> 6.85
+    maxZ: -138.0,
+    midLandingMinZ: -143.5,
+    lowerFlightMinX: -676.0, // East half climbs South (-158 -> -143.5): 1.65 -> 4.25
+    upperFlightMaxX: -676.0, // West half climbs North (-143.5 -> -158): 4.25 -> 6.85
   },
 
   hypogeumRamp: {
@@ -259,11 +260,13 @@ export const BENEDETTINI_TELEPORTS = {
   chiesaMeridiana: { x: -613.0, z: -235.0, yaw: Math.PI / 2 },
   chiostroLevante: { x: -623.0, z: -163.5, yaw: Math.PI / 2 },
   chiostroMarmi: { x: -700.5, z: -163.5, yaw: Math.PI / 2 },
-  scaloneMonumentale: { x: -673.0, z: -154.0, yaw: Math.PI },
+  scaloneMonumentale: { x: -672.0, z: -155.0, yaw: Math.PI },
   corridoioOrologio: { x: -676.0, z: -164.0, yaw: 0, y: 6.85 },
-  cucineDomus: { x: -724.0, z: -208.0, yaw: 0, y: -1.55 },
+  // Clear walkable aisle north of the Vaccarini hearth island (no collider overlap)
+  cucineDomus: { x: -724.0, z: -201.5, yaw: Math.PI, y: -1.55 },
   coroDiNotte: { x: -694.0, z: -281.0, yaw: Math.PI / 2 },
-  biblioteca: { x: -672.5, z: -312.0, yaw: 0 },
+  // Clear walkable aisle between Sala Vaccarini reading tables (no collider overlap)
+  biblioteca: { x: -672.5, z: -307.2, yaw: 0 },
   ortoNovizi: { x: -714.0, z: -242.0, yaw: -Math.PI / 2 },
   palazzoIngrassia: { x: -609.5, z: -301.0, yaw: 0 },
 } as const;
@@ -335,7 +338,7 @@ export const BENEDETTINI_CAMERA_PRESETS: readonly BenedettiniCameraPreset[] = [
     shortName: 'Scalone',
     category: 'Centro',
     pos: [-672.5, 4.4, -153.0],
-    target: [-676.0, 7.2, -138.0],
+    target: [-676.0, 7.2, -140.0],
     teleportPos: [BENEDETTINI_TELEPORTS.scaloneMonumentale.x, BENEDETTINI_TELEPORTS.scaloneMonumentale.z],
   },
   {
@@ -373,6 +376,10 @@ function inRect(x: number, z: number, minX: number, maxX: number, minZ: number, 
   return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
 }
 
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
 export function isInBenedettiniZone(x: number, z: number): boolean {
   if (x < -756 || x > -495 || z < -350 || z > -104) return false;
   return (
@@ -387,14 +394,14 @@ export function isInBenedettiniZone(x: number, z: number): boolean {
 
 /** True when (x, z) lies on the walkable Piano Nobile upper floor corridors/galleries (y = 6.85). */
 export function isOnMonasteryPianoNobile(x: number, z: number): boolean {
-  // South wing upper gallery (Corridoio Sud)
+  // South wing upper gallery (Corridoio Sud — cleanly south of Scalone shaft z <= -138.0)
   if (inRect(x, z, -746.0, -586.0, -138.0, -127.0)) return true;
   // East wing upper gallery (overlooking Piazza Dante & Levante)
   if (inRect(x, z, -606.0, -586.0, -195.5, -127.0)) return true;
   // West wing upper gallery (overlooking Chiostro dei Marmi)
   if (inRect(x, z, -746.0, -736.0, -195.5, -127.0)) return true;
-  // Central Spine — Il Corridoio dell'Orologio (runs 214m N-S from South wing to Biblioteche!)
-  if (inRect(x, z, -685.5, -666.5, -344.5, -127.0)) return true;
+  // Central Spine — Il Corridoio dell'Orologio (runs north of the Scalone shaft to Biblioteche!)
+  if (inRect(x, z, -685.5, -666.5, -344.5, -158.0)) return true;
   // North cloister upper galleries framing Levante & Ponente
   if (inRect(x, z, -746.0, -586.0, -195.5, -187.0)) return true;
   // Upper reading balcony inside Biblioteche Riunite
@@ -421,11 +428,11 @@ export function benedettiniGroundHeight(
   // 1. SCALONE MONUMENTALE (Double-flight walkable grand staircase between Cloisters!)
   const sc = BM.scalone;
   if (inRect(x, z, sc.minX, sc.maxX, sc.minZ, sc.maxZ)) {
-    // Mid-landing on South end (z: -141.5 .. -135.0)
+    // Mid-landing on South end (z: -143.5 .. -138.0)
     if (z >= sc.midLandingMinZ) {
       return BM.scaloneMidY;
     }
-    const t = Math.max(0, Math.min(1, (z - sc.minZ) / (sc.midLandingMinZ - sc.minZ)));
+    const t = clamp01((z - sc.minZ) / (sc.midLandingMinZ - sc.minZ));
     if (x >= sc.lowerFlightMinX) {
       // East flight climbs South from Ground Floor (1.65) to Mid-Landing (4.25)
       return BM.groundFloorY + t * (BM.scaloneMidY - BM.groundFloorY);
@@ -442,8 +449,7 @@ export function benedettiniGroundHeight(
   // 3. HYPOGEUM DESCENT RAMP (NW Chiostro dei Marmi -> Cucine del Vaccarini / Domus Romana)
   const hr = BM.hypogeumRamp;
   if (inRect(x, z, hr.minX, hr.maxX, hr.botZ, hr.topZ)) {
-    // If player is upstairs on Piano Nobile they were caught by (2); otherwise follow smooth ramp!
-    const t = Math.max(0, Math.min(1, (hr.topZ - z) / (hr.topZ - hr.botZ)));
+    const t = clamp01((hr.topZ - z) / (hr.topZ - hr.botZ));
     return BM.groundFloorY + t * (BM.hypogeumY - BM.groundFloorY);
   }
 
@@ -472,17 +478,14 @@ export function benedettiniGroundHeight(
       BM.sagratoStairMaxZ,
     )
   ) {
-    const t = Math.max(
-      0,
-      Math.min(1, (BM.sagratoStairMaxX - x) / (BM.sagratoStairMaxX - BM.sagratoStairMinX)),
-    );
+    const t = clamp01((BM.sagratoStairMaxX - x) / (BM.sagratoStairMaxX - BM.sagratoStairMinX));
     return BM.piazzaY + t * (BM.groundFloorY - BM.piazzaY);
   }
   if (pointInPolygon2D(x, z, SAN_NICOLO_ARENA_POLYGON)) {
     // Elevated presbytery / High Altar steps at western end of nave
     if (x <= BM.church.presbyteryMaxX && z >= -247.5 && z <= -222.5) {
       if (x >= BM.church.presbyteryMaxX - 2.6) {
-        const t = (BM.church.presbyteryMaxX - x) / 2.6;
+        const t = clamp01((BM.church.presbyteryMaxX - x) / 2.6);
         return BM.groundFloorY + t * (BM.presbyteryY - BM.groundFloorY);
       }
       return BM.presbyteryY;
@@ -496,12 +499,12 @@ export function benedettiniGroundHeight(
     if (x > -585.0 && z >= -196.5 && z <= -125.5) {
       // Curved entrance stair centered around z = -163.0 (x: -579.0 -> -585.0)
       if (x <= -579.0 && z >= -170.5 && z <= -155.5) {
-        const t = Math.max(0, Math.min(1, (-579.0 - x) / 6.0));
+        const t = clamp01((-579.0 - x) / 6.0);
         return BM.forecourtY + t * (BM.groundFloorY - BM.forecourtY);
       }
       // East approach ramp from Piazza Dante (-574.0 -> -576.5)
       if (x >= -576.5) {
-        const t = Math.max(0, Math.min(1, (-574.0 - x) / 2.5));
+        const t = clamp01((-574.0 - x) / 2.5);
         return BM.piazzaY + t * (BM.forecourtY - BM.piazzaY);
       }
       return BM.forecourtY;
@@ -510,7 +513,7 @@ export function benedettiniGroundHeight(
     // Southern Umbrella-Pine Promenade (above Via Teatro Greco)
     if (z >= -126.0) {
       if (z >= -111.5) {
-        const t = Math.max(0, Math.min(1, (-108.0 - z) / 3.5));
+        const t = clamp01((-108.0 - z) / 3.5);
         return BM.piazzaY + t * (BM.pinePromenadeY - BM.piazzaY);
       }
       return BM.pinePromenadeY;
@@ -518,12 +521,16 @@ export function benedettiniGroundHeight(
 
     // Orto / Giardino dei Novizi (elevated over 1669 lava flow, accessed by De Carlo bridge/stairs)
     if (pointInPolygon2D(x, z, ORTO_NOVIZI_POLYGON)) {
-      // Smooth transition stairs on East edge (x: -686.5..-681.5) & North edge (z: -261..-256)
+      let t = 1;
+      // Smooth transition on East edge (De Carlo bridge: x -686.5..-681.5)
       if (x >= -686.5) {
-        const t = Math.max(0, Math.min(1, (-681.5 - x) / 5.0));
-        return BM.groundFloorY + t * (BM.noviziY - BM.groundFloorY);
+        t = Math.min(t, clamp01((-681.5 - x) / 5.0));
       }
-      return BM.noviziY;
+      // Smooth transition on North edge (steps toward Refettorio: z -261..-256)
+      if (z <= -256.0) {
+        t = Math.min(t, clamp01((z - -261.0) / 5.0));
+      }
+      return BM.groundFloorY + t * (BM.noviziY - BM.groundFloorY);
     }
 
     // Cafféhaus Neogotico raised marble pavilion in center of Chiostro di Levante
@@ -532,7 +539,7 @@ export function benedettiniGroundHeight(
     if (cdx <= 5.4 && cdz <= 5.4) {
       const edge = Math.max(cdx, cdz);
       if (edge <= 4.3) return BM.caffehausY;
-      const t = Math.max(0, Math.min(1, (5.4 - edge) / 1.1));
+      const t = clamp01((5.4 - edge) / 1.1);
       return BM.groundFloorY + t * (BM.caffehausY - BM.groundFloorY);
     }
 
@@ -588,12 +595,16 @@ export function benedettiniLocationName(x: number, z: number, currentY?: number)
     if (inRect(x, z, BM.bibliotecaRect.minX, BM.bibliotecaRect.maxX, BM.bibliotecaRect.minZ, BM.bibliotecaRect.maxZ)) {
       return 'Biblioteche Riunite Civica e A. Ursino Recupero (Ballatoio)';
     }
-    if (inRect(x, z, -685.5, -666.5, -344.5, -127.0)) {
+    if (inRect(x, z, -685.5, -666.5, -344.5, -158.0)) {
       return "Corridoio dell'Orologio · Piano Nobile dei Benedettini";
     }
     return 'Piano Nobile · Monastero dei Benedettini (UNICT DiSUM)';
   }
 
+  const hr = BM.hypogeumRamp;
+  if (inRect(x, z, hr.minX, hr.maxX, hr.botZ, hr.topZ)) {
+    return 'Rampa Ipogea · Cucine del Vaccarini & Domus Romana';
+  }
   if (curY < 0.25 && inRect(x, z, BM.domusRomanaRect.minX, BM.domusRomanaRect.maxX, BM.domusRomanaRect.minZ, BM.domusRomanaRect.maxZ)) {
     return 'Domus Romana Sotterranea · Monastero dei Benedettini';
   }
@@ -604,7 +615,19 @@ export function benedettiniLocationName(x: number, z: number, currentY?: number)
     return 'Cantine & Colata Lavica del 1669 · Museo della Fabbrica';
   }
 
-  // 2. Chiesa di San Nicolò l'Arena (Meridiana, Altare, Organo, Navata)
+  // 2. Chiesa di San Nicolò l'Arena (Sagrato, Meridiana, Altare, Organo, Navata)
+  if (
+    inRect(
+      x,
+      z,
+      BM.sagratoStairMinX,
+      BM.sagratoStairMaxX,
+      BM.sagratoStairMinZ,
+      BM.sagratoStairMaxZ,
+    )
+  ) {
+    return "Sagrato · Chiesa di San Nicolò l'Arena";
+  }
   if (pointInPolygon2D(x, z, SAN_NICOLO_ARENA_POLYGON)) {
     if (Math.abs(x - BM.church.meridianaX) <= 5.5 && z >= BM.church.meridianaMinZ - 3 && z <= BM.church.meridianaMaxZ + 3) {
       return "Chiesa di San Nicolò l'Arena · Meridiana Solare (1841)";
