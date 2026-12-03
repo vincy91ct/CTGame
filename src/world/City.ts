@@ -5,25 +5,19 @@ import type { StreetlampAnchor } from '../graphics/CataniaNightLighting';
 import { CONFIG } from '../config';
 import { mulberry32, randRange, pick } from '../utils';
 import {
-  makeAsphaltTexture, makeAsphaltBumpMap, makeAsphaltRoughnessMap, makeAsphaltNormalMap,
+  makeAsphaltTexture, makeAsphaltRoughnessMap, makeAsphaltNormalMap,
   makeCrosswalkTexture,
   makeSidewalkTexture, makeSidewalkRoughnessMap, makeSidewalkNormalMap,
   makeGrassTexture,
   makePlazaTexture, makePlazaRoughnessMap, makePlazaNormalMap,
   makeFacadeTexture, makeFacadeRoughnessMap, makeFacadeNormalMap, makeFacadeEmissiveMap,
-  makeRoofTexture, makeRoofRoughnessMap, makeRoofNormalMap, makeTerracottaRoofBumpMap,
-  makeLavaStoneBumpMap, makeLavaStoneRoughnessMap, makeLavaStoneNormalMap,
-  makeCathedralMarbleBumpMap,
+  makeRoofTexture, makeRoofRoughnessMap, makeRoofNormalMap,
   makeFoliageAlphaTexture,
   makeLampPoolTexture,
 } from './Textures';
 import { applyFoliageWindShader, updateFoliageWind } from '../graphics/FoliageWind';
 import type { CarType } from './CarFactory';
 import {
-  VILLA_BELLINI_LAYOUT,
-  VILLA_BELLINI_NS_STREETS,
-  VILLA_BELLINI_EW_STREETS,
-  VILLA_BELLINI_BLOCKS,
   VILLA_BELLINI_LANDMARKS,
   buildVillaBelliniLandmark,
   isInViaSantEuplioRoadway,
@@ -39,15 +33,11 @@ import {
   giardinoPaciniLocationName,
 } from './sectors/giardinoPaciniLayout';
 import {
-  CATANIA_NORTH_NS_STREETS,
-  CATANIA_NORTH_EW_STREETS,
-  CATANIA_NORTH_BLOCKS,
   CATANIA_NORTH_LANDMARKS,
   buildCataniaNorthLandmarks,
 } from './sectors/cataniaNorth';
 import {
   SANGIULIANO_Z,
-  SANGIULIANO_START_X,
   sangiulianoClimbOffset,
   buildSalitaSangiuliano,
 } from './sangiulianoSlope';
@@ -59,7 +49,6 @@ import {
   DUOMO_ETNEA_LANDMARKS,
   DUOMO_ETNEA_NS_STREETS,
   ETNEA_CORRIDOR_FRAME,
-  PAVE_Y,
   PLAZA,
   VIA_ETNEA_HALF_W,
   duomoEtneaGroundHeight,
@@ -74,7 +63,6 @@ import {
 import {
   STREET_POLYLINES,
   isPointOnPolylineRoad,
-  polylineLocationName,
   type RoadClass,
   type StreetPolyline,
 } from './streetPolylines';
@@ -155,7 +143,6 @@ import {
   CIBALI_PARKED_VEHICLES,
   CIBALI_POLYLINES,
   cibaliGroundHeight,
-  cibaliLocationName,
 } from './cibali/index';
 import {
   buildPlebiscitoModule,
@@ -163,7 +150,6 @@ import {
   PLEBISCITO_LANDMARKS,
   PLEBISCITO_POLYLINES,
   plebiscitoGroundHeight,
-  plebiscitoLocationName,
 } from './plebiscito/index';
 import {
   buildPortoSudModule,
@@ -171,7 +157,6 @@ import {
   PORTO_SUD_LANDMARKS,
   PORTO_SUD_POLYLINES,
   portoSudGroundHeight,
-  portoSudLocationName,
 } from './portoSud/index';
 import {
   buildOvestNesimaModule,
@@ -179,7 +164,6 @@ import {
   OVEST_NESIMA_LANDMARKS,
   OVEST_NESIMA_POLYLINES,
   ovestNesimaGroundHeight,
-  ovestNesimaLocationName,
 } from './ovestNesima/index';
 import {
   buildBorgoNordModule,
@@ -187,7 +171,6 @@ import {
   BORGO_NORD_LANDMARKS,
   BORGO_NORD_POLYLINES,
   borgoNordGroundHeight,
-  borgoNordLocationName,
 } from './borgoNord/index';
 import {
   buildEstPicanelloModule,
@@ -195,7 +178,6 @@ import {
   EST_PICANELLO_LANDMARKS,
   EST_PICANELLO_POLYLINES,
   estPicanelloGroundHeight,
-  estPicanelloLocationName,
 } from './estPicanello/index';
 import { getBasolatoLavicoMaterial } from './urban/cataniaMaterials';
 import { buildCataniaSidewalksAndRoads } from './urban/cataniaSidewalksAndRoads';
@@ -291,24 +273,6 @@ const EW_STREETS: { z: number; w: number; name: string; xs?: Span[] }[] = [
 
 const sidewalk = CONFIG.city.sidewalkThickness;
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * PIAZZA DEL DUOMO — procedural textures, materials & architectural helpers
- * ═══════════════════════════════════════════════════════════════════════════ */
-
-function c8(v: number) { return Math.max(0, Math.min(255, Math.round(v))); }
-
-function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d')!;
-  draw(ctx, w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
 /* ───────────────────────────── shared material cache ───────────────────────────── */
 
 const _stdMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -337,512 +301,6 @@ function solidMat(
     metalness,
     ...(extra ?? {}),
   }));
-}
-
-/* ───────────────────────────── stone textures ───────────────────────────── */
-
-type StoneKind = 'limestone' | 'lava' | 'plaster' | 'marble';
-const STONE: Record<StoneKind, { base: number; vary: number; joint: string; cols: number; rows: number; tw: number; th: number; rough: number }> = {
-  limestone: { base: 0xdccfb0, vary: 10, joint: 'rgba(110,96,70,0.45)', cols: 4, rows: 6, tw: 3.6, th: 3.0, rough: 0.82 },
-  lava:      { base: 0x3b3a3d, vary: 12, joint: 'rgba(8,8,10,0.75)',    cols: 3, rows: 5, tw: 3.0, th: 2.4, rough: 0.97 },
-  plaster:   { base: 0xcdb48a, vary: 7,  joint: 'rgba(120,96,64,0.18)', cols: 2, rows: 3, tw: 4.0, th: 3.0, rough: 0.9 },
-  marble:    { base: 0xece6da, vary: 6,  joint: 'rgba(150,140,125,0.35)', cols: 3, rows: 4, tw: 3.0, th: 2.4, rough: 0.5 },
-};
-
-const _stoneTexCache = new Map<StoneKind, THREE.CanvasTexture>();
-function stoneTexture(kind: StoneKind): THREE.CanvasTexture {
-  const hit = _stoneTexCache.get(kind);
-  if (hit) return hit;
-  const s = STONE[kind];
-  const rng = mulberry32(1000 + kind.length * 131 + s.cols * 17);
-  const W = 256, H = 256;
-  const br = (s.base >> 16) & 255, bgc = (s.base >> 8) & 255, bb = s.base & 255;
-  const tex = canvasTexture(W, H, (ctx) => {
-    ctx.fillStyle = `rgb(${br},${bgc},${bb})`; ctx.fillRect(0, 0, W, H);
-    const bw = W / s.cols, bh = H / s.rows;
-    for (let r = 0; r < s.rows; r++) {
-      const off = (r % 2) * bw / 2;
-      for (let c = -1; c <= s.cols; c++) {
-        const d = (rng() - 0.5) * s.vary * 2;
-        ctx.fillStyle = `rgb(${c8(br + d)},${c8(bgc + d)},${c8(bb + d)})`;
-        ctx.fillRect(c * bw + off, r * bh, bw, bh);
-      }
-    }
-    for (let i = 0; i < 700; i++) { // weathering speckle
-      const d = (rng() - 0.5) * s.vary * 3.4;
-      ctx.fillStyle = `rgba(${c8(br + d * 2)},${c8(bgc + d * 2)},${c8(bb + d * 2)},0.5)`;
-      ctx.fillRect(rng() * W, rng() * H, 1 + rng() * 2.2, 1 + rng() * 2.2);
-    }
-    ctx.strokeStyle = s.joint; ctx.lineWidth = 2;
-    for (let r = 0; r <= s.rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * bh); ctx.lineTo(W, r * bh); ctx.stroke(); }
-    for (let r = 0; r < s.rows; r++) {
-      const off = (r % 2) * bw / 2;
-      for (let c = -1; c <= s.cols; c++) {
-        const x = c * bw + off;
-        ctx.beginPath(); ctx.moveTo(x, r * bh); ctx.lineTo(x, (r + 1) * bh); ctx.stroke();
-      }
-    }
-  });
-  _stoneTexCache.set(kind, tex);
-  return tex;
-}
-
-const _sharedStoneMat = new Map<StoneKind, THREE.MeshStandardMaterial>();
-function stoneMat(kind: StoneKind): THREE.MeshStandardMaterial {
-  const hit = _sharedStoneMat.get(kind);
-  if (hit) return hit;
-  const s = STONE[kind];
-  if (kind === 'lava') {
-    const m = new THREE.MeshStandardMaterial({
-      map: stoneTexture(kind),
-      roughnessMap: makeLavaStoneRoughnessMap(),
-      normalMap: makeLavaStoneNormalMap(),
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      roughness: 1.0,
-      metalness: 0,
-    });
-    _sharedStoneMat.set(kind, m);
-    return m;
-  }
-  const bumpMap =
-    kind === 'marble' || kind === 'limestone'
-      ? makeCathedralMarbleBumpMap()
-      : makeAsphaltBumpMap();
-  const bumpScale = kind === 'marble' ? 0.035 : kind === 'limestone' ? 0.045 : 0.025;
-  const m = new THREE.MeshStandardMaterial({
-    map: stoneTexture(kind),
-    bumpMap,
-    bumpScale,
-    roughness: s.rough,
-    metalness: 0,
-  });
-  _sharedStoneMat.set(kind, m);
-  return m;
-}
-
-function scaleStoneUv(geo: THREE.BufferGeometry, uScale: number, vScale: number) {
-  const uv = geo.attributes.uv;
-  if (!uv) return;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * uScale, uv.getY(i) * vScale);
-  }
-  uv.needsUpdate = true;
-}
-
-function scaleBoxStoneUv(geo: THREE.BoxGeometry, w: number, h: number, d: number, kind: StoneKind) {
-  const s = STONE[kind];
-  const uv = geo.attributes.uv;
-  if (!uv) return;
-  const rx = Math.max(0.25, d / s.tw), ry = Math.max(0.25, h / s.th);
-  const wx = Math.max(0.25, w / s.tw), dz = Math.max(0.25, d / s.th);
-  const wy = Math.max(0.25, h / s.th);
-  // BoxGeometry vertex order: 0..7 (+/-x: d x h), 8..15 (+/-y: w x d), 16..23 (+/-z: w x h)
-  for (let i = 0; i < 8; i++) uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
-  for (let i = 8; i < 16; i++) uv.setXY(i, uv.getX(i) * wx, uv.getY(i) * dz);
-  for (let i = 16; i < 24; i++) uv.setXY(i, uv.getX(i) * wx, uv.getY(i) * wy);
-  uv.needsUpdate = true;
-}
-
-/** Dark basalt slabs framed by white limestone bands — the real paving of Piazza Duomo. */
-let _pavingTex: THREE.CanvasTexture | null = null;
-function makeDuomoPavingTexture(): THREE.CanvasTexture {
-  if (_pavingTex) return _pavingTex;
-  const S = 1024, N = 8, sz = S / N;
-  const rng = mulberry32(777);
-  const tex = canvasTexture(S, S, (ctx) => {
-    ctx.fillStyle = '#2a2a2e'; ctx.fillRect(0, 0, S, S);
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        const band = (i === 0 || j === 0); // limestone band on two sides of every tile
-        const v = band ? 205 + rng() * 22 : 46 + rng() * 20;
-        ctx.fillStyle = band ? `rgb(${c8(v)},${c8(v - 6)},${c8(v - 24)})` : `rgb(${c8(v)},${c8(v)},${c8(v + 4)})`;
-        ctx.fillRect(i * sz + 2, j * sz + 2, sz - 4, sz - 4);
-        for (let k = 0; k < 40; k++) { // grain
-          const g = band ? 150 + rng() * 80 : 20 + rng() * 70;
-          ctx.fillStyle = `rgba(${c8(g)},${c8(g)},${c8(g)},0.35)`;
-          ctx.fillRect(i * sz + rng() * sz, j * sz + rng() * sz, 1 + rng() * 2, 1 + rng() * 2);
-        }
-      }
-    }
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 3; // joints
-    for (let i = 0; i <= N; i++) {
-      ctx.beginPath(); ctx.moveTo(i * sz, 0); ctx.lineTo(i * sz, S); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i * sz); ctx.lineTo(S, i * sz); ctx.stroke();
-    }
-  });
-  tex.repeat.set(5, 4);
-  _pavingTex = tex;
-  return tex;
-}
-
-/* ───────────────────────── window / railing / awning textures ───────────────────────── */
-
-let _winTex: THREE.CanvasTexture | null = null;
-function windowTexture(): THREE.CanvasTexture {
-  if (_winTex) return _winTex;
-  _winTex = canvasTexture(64, 128, (ctx, w, h) => {
-    const gr = ctx.createLinearGradient(0, 0, w, h);
-    gr.addColorStop(0, '#2c3a45'); gr.addColorStop(0.5, '#1d2832'); gr.addColorStop(1, '#31414d');
-    ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(190,215,230,0.16)'; // faint sky reflection
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(w * 0.7, 0); ctx.lineTo(0, h * 0.5); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#d9cdb0'; ctx.lineWidth = 4; // frame + mullions
-    ctx.strokeRect(2, 2, w - 4, h - 4);
-    ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
-    for (const f of [0.34, 0.67]) { ctx.beginPath(); ctx.moveTo(0, h * f); ctx.lineTo(w, h * f); ctx.stroke(); }
-  });
-  _winTex.wrapS = _winTex.wrapT = THREE.ClampToEdgeWrapping;
-  return _winTex;
-}
-
-let _railMat: THREE.MeshStandardMaterial | null = null;
-/** Wrought-iron balcony railing (bars drawn on a transparent texture). */
-function railingMat(): THREE.MeshStandardMaterial {
-  if (_railMat) return _railMat;
-  const tex = canvasTexture(128, 64, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#16181b';
-    ctx.fillRect(0, 2, w, 5); // top rail
-    ctx.fillRect(0, h - 6, w, 5); // bottom rail
-    for (let x = 4; x < w; x += 9) ctx.fillRect(x, 4, 3, h - 6);
-    ctx.lineWidth = 3; ctx.strokeStyle = '#16181b';
-    for (let x = 8; x < w; x += 36) { ctx.beginPath(); ctx.arc(x + 14, h / 2, 9, 0, Math.PI * 2); ctx.stroke(); }
-  });
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  _railMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 });
-  return _railMat;
-}
-
-const _awningCache = new Map<string, THREE.MeshStandardMaterial>();
-function awningMat(a: string, b: string): THREE.MeshStandardMaterial {
-  const key = a + b;
-  const hit = _awningCache.get(key);
-  if (hit) return hit;
-  const tex = canvasTexture(64, 16, (ctx, w, h) => {
-    for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? b : a; ctx.fillRect(i * (w / 8), 0, w / 8, h); }
-  });
-  tex.repeat.set(2, 1);
-  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide });
-  _awningCache.set(key, m);
-  return m;
-}
-
-/** Red granite with hieroglyph-like marks, four columns = four faces of the obelisk. */
-let _obeliskTex: THREE.CanvasTexture | null = null;
-function obeliskTexture(): THREE.CanvasTexture {
-  if (_obeliskTex) return _obeliskTex;
-  const rng = mulberry32(31337);
-  _obeliskTex = canvasTexture(256, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#9b4a3b'; ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1400; i++) {
-      const g = rng();
-      ctx.fillStyle = g < 0.5 ? 'rgba(60,20,15,0.35)' : 'rgba(200,120,100,0.25)';
-      ctx.fillRect(rng() * w, rng() * h, 1 + rng() * 2, 1 + rng() * 2);
-    }
-    ctx.fillStyle = 'rgba(40,12,10,0.85)'; ctx.strokeStyle = 'rgba(40,12,10,0.85)'; ctx.lineWidth = 2;
-    for (let col = 0; col < 4; col++) {
-      const cx = col * 64 + 32;
-      for (let row = 0; row < 15; row++) {
-        const cy = 18 + row * 33;
-        const t = Math.floor(rng() * 5);
-        if (t === 0) { ctx.beginPath(); ctx.arc(cx, cy, 6 + rng() * 3, 0, Math.PI * 2); ctx.stroke(); ctx.fillRect(cx - 1, cy - 1, 3, 3); }
-        else if (t === 1) { ctx.fillRect(cx - 9, cy - 3, 18, 6); ctx.fillRect(cx - 3, cy - 10, 6, 20); }
-        else if (t === 2) { ctx.beginPath(); ctx.moveTo(cx - 10, cy + 8); ctx.lineTo(cx, cy - 10); ctx.lineTo(cx + 10, cy + 8); ctx.stroke(); }
-        else if (t === 3) { ctx.beginPath(); ctx.ellipse(cx, cy, 11, 5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.fillRect(cx - 2, cy - 2, 4, 4); }
-        else { for (let k = 0; k < 3; k++) ctx.fillRect(cx - 9 + k * 7, cy - 9, 3, 18); }
-      }
-    }
-  });
-  _obeliskTex.wrapS = _obeliskTex.wrapT = THREE.ClampToEdgeWrapping;
-  return _obeliskTex;
-}
-
-/* ──────────────────────────────── materials ──────────────────────────────── */
-
-interface DuomoMats {
-  limeSolid: THREE.MeshStandardMaterial;
-  lavaSolid: THREE.MeshStandardMaterial;
-  granite: THREE.MeshStandardMaterial;
-  marble: THREE.MeshStandardMaterial;
-  marbleDS: THREE.MeshStandardMaterial;
-  gold: THREE.MeshStandardMaterial;
-  iron: THREE.MeshStandardMaterial;
-  glass: THREE.MeshStandardMaterial;
-  door: THREE.MeshStandardMaterial;
-  lead: THREE.MeshStandardMaterial;
-  terracotta: THREE.MeshStandardMaterial;
-  copper: THREE.MeshStandardMaterial;
-  water: THREE.MeshStandardMaterial;
-  sheet: THREE.MeshStandardMaterial;
-  lampGlass: THREE.MeshStandardMaterial;
-  red: THREE.MeshStandardMaterial;
-}
-let _pm: DuomoMats | null = null;
-function pm(): DuomoMats {
-  if (_pm) return _pm;
-  const std = (color: number, rough = 0.8, metal = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
-    new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
-  const marbleBump = makeCathedralMarbleBumpMap();
-  const lavaBump = makeLavaStoneBumpMap();
-  const terracottaBump = makeTerracottaRoofBumpMap();
-  _pm = {
-    limeSolid: std(0xdfd3b6, 0.8, 0, { bumpMap: marbleBump, bumpScale: 0.04 }),
-    lavaSolid: std(0x302f33, 0.95, 0, { bumpMap: lavaBump, bumpScale: 0.06 }),
-    granite: std(0x8e8f92, 0.55, 0.05),
-    marble: std(0xf0ebe0, 0.42, 0, { bumpMap: marbleBump, bumpScale: 0.03 }),
-    marbleDS: std(0xf0ebe0, 0.42, 0, { side: THREE.DoubleSide, bumpMap: marbleBump, bumpScale: 0.03 }),
-    gold: std(0xd9b24a, 0.35, 0.7, { emissive: 0x4a3a10, emissiveIntensity: 0.25 }),
-    iron: std(0x1d1f22, 0.5, 0.45),
-    glass: new THREE.MeshStandardMaterial({ map: windowTexture(), roughness: 0.25, metalness: 0.3 }),
-    door: std(0x4f3926, 0.7),
-    lead: std(0x7d8b84, 0.45, 0.35),
-    terracotta: std(0xa5593a, 0.85, 0, { bumpMap: terracottaBump, bumpScale: 0.05 }),
-    copper: std(0x5fa08a, 0.5, 0.4),
-    water: new THREE.MeshStandardMaterial({ color: 0x63c6d8, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88, emissive: 0x1c4a5a, emissiveIntensity: 0.55 }),
-    sheet: new THREE.MeshStandardMaterial({ color: 0xbfeaf2, roughness: 0.1, transparent: true, opacity: 0.55, emissive: 0x2a6a7a, emissiveIntensity: 0.5, side: THREE.DoubleSide }),
-    lampGlass: std(0xfff1cf, 0.35, 0, { emissive: 0xffd98a, emissiveIntensity: 1.5 }),
-    red: std(0xb03a2e, 0.6),
-  };
-  _pm.glass.userData.excludeFromGtao = true;
-  _pm.water.userData.excludeFromGtao = true;
-  _pm.sheet.userData.excludeFromGtao = true;
-  return _pm;
-}
-
-/* ──────────────────────────────── mesh helpers ──────────────────────────────── */
-
-function mesh(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = true; m.receiveShadow = true;
-  const mats = Array.isArray(mat) ? mat : [mat];
-  if (mats.some((entry) => entry.userData?.excludeFromGtao === true)) {
-    m.userData.excludeFromGtao = true;
-  }
-  return m;
-}
-
-/** plain box — x,z are the centre, y is the BOTTOM */
-function pBox(g: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const m = mesh(new THREE.BoxGeometry(w, h, d), mat, x, y + h / 2, z);
-  g.add(m); return m;
-}
-
-/** plain cylinder — y is the BOTTOM */
-function pCyl(g: THREE.Object3D, mat: THREE.Material, rTop: number, rBot: number, h: number, x: number, y: number, z: number, seg = 16): THREE.Mesh {
-  const m = mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg), mat, x, y + h / 2, z);
-  g.add(m); return m;
-}
-
-/** textured stone box (joint size stays constant on every face) — y is the BOTTOM */
-function sBox(g: THREE.Object3D, kind: StoneKind, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const geo = new THREE.BoxGeometry(w, h, d);
-  scaleBoxStoneUv(geo, w, h, d, kind);
-  const m = mesh(geo, stoneMat(kind), x, y + h / 2, z);
-  g.add(m); return m;
-}
-
-/** triangular prism (pediment) in the XY plane, extruded along z */
-function triPrism(g: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  geo.translate(0, 0, -d / 2);
-  const m = mesh(geo, mat, x, y, z);
-  g.add(m); return m;
-}
-
-/** right-angled wedge (volute buttress): high at x=0, sloping down to x=L; mirror = left side */
-function wedge(g: THREE.Object3D, mat: THREE.Material, L: number, h: number, d: number, x: number, y: number, z: number, mirror = false): THREE.Mesh {
-  const s = new THREE.Shape();
-  s.moveTo(0, 0); s.lineTo(L, 0); s.lineTo(0, h); s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  geo.translate(0, 0, -d / 2);
-  const m = mesh(geo, mat, x, y, z);
-  if (mirror) m.scale.x = -1;
-  g.add(m); return m;
-}
-
-/** pitched roof prism, ridge along z (or x) — y is the eave line */
-function gableRoof(g: THREE.Object3D, mat: THREE.Material, w: number, h: number, len: number, x: number, y: number, z: number, along: 'x' | 'z' = 'z'): THREE.Mesh {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, { depth: len, bevelEnabled: false });
-  geo.translate(0, 0, -len / 2);
-  const m = mesh(geo, mat, x, y, z);
-  if (along === 'x') m.rotation.y = Math.PI / 2;
-  g.add(m); return m;
-}
-
-/** a child group placed on a wall, so wall details can be authored facing +z */
-function onWall(parent: THREE.Object3D, x: number, y: number, z: number, ry: number): THREE.Group {
-  const w = new THREE.Group();
-  w.position.set(x, y, z); w.rotation.y = ry;
-  parent.add(w); return w;
-}
-
-/* ───────────────────────────── balustrades (instanced) ───────────────────────────── */
-
-const _baluGeo = new THREE.CylinderGeometry(0.06, 0.09, 1, 8);
-function addBalusters(g: THREE.Object3D, pts: [number, number][], y0: number, h: number, mat: THREE.Material, thick = 1) {
-  const im = new THREE.InstancedMesh(_baluGeo, mat, pts.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  pts.forEach(([x, z], i) => {
-    p.set(x, y0 + h / 2, z); s.set(thick, h, thick);
-    m4.compose(p, q, s); im.setMatrixAt(i, m4);
-  });
-  im.instanceMatrix.needsUpdate = true;
-  im.computeBoundingSphere();
-  im.castShadow = false; im.receiveShadow = true;
-  g.add(im);
-}
-
-/** straight balustrade run from (x1,z1) to (x2,z2): base rail + balusters + top rail */
-function balustradeRun(g: THREE.Object3D, mat: THREE.Material, x1: number, z1: number, x2: number, z2: number, y0: number, h: number, spacing = 0.36) {
-  const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
-  const n = Math.max(1, Math.round(L / spacing));
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= n; i++) pts.push([x1 + dx * i / n, z1 + dz * i / n]);
-  addBalusters(g, pts, y0 + 0.08, h - 0.2, mat);
-  const ang = -Math.atan2(dz, dx);
-  const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-  const top = mesh(new THREE.BoxGeometry(L + 0.14, 0.13, 0.24), mat, cx, y0 + h - 0.065, cz);
-  top.rotation.y = ang; g.add(top);
-  const bot = mesh(new THREE.BoxGeometry(L + 0.1, 0.1, 0.26), mat, cx, y0 + 0.05, cz);
-  bot.rotation.y = ang; g.add(bot);
-}
-
-/* ───────────────────────────── sculpture & architecture props ───────────────────────────── */
-
-/** simplified marble saint; raise = which hand lifts the palm (0 = hands down) */
-function makeSaint(h: number, mat: THREE.Material, raise: -1 | 0 | 1 = 0): THREE.Group {
-  const s = new THREE.Group();
-  s.add(mesh(new THREE.CylinderGeometry(0.1 * h, 0.17 * h, 0.58 * h, 10), mat, 0, 0.29 * h, 0)); // robe
-  s.add(mesh(new THREE.CylinderGeometry(0.1 * h, 0.12 * h, 0.2 * h, 10), mat, 0, 0.68 * h, 0));  // torso
-  s.add(mesh(new THREE.SphereGeometry(0.065 * h, 10, 8), mat, 0, 0.84 * h, 0));                  // head
-  const side = raise === -1 ? -1 : 1;
-  const arm = mesh(new THREE.CylinderGeometry(0.025 * h, 0.03 * h, 0.3 * h, 6), mat, 0.12 * h * side, raise === 0 ? 0.58 * h : 0.76 * h, 0);
-  arm.rotation.z = -(raise === 0 ? 0.08 : 0.9) * side;
-  s.add(arm);
-  if (raise !== 0) s.add(mesh(new THREE.ConeGeometry(0.03 * h, 0.2 * h, 5), mat, 0.22 * h * side, 0.93 * h, 0)); // palm / attribute
-  return s;
-}
-
-/** column with base, shaft, flared capital and abacus; y is the bottom of the shaft */
-function addColumn(g: THREE.Object3D, x: number, y: number, z: number, h: number, r: number, shaftMat: THREE.Material, capMat: THREE.Material) {
-  pBox(g, capMat, r * 2.5, 0.16, r * 2.5, x, y, z); // base
-  g.add(mesh(new THREE.CylinderGeometry(r * 0.86, r, h - 0.68, 16), shaftMat, x, y + 0.16 + (h - 0.68) / 2, z));
-  g.add(mesh(new THREE.CylinderGeometry(r * 1.45, r * 0.9, 0.38, 14), capMat, x, y + h - 0.14 - 0.19, z)); // capital
-  pBox(g, capMat, r * 3.1, 0.14, r * 3.1, x, y + h - 0.14, z); // abacus
-}
-
-/** framed window with the textured pane; y = bottom of the glass, z = wall face */
-function addWindow(g: THREE.Object3D, x: number, y: number, z: number, w: number, h: number,
-  o: { ped?: 'tri' | 'seg' | 'none'; sill?: boolean; frame?: THREE.Material } = {}) {
-  const P = pm();
-  const fm = o.frame ?? P.limeSolid;
-  pBox(g, fm, w + 0.36, h + 0.34, 0.16, x, y - 0.17, z);
-  pBox(g, P.glass, w, h, 0.1, x, y, z + 0.07);
-  if (o.sill !== false) pBox(g, fm, w + 0.55, 0.15, 0.42, x, y - 0.32, z + 0.12);
-  if (o.ped === 'tri') {
-    triPrism(g, fm, w + 0.7, 0.5, 0.22, x, y + h + 0.17, z + 0.05);
-  } else if (o.ped === 'seg') {
-    const r = (w + 0.7) / 2;
-    const s = new THREE.Shape();
-    s.moveTo(-r, 0); s.lineTo(r, 0); s.absarc(0, 0, r, 0, Math.PI, false); s.closePath();
-    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: false });
-    geo.translate(0, 0, -0.11); geo.scale(1, 0.5, 1);
-    g.add(mesh(geo, fm, x, y + h + 0.17, z + 0.05));
-  }
-}
-
-/** small wrought-iron balcony: slab + railing on the front and both returns */
-function addBalcony(g: THREE.Object3D, x: number, y: number, z: number, w: number, depth: number, rail = true) {
-  const P = pm();
-  pBox(g, P.limeSolid, w, 0.18, depth, x, y, z + depth / 2 - 0.05);
-  if (rail) {
-    const rm = railingMat();
-    const front = mesh(new THREE.PlaneGeometry(w - 0.1, 0.9), rm, x, y + 0.18 + 0.45, z + depth - 0.08);
-    g.add(front);
-    for (const sx of [-1, 1]) {
-      const side = mesh(new THREE.PlaneGeometry(depth - 0.1, 0.9), rm, x + sx * (w / 2 - 0.06), y + 0.18 + 0.45, z + depth / 2 - 0.05);
-      side.rotation.y = Math.PI / 2; g.add(side);
-    }
-  }
-  for (const sx of [-0.38, 0.38]) pBox(g, P.limeSolid, 0.2, 0.3, 0.4, x + sx * w, y - 0.3, z + 0.2);
-}
-
-/** city coat of arms: marble cartouche, red field, tiny elephant */
-function addCoatOfArms(g: THREE.Object3D, x: number, y: number, z: number, scale = 1) {
-  const P = pm();
-  const mk = (sc: number, mat: THREE.Material, d: number) => {
-    const s = new THREE.Shape();
-    s.moveTo(-0.5 * sc, 0.55 * sc); s.lineTo(0.5 * sc, 0.55 * sc); s.lineTo(0.5 * sc, 0);
-    s.quadraticCurveTo(0.5 * sc, -0.5 * sc, 0, -0.7 * sc);
-    s.quadraticCurveTo(-0.5 * sc, -0.5 * sc, -0.5 * sc, 0); s.closePath();
-    const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-    return mesh(geo, mat, 0, 0, 0);
-  };
-  const grp = new THREE.Group();
-  grp.add(mk(1.25, P.marble, 0.14));
-  const field = mk(0.95, P.red, 0.12); field.position.z = 0.08; grp.add(field);
-  const ele = mesh(new THREE.SphereGeometry(0.2, 10, 8), P.marble, 0, 0.05, 0.22); ele.scale.set(1.3, 0.9, 0.5); grp.add(ele);
-  grp.add(mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.3, 6), P.marble, 0.27, -0.05, 0.22));
-  grp.position.set(x, y, z); grp.scale.setScalar(scale);
-  g.add(grp);
-}
-
-/** flag on a pole; kind picks the colours */
-function addFlag(g: THREE.Object3D, x: number, y: number, z: number, kind: 'it' | 'eu' | 'ct', poleH = 3.6) {
-  const P = pm();
-  pCyl(g, P.iron, 0.04, 0.05, poleH, x, y, z, 6);
-  const fw = 1.4, fh = 0.95, fx = x + fw / 2 + 0.04, fy = y + poleH - fh / 2 - 0.1;
-  const mk = (color: number, w: number, dx: number) => {
-    const m = mesh(new THREE.PlaneGeometry(w, fh), solidMat(color, 0.8, 0, { side: THREE.DoubleSide }), fx + dx, fy, z);
-    m.castShadow = false; g.add(m);
-  };
-  if (kind === 'it') { mk(0x1f8a4c, fw / 3, -fw / 3); mk(0xf2f2ee, fw / 3, 0); mk(0xc8302b, fw / 3, fw / 3); }
-  else if (kind === 'eu') { mk(0x1b3fa0, fw, 0); mk(0xf0c828, 0.32, 0); }
-  else { mk(0xb8302b, fw / 2, -fw / 4); mk(0xf2f2ee, fw / 2, fw / 4); }
-}
-
-/** elliptical / half basin with a real hollow: wall, floor, marble rim and water surface */
-function makeBasin(rx: number, rz: number, h: number, rim: number, half = false, segs = 40): THREE.Group {
-  const P = pm();
-  const b = new THREE.Group();
-  const ts = half ? -Math.PI / 2 : 0, tl = half ? Math.PI : Math.PI * 2;
-  const wall = mesh(new THREE.CylinderGeometry(1, 1, h, segs, 1, true, ts, tl), P.marbleDS, 0, h / 2, 0);
-  wall.scale.set(rx, 1, rz); b.add(wall);
-  const fl = new THREE.CircleGeometry(1, segs, half ? Math.PI : 0, tl); fl.rotateX(-Math.PI / 2);
-  const floor = mesh(fl, P.lavaSolid, 0, 0.1, 0); floor.scale.set(rx, 1, rz); b.add(floor);
-  const k = 1 - rim / Math.min(rx, rz);
-  const rg = new THREE.RingGeometry(k, 1, segs, 1, half ? Math.PI : 0, tl); rg.rotateX(-Math.PI / 2);
-  const ring = mesh(rg, P.marbleDS, 0, h, 0); ring.scale.set(rx, 1, rz); b.add(ring);
-  const wg = new THREE.CircleGeometry(k, segs, half ? Math.PI : 0, tl); wg.rotateX(-Math.PI / 2);
-  const water = mesh(wg, P.water, 0, h - 0.1, 0); water.scale.set(rx, 1, rz); water.castShadow = false; b.add(water);
-  return b;
-}
-
-/* ───────────────────────────────── Duomo lamp (reused at Stesicoro) ───────────────────────────────── */
-
-/** cast-iron lamp post with four globes, as in the historic centre */
-function makeDuomoLamp(): THREE.Group {
-  const g = new THREE.Group();
-  const P = pm();
-  pCyl(g, P.iron, 0.3, 0.36, 0.55, 0, 0, 0, 10);
-  pCyl(g, P.iron, 0.1, 0.17, 3.7, 0, 0.55, 0, 10);
-  pCyl(g, P.iron, 0.2, 0.2, 0.14, 0, 2.2, 0, 10);
-  pCyl(g, P.iron, 0.22, 0.12, 0.3, 0, 4.25, 0, 10);
-  for (const [ax, az] of [[0.42, 0], [-0.42, 0], [0, 0.42], [0, -0.42]]) {
-    const arm = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.46, 5), P.iron, ax / 2, 4.5, az / 2);
-    arm.castShadow = false;
-    arm.rotation.z = az === 0 ? Math.PI / 2 : 0; arm.rotation.x = az === 0 ? 0 : Math.PI / 2; g.add(arm);
-    const globe = mesh(new THREE.SphereGeometry(0.2, 12, 10), P.lampGlass, ax, 4.62, az);
-    globe.castShadow = false; g.add(globe);
-  }
-  const topGlobe = mesh(new THREE.SphereGeometry(0.22, 12, 10), P.lampGlass, 0, 4.95, 0);
-  topGlobe.castShadow = false; g.add(topGlobe);
-  return g;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1833,15 +1291,6 @@ export function buildCity(isSoftwareGl = false): City {
 }
 
 let _heightGrid: CityBlock[][] | null = null;
-let _locGrid: CityBlock[][] | null = null;
-
-function inStreetSpan(v: number, spans?: Span[]): boolean {
-  if (!spans) return true;
-  for (let i = 0; i < spans.length; i++) {
-    if (v >= spans[i][0] && v <= spans[i][1]) return true;
-  }
-  return false;
-}
 
 const REAL_CATANIA_SQUARES: readonly { name: string; x: number; z: number; r: number }[] = [
   { name: 'Quattro Canti · Via Etnea', x: -18.8, z: -315.6, r: 15.0 },

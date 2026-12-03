@@ -57,9 +57,6 @@ export class TouchControls {
   private lookZone: HTMLDivElement;
   private joyBase: HTMLDivElement;
   private joyStick: HTMLDivElement;
-  private driveLeftCluster: HTMLDivElement;
-  private footRightCluster: HTMLDivElement;
-  private driveRightCluster: HTMLDivElement;
   private steerPad: HTMLDivElement;
   private steerLeftBtn: HTMLButtonElement;
   private steerRightBtn: HTMLButtonElement;
@@ -238,9 +235,6 @@ export class TouchControls {
     this.lookZone = this.root.querySelector('#touchLookZone')!;
     this.joyBase = this.root.querySelector('#touchJoyBase')!;
     this.joyStick = this.root.querySelector('#touchJoyStick')!;
-    this.driveLeftCluster = this.root.querySelector('#touchLeftDrive')!;
-    this.footRightCluster = this.root.querySelector('#touchRightFoot')!;
-    this.driveRightCluster = this.root.querySelector('#touchRightDrive')!;
     this.steerPad = this.root.querySelector('#touchSteerPad')!;
     this.steerLeftBtn = this.root.querySelector('#touchSteerLeft')!;
     this.steerRightBtn = this.root.querySelector('#touchSteerRight')!;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG, COLORS } from '../config';
-import { clamp, damp } from '../utils';
+import { clamp } from '../utils';
 import { AtmosphereManager, type TimeOfDayPreset } from '../graphics/AtmosphereManager';
 import { CataniaNightLighting } from '../graphics/CataniaNightLighting';
 import { ShadowCSMManager, type GraphicsQualityPreset } from '../graphics/ShadowCSMManager';
@@ -11,7 +11,6 @@ import { runPreBootHardwareProbe, type HardwareProfile } from '../graphics/Hardw
 import { buildCity, type City } from '../world/City';
 import {
   CATANIA_Z,
-  ETNEA_CORRIDOR_FRAME,
   PIAZZA_UNIVERSITA,
   etneaLocalToWorld,
 } from '../world/duomoEtneaLayout';
@@ -28,7 +27,6 @@ import { CIBALI_PEDESTRIAN_LOOPS } from '../world/cibali/cibaliLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import {
-  circleIntersectsCollider,
   rayIntersectColliderXZ,
   resolveCircleAgainstCollider,
   type OrientedAABB,
@@ -233,7 +231,6 @@ export class Game {
   private gangRng = mulberry32((Date.now() & 0xfffffff) ^ 0x51a7c3);
   private nextGangGroupId = 1;
   private gangRespawnT = 8;
-  private playerHp: number = 100;
   private armor: number = 0; // 0..100
   private playerInvuln = 0;
   private gameOver = false;
@@ -242,7 +239,6 @@ export class Game {
   private killStreak = 0;
   private gangPct: number[] = [...CONFIG.gangs.respectStart];
   private cash = CONFIG.cash;
-  private recoilHud = 0;
   private aimPrev = new THREE.Vector3();
   private sirenLevel = 0;
 
@@ -2053,37 +2049,6 @@ export class Game {
     return null;
   }
 
-  private rayAabbT(
-    ox: number, oy: number, oz: number,
-    dx: number, dy: number, dz: number,
-    minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number,
-    tMinInit: number, tMaxInit: number
-  ): number | null {
-    let tMin = tMinInit, tMax = tMaxInit;
-    if (Math.abs(dx) < 1e-8) { if (ox < minX || ox > maxX) return null; }
-    else {
-      let t1 = (minX - ox) / dx, t2 = (maxX - ox) / dx;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      tMin = Math.max(tMin, t1); tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return null;
-    }
-    if (Math.abs(dy) < 1e-8) { if (oy < minY || oy > maxY) return null; }
-    else {
-      let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      tMin = Math.max(tMin, t1); tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return null;
-    }
-    if (Math.abs(dz) < 1e-8) { if (oz < minZ || oz > maxZ) return null; }
-    else {
-      let t1 = (minZ - oz) / dz, t2 = (maxZ - oz) / dz;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      tMin = Math.max(tMin, t1); tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return null;
-    }
-    return tMin;
-  }
-
   private rayColliderT(
     ox: number, oy: number, oz: number,
     dx: number, dy: number, dz: number,
@@ -2271,11 +2236,6 @@ export class Game {
     scan(this.traffic.cars);
     scan(this.emergency.activeCars);
     return best;
-  }
-
-  private currentSpeed(): number {
-    if (this.held) return this.held.speedAbs;
-    return this.player.speed;
   }
 
   private handleInteraction() {
@@ -2714,7 +2674,6 @@ export class Game {
     const inCoverNow = onFoot && (this.fpsMovement.crouching || this.fpsHealth.timeSinceDamage >= 2.2);
     if (!this.gameOver) {
       stepHealthRegen(this.fpsHealth, dt, inCoverNow);
-      this.playerHp = this.fpsHealth.hp;
     }
     const dmgFocusX = this.held ? this.held.x : this.player.x;
     const dmgFocusZ = this.held ? this.held.z : this.player.z;
@@ -3587,7 +3546,7 @@ export class Game {
   }
 
   /** fire one bullet from active Halo weapon — 3D hitscan with spread cone, recoil kick & hitmarkers */
-  private fireBullets(aiming = false, spreadRad = 0, kickPitch = 0, kickYaw = 0) {
+  private fireBullets(_aiming = false, spreadRad = 0, kickPitch = 0, kickYaw = 0) {
     const spec = getActiveSpec(this.fpsWeapons);
     const isFp = this.settings.cameraMode === 'first' && !this.held;
     const muzzle = isFp && fpsWeaponViewState.muzzleWorldValid
@@ -3791,20 +3750,6 @@ export class Game {
     }
   }
 
-  /** criminal event helper — cash + wanted + toast */
-  private awardCrime(pts: number, cashBonus: number, text?: string) {
-    const gained = this.wanted.crime(pts);
-    if (gained) this.sfx.beep();
-    if (cashBonus > 0) {
-      const amount = cashBonus * this.comboMult;
-      this.cash += amount;
-      this.hud.setCash(this.cash, this.comboMult);
-      this.hud.showToast(`+€${amount.toLocaleString('it-IT')}`);
-    } else if (text) {
-      this.hud.showToast(text);
-    }
-  }
-
   private updateWanted(dt: number) {
     const before = this.wanted.level;
     this.wanted.update(dt);
@@ -3832,7 +3777,6 @@ export class Game {
       this.sfx.pickup();
     } else if (kind === 'health') {
       const gained = healHealth(this.fpsHealth, 40);
-      this.playerHp = this.fpsHealth.hp;
       this.hud.showToast(`+${Math.round(gained || 40)} SALUTE`);
       this.sfx.pickup();
       this.hudDirty = true;
@@ -3980,7 +3924,6 @@ export class Game {
     if (this.playerInvuln > 0 || this.gameOver) return;
     const hitRes = applyHealthDamage(this.fpsHealth, damage, this.armor);
     this.armor = hitRes.remainingArmor;
-    this.playerHp = this.fpsHealth.hp;
     this.playerInvuln = 0.22;
     this.hud.setArmor(Math.round(this.armor));
 
@@ -4020,7 +3963,7 @@ export class Game {
 
 
   /** skid marks + drift/burnout smoke + wall-scrape sparks for the driven car */
-  private updateCarFx(dt: number, car: ArcadeCar) {
+  private updateCarFx(_dt: number, car: ArcadeCar) {
     const speed = car.speedAbs;
     const rears = car.rearWheels();
     const driftInt = car.nfs.driftIntensity;

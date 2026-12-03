@@ -803,7 +803,6 @@ export class Player {
   time = 0;
 
   private bodyMat!: THREE.MeshStandardMaterial;
-  private headMesh!: THREE.Mesh;
   private bodyRoot!: THREE.Group;
   private blobShadow!: THREE.Mesh;
 
@@ -1190,7 +1189,7 @@ export class Player {
     this.torsoPivot.add(hp);
 
     // Cranio leggermente ovale + mascella
-    this.headMesh = mesh(hp, new THREE.SphereGeometry(0.25, 28, 22), m.skin, [0, 0.2, 0], undefined, [0.94, 1.08, 1.0]);
+    mesh(hp, new THREE.SphereGeometry(0.25, 28, 22), m.skin, [0, 0.2, 0], undefined, [0.94, 1.08, 1.0]);
     mesh(hp, rbox(0.26, 0.15, 0.24, 3, 0.07), m.skin, [0, 0.07, 0.05]);
     // Barba corta (overlay trasparente sulla mascella)
     mesh(hp, rbox(0.268, 0.156, 0.248, 3, 0.072), m.stubble, [0, 0.07, 0.05], undefined, undefined, false);
@@ -2366,7 +2365,7 @@ export class Player {
     this.blobShadow.scale.set(shadowS, shadowS, 1);
   }
 
-  setSpeedFromImpulse(vx: number, vz: number, duration = 0.6) {
+  setSpeedFromImpulse(vx: number, vz: number, _duration = 0.6) {
     // small nudge after exiting a car
     this.vX = vx; this.vZ = vz;
     this.speed = Math.hypot(vx, vz);

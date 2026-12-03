@@ -192,29 +192,6 @@ function getTireTreadMap(isBump = false): THREE.CanvasTexture {
   );
 }
 
-/** Spalla laterale dello pneumatico */
-function getTireSidewallMap(): THREE.CanvasTexture {
-  return getCachedTexture('tire_sidewall', 256, 256, (ctx, w, h) => {
-    const cx = w / 2;
-    const cy = h / 2;
-    ctx.fillStyle = '#1b1c1f';
-    ctx.fillRect(0, 0, w, h);
-
-    // Anelli concentrici della spalla
-    ctx.strokeStyle = '#2b2d32';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(cx, cy, w * 0.43, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#141518';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, w * 0.36, 0, Math.PI * 2);
-    ctx.stroke();
-  });
-}
-
 /** Cerchione in lega a 5 razze */
 function getRimMap(): THREE.CanvasTexture {
   return getCachedTexture('alloy_rim', 256, 256, (ctx, w, h) => {

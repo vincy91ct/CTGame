@@ -6,7 +6,6 @@ import type { FootballTeamSpec, KitPattern } from './footballTeams';
 import {
   BALL_RADIUS,
   PITCH_HALF_X,
-  PITCH_HALF_Z,
   PITCH_WORLD_Y,
   getAttackDir,
   type FootballMatchState,

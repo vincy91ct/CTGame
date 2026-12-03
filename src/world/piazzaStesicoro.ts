@@ -1670,7 +1670,6 @@ function buildMcDonaldsOlympia(
   const rusticatedCream = makeRusticatedBandMat('st_mc_ashlar', '#dfd6c4', 'rgba(110,98,82,0.34)', 501);
   const lavaPlinth = makeStoneMat('st_mc_lava_base', '#47494f', 'rgba(18,18,22,0.58)', 2, 3, 0.88, 502, 0.05);
   const limeTrim = solid(0xeee6d6, 0.74);
-  const mcGreen = solid(0x183c29, 0.42, 0.14);
   const warmGlass = makeWindowGlassMat('st_mc_shop_win', true);
   const darkWindow = makeWindowGlassMat('st_mc_upper_win', false);
   const terracotta = makeStoneMat('st_mc_roof', '#9e5c3b', 'rgba(68,36,22,0.45)', 6, 4, 0.88, 503, 0.06);
@@ -1722,7 +1721,7 @@ function buildMcDonaldsOlympia(
     fg: '#e8eef0',
     w: 128,
     h: 420,
-    extraDraw: (ctx, W, H) => {
+    extraDraw: (ctx, W, _H) => {
       ctx.fillStyle = '#e8efe8';
       ctx.font = 'bold 34px system-ui, sans-serif';
       ctx.textAlign = 'center';

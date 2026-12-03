@@ -615,7 +615,7 @@ export class PoliceOfficer {
   }
 
   private emitShot(
-    target: PoliceTarget,
+    _target: PoliceTarget,
     ty: number,
     pdx: number,
     pdz: number,

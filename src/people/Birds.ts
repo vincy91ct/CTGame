@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mulberry32 } from '../utils';
 
 interface BirdMesh {
   group: THREE.Group;

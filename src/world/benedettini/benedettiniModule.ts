@@ -313,7 +313,6 @@ export function buildBenedettiniModule(
 
       // SCAVI ARCHEOLOGICI ROMANI & PIAZZETTA SUD (x: -571..-550, z: -165..-112)
       const sr = SCAVI_ROMANI_SUD_RECT;
-      const srW = sr.maxX - sr.minX; // 21m
       const srCx = (sr.minX + sr.maxX) * 0.5; // -560.5
       const pitMinX = sr.minX + 1.8; // -569.2
       const pitMaxX = sr.maxX - 1.8; // -551.8

@@ -1,4 +1,3 @@
-import { corsoPoint, CORSO_PLAZAS } from '../world/corsoItaliaLayout';
 import { TRENTO_CENTER, TRENTO_VERGA_TELEPORTS } from '../world/sectors/trentoVergaLayout';
 import { PIAZZA_CAVOUR_TELEPORTS } from '../world/sectors/piazzaCavourLayout';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';

@@ -243,7 +243,6 @@ export function computeCataniaAstronomy(
   const jd = dateToJulianDay(effectiveDate);
   const d = jd - 2451545.0; // days since J2000.0
   const lat = CATANIA_COORDS.lat * DEG2RAD;
-  const lon = CATANIA_COORDS.lon * DEG2RAD;
 
   // Greenwich Mean Sidereal Time (radians) -> Local Sidereal Time
   const gmstDeg = (280.46061837 + 360.98564736629 * d) % 360;

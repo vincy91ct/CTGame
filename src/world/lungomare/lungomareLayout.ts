@@ -4,7 +4,6 @@ import {
   createOrientedFrame,
   localRectToOBB,
   localToWorld,
-  obbToAABB,
   pointInPolygon2D,
   worldToLocal,
   type OBBData,

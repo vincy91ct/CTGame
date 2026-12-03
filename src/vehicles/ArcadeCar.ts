@@ -38,10 +38,6 @@ const _armFrom = new THREE.Vector3();
 const _armTo = new THREE.Vector3();
 const _armDir = new THREE.Vector3();
 
-const PLAYER_JACKET_HEX = 0x2b5fb8;
-const PLAYER_HELMET_HEX = 0xcf3e3e;
-const AI_JACKET_HEX = 0x2e3540;
-const AI_HELMET_HEX = 0x20242c;
 const PARKED_KICKSTAND_LEAN = -0.11;
 
 function aimUnitArm(pivot: THREE.Group, from: THREE.Vector3, to: THREE.Vector3) {

@@ -1,4 +1,3 @@
-import { CATANIA_Z, PAVE_Y, etneaLocalToWorld } from './duomoEtneaLayout';
 import { CATANIA_GEO_ANCHORS, latLonToWorld } from './geoProjection';
 import { makeOBB, obbToAABB, type OrientedAABB } from './orientedFrame';
 import { mulberry32 } from '../utils';
@@ -6,7 +5,6 @@ import {
   FONTANA_MALAVOGLIA_CENTER,
   PALAZZO_GIUSTIZIA_CENTER,
   TRENTO_CENTER,
-  VERGA_CENTER,
   trentoVergaGroundHeight,
   trentoVergaLocationName,
 } from './sectors/trentoVergaLayout';

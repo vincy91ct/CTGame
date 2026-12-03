@@ -334,8 +334,6 @@ export class Pedestrian {
 
   private baseGroundY = 0;
   private _pos3 = new THREE.Vector3();
-  private homeX: number; private homeZ: number;
-  private ring: number;
   private waypoints: Array<{ x: number; z: number }> = [];
   private targetIdx = 0;
   private speed = 1.8;
@@ -354,7 +352,6 @@ export class Pedestrian {
   private fallVel = { x: 0, z: 0 };
   private fallTilt = 0;
   private fallRoll = 0;
-  private fallDur = 2.2;
   private fallSign = 1;
   private bobT = 0;
   private time = 0;
@@ -394,7 +391,6 @@ export class Pedestrian {
   // Extra
   private handItem: THREE.Group | null = null;   // bastone o palloncino (mano destra)
   private isBalloon = false;
-  private stroller: THREE.Group | null = null;
   private wheels: THREE.Group[] = [];
   private wheelR: number[] = [];
 
@@ -409,7 +405,7 @@ export class Pedestrian {
   ) {
     this.x = homeX; this.z = homeZ;
     this.baseGroundY = initialGroundY;
-    this.homeX = homeX; this.homeZ = homeZ; this.rng = rng; this.ring = ring;
+    this.rng = rng;
 
     const kind = opts?.kind ?? pickPedKind(rng);
     this.kind = kind;
@@ -1038,7 +1034,7 @@ export class Pedestrian {
     addMesh(root, cachedGeo('ped_str_blanket', () => new RoundedBoxGeometry(0.42, 0.04, 0.28, 1, 0.015)), trim, 0, 0.535, 0.58).rotation.x = 0.05;
     void hairMat;
 
-    this.stroller = root;
+    // stroller attached to group root
     this.group.add(root);
   }
 
