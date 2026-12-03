@@ -370,6 +370,22 @@ export class ShadowCSMManager {
     this.rebuildMode(sceneRoot);
   }
 
+  /** Granular shadow quality setter ('off' | 'low' | 'medium' | 'ultra'). */
+  setShadowQuality(
+    mode: 'off' | 'low' | 'medium' | 'ultra',
+    sceneRoot: THREE.Object3D,
+  ): void {
+    if (mode === 'off') {
+      this.setQuality('performance', false, sceneRoot);
+    } else if (mode === 'low') {
+      this.setQuality('performance', true, sceneRoot);
+    } else if (mode === 'medium') {
+      this.setQuality('alto', true, sceneRoot);
+    } else {
+      this.setQuality('ultra', true, sceneRoot);
+    }
+  }
+
   getCascadeCount(): number {
     return this.csm ? this.csm.cascades : 0;
   }

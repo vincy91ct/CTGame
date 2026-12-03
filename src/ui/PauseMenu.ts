@@ -1,5 +1,15 @@
 /** Intuitive Pause Menu & Settings — two-column sidebar navigation + quick actions */
-import { applyGraphicsPresetDefaults, presetToQuality, qualityToPreset, type GameSettings } from '../game/Settings';
+import {
+  applyGraphicsProfileDefaults,
+  markGraphicsCustomized,
+  type AntiAliasingMode,
+  type AoQualityMode,
+  type GameSettings,
+  type GraphicsProfileMode,
+  type ReflectionsQualityMode,
+  type ShadowQualityMode,
+} from '../game/Settings';
+import type { HardwareProfile } from '../graphics/HardwareProbe';
 import type {
   EffectiveCataniaEnvironment,
   EnvSeaPreset,
@@ -43,12 +53,6 @@ const CAMERA_LABELS: Record<GameSettings['cameraMode'], string> = {
   first: 'Prima persona',
 };
 
-const QUALITY_LABELS: Record<GameSettings['quality'], string> = {
-  low: 'Performance',
-  medium: 'Alto',
-  high: 'Ultra',
-};
-
 const TOUCH_LABELS: Record<GameSettings['touchControls'], string> = {
   auto: 'Auto',
   on: 'Sempre',
@@ -66,6 +70,7 @@ export interface PauseMenuCallbacks {
   onRestart(): void;
   onResetSettings(): void;
   onRefreshEnv?(): void;
+  onRerunHardwareCheck?(): void;
   onOpenMap?(): void;
   onToggleFullscreen?(): void;
   /** fired on every settings mutation (live, unsaved) — Game saves + applies */
@@ -78,6 +83,7 @@ export class PauseMenu {
   private settings: GameSettings;
   private runStats: PauseRunStats = { cash: 0, wanted: 0, cameraMode: 'top' };
   private envSummary: EffectiveCataniaEnvironment | null = null;
+  private hardwareProfile: HardwareProfile | null = null;
   private tab: Tab = 'game';
   private callbacks: PauseMenuCallbacks;
   private panel: HTMLDivElement;
@@ -236,6 +242,21 @@ export class PauseMenu {
     }
   }
 
+  /** update detected hardware profile shown in the Grafica tab */
+  setHardwareProfile(profile: HardwareProfile | null) {
+    this.hardwareProfile = profile;
+    if (this.visible && this.tab === 'graphics') {
+      this.renderPanel();
+    }
+  }
+
+  /** jump directly to a specific tab (e.g. 'graphics' from the start screen) */
+  openTab(tab: Tab) {
+    this.tab = tab;
+    this.renderTabs();
+    this.renderPanel();
+  }
+
   /** sync both the fullscreen switch and the quick-action button in the sidebar */
   syncFullscreenSwitch(on: boolean) {
     this.settings.fullscreen = on;
@@ -284,7 +305,11 @@ export class PauseMenu {
     if (segBtn) {
       const group = segBtn.closest('[data-seg-group]') as HTMLElement | null;
       const key = group?.dataset.segGroup as
-        | 'quality'
+        | 'graphicsProfile'
+        | 'aaMode'
+        | 'shadowQuality'
+        | 'aoQuality'
+        | 'reflectionsQuality'
         | 'cameraMode'
         | 'touchControls'
         | 'envTimePreset'
@@ -294,17 +319,37 @@ export class PauseMenu {
       if (!key) return;
       this.callbacks.beep?.();
       const val = segBtn.dataset.seg!;
-      if (key === 'quality') {
-        const q =
-          val === 'performance' || val === 'alto' || val === 'ultra'
-            ? presetToQuality(val)
-            : (val as GameSettings['quality']);
-        applyGraphicsPresetDefaults(this.settings, qualityToPreset(q));
+      if (key === 'graphicsProfile') {
+        const profile = val as GraphicsProfileMode;
+        applyGraphicsProfileDefaults(this.settings, profile, this.hardwareProfile);
         this.renderPanel();
         this.callbacks.onChange({ ...this.settings });
         return;
-      }
-      else if (key === 'touchControls') this.settings.touchControls = val as GameSettings['touchControls'];
+      } else if (key === 'aaMode') {
+        this.settings.aaMode = val as AntiAliasingMode;
+        markGraphicsCustomized(this.settings);
+        this.renderPanel();
+        this.callbacks.onChange({ ...this.settings });
+        return;
+      } else if (key === 'shadowQuality') {
+        this.settings.shadowQuality = val as ShadowQualityMode;
+        markGraphicsCustomized(this.settings);
+        this.renderPanel();
+        this.callbacks.onChange({ ...this.settings });
+        return;
+      } else if (key === 'aoQuality') {
+        this.settings.aoQuality = val as AoQualityMode;
+        markGraphicsCustomized(this.settings);
+        this.renderPanel();
+        this.callbacks.onChange({ ...this.settings });
+        return;
+      } else if (key === 'reflectionsQuality') {
+        this.settings.reflectionsQuality = val as ReflectionsQualityMode;
+        markGraphicsCustomized(this.settings);
+        this.renderPanel();
+        this.callbacks.onChange({ ...this.settings });
+        return;
+      } else if (key === 'touchControls') this.settings.touchControls = val as GameSettings['touchControls'];
       else if (key === 'cameraMode') {
         this.settings.cameraMode = val as GameSettings['cameraMode'];
         this.runStats.cameraMode = this.settings.cameraMode;
@@ -356,6 +401,10 @@ export class PauseMenu {
       this.callbacks.onRefreshEnv?.();
       return;
     }
+    if (target.dataset.action === 'rerun-hw-probe') {
+      this.callbacks.onRerunHardwareCheck?.();
+      return;
+    }
     if (target.dataset.action === 'reset-settings') {
       if (this.resetArmed) {
         this.resetArmed = false;
@@ -380,17 +429,21 @@ export class PauseMenu {
     if (target.dataset.bind) {
       const key = target.dataset.bind as
         | 'fullscreen'
-        | 'shadows'
-        | 'ambientOcclusion'
         | 'bloom'
-        | 'antiAliasing'
-        | 'reflections'
+        | 'foliageWind'
+        | 'adaptiveFps'
         | 'screenShake'
         | 'hudHints'
         | 'damageFlash'
         | 'gamepadVibration'
         | 'envSyncLive';
       this.settings[key] = !this.settings[key];
+      if (key === 'bloom' || key === 'foliageWind' || key === 'adaptiveFps') {
+        markGraphicsCustomized(this.settings);
+        this.renderPanel();
+        this.callbacks.onChange({ ...this.settings });
+        return;
+      }
       if (key === 'envSyncLive' && this.settings.envSyncLive) {
         this.settings.envTimePreset = 'live';
         this.settings.envWeatherPreset = 'live';
@@ -407,9 +460,20 @@ export class PauseMenu {
   private onInput(e: Event) {
     const el = e.target as HTMLElement;
     if (el instanceof HTMLInputElement && el.type === 'range' && el.dataset.bind) {
-      const key = el.dataset.bind as 'masterVolume' | 'sfxVolume' | 'mouseSensitivity';
+      const key = el.dataset.bind as
+        | 'masterVolume'
+        | 'sfxVolume'
+        | 'mouseSensitivity'
+        | 'resolutionScale'
+        | 'drawDistance'
+        | 'populationScale';
       const v = parseFloat(el.value);
       this.settings[key] = v;
+      if (key === 'resolutionScale' || key === 'drawDistance' || key === 'populationScale') {
+        markGraphicsCustomized(this.settings);
+        const profileGroup = this.panel.querySelector<HTMLElement>('[data-seg-group="graphicsProfile"]');
+        if (profileGroup) this.paintSegments(profileGroup);
+      }
       this.paintRangeValue(el);
       this.callbacks.onChange({ ...this.settings });
     }
@@ -481,6 +545,9 @@ export class PauseMenu {
 
   private formatRange(bind: string, v: number) {
     if (bind === 'mouseSensitivity') return '×' + v.toFixed(2);
+    if (bind === 'resolutionScale') return Math.round(v * 100) + '%';
+    if (bind === 'drawDistance') return Math.round(v) + ' m';
+    if (bind === 'populationScale') return Math.round(v * 100) + '%';
     return Math.round(v * 100) + '%';
   }
 
@@ -598,24 +665,117 @@ export class PauseMenu {
         ${this.sliderHtml('sfxVolume', 'Volume effetti', 0, 1, 0.01, 'Motori, sirene, spari e clic interfaccia')}
       `;
     } else if (this.tab === 'graphics') {
+      const profileOpts: Array<[GraphicsProfileMode, string]> = [
+        ['auto', 'Auto'],
+        ['performance', 'Performance'],
+        ['medio', 'Medio'],
+        ['alto', 'Alto'],
+        ['ultra', 'Ultra'],
+        ['custom', 'Personalizzato'],
+      ];
+      const aaOpts: Array<[AntiAliasingMode, string]> = [
+        ['off', 'Off'],
+        ['msaa2', 'MSAA 2×'],
+        ['msaa4', 'MSAA 4×'],
+        ['smaa', 'SMAA'],
+      ];
+      const shadowOpts: Array<[ShadowQualityMode, string]> = [
+        ['off', 'Off'],
+        ['low', 'Base'],
+        ['medium', 'CSM 2×'],
+        ['ultra', 'CSM 3×'],
+      ];
+      const aoOpts: Array<[AoQualityMode, string]> = [
+        ['off', 'Off'],
+        ['low', 'Media'],
+        ['high', 'Alta'],
+      ];
+      const reflOpts: Array<[ReflectionsQualityMode, string]> = [
+        ['off', 'Off'],
+        ['static', 'Statici'],
+        ['dynamic', 'Dinamici'],
+      ];
+      const hw = this.hardwareProfile;
+      const hwTitle = hw ? hw.summaryLabelIt : 'WebGL2 Hardware · Rilevamento automatico attivo';
+      const hwMeta = hw
+        ? `CPU ${hw.hardwareConcurrency} thread · Max Texture ${hw.maxTextureSize}px · MSAA fino a ${hw.maxSamples}×`
+        : 'Premi Riesegui test per ricalibrare i parametri sulla tua GPU';
+
       html = `
-        <div class="pause-section-title">Grafica &amp; Schermo</div>
-        <p class="pause-note">Tutte le opzioni grafiche vengono applicate subito senza riavviare la partita.</p>
+        <div class="pause-section-title">Grafica &amp; Accelerazione WebGL2</div>
+        <p class="pause-note">Personalizza ogni parametro grafico dal vivo senza riavviare la partita, oppure usa la calibrazione automatica hardware.</p>
+
+        <div class="pause-hw-banner" data-testid="pause-hw-banner">
+          <div class="pause-hw-info">
+            <div class="pause-hw-title">${hwTitle}</div>
+            <div class="pause-hw-meta">${hwMeta}</div>
+          </div>
+          <button type="button" class="pause-btn ghost" data-action="rerun-hw-probe">Riesegui test hardware</button>
+        </div>
+
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Qualità grafica<span class="pause-row-hint">Risoluzione di rendering e dettaglio ombre</span></div>
-            <div class="seg-group" data-seg-group="quality" role="radiogroup" aria-label="Qualità grafica">
-              ${(['low', 'medium', 'high'] as const)
-                .map((q) => `<button type="button" class="seg-btn ${s.quality === q ? 'active' : ''}" data-seg="${q}" role="radio" aria-checked="${s.quality === q}">${QUALITY_LABELS[q]}</button>`)
+            <div class="pause-row-label">Profilo grafico<span class="pause-row-hint">Auto usa il check pre-avvio; ogni modifica passa a Personalizzato</span></div>
+            <div class="seg-group wrap" data-seg-group="graphicsProfile" role="radiogroup" aria-label="Profilo grafico">
+              ${profileOpts
+                .map(([v, label]) => `<button type="button" class="seg-btn ${s.graphicsProfile === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.graphicsProfile === v}">${label}</button>`)
                 .join('')}
             </div>
           </div>
         </div>
-        ${this.toggleHtml('shadows', 'Ombre dinamiche', 'Ombre proiettate da edifici, veicoli e monumenti')}
-        ${this.toggleHtml('ambientOcclusion', 'Occlusione ambientale', 'Ombreggiatura morbida di contatto sui marciapiedi')}
-        ${this.toggleHtml('bloom', 'Bloom luminoso', 'Bagliore selettivo su lampioni, fari, sirene e fiamme')}
-        ${this.toggleHtml('antiAliasing', 'Anti-aliasing (SMAA)', 'Attenua i bordi seghettati di edifici e veicoli')}
-        ${this.toggleHtml('reflections', 'Riflessi & IBL cielo', 'Illuminazione ambientale dinamica e riflessi su asfalto bagnato')}
+
+        ${this.sliderHtml('resolutionScale', 'Scala di risoluzione (DPR)', 0.5, 2.0, 0.05, 'Nitidezza di rendering nativa GPU (100% = 1× DPR)')}
+
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Anti-Aliasing<span class="pause-row-hint">MSAA 2×/4× usa accelerazione hardware WebGL2; SMAA post-FX</span></div>
+            <div class="seg-group wrap" data-seg-group="aaMode" role="radiogroup" aria-label="Anti-Aliasing">
+              ${aaOpts
+                .map(([v, label]) => `<button type="button" class="seg-btn ${s.aaMode === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.aaMode === v}">${label}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Ombre dinamiche<span class="pause-row-hint">Ombre solari Base o Cascaded Shadow Maps (2× / 3×)</span></div>
+            <div class="seg-group wrap" data-seg-group="shadowQuality" role="radiogroup" aria-label="Ombre dinamiche">
+              ${shadowOpts
+                .map(([v, label]) => `<button type="button" class="seg-btn ${s.shadowQuality === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.shadowQuality === v}">${label}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        ${this.sliderHtml('drawDistance', 'Distanza visiva & Chunk OSM', 180, 560, 20, 'Raggio di caricamento edifici, strade e orizzonte')}
+
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Occlusione Ambientale (GTAO)<span class="pause-row-hint">Ombreggiatura morbida di contatto su edifici e marciapiedi</span></div>
+            <div class="seg-group" data-seg-group="aoQuality" role="radiogroup" aria-label="Occlusione Ambientale">
+              ${aoOpts
+                .map(([v, label]) => `<button type="button" class="seg-btn ${s.aoQuality === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.aoQuality === v}">${label}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Riflessi &amp; IBL cielo<span class="pause-row-hint">Illuminazione ambientale PMREM e riflessi su asfalto bagnato</span></div>
+            <div class="seg-group" data-seg-group="reflectionsQuality" role="radiogroup" aria-label="Riflessi e IBL cielo">
+              ${reflOpts
+                .map(([v, label]) => `<button type="button" class="seg-btn ${s.reflectionsQuality === v ? 'active' : ''}" data-seg="${v}" role="radio" aria-checked="${s.reflectionsQuality === v}">${label}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        ${this.sliderHtml('populationScale', 'Densità traffico & pedoni', 0.5, 1.25, 0.05, 'Moltiplicatore su auto e passanti in tutte le fasce orarie')}
+        ${this.toggleHtml('bloom', 'Bloom luminoso HDR', 'Bagliore selettivo su lampioni, fari, sirene e fiamme')}
+        ${this.toggleHtml('foliageWind', 'Vento vegetazione GPU', 'Animazione foglie su alberi e palme via vertex shader')}
+        ${this.toggleHtml('adaptiveFps', 'Scala dinamica FPS (Auto-DPR)', 'Riduce leggermente il DPR nei momenti pesanti per mantenere fluidità')}
         ${this.toggleHtml('fullscreen', 'Schermo intero', 'Attiva modalità a tutto schermo (anche tasto F11)')}
       `;
     } else {
@@ -687,7 +847,11 @@ export class PauseMenu {
 
   private paintSegments(container: HTMLElement) {
     const key = container.dataset.segGroup as
-      | 'quality'
+      | 'graphicsProfile'
+      | 'aaMode'
+      | 'shadowQuality'
+      | 'aoQuality'
+      | 'reflectionsQuality'
       | 'cameraMode'
       | 'touchControls'
       | 'envTimePreset'

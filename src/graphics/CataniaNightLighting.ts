@@ -207,6 +207,10 @@ const LAMP_CELL_SIZE = 32;
 const LAMP_POOL_COUNT = 4;
 const MONUMENT_POOL_COUNT = 3;
 
+function packLampCell(gx: number, gz: number): number {
+  return ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+}
+
 interface LampSlot {
   light: THREE.PointLight;
   anchor: StreetlampAnchor | null;
@@ -221,9 +225,9 @@ interface MonumentSlot {
 
 /**
  * Dynamic, zero-GC pooled night lighting rig for 1:1 Catania:
- * - 6 dynamic real `THREE.PointLight`s tracking the closest streetlamps around the camera/player
+ * - 4 dynamic real `THREE.PointLight`s tracking the closest streetlamps around the camera/player
  *   so dark volcanic basolato lavico streets & Baroque facades are brightly illuminated.
- * - 4 dynamic architectural floodlight `THREE.PointLight`s bathing nearby monuments & plazas
+ * - 3 dynamic architectural floodlight `THREE.PointLight`s bathing nearby monuments & plazas
  *   in warm Sicilian golden uplight.
  * - Spatial `urbanFactor` estimator keeping the Ionian coast, beaches, and large unlit green
  *   parks naturally dark under moonlight.
@@ -231,7 +235,7 @@ interface MonumentSlot {
 export class CataniaNightLighting {
   readonly group = new THREE.Group();
 
-  private readonly lampGrid = new Map<string, StreetlampAnchor[]>();
+  private readonly lampGrid = new Map<number, StreetlampAnchor[]>();
   private readonly lampSlots: LampSlot[] = [];
   private readonly monumentSlots: MonumentSlot[] = [];
 
@@ -254,7 +258,7 @@ export class CataniaNightLighting {
       const l = streetlamps[i];
       const gx = Math.floor(l.x / LAMP_CELL_SIZE);
       const gz = Math.floor(l.z / LAMP_CELL_SIZE);
-      const key = `${gx},${gz}`;
+      const key = packLampCell(gx, gz);
       let list = this.lampGrid.get(key);
       if (!list) {
         list = [];
@@ -263,7 +267,7 @@ export class CataniaNightLighting {
       list.push(l);
     }
 
-    // 6 pooled real streetlamp PointLights (always visible=true with intensity=0 when idle to avoid Three.js shader recompiles)
+    // 4 pooled real streetlamp PointLights (always visible=true with intensity=0 when idle to avoid Three.js shader recompiles)
     for (let i = 0; i < LAMP_POOL_COUNT; i++) {
       const light = new THREE.PointLight(0xffc676, 0, 48, 1.32);
       light.castShadow = false;
@@ -272,7 +276,7 @@ export class CataniaNightLighting {
       this.lampSlots.push({ light, anchor: null, targetIntensity: 0 });
     }
 
-    // 4 pooled architectural monument floodlight PointLights (always visible=true to prevent shader recompilations)
+    // 3 pooled architectural monument floodlight PointLights (always visible=true to prevent shader recompilations)
     for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
       const light = new THREE.PointLight(0xffd088, 0, 84, 1.22);
       light.castShadow = false;
@@ -346,7 +350,7 @@ export class CataniaNightLighting {
 
       for (let gx = cgx - 2; gx <= cgx + 2; gx++) {
         for (let gz = cgz - 2; gz <= cgz + 2; gz++) {
-          const list = this.lampGrid.get(`${gx},${gz}`);
+          const list = this.lampGrid.get(packLampCell(gx, gz));
           if (!list) continue;
           for (let i = 0; i < list.length; i++) {
             const l = list[i];

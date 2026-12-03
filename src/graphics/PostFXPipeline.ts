@@ -7,6 +7,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 
 export type PostFXPreset = 'performance' | 'alto' | 'ultra';
+export type PostFXAntiAliasingMode = 'off' | 'msaa2' | 'msaa4' | 'smaa';
+export type PostFXAoQuality = 'off' | 'low' | 'high';
 
 export interface PostFXOptions {
   isSoftwareGl?: boolean;
@@ -15,8 +17,10 @@ export interface PostFXOptions {
 
 export interface PostFXOverrides {
   ambientOcclusion?: boolean;
+  aoQuality?: PostFXAoQuality;
   bloom?: boolean;
   antiAliasing?: boolean;
+  aaMode?: PostFXAntiAliasingMode;
 }
 
 export interface PostFXStatus {
@@ -24,32 +28,44 @@ export interface PostFXStatus {
   gtaoEnabled: boolean;
   bloomEnabled: boolean;
   smaaEnabled: boolean;
+  msaaSamples: number;
 }
 
 /**
- * Post-processing pipeline encapsulating EffectComposer, half-res architectural GTAO,
- * high-threshold HDR UnrealBloom, ACES/sRGB OutputPass, and SMAA anti-aliasing.
+ * WebGL2-accelerated Post-Processing Pipeline:
+ * - Zero per-frame full-scene traversal in GTAO (cached exclusion list refreshed only on graph changes)
+ * - Hardware WebGL2 MSAA (samples: 2|4) on EffectComposer FBO when GTAO is off and Bloom is active
+ * - Direct native WebGL2 backbuffer bypass when only native MSAA is needed (max FPS)
+ * - Automatic SMAA edge smoothing when GTAO requires non-MSAA depth targets or when user selects SMAA
  */
 export class PostFXPipeline {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   private readonly isSoftwareGl: boolean;
+  private readonly maxHardwareSamples: number;
 
-  private readonly composerTarget: THREE.WebGLRenderTarget | null = null;
-  private readonly composer: EffectComposer | null = null;
-  private readonly renderPass: RenderPass | null = null;
-  private readonly gtaoPass: GTAOPass | null = null;
-  private readonly bloomPass: UnrealBloomPass | null = null;
-  private readonly outputPass: OutputPass | null = null;
-  private readonly smaaPass: SMAAPass | null = null;
+  private composerTarget: THREE.WebGLRenderTarget | null = null;
+  private composer: EffectComposer | null = null;
+  private renderPass: RenderPass | null = null;
+  private gtaoPass: GTAOPass | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private outputPass: OutputPass | null = null;
+  private smaaPass: SMAAPass | null = null;
 
   private readonly excludedFromGtao = new Set<THREE.Object3D>();
+  private readonly cachedTaggedGtaoExclusions: THREE.Object3D[] = [];
   private readonly gtaoHiddenScratch: THREE.Object3D[] = [];
+  private cachedSceneChildCount = -1;
+  private gtaoCacheDirty = true;
 
   private activeComposer = false;
   private currentPreset: PostFXPreset = 'alto';
+  private currentMsaaSamples = 0;
   private nightWeight = 0;
+  private lastWidth = 1;
+  private lastHeight = 1;
+  private lastPixelRatio = 1;
   private disposed = false;
 
   constructor(
@@ -62,6 +78,17 @@ export class PostFXPipeline {
     this.scene = scene;
     this.camera = camera;
     this.isSoftwareGl = Boolean(opts?.isSoftwareGl);
+
+    let maxSamples = 0;
+    try {
+      const gl = renderer.getContext();
+      if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+        maxSamples = Number(gl.getParameter(gl.MAX_SAMPLES) ?? 0);
+      }
+    } catch {
+      maxSamples = 0;
+    }
+    this.maxHardwareSamples = this.isSoftwareGl ? 0 : Math.min(4, Math.max(0, maxSamples));
 
     if (opts?.excludeFromGtao) {
       for (const obj of opts.excludeFromGtao) {
@@ -79,32 +106,46 @@ export class PostFXPipeline {
     renderer.getSize(size);
     const fallbackW = typeof window !== 'undefined' ? window.innerWidth : 1;
     const fallbackH = typeof window !== 'undefined' ? window.innerHeight : 1;
-    const w = Math.max(1, Math.floor(size.x > 0 ? size.x : fallbackW));
-    const h = Math.max(1, Math.floor(size.y > 0 ? size.y : fallbackH));
+    this.lastWidth = Math.max(1, Math.floor(size.x > 0 ? size.x : fallbackW));
+    this.lastHeight = Math.max(1, Math.floor(size.y > 0 ? size.y : fallbackH));
+    this.lastPixelRatio = Math.max(0.25, renderer.getPixelRatio());
+
+    this.buildComposer(0);
+    this.applyPreset('alto');
+  }
+
+  private buildComposer(msaaSamples: number): void {
+    const w = this.lastWidth;
+    const h = this.lastHeight;
     const halfW = Math.max(1, Math.floor(w / 2));
     const halfH = Math.max(1, Math.floor(h / 2));
 
-    // Non-MSAA HalfFloat target so GTAOPass depth/normal passes stay free of framebuffer errors
+    this.disposeComposerOnly();
+
+    const safeSamples = msaaSamples > 0 ? Math.min(this.maxHardwareSamples, msaaSamples) : 0;
+    this.currentMsaaSamples = safeSamples;
+
     this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
       type: THREE.HalfFloatType,
+      samples: safeSamples,
     });
-    this.composer = new EffectComposer(renderer, this.composerTarget);
+    this.composer = new EffectComposer(this.renderer, this.composerTarget);
 
     // 1. Base scene render
-    this.renderPass = new RenderPass(scene, camera);
+    this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
 
     // 2. Half-res GTAO calibrated for Sicilian limestone & baroque architecture
-    this.gtaoPass = new GTAOPass(scene, camera, halfW, halfH);
+    this.gtaoPass = new GTAOPass(this.scene, this.camera, halfW, halfH);
     this.gtaoPass.updateGtaoMaterial({
       radius: 0.95,
       distanceExponent: 2.0,
       thickness: 0.72,
       distanceFallOff: 1.15,
       scale: 1.0,
-      samples: 12,
+      samples: 10,
     });
-    this.gtaoPass.blendIntensity = 0.95;
+    this.gtaoPass.blendIntensity = 0.92;
 
     const origGtaoRender = this.gtaoPass.render.bind(this.gtaoPass);
     this.gtaoPass.render = (
@@ -114,6 +155,10 @@ export class PostFXPipeline {
       deltaTime: number,
       maskActive: boolean,
     ) => {
+      if (this.gtaoCacheDirty || this.scene.children.length !== this.cachedSceneChildCount) {
+        this.rebuildTaggedGtaoCache();
+      }
+
       const hidden = this.gtaoHiddenScratch;
       hidden.length = 0;
 
@@ -124,12 +169,14 @@ export class PostFXPipeline {
         }
       }
 
-      this.scene.traverseVisible((obj) => {
-        if (obj.visible && obj.userData?.excludeFromGtao === true) {
+      // Iterate ONLY pre-cached excluded nodes instead of traversing the entire city scene graph every frame
+      for (let i = 0; i < this.cachedTaggedGtaoExclusions.length; i++) {
+        const obj = this.cachedTaggedGtaoExclusions[i];
+        if (obj.visible) {
           obj.visible = false;
           hidden.push(obj);
         }
-      });
+      }
 
       try {
         origGtaoRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
@@ -142,7 +189,7 @@ export class PostFXPipeline {
     };
     this.composer.addPass(this.gtaoPass);
 
-    // 3. Selective HDR bloom (threshold > 1.42 so daylight sky/limestone stays crisp while lamps/windows/glints bloom)
+    // 3. Selective HDR bloom at half resolution (4x less fill-rate)
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.24, 0.45, 1.42);
     this.composer.addPass(this.bloomPass);
 
@@ -150,12 +197,27 @@ export class PostFXPipeline {
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
 
-    // 5. Post-tone-map SMAA edge anti-aliasing for balconies, poles, and wires
+    // 5. Post-tone-map SMAA edge anti-aliasing (used when SMAA is selected or when GTAO requires non-MSAA target)
     this.smaaPass = new SMAAPass();
     this.composer.addPass(this.smaaPass);
 
-    this.setSize(w, h, renderer.getPixelRatio());
-    this.applyPreset('alto');
+    this.setSize(w, h, this.lastPixelRatio);
+  }
+
+  private rebuildTaggedGtaoCache(): void {
+    this.cachedTaggedGtaoExclusions.length = 0;
+    this.scene.traverse((obj) => {
+      if (obj.userData?.excludeFromGtao === true && !this.excludedFromGtao.has(obj)) {
+        this.cachedTaggedGtaoExclusions.push(obj);
+      }
+    });
+    this.cachedSceneChildCount = this.scene.children.length;
+    this.gtaoCacheDirty = false;
+  }
+
+  /** Force refresh of cached `userData.excludeFromGtao` nodes after dynamic scene additions. */
+  refreshGtaoExclusions(): void {
+    this.gtaoCacheDirty = true;
   }
 
   /** Replace the explicit list of objects hidden during GTAO depth/normal rendering. */
@@ -164,6 +226,7 @@ export class PostFXPipeline {
     for (const obj of objects) {
       this.excludedFromGtao.add(obj);
     }
+    this.gtaoCacheDirty = true;
   }
 
   /** Add a single object to the explicit GTAO exclusion set. */
@@ -171,7 +234,7 @@ export class PostFXPipeline {
     this.excludedFromGtao.add(obj);
   }
 
-  /** Apply a quality preset with optional user feature overrides. */
+  /** Apply a quality preset with optional granular user overrides (MSAA 2x/4x, SMAA, GTAO quality, Bloom). */
   applyPreset(preset: PostFXPreset, overrides?: PostFXOverrides): void {
     this.currentPreset = preset;
 
@@ -183,15 +246,40 @@ export class PostFXPipeline {
       return;
     }
 
-    const defaultAo = preset === 'ultra';
-    const defaultBloom = preset !== 'performance';
-    const defaultSmaa = preset !== 'performance';
+    const aoQuality: PostFXAoQuality =
+      overrides?.aoQuality ??
+      (overrides?.ambientOcclusion !== undefined
+        ? overrides.ambientOcclusion
+          ? preset === 'ultra'
+            ? 'high'
+            : 'low'
+          : 'off'
+        : preset === 'ultra'
+          ? 'high'
+          : 'off');
 
-    const aoOn = overrides?.ambientOcclusion ?? defaultAo;
-    const bloomOn = overrides?.bloom ?? defaultBloom;
-    const smaaOn = overrides?.antiAliasing ?? defaultSmaa;
+    const aoOn = aoQuality !== 'off';
+    const bloomOn = overrides?.bloom ?? preset !== 'performance';
 
-    if (!aoOn && !bloomOn && !smaaOn) {
+    const aaMode: PostFXAntiAliasingMode =
+      overrides?.aaMode ??
+      (overrides?.antiAliasing !== undefined
+        ? overrides.antiAliasing
+          ? 'smaa'
+          : 'off'
+        : preset === 'performance'
+          ? 'off'
+          : 'smaa');
+
+    // Decide whether we can bypass EffectComposer completely (max FPS with native WebGL2 MSAA backbuffer)
+    const needsSmaaPass = aaMode === 'smaa' || (aoOn && aaMode !== 'off');
+    const desiredFboMsaa =
+      !aoOn && bloomOn && (aaMode === 'msaa2' || aaMode === 'msaa4')
+        ? Math.min(this.maxHardwareSamples, aaMode === 'msaa4' ? 4 : 2)
+        : 0;
+
+    // If neither GTAO, Bloom, nor SMAA is required, render directly to the hardware backbuffer!
+    if (!aoOn && !bloomOn && !needsSmaaPass) {
       this.activeComposer = false;
       this.gtaoPass.enabled = false;
       this.bloomPass.enabled = false;
@@ -199,11 +287,19 @@ export class PostFXPipeline {
       return;
     }
 
+    // Rebuild composer render target only if hardware MSAA sample count changed
+    if (desiredFboMsaa !== this.currentMsaaSamples) {
+      this.buildComposer(desiredFboMsaa);
+    }
+
+    if (!this.gtaoPass || !this.bloomPass || !this.smaaPass) return;
+
     this.activeComposer = true;
-    this.gtaoPass.updateGtaoMaterial({ samples: preset === 'ultra' ? 12 : 8 });
+    this.gtaoPass.updateGtaoMaterial({ samples: aoQuality === 'high' ? 12 : 6 });
     this.gtaoPass.enabled = aoOn;
     this.bloomPass.enabled = bloomOn;
-    this.smaaPass.enabled = smaaOn;
+    // If WebGL2 MSAA FBO is active and GTAO is off, skip redundant SMAA pass!
+    this.smaaPass.enabled = needsSmaaPass || (aaMode !== 'off' && desiredFboMsaa === 0);
 
     this.syncNightWeights();
   }
@@ -216,17 +312,16 @@ export class PostFXPipeline {
 
   /** Resize composer buffers, full-res passes, and half-res GTAO/Bloom passes. */
   setSize(width: number, height: number, pixelRatio: number): void {
-    if (!this.composer || !this.gtaoPass || !this.bloomPass) return;
-    const w = Math.max(1, Math.floor(width));
-    const h = Math.max(1, Math.floor(height));
-    const pr = Math.max(0.25, pixelRatio);
+    this.lastWidth = Math.max(1, Math.floor(width));
+    this.lastHeight = Math.max(1, Math.floor(height));
+    this.lastPixelRatio = Math.max(0.25, pixelRatio);
 
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
-    const halfW = Math.max(1, Math.floor(w / 2));
-    const halfH = Math.max(1, Math.floor(h / 2));
+    if (!this.composer || !this.gtaoPass || !this.bloomPass) return;
+    this.composer.setPixelRatio(this.lastPixelRatio);
+    this.composer.setSize(this.lastWidth, this.lastHeight);
+    const halfW = Math.max(1, Math.floor(this.lastWidth / 2));
+    const halfH = Math.max(1, Math.floor(this.lastHeight / 2));
     this.gtaoPass.setSize(halfW, halfH);
-    // Keep UnrealBloomPass at half resolution so 5-level Gaussian blur costs 4x less fill-rate
     this.bloomPass.setSize(halfW, halfH);
   }
 
@@ -246,14 +341,11 @@ export class PostFXPipeline {
       gtaoEnabled: this.activeComposer && Boolean(this.gtaoPass?.enabled),
       bloomEnabled: this.activeComposer && Boolean(this.bloomPass?.enabled),
       smaaEnabled: this.activeComposer && Boolean(this.smaaPass?.enabled),
+      msaaSamples: this.activeComposer ? this.currentMsaaSamples : 0,
     };
   }
 
-  /** Dispose all render targets, passes, and composer resources. */
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-
+  private disposeComposerOnly(): void {
     this.gtaoPass?.dispose();
     this.bloomPass?.dispose();
     this.outputPass?.dispose();
@@ -261,8 +353,23 @@ export class PostFXPipeline {
     this.renderPass?.dispose();
     this.composer?.dispose();
     this.composerTarget?.dispose();
+    this.gtaoPass = null;
+    this.bloomPass = null;
+    this.outputPass = null;
+    this.smaaPass = null;
+    this.renderPass = null;
+    this.composer = null;
+    this.composerTarget = null;
+  }
 
+  /** Dispose all render targets, passes, and composer resources. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    this.disposeComposerOnly();
     this.excludedFromGtao.clear();
+    this.cachedTaggedGtaoExclusions.length = 0;
     this.gtaoHiddenScratch.length = 0;
   }
 
@@ -273,6 +380,8 @@ export class PostFXPipeline {
       this.bloomPass.strength = THREE.MathUtils.lerp(0.24, 0.38, this.nightWeight);
     } else if (this.currentPreset === 'alto') {
       this.bloomPass.strength = THREE.MathUtils.lerp(0.20, 0.34, this.nightWeight);
+    } else {
+      this.bloomPass.strength = THREE.MathUtils.lerp(0.18, 0.30, this.nightWeight);
     }
   }
 }

@@ -12,6 +12,22 @@ import { resetFootballHudSnapshot } from './football/footballHudStore';
 import { CataniaFullMapModal } from './fps/CataniaFullMapModal';
 import { resetCataniaMapStore } from './fps/cataniaMapStore';
 import { StartScreenOverlay, type BootPhase } from './fps/StartScreenOverlay';
+import { runPreBootHardwareProbe, type HardwareProfile } from './graphics/HardwareProbe';
+import {
+  applyHardwareProfileToSettings,
+  loadSettings,
+  saveSettings,
+  type GraphicsProfileMode,
+} from './game/Settings';
+
+const PROFILE_LABELS_IT: Record<GraphicsProfileMode, string> = {
+  auto: 'Auto',
+  performance: 'Performance',
+  medio: 'Medio',
+  alto: 'Alto',
+  ultra: 'Ultra',
+  custom: 'Personalizzato',
+};
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -38,6 +54,7 @@ class CanvasErrorBoundary extends Component<ErrorBoundaryProps, { hasError: bool
 interface WorldBridgeProps {
   hostContainer: HTMLElement;
   isSoftware: boolean;
+  hardwareProfile: HardwareProfile;
   onSoftwareDetected: (isSoft: boolean) => void;
   onGameReady: (game: Game) => void;
   onGameError: (message: string) => void;
@@ -46,12 +63,13 @@ interface WorldBridgeProps {
 /**
  * Mounts the Catania 3D Game inside React Three Fiber's WebGLRenderer, Scene, and PerspectiveCamera.
  *
- * Defers synchronous world construction by one animation frame so StartScreenOverlay paints
- * immediately on frame 0 (never leaving the user staring at a blank dark screen).
+ * Runs AFTER the pre-boot hardware check completes, and defers synchronous world construction by
+ * one animation frame so StartScreenOverlay paints immediately on frame 0.
  */
 function FpsWorldBridge({
   hostContainer,
   isSoftware,
+  hardwareProfile,
   onSoftwareDetected,
   onGameReady,
   onGameError,
@@ -131,6 +149,7 @@ function FpsWorldBridge({
             scene,
             camera: camera as THREE.PerspectiveCamera,
             externalLoop: true,
+            hardwareProfile,
           });
           if (cancelledRef.current) {
             game.dispose();
@@ -186,7 +205,7 @@ function FpsWorldBridge({
       resetFootballHudSnapshot();
       resetCataniaMapStore();
     };
-  }, [gl, scene, camera, hostContainer, invalidate, onSoftwareDetected, onGameReady, onGameError]);
+  }, [gl, scene, camera, hostContainer, hardwareProfile, invalidate, onSoftwareDetected, onGameReady, onGameError]);
 
   // Priority 1: Step simulation + CameraRig + weapon state
   useFrame((_, delta) => {
@@ -205,11 +224,44 @@ function FpsWorldBridge({
 }
 
 export function App({ hostContainer }: { hostContainer: HTMLElement }) {
+  const [hardwareProfile, setHardwareProfile] = useState<HardwareProfile | null>(null);
+  const [activeProfileLabel, setActiveProfileLabel] = useState<string>('Auto');
   const [isSoftware, setIsSoftware] = useState<boolean>(false);
-  const [bootPhase, setBootPhase] = useState<BootPhase>('loading');
+  const [wantNativeAntialias, setWantNativeAntialias] = useState<boolean>(true);
+  const [bootPhase, setBootPhase] = useState<BootPhase>('probing');
   const [bootError, setBootError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState<number>(0);
   const gameRef = useRef<Game | null>(null);
+
+  // Phase 0 (Pre-Boot): run hardware probe BEFORE mounting WebGL Canvas or loading the 3D Catania map
+  useEffect(() => {
+    let cancelled = false;
+    const rafId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const profile = runPreBootHardwareProbe(retryKey > 0);
+      const settings = loadSettings();
+      const autoApplied = applyHardwareProfileToSettings(settings, profile, false);
+      if (autoApplied) {
+        saveSettings(settings);
+      }
+      if (cancelled) return;
+
+      const label =
+        settings.graphicsProfile === 'auto'
+          ? `Auto (${PROFILE_LABELS_IT[profile.recommendedPreset]})`
+          : PROFILE_LABELS_IT[settings.graphicsProfile];
+      setHardwareProfile(profile);
+      setActiveProfileLabel(label);
+      setIsSoftware(profile.isSoftwareRenderer);
+      setWantNativeAntialias(!profile.isSoftwareRenderer && settings.aaMode !== 'off');
+      setBootPhase('loading');
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [retryKey]);
 
   const handleGameReady = useCallback((game: Game) => {
     gameRef.current = game;
@@ -237,32 +289,50 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
     invalidateFn?.();
   }, []);
 
+  const handleOpenGraphics = useCallback(() => {
+    const game = gameRef.current;
+    if (!game) return;
+    game.setStartScreenActive(false, false);
+    setBootPhase('playing');
+    game.openGraphicsSettingsMenu();
+    const invalidateFn = (window as unknown as { __R3F_INVALIDATE__?: () => void }).__R3F_INVALIDATE__;
+    invalidateFn?.();
+  }, []);
+
   const handleRetry = useCallback(() => {
     gameRef.current = null;
     setBootError(null);
-    setBootPhase('loading');
+    setHardwareProfile(null);
+    setBootPhase('probing');
     setRetryKey((k) => k + 1);
   }, []);
 
   return (
     <>
       <div className="r3f-canvas-wrap">
-        <CanvasErrorBoundary key={retryKey} onError={handleGameError}>
-          <Canvas
-            gl={{ alpha: false, antialias: false, powerPreference: 'high-performance' }}
-            dpr={isSoftware ? 0.75 : [1, 2]}
-            camera={{ fov: 62, near: 0.065, far: 15000 }}
-            frameloop={isSoftware ? 'demand' : 'always'}
-          >
-            <FpsWorldBridge
-              hostContainer={hostContainer}
-              isSoftware={isSoftware}
-              onSoftwareDetected={setIsSoftware}
-              onGameReady={handleGameReady}
-              onGameError={handleGameError}
-            />
-          </Canvas>
-        </CanvasErrorBoundary>
+        {hardwareProfile && (
+          <CanvasErrorBoundary key={retryKey} onError={handleGameError}>
+            <Canvas
+              gl={{
+                alpha: false,
+                antialias: wantNativeAntialias,
+                powerPreference: 'high-performance',
+              }}
+              dpr={isSoftware ? 0.75 : [1, 2]}
+              camera={{ fov: 62, near: 0.065, far: 15000 }}
+              frameloop={isSoftware ? 'demand' : 'always'}
+            >
+              <FpsWorldBridge
+                hostContainer={hostContainer}
+                isSoftware={isSoftware}
+                hardwareProfile={hardwareProfile}
+                onSoftwareDetected={setIsSoftware}
+                onGameReady={handleGameReady}
+                onGameError={handleGameError}
+              />
+            </Canvas>
+          </CanvasErrorBoundary>
+        )}
       </div>
       {bootPhase === 'playing' && <FpsHudOverlay />}
       {bootPhase === 'playing' && <NfsDrivingHud />}
@@ -271,8 +341,11 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
       <StartScreenOverlay
         phase={bootPhase}
         errorMessage={bootError}
+        hardwareProfile={hardwareProfile}
+        activeProfileLabel={activeProfileLabel}
         onStart={handleStart}
         onRetry={handleRetry}
+        onOpenGraphics={handleOpenGraphics}
       />
     </>
   );

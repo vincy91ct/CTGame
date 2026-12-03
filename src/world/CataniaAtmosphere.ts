@@ -287,6 +287,8 @@ const _tmpColor = new THREE.Color();
 
 export interface AtmosphereCallbacks {
   onThunder?: (strength: number) => void;
+  /** When true, AtmosphereManager owns sky dome, fog, lights & PMREM IBL; only stars, moon, rain & thunder run. */
+  skipSkyAndIbl?: boolean;
 }
 
 /**
@@ -300,8 +302,8 @@ export class CataniaAtmosphere {
   /** 3D rain curtain following the player/camera (hidden during GTAO G-buffer pass) */
   readonly rainGroup = new THREE.Group();
 
-  private skyMesh: THREE.Mesh;
-  private skyMat: THREE.ShaderMaterial;
+  private skyMesh: THREE.Mesh | null = null;
+  private skyMat: THREE.ShaderMaterial | null = null;
   private moonMesh: THREE.Mesh;
   private moonMat: THREE.ShaderMaterial;
   private starsPoints: THREE.Points;
@@ -348,14 +350,15 @@ export class CataniaAtmosphere {
 
   // Dynamic PMREM IBL state (lazily initialized on GPU-accelerated WebGL)
   private readonly isSoftwareGl: boolean;
+  private readonly skipSkyAndIbl: boolean;
   private iblEnabled = true;
   private forceIblRefresh = true;
   private pmremGenerator: THREE.PMREMGenerator | null = null;
   private envTarget: THREE.WebGLRenderTarget | null = null;
-  private envScene: THREE.Scene;
-  private envSkyGeo: THREE.SphereGeometry;
-  private envSkyMat: THREE.ShaderMaterial;
-  private envSkyMesh: THREE.Mesh;
+  private envScene: THREE.Scene | null = null;
+  private envSkyGeo: THREE.SphereGeometry | null = null;
+  private envSkyMat: THREE.ShaderMaterial | null = null;
+  private envSkyMesh: THREE.Mesh | null = null;
   private lastIblDay = -1;
   private lastIblTwilight = -1;
   private lastIblCloud = -1;
@@ -364,54 +367,60 @@ export class CataniaAtmosphere {
   constructor(isSoftwareGl = false, callbacks: AtmosphereCallbacks = {}) {
     this.isSoftwareGl = isSoftwareGl;
     this.callbacks = callbacks;
+    this.skipSkyAndIbl = Boolean(callbacks.skipSkyAndIbl);
+    if (this.skipSkyAndIbl) {
+      this.iblEnabled = false;
+    }
 
-    // 0. Offscreen low-poly sky-environment scene for dynamic PMREM IBL
-    this.envScene = new THREE.Scene();
-    this.envSkyGeo = new THREE.SphereGeometry(12, 16, 10);
-    this.envSkyMat = new THREE.ShaderMaterial({
-      vertexShader: SKY_VERTEX_SHADER,
-      fragmentShader: ENV_SKY_FRAGMENT_SHADER,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uZenithColor: { value: _dayZenith.clone() },
-        uHorizonColor: { value: _dayHorizon.clone() },
-        uGroundColor: { value: new THREE.Color(0x3a4854) },
-        uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4) },
-        uSunColor: { value: _daySun.clone() },
-        uSunVis: { value: 1.0 },
-      },
-    });
-    this.envSkyMesh = new THREE.Mesh(this.envSkyGeo, this.envSkyMat);
-    this.envScene.add(this.envSkyMesh);
+    if (!this.skipSkyAndIbl) {
+      // 0. Offscreen low-poly sky-environment scene for dynamic PMREM IBL
+      this.envScene = new THREE.Scene();
+      this.envSkyGeo = new THREE.SphereGeometry(12, 16, 10);
+      this.envSkyMat = new THREE.ShaderMaterial({
+        vertexShader: SKY_VERTEX_SHADER,
+        fragmentShader: ENV_SKY_FRAGMENT_SHADER,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          uZenithColor: { value: _dayZenith.clone() },
+          uHorizonColor: { value: _dayHorizon.clone() },
+          uGroundColor: { value: new THREE.Color(0x3a4854) },
+          uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4) },
+          uSunColor: { value: _daySun.clone() },
+          uSunVis: { value: 1.0 },
+        },
+      });
+      this.envSkyMesh = new THREE.Mesh(this.envSkyGeo, this.envSkyMat);
+      this.envScene.add(this.envSkyMesh);
 
-    // 1. Atmospheric Sky Dome
-    this.skyMat = new THREE.ShaderMaterial({
-      vertexShader: SKY_VERTEX_SHADER,
-      fragmentShader: SKY_FRAGMENT_SHADER,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uZenithColor: { value: _dayZenith.clone() },
-        uHorizonColor: { value: _dayHorizon.clone() },
-        uGroundColor: { value: new THREE.Color(0x3a4854) },
-        uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4) },
-        uSunColor: { value: _daySun.clone() },
-        uSunVis: { value: 1.0 },
-        uCloudCover: { value: 0.25 },
-        uTime: { value: 0 },
-        uWindVec: { value: new THREE.Vector2(0.8, -0.3) },
-        uStormDark: { value: 0 },
-        uLightning: { value: 0 },
-        uDayFactor: { value: 1.0 },
-      },
-    });
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(11000, 32, 20), this.skyMat);
-    this.skyMesh.renderOrder = -10;
-    this.skyMesh.frustumCulled = false;
-    this.skyGroup.add(this.skyMesh);
+      // 1. Atmospheric Sky Dome
+      this.skyMat = new THREE.ShaderMaterial({
+        vertexShader: SKY_VERTEX_SHADER,
+        fragmentShader: SKY_FRAGMENT_SHADER,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          uZenithColor: { value: _dayZenith.clone() },
+          uHorizonColor: { value: _dayHorizon.clone() },
+          uGroundColor: { value: new THREE.Color(0x3a4854) },
+          uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4) },
+          uSunColor: { value: _daySun.clone() },
+          uSunVis: { value: 1.0 },
+          uCloudCover: { value: 0.25 },
+          uTime: { value: 0 },
+          uWindVec: { value: new THREE.Vector2(0.8, -0.3) },
+          uStormDark: { value: 0 },
+          uLightning: { value: 0 },
+          uDayFactor: { value: 1.0 },
+        },
+      });
+      this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(11000, 32, 20), this.skyMat);
+      this.skyMesh.renderOrder = -10;
+      this.skyMesh.frustumCulled = false;
+      this.skyGroup.add(this.skyMesh);
+    }
 
     // 2. Twinkling Sicilian Night Starfield
     const starCount = isSoftwareGl ? 420 : 860;
@@ -547,10 +556,10 @@ export class CataniaAtmosphere {
       this.pmremGenerator.dispose();
       this.pmremGenerator = null;
     }
-    this.envSkyGeo.dispose();
-    this.envSkyMat.dispose();
-    this.skyMesh.geometry.dispose();
-    this.skyMat.dispose();
+    this.envSkyGeo?.dispose();
+    this.envSkyMat?.dispose();
+    this.skyMesh?.geometry.dispose();
+    this.skyMat?.dispose();
     this.starsPoints.geometry.dispose();
     this.starsMat.dispose();
     this.moonMesh.geometry.dispose();
@@ -671,23 +680,25 @@ export class CataniaAtmosphere {
       horizon.lerp(_tmpColor, this.curStorm * 0.58);
     }
 
-    // ---- Update Sky Dome uniforms ----
+    // ---- Update Sky Dome uniforms (skipped when AtmosphereManager owns Sky & PMREM) ----
     this.skyGroup.position.set(camera.position.x, 0, camera.position.z);
     const windRad = (w.windDirectionDeg * Math.PI) / 180;
     const windSpd = clamp(w.windSpeedKmh / 24, 0.2, 2.8);
-    const su = this.skyMat.uniforms;
-    (su.uZenithColor.value as THREE.Color).copy(zenith);
-    (su.uHorizonColor.value as THREE.Color).copy(horizon);
-    (su.uGroundColor.value as THREE.Color).copy(horizon).multiplyScalar(0.45);
-    (su.uSunDir.value as THREE.Vector3).copy(sunDir);
-    (su.uSunColor.value as THREE.Color).copy(_daySun).lerp(_twiSun, twiF * 0.9);
-    su.uSunVis.value = clamp((astro.sunAltitudeRad + 0.14) / 0.26, 0, 1);
-    su.uCloudCover.value = this.curCloud;
-    su.uTime.value = this.elapsed;
-    (su.uWindVec.value as THREE.Vector2).set(-Math.sin(windRad) * windSpd, Math.cos(windRad) * windSpd);
-    su.uStormDark.value = this.curStorm;
-    su.uLightning.value = flashPulse;
-    su.uDayFactor.value = dayF;
+    if (this.skyMat) {
+      const su = this.skyMat.uniforms;
+      (su.uZenithColor.value as THREE.Color).copy(zenith);
+      (su.uHorizonColor.value as THREE.Color).copy(horizon);
+      (su.uGroundColor.value as THREE.Color).copy(horizon).multiplyScalar(0.45);
+      (su.uSunDir.value as THREE.Vector3).copy(sunDir);
+      (su.uSunColor.value as THREE.Color).copy(_daySun).lerp(_twiSun, twiF * 0.9);
+      su.uSunVis.value = clamp((astro.sunAltitudeRad + 0.14) / 0.26, 0, 1);
+      su.uCloudCover.value = this.curCloud;
+      su.uTime.value = this.elapsed;
+      (su.uWindVec.value as THREE.Vector2).set(-Math.sin(windRad) * windSpd, Math.cos(windRad) * windSpd);
+      su.uStormDark.value = this.curStorm;
+      su.uLightning.value = flashPulse;
+      su.uDayFactor.value = dayF;
+    }
 
     // ---- Update Starfield ----
     const starVis = clamp(nightF * 1.15 - this.curCloud * 0.9, 0, 1);
@@ -708,6 +719,12 @@ export class CataniaAtmosphere {
       this.moonMat.uniforms.uMoonPhase.value = astro.moon.phase;
       this.moonMat.uniforms.uVisibility.value = moonVis;
       this.moonMat.uniforms.uCloudAtten.value = 1 - this.curCloud * 0.72;
+    }
+
+    // Fast path when AtmosphereManager owns sky, fog, lighting & PMREM IBL
+    if (this.skipSkyAndIbl) {
+      this.updateRain(dt, focusX, focusY, focusZ, windRad, w.windSpeedKmh, dayF, flashPulse);
+      return;
     }
 
     // ---- Update Scene Background & Fog ----
@@ -778,18 +795,21 @@ export class CataniaAtmosphere {
     renderer.toneMappingExposure = lerp(1.38, 1.10, dayF) + flashPulse * 0.16;
 
     // ---- Dynamic PMREM Image-Based Lighting ----
-    this.updateIbl(
-      renderer,
-      scene,
-      zenith,
-      horizon,
-      su.uGroundColor.value as THREE.Color,
-      sunDir,
-      su.uSunColor.value as THREE.Color,
-      su.uSunVis.value as number,
-      dayF,
-      twiF,
-    );
+    if (this.skyMat) {
+      const su = this.skyMat.uniforms;
+      this.updateIbl(
+        renderer,
+        scene,
+        zenith,
+        horizon,
+        su.uGroundColor.value as THREE.Color,
+        sunDir,
+        su.uSunColor.value as THREE.Color,
+        su.uSunVis.value as number,
+        dayF,
+        twiF,
+      );
+    }
 
     // ---- Wet asphalt, nighttime streetlamp glow, building windows & lamp pools ----
     if (cityMaterials?.asphaltMat) {
@@ -835,7 +855,7 @@ export class CataniaAtmosphere {
     dayF: number,
     twiF: number,
   ) {
-    if (this.isSoftwareGl || !this.iblEnabled) return;
+    if (this.isSoftwareGl || !this.iblEnabled || !this.envSkyMat || !this.envScene) return;
 
     if (!this.pmremGenerator) {
       this.pmremGenerator = new THREE.PMREMGenerator(renderer);

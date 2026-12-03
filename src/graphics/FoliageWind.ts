@@ -5,13 +5,22 @@ import * as THREE from 'three';
  */
 export const foliageWindUniforms = {
   uTime: { value: 0 },
+  uWindStrength: { value: 1 },
 };
 
 /**
  * Advances the global foliage wind clock (in seconds).
  */
 export function updateFoliageWind(elapsedSec: number): void {
+  if (foliageWindUniforms.uWindStrength.value <= 0) return;
   foliageWindUniforms.uTime.value = elapsedSec;
+}
+
+/**
+ * Enables or disables GPU foliage wind sway live without recompiling materials.
+ */
+export function setFoliageWindEnabled(enabled: boolean): void {
+  foliageWindUniforms.uWindStrength.value = enabled ? 1 : 0;
 }
 
 type CompileHook = (
@@ -54,14 +63,16 @@ export function applyFoliageWindShader(
       prevOnBeforeCompile.call(this, shader, renderer);
     }
 
-    // Bind by reference so updating foliageWindUniforms.uTime updates every material at once.
+    // Bind by reference so updating foliageWindUniforms updates every material at once.
     shader.uniforms.uWindTime = foliageWindUniforms.uTime;
+    shader.uniforms.uWindStrength = foliageWindUniforms.uWindStrength;
 
     if (!shader.vertexShader.includes('uWindTime')) {
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
         `#include <common>
-uniform float uWindTime;`,
+uniform float uWindTime;
+uniform float uWindStrength;`,
       );
     }
 
@@ -76,7 +87,7 @@ uniform float uWindTime;`,
     vec2 windAnchor = modelMatrix[3].xz;
   #endif
   float windHeight = max(0.0, transformed.y);
-  float windWeight = windHeight / (1.0 + windHeight * 0.12);
+  float windWeight = (windHeight / (1.0 + windHeight * 0.12)) * uWindStrength;
   float windPhase = windAnchor.x * 0.37 + windAnchor.y * 0.53 + transformed.x * 0.45 + transformed.z * 0.45;
   float windPrimary = sin(uWindTime * ${freqLit} + windPhase);
   float windGust = cos(uWindTime * ${gustFreqLit} + windPhase * 1.7 + windAnchor.x * 0.13);

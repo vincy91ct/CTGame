@@ -35,6 +35,7 @@ import {
   BASOLATO_TILE_METERS,
   splitRoadPolylineForBasolato,
 } from './urban/viaEtneaBasolato';
+import type { WorkerChunkResponse, WorkerLod1Buffers } from './workers/osmChunkWorker';
 
 export interface OsmBuildingRecord {
   id: number;
@@ -132,6 +133,7 @@ interface ManagedChunk {
   entry: OsmManifestChunkEntry;
   key: string;
   data: OsmChunkData | null;
+  workerLod1: WorkerLod1Buffers | null;
   fetching: boolean;
   failed: boolean;
   lod: ChunkLodState;
@@ -146,9 +148,9 @@ const OSM_ROAD_Y = 0.04;
 const OSM_PARK_Y = 0.10;
 const OSM_BUILDING_BASE_Y = 0.0;
 
-const LOD0_RADIUS = 1; // Chebyshev <= 1 (~320-480 m detailed textured blocks at 1:1; 9 chunks instead of 25)
-const LOD1_RADIUS = 4; // Chebyshev 2..4 (~640-1280 m horizon blocks at 1:1)
-const UNLOAD_RADIUS = 5; // Chebyshev > 5 -> unload & dispose geometries
+const DEFAULT_LOD0_RADIUS = 1; // Chebyshev <= 1 (~320-480 m detailed textured blocks at 1:1)
+const DEFAULT_LOD1_RADIUS = 4; // Chebyshev 2..4 (~640-1280 m horizon blocks at 1:1)
+const DEFAULT_UNLOAD_RADIUS = 5; // Chebyshev > 5 -> unload & dispose geometries
 const MAX_CONCURRENT_FETCHES = 4;
 const MAX_BUILDS_PER_FRAME = 1;
 
@@ -485,12 +487,22 @@ export class OsmCataniaStreamer {
   private lastFocusChunkKey = '';
   private chunksDirty = true;
 
+  private lod0Radius = DEFAULT_LOD0_RADIUS;
+  private lod1Radius = DEFAULT_LOD1_RADIUS;
+  private unloadRadius = DEFAULT_UNLOAD_RADIUS;
+
+  // Dedicated Web Worker for off-main-thread JSON parsing & LOD1 buffer generation
+  private chunkWorker: Worker | null = null;
+  private workerReqSeq = 1;
+  private workerPending = new Map<number, ManagedChunk>();
+
   private onManifestReady?: (manifest: OsmManifest) => void;
 
   constructor(isSoftwareGl = false, onManifestReady?: (manifest: OsmManifest) => void) {
     this.isSoftwareGl = isSoftwareGl;
     this.onManifestReady = onManifestReady;
     this.group.name = 'osm-catania-streamer';
+    this.initChunkWorker();
 
     // Initialize shared global material pool (~10 materials total)
     for (let s = 0; s < STYLE_HEX.length; s++) {
@@ -608,6 +620,7 @@ export class OsmCataniaStreamer {
           entry,
           key,
           data: null,
+          workerLod1: null,
           fetching: false,
           failed: false,
           lod: 'none',
@@ -797,10 +810,89 @@ export class OsmCataniaStreamer {
     };
   }
 
+  private initChunkWorker(): void {
+    if (typeof Worker === 'undefined' || typeof window === 'undefined') return;
+    try {
+      const worker = new Worker(new URL('./workers/osmChunkWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (ev: MessageEvent<WorkerChunkResponse>) => {
+        const msg = ev.data;
+        const ch = this.workerPending.get(msg.id);
+        if (!ch) return;
+        this.workerPending.delete(msg.id);
+        ch.fetching = false;
+        this.activeFetches = Math.max(0, this.activeFetches - 1);
+
+        if (msg.ok && msg.data) {
+          const data = msg.data as OsmChunkData;
+          ch.data = data;
+          ch.workerLod1 = msg.lod1 ?? null;
+          ch.aabbs = this.computeChunkAABBs(data);
+          this.colliderDirty = true;
+          this.chunksDirty = true;
+          if (ch.desiredLod !== 'none' && !this.buildQueue.includes(ch)) {
+            this.buildQueue.push(ch);
+          }
+        } else {
+          // Retry once via main-thread fetch fallback if worker relative fetch failed
+          this.fetchChunkDirect(ch);
+        }
+      };
+      worker.onerror = () => {
+        // Gracefully disable worker on error and fall back to main-thread fetch for pending items
+        const pending = [...this.workerPending.values()];
+        this.workerPending.clear();
+        try { worker.terminate(); } catch { /* ignore */ }
+        this.chunkWorker = null;
+        for (const ch of pending) {
+          ch.fetching = false;
+          this.activeFetches = Math.max(0, this.activeFetches - 1);
+          this.fetchChunkDirect(ch);
+        }
+      };
+      this.chunkWorker = worker;
+    } catch {
+      this.chunkWorker = null;
+    }
+  }
+
+  /**
+   * Adjusts streaming LOD radii dynamically from the user's Graphics Draw Distance slider (180..560m).
+   */
+  setDrawDistance(meters: number): void {
+    const clamped = Math.max(180, Math.min(560, meters));
+    const nextLod0 = clamped >= 500 && !this.isSoftwareGl ? 2 : 1;
+    const nextLod1 = clamped <= 240 ? 2 : clamped <= 340 ? 3 : clamped <= 460 ? 4 : 5;
+    const nextUnload = nextLod1 + 1;
+    if (
+      nextLod0 !== this.lod0Radius ||
+      nextLod1 !== this.lod1Radius ||
+      nextUnload !== this.unloadRadius
+    ) {
+      this.lod0Radius = nextLod0;
+      this.lod1Radius = nextLod1;
+      this.unloadRadius = nextUnload;
+      this.chunksDirty = true;
+    }
+  }
+
+  /** Terminate the background OSM chunk worker and dispose active chunk geometries. */
+  dispose(): void {
+    if (this.chunkWorker) {
+      try { this.chunkWorker.terminate(); } catch { /* ignore */ }
+      this.chunkWorker = null;
+    }
+    this.workerPending.clear();
+    for (const ch of this.chunks.values()) {
+      this.unloadChunkMeshes(ch);
+    }
+  }
+
   /**
    * Call once per frame with active focal position (camera or player XZ).
-   * Schedules async chunk downloads, time-slices LOD0/LOD1 mesh builds (<=2/frame),
-   * and unloads far chunks (>7 Chebyshev distance).
+   * Schedules async chunk downloads (via Web Worker when available), time-slices LOD0/LOD1 builds,
+   * and unloads far chunks beyond unloadRadius.
    */
   update(focusX: number, focusZ: number): void {
     if (!this.manifest) return;
@@ -818,19 +910,19 @@ export class OsmCataniaStreamer {
       for (const ch of this.chunks.values()) {
         const dist = Math.max(Math.abs(ch.entry.cx - fcx), Math.abs(ch.entry.cz - fcz));
         let desired: ChunkLodState = 'none';
-        if (dist <= LOD0_RADIUS) desired = 'lod0';
-        else if (dist <= LOD1_RADIUS) desired = 'lod1';
+        if (dist <= this.lod0Radius) desired = 'lod0';
+        else if (dist <= this.lod1Radius) desired = 'lod1';
 
         ch.desiredLod = desired;
 
-        // Unload chunks strictly beyond UNLOAD_RADIUS
-        if (dist > UNLOAD_RADIUS && ch.lod !== 'none') {
+        // Unload chunks strictly beyond unloadRadius
+        if (dist > this.unloadRadius && ch.lod !== 'none') {
           this.unloadChunkMeshes(ch);
           continue;
         }
 
         if (desired === 'none') {
-          // Hysteresis zone (dist === UNLOAD_RADIUS): keep existing LOD until > UNLOAD_RADIUS
+          // Hysteresis zone (dist === unloadRadius): keep existing LOD until > unloadRadius
           continue;
         }
 
@@ -882,6 +974,19 @@ export class OsmCataniaStreamer {
   }
 
   private startFetchChunk(ch: ManagedChunk): void {
+    if (this.chunkWorker && typeof window !== 'undefined') {
+      ch.fetching = true;
+      this.activeFetches++;
+      const id = this.workerReqSeq++;
+      this.workerPending.set(id, ch);
+      const url = new URL(`./data/catania/chunks/${ch.entry.file}`, window.location.href).href;
+      this.chunkWorker.postMessage({ id, url });
+      return;
+    }
+    this.fetchChunkDirect(ch);
+  }
+
+  private fetchChunkDirect(ch: ManagedChunk): void {
     ch.fetching = true;
     this.activeFetches++;
     fetch(`./data/catania/chunks/${ch.entry.file}`)
@@ -974,7 +1079,7 @@ export class OsmCataniaStreamer {
         ch.lod0Group = null;
       }
       if (!ch.lod1Mesh && ch.data) {
-        ch.lod1Mesh = this.buildLod1Mesh(ch.data);
+        ch.lod1Mesh = this.buildLod1Mesh(ch.data, ch.workerLod1);
         if (ch.lod1Mesh) this.group.add(ch.lod1Mesh);
       }
       ch.lod = 'lod1';
@@ -1112,7 +1217,25 @@ export class OsmCataniaStreamer {
     return g;
   }
 
-  private buildLod1Mesh(data: OsmChunkData): THREE.Mesh | null {
+  private buildLod1Mesh(data: OsmChunkData, prebuilt?: WorkerLod1Buffers | null): THREE.Mesh | null {
+    // Fast zero-CPU upload path for peripheral horizon chunks pre-extruded on the Web Worker
+    const cs = this.manifest?.chunkSize ?? 320;
+    const chunkDist = Math.hypot((data.cx + 0.5) * cs, (data.cz + 0.5) * cs);
+    if (prebuilt && chunkDist > 1800 && prebuilt.positions.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(prebuilt.positions, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(prebuilt.normals, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(prebuilt.colors, 3));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.lod1Material);
+      mesh.name = `osm-lod1-${data.cx}_${data.cz}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.updateMatrixWorld(true);
+      mesh.matrixAutoUpdate = false;
+      return mesh;
+    }
+
     const buf = makeBuf(true);
     const roofCol = new THREE.Color(0x988b7e);
     const tint = new THREE.Color();

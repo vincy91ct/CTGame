@@ -1,25 +1,32 @@
 import { useEffect } from 'react';
+import type { HardwareProfile } from '../graphics/HardwareProbe';
 
-export type BootPhase = 'loading' | 'ready' | 'playing' | 'error';
+export type BootPhase = 'probing' | 'loading' | 'ready' | 'playing' | 'error';
 
 interface StartScreenOverlayProps {
   phase: BootPhase;
   errorMessage: string | null;
+  hardwareProfile: HardwareProfile | null;
+  activeProfileLabel: string;
   onStart: () => void;
   onRetry: () => void;
+  onOpenGraphics?: () => void;
 }
 
 /**
  * Immediate Start & Loading Screen ("Schermata di inizio") for Catania FPS.
- * Paints on frame 0 so the player never stares at a blank dark screen while
- * the 3D city initializes, then reveals live Piazza del Duomo behind a crisp
- * translucent launch card with full keyboard/mouse/gamepad start support.
+ * Runs a pre-boot hardware check before map construction so graphics are
+ * auto-calibrated for every device tier, then reveals Piazza del Duomo behind
+ * a crisp translucent launch card.
  */
 export function StartScreenOverlay({
   phase,
   errorMessage,
+  hardwareProfile,
+  activeProfileLabel,
   onStart,
   onRetry,
+  onOpenGraphics,
 }: StartScreenOverlayProps) {
   useEffect(() => {
     if (phase !== 'ready') return;
@@ -70,26 +77,52 @@ export function StartScreenOverlay({
           Esplora Piazza del Duomo, Giardino Bellini, Giardino Pacini, Corso Italia e il Lungomare in prima e terza persona.
         </p>
 
-        {phase === 'loading' && (
+        {(phase === 'probing' || phase === 'loading') && (
           <div className="start-screen-loading" data-testid="start-loading">
             <div className="start-screen-bar">
               <div className="start-screen-bar-fill" />
             </div>
-            <div className="start-screen-status">Caricamento mappa 3D di Catania…</div>
+            <div className="start-screen-status">
+              {phase === 'probing'
+                ? 'Analisi hardware GPU e calibrazione grafica automatica…'
+                : 'Caricamento mappa 3D di Catania…'}
+            </div>
+            {hardwareProfile && (
+              <div className="start-screen-hw" data-testid="start-hw-summary">
+                {hardwareProfile.summaryLabelIt} · Profilo: {activeProfileLabel}
+              </div>
+            )}
           </div>
         )}
 
         {phase === 'ready' && (
           <div className="start-screen-actions">
-            <button
-              type="button"
-              className="start-screen-play-btn"
-              data-testid="start-game-btn"
-              onClick={onStart}
-              autoFocus
-            >
-              INIZIA PARTITA
-            </button>
+            <div className="start-screen-btn-row">
+              <button
+                type="button"
+                className="start-screen-play-btn"
+                data-testid="start-game-btn"
+                onClick={onStart}
+                autoFocus
+              >
+                INIZIA PARTITA
+              </button>
+              {onOpenGraphics && (
+                <button
+                  type="button"
+                  className="start-screen-secondary-btn"
+                  data-testid="start-graphics-btn"
+                  onClick={onOpenGraphics}
+                >
+                  GRAFICA
+                </button>
+              )}
+            </div>
+            {hardwareProfile && (
+              <div className="start-screen-hw" data-testid="start-hw-summary">
+                {hardwareProfile.summaryLabelIt} · Profilo attivo: <strong>{activeProfileLabel}</strong>
+              </div>
+            )}
             <div className="start-screen-hint">
               Premi <kbd>Invio</kbd> o <kbd>Spazio</kbd> per entrare in città
             </div>

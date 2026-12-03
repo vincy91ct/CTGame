@@ -5,6 +5,9 @@ import { AtmosphereManager, type TimeOfDayPreset } from '../graphics/AtmosphereM
 import { CataniaNightLighting } from '../graphics/CataniaNightLighting';
 import { ShadowCSMManager, type GraphicsQualityPreset } from '../graphics/ShadowCSMManager';
 import { PostFXPipeline } from '../graphics/PostFXPipeline';
+import { setFoliageWindEnabled } from '../graphics/FoliageWind';
+import { AdaptiveQualityController } from '../graphics/AdaptiveQualityController';
+import { runPreBootHardwareProbe, type HardwareProfile } from '../graphics/HardwareProbe';
 import { buildCity, type City } from '../world/City';
 import {
   CATANIA_Z,
@@ -88,7 +91,16 @@ import { Pickups } from './Pickups';
 import { Sparks } from '../fx/Sparks';
 import { ObjectiveArrow } from '../fx/ObjectiveArrow';
 import { mulberry32 } from '../utils';
-import { applyGraphicsPresetDefaults, DEFAULT_SETTINGS, loadSettings, presetToQuality, qualityPixelRatio, qualityToPreset, saveSettings, type GameSettings } from './Settings';
+import {
+  applyGraphicsPresetDefaults,
+  applyHardwareProfileToSettings,
+  computeEffectivePixelRatio,
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+  syncLegacyGraphicsFlags,
+  type GameSettings,
+} from './Settings';
 import { PauseMenu } from '../ui/PauseMenu';
 import { GamepadManager, createEmptyGamepadFrame, type GamepadFrame } from './GamepadManager';
 import { TouchControls, type TouchFrame } from '../ui/TouchControls';
@@ -146,6 +158,7 @@ export interface GameExternalContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   externalLoop?: boolean;
+  hardwareProfile?: HardwareProfile;
 }
 
 export class Game {
@@ -154,6 +167,8 @@ export class Game {
   private scene: THREE.Scene;
   private externalLoop = false;
   private disposed = false;
+  private hardwareProfile: HardwareProfile;
+  private adaptiveQuality = new AdaptiveQualityController();
   private atmosphereManager!: AtmosphereManager;
   private csmManager!: ShadowCSMManager;
   private postFX!: PostFXPipeline;
@@ -361,15 +376,23 @@ export class Game {
     this.scene = external?.scene ?? new THREE.Scene();
     this.externalLoop = !!external?.externalLoop;
 
+    this.hardwareProfile = external?.hardwareProfile ?? runPreBootHardwareProbe(false);
+    // Auto-calibrate graphics on first run or while graphicsProfile === 'auto'
+    if (applyHardwareProfileToSettings(this.settings, this.hardwareProfile, false)) {
+      saveSettings(this.settings);
+    }
+
     // renderer (reuse React Three Fiber WebGLRenderer when mounted inside <Canvas>)
-    this.renderer = external?.renderer ?? new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.renderer = external?.renderer ?? new THREE.WebGLRenderer({ antialias: !this.hardwareProfile.isSoftwareRenderer && this.settings.aaMode !== 'off', powerPreference: 'high-performance' });
     const gl = this.renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     const glRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
-    this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa|Apple Paravirtual/i.test(glRenderer);
+    this.isSoftwareGl =
+      this.hardwareProfile.isSoftwareRenderer ||
+      /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa|Apple Paravirtual/i.test(glRenderer);
 
     if (!external) {
-      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      this.renderer.setPixelRatio(computeEffectivePixelRatio(this.settings, this.isSoftwareGl, 1));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     }
     this.atmosphereManager = new AtmosphereManager(this.isSoftwareGl);
@@ -384,14 +407,14 @@ export class Game {
     this.input.autoLock = false;
     this.input.allowUnlockedLook = true;
 
-    // scene & physically based Catania atmosphere (Preetham Sky + PMREM IBL + FogExp2)
+    // scene & physically based Catania atmosphere (Preetham Sky + single PMREM IBL + FogExp2)
     this.scene.background = new THREE.Color(0xcbe2f5);
     this.scene.fog = new THREE.FogExp2(0xcbe2f5, 0.00018);
     this.currentEnv = this.computeEffectiveEnvironment();
     const initialTod = this.resolveAtmospherePreset(this.currentEnv);
     this.settings.timeOfDay = initialTod;
     this.atmosphereManager.setPreset(initialTod, true);
-    this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && this.settings.reflections, this.scene);
+    this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && this.settings.reflectionsQuality !== 'off', this.scene);
     const skyMesh = this.atmosphereManager.getSkyMesh();
     skyMesh.renderOrder = -10;
     this.scene.add(skyMesh);
@@ -400,18 +423,13 @@ export class Game {
     this.hemi = new THREE.HemisphereLight(COLORS.hemiSky, COLORS.hemiGround, 0.95);
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(COLORS.sun, 2.5);
-    this.sun.castShadow = !this.isSoftwareGl;
+    this.sun.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
 
-    // Legacy CataniaAtmosphere kept strictly for stars, lunar disc, 3D rain streaks, and thunder audio telemetry
+    // Lightweight celestial & weather rig (stars, lunar disc, 3D rain, thunder only — zero duplicate Sky/PMREM!)
     this.atmosphere = new CataniaAtmosphere(this.isSoftwareGl, {
       onThunder: (strength) => this.sfx.thunder(strength),
+      skipSkyAndIbl: true,
     });
-    this.atmosphere.setIblEnabled(false, this.scene);
-    for (const child of this.atmosphere.skyGroup.children) {
-      if (child instanceof THREE.Mesh && child.renderOrder === -10) {
-        child.visible = false;
-      }
-    }
     this.atmosphere.skyGroup.userData.excludeFromGtao = true;
     this.atmosphere.rainGroup.userData.excludeFromGtao = true;
     this.scene.add(this.atmosphere.skyGroup);
@@ -675,9 +693,10 @@ export class Game {
     this.traffic.setScene(this.scene);
     {
       const initSched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
-      this.lastScheduleTrafficScale = initSched.trafficScale;
-      this.lastSchedulePedScale = initSched.pedestrianScale;
-      this.traffic.setDensityScale(initSched.trafficScale, this.player.x, this.player.z);
+      const popMult = this.settings.populationScale;
+      this.lastScheduleTrafficScale = initSched.trafficScale * popMult;
+      this.lastSchedulePedScale = initSched.pedestrianScale * popMult;
+      this.traffic.setDensityScale(this.lastScheduleTrafficScale, this.player.x, this.player.z);
     }
 
     // pedestrians — populate Piazza del Duomo, sidewalks along major blocks, avenues & piazzas
@@ -1069,6 +1088,7 @@ export class Game {
       onRestart: () => this.locationRestart(),
       onResetSettings: () => this.resetSettings(),
       onRefreshEnv: () => { void this.refreshCataniaWeather(true); },
+      onRerunHardwareCheck: () => this.rerunHardwareCheck(),
       onOpenMap: () => {
         this.setPaused(false, false);
         this.setFullMapOpen(true, false);
@@ -1080,6 +1100,7 @@ export class Game {
       },
       beep: () => this.sfx.beep(),
     });
+    this.pauseMenu.setHardwareProfile(this.hardwareProfile);
     footballHudActions.onRematch = () => {
       this.startFootballMatch();
     };
@@ -1180,10 +1201,31 @@ export class Game {
     }
   }
 
+  /** Open Pause Menu directly on the custom Graphics settings tab (e.g. from Start Screen). */
+  openGraphicsSettingsMenu(): void {
+    this.setPaused(true, false);
+    this.pauseMenu.openTab('graphics');
+  }
+
+  /** Re-run pre-boot WebGL2 hardware check and apply auto-calibrated settings live. */
+  rerunHardwareCheck(): void {
+    this.hardwareProfile = runPreBootHardwareProbe(true);
+    applyHardwareProfileToSettings(this.settings, this.hardwareProfile, true);
+    this.pauseMenu.setHardwareProfile(this.hardwareProfile);
+    this.pauseMenu.setSettings({ ...this.settings });
+    this.applySettings();
+    this.hud.showToast(`HARDWARE CALIBRATO · ${this.hardwareProfile.recommendedPreset.toUpperCase()}`);
+  }
+
   /** Step simulation only from React Three Fiber useFrame (priority 1, before WeaponViewmodel sync) */
   stepExternalFrame(realDt: number): void {
     if (this.disposed) return;
     const clampedDt = Math.min(Math.max(realDt, 0.001), 0.05);
+    if (!this.paused && !this.waitingForStart && !this.isSoftwareGl && this.adaptiveQuality.sample(realDt)) {
+      const pr = computeEffectivePixelRatio(this.settings, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
+      this.renderer.setPixelRatio(pr);
+      this.postFX.setSize(window.innerWidth, window.innerHeight, pr);
+    }
     this.deferExternalRender = true;
     this.runFrame(clampedDt);
     this.deferExternalRender = false;
@@ -1200,7 +1242,7 @@ export class Game {
     this.renderFrame();
   }
 
-  /** Clean up window/document listeners and DOM overlays on React unmount */
+  /** Clean up window/document listeners, workers, GPU targets, and DOM overlays on React unmount */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -1216,6 +1258,12 @@ export class Game {
     this.sfx.updateStadiumCrowd(false);
     this.cleanupAmbientFootballMatch();
     this.cleanupFootballMatchScene();
+    this.city.streamer?.dispose();
+    this.postFX?.dispose();
+    this.csmManager?.dispose();
+    this.atmosphereManager?.dispose();
+    this.atmosphere?.dispose();
+    this.nightLighting?.dispose();
     footballHudActions.onRematch = undefined;
     footballHudActions.onExit = undefined;
     footballHudActions.onCycleCamera = undefined;
@@ -1282,12 +1330,14 @@ export class Game {
     this.pauseMenu?.setEnvironmentSummary(this.currentEnv);
 
     const sched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
-    this.lastSchedulePedScale = sched.pedestrianScale;
-    if (this.traffic && Math.abs(sched.trafficScale - this.lastScheduleTrafficScale) > 0.015) {
-      this.lastScheduleTrafficScale = sched.trafficScale;
+    const popMult = this.settings.populationScale;
+    this.lastSchedulePedScale = sched.pedestrianScale * popMult;
+    const targetTrafficScale = sched.trafficScale * popMult;
+    if (this.traffic && Math.abs(targetTrafficScale - this.lastScheduleTrafficScale) > 0.015) {
+      this.lastScheduleTrafficScale = targetTrafficScale;
       const fx = this.held ? this.held.x : this.player.x;
       const fz = this.held ? this.held.z : this.player.z;
-      this.traffic.setDensityScale(sched.trafficScale, fx, fz);
+      this.traffic.setDensityScale(targetTrafficScale, fx, fz);
     }
     if (!sched.stadiumMatchActive && this.ambientFootballMatch) {
       this.cleanupAmbientFootballMatch();
@@ -1445,12 +1495,10 @@ export class Game {
     this.pauseMenu?.setSettings({ ...this.settings });
   }
 
-  /** push settings → live engine effects (volumes, shadows, quality, shake, HUD) */
+  /** push settings → live engine effects (volumes, granular WebGL2 graphics, shadows, worker draw distance, HUD) */
   private applySettings() {
     const s = this.settings;
-    if (presetToQuality(s.graphicsPreset) !== s.quality) {
-      s.graphicsPreset = qualityToPreset(s.quality);
-    }
+    syncLegacyGraphicsFlags(s);
     this.sfx.setMasterVolume(s.masterVolume);
     this.sfx.setSfxVolume(s.sfxVolume);
     this.rig.shakeEnabled = s.screenShake;
@@ -1464,7 +1512,7 @@ export class Game {
       this.held.setCockpitView(s.cameraMode === 'first');
     }
 
-    this.csmManager.setQuality(s.graphicsPreset, s.shadows, this.scene);
+    this.csmManager.setShadowQuality(s.shadowQuality, this.scene);
     this.city.streamer?.getAllMaterials().forEach((m) => this.csmManager.setupMaterial(m));
     this.csmManager.setupMaterial(getTaillightMaterial('normal'));
     this.csmManager.setupMaterial(getTaillightMaterial('brake'));
@@ -1477,13 +1525,16 @@ export class Game {
     this.csmManager.setupMaterial(aRider.helmetMat);
     this.ionianSea.setQuality(s.graphicsPreset);
     this.postFX.applyPreset(s.graphicsPreset, {
-      ambientOcclusion: s.ambientOcclusion,
+      aoQuality: s.aoQuality,
       bloom: s.bloom,
-      antiAliasing: s.antiAliasing,
+      aaMode: s.aaMode,
     });
-    this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && s.reflections, this.scene);
+    this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && s.reflectionsQuality !== 'off', this.scene);
+    setFoliageWindEnabled(!this.isSoftwareGl && s.foliageWind);
+    this.city.streamer?.setDrawDistance(s.drawDistance);
+    this.adaptiveQuality.setEnabled(!this.isSoftwareGl && s.adaptiveFps);
 
-    const pr = this.isSoftwareGl ? 1 : qualityPixelRatio(s.quality);
+    const pr = computeEffectivePixelRatio(s, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setPixelRatio(pr);
     this.postFX.setSize(w, h, pr);
@@ -1729,6 +1780,8 @@ export class Game {
 
   private resetSettings() {
     this.settings = { ...DEFAULT_SETTINGS };
+    applyHardwareProfileToSettings(this.settings, this.hardwareProfile, true);
+    this.adaptiveQuality.reset();
     this.applySettings();
     this.pauseMenu.setSettings(this.settings);
   }
@@ -1932,7 +1985,7 @@ export class Game {
 
   private onResize = () => {
     const w = window.innerWidth, h = window.innerHeight;
-    const pr = this.isSoftwareGl ? 0.75 : qualityPixelRatio(this.settings.quality);
+    const pr = computeEffectivePixelRatio(this.settings, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
     if (!this.externalLoop) {
       this.renderer.setPixelRatio(pr);
       this.renderer.setSize(w, h);
@@ -2723,12 +2776,14 @@ export class Game {
     const activeAmbs = this.emergency.activeCars;
     for (let i = 0; i < activeAmbs.length; i++) emergCars.push(activeAmbs[i]);
 
-    // Step 3 — dynamic time-of-day urban schedule, rush-hour traffic, vehicle-aware pedestrians
+    // Step 3 — dynamic time-of-day urban schedule × user populationScale
     const sched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
-    this.lastSchedulePedScale = sched.pedestrianScale;
-    if (Math.abs(sched.trafficScale - this.lastScheduleTrafficScale) > 0.015) {
-      this.lastScheduleTrafficScale = sched.trafficScale;
-      this.traffic.setDensityScale(sched.trafficScale, focusX, focusZ);
+    const popMult = this.settings.populationScale;
+    this.lastSchedulePedScale = sched.pedestrianScale * popMult;
+    const targetTrafficScale = sched.trafficScale * popMult;
+    if (Math.abs(targetTrafficScale - this.lastScheduleTrafficScale) > 0.015) {
+      this.lastScheduleTrafficScale = targetTrafficScale;
+      this.traffic.setDensityScale(targetTrafficScale, focusX, focusZ);
     }
 
     this.traffic.update(dt, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, emergCars);
