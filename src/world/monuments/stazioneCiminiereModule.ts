@@ -266,11 +266,64 @@ export function buildStazioneCiminiereModule(
       batch.addBox(mats.redKilnBrick, 3.0, 0.55, 0.42, x, m.plazaY + 8.0, -1.35);
     }
 
+    // Hall detailing: basalt plinth course, limestone cornice, pilasters, sills, side windows
+    batch.addBox(mats.darkBasalt, 38.5, 0.7, 20.5, -14.0, m.plazaY, -11.5);
+    batch.addBox(mats.syracuseLimestone, 38.6, 0.5, 20.6, -14.0, m.plazaY + 10.0, -11.5);
+    for (let i = 0; i < 5; i++) {
+      // Lava-stone pilasters between the tall arched windows (south facade)
+      batch.addBox(mats.darkBasalt, 0.9, 10.0, 0.5, -25.2 + i * 5.6, m.plazaY, -1.25);
+    }
+    for (const qx of [-32.5, 4.5]) {
+      batch.addBox(mats.darkBasalt, 1.0, 10.0, 0.5, qx, m.plazaY, -1.25);
+    }
+    for (let i = 0; i < 6; i++) {
+      batch.addBox(mats.syracuseLimestone, 3.0, 0.3, 0.55, -28 + i * 5.6, m.plazaY + 2.3, -1.25);
+    }
+    // West gable (Viale Africa side) windows with brick lintels & limestone sills
+    for (const wz of [-17.5, -11.5, -5.5]) {
+      batch.addBox(mats.warmWindowGlow, 0.32, 5.4, 2.4, -33.1, m.plazaY + 2.6, wz);
+      batch.addBox(mats.redKilnBrick, 0.42, 0.55, 3.0, -33.05, m.plazaY + 8.0, wz);
+      batch.addBox(mats.syracuseLimestone, 0.55, 0.3, 3.0, -33.05, m.plazaY + 2.3, wz);
+    }
+    // North facade windows (x = -28 is hidden behind the first chimney base)
+    for (let i = 1; i < 6; i++) {
+      const nx = -28 + i * 5.6;
+      batch.addBox(mats.warmWindowGlow, 2.4, 5.4, 0.32, nx, m.plazaY + 2.6, -21.6);
+      batch.addBox(mats.redKilnBrick, 3.0, 0.55, 0.42, nx, m.plazaY + 8.0, -21.55);
+      batch.addBox(mats.syracuseLimestone, 3.0, 0.3, 0.55, nx, m.plazaY + 2.3, -21.55);
+    }
+    // Iron-and-glass clerestory monitor along the hall ridge
+    batch.addBox(mats.wroughtIron, 31.0, 0.35, 3.4, -14.0, m.plazaY + 12.1, -11.5);
+    batch.addBox(mats.architecturalGlass, 30.0, 1.5, 2.6, -14.0, m.plazaY + 12.45, -11.5);
+    batch.addBox(mats.wroughtIron, 31.0, 0.3, 3.4, -14.0, m.plazaY + 13.95, -11.5);
+
     // Secondary Red-Brick Industrial Pavilion (South-East)
     batch.addBox(mats.redKilnBrick, 32.0, 9.4, 18.5, 18.0, m.plazaY, 13.0, true);
     batch.addBox(mats.wroughtIron, 33.0, 0.85, 19.4, 18.0, m.plazaY + 9.4, 13.0);
     for (let x = 6; x <= 30; x += 6.0) {
       batch.addBox(mats.architecturalGlass, 3.2, 5.2, 0.35, x, m.plazaY + 2.0, 3.65);
+    }
+
+    // Pavilion detailing: cornice, limestone pilasters/lintels/sills, sawtooth north-light roof
+    batch.addBox(mats.syracuseLimestone, 32.5, 0.4, 19.0, 18.0, m.plazaY + 9.0, 13.0);
+    for (const px of [9, 15, 21, 27]) {
+      batch.addBox(mats.syracuseLimestone, 0.8, 9.0, 0.4, px, m.plazaY, 3.55);
+    }
+    for (let x = 6; x <= 30; x += 6.0) {
+      batch.addBox(mats.syracuseLimestone, 3.8, 0.45, 0.5, x, m.plazaY + 7.2, 3.55);
+      batch.addBox(mats.syracuseLimestone, 3.6, 0.25, 0.5, x, m.plazaY + 1.75, 3.55);
+    }
+    const sawShape = new THREE.Shape();
+    sawShape.moveTo(0, 0);
+    for (let i = 0; i < 5; i++) {
+      sawShape.lineTo(i * 6.0, 1.9);
+      sawShape.lineTo((i + 1) * 6.0, 0);
+    }
+    sawShape.closePath();
+    const sawGeo = new THREE.ExtrudeGeometry(sawShape, { depth: 15.4, bevelEnabled: false });
+    batch.add(sawGeo, mats.wroughtIron, 3.0, m.plazaY + 10.25, 5.3);
+    for (let i = 0; i < 5; i++) {
+      batch.addBox(mats.architecturalGlass, 0.12, 1.8, 15.0, 3.0 + i * 6.0 - 0.05, m.plazaY + 10.3, 13.0);
     }
 
     // Contemporary Curved Steel-and-Glass Auditorium Drum (North-East, Giacomo Leone)
@@ -292,6 +345,11 @@ export function buildStazioneCiminiereModule(
         -a,
       );
     }
+    // Drum base ring, shallow conical steel roof and glazed lantern
+    batch.addCyl(mats.darkBasalt, 13.3, 13.3, 0.35, 21.0, m.plazaY, -12.0, 24);
+    batch.addCyl(mats.whiteSteel, 7.0, 12.9, 1.6, 21.0, m.plazaY + 12.45, -12.0, 20);
+    batch.addCyl(mats.architecturalGlass, 3.4, 4.2, 0.9, 21.0, m.plazaY + 14.05, -12.0, 16);
+    batch.addCyl(mats.whiteSteel, 3.6, 3.6, 0.25, 21.0, m.plazaY + 14.95, -12.0, 16);
     // Modern cantilevered entrance canopy facing Viale Africa (West)
     batch.addBox(mats.whiteSteel, 12.0, 0.45, 8.5, -34.0, m.plazaY + 4.4, 6.0);
     batch.addBox(mats.architecturalGlass, 10.8, 0.16, 7.2, -34.0, m.plazaY + 4.82, 6.0);
@@ -299,15 +357,16 @@ export function buildStazioneCiminiereModule(
     batch.addCyl(mats.whiteSteel, 0.22, 0.26, 4.4, -38.5, m.plazaY, 9.5, 8);
 
     // 6 Iconic Tall Tapered Red-Brick Smokestacks ("Le Ciminiere") with Iron Tension Rings
-    const chimneys: [number, number, number][] = [
-      [-31.0, 14.0, 34.0],
-      [-18.5, 18.0, 30.5],
-      [-5.0, 15.0, 36.5],
-      [6.0, 2.0, 28.0],
-      [-28.0, -22.5, 31.5],
-      [33.5, -24.0, 27.5],
+    // Last value = side of the kiln base that stays visible (1 = +z, -1 = -z)
+    const chimneys: [number, number, number, 1 | -1][] = [
+      [-31.0, 14.0, 34.0, 1],
+      [-18.5, 18.0, 30.5, 1],
+      [-5.0, 15.0, 36.5, 1],
+      [6.0, 2.0, 28.0, -1],
+      [-28.0, -22.5, 31.5, -1],
+      [33.5, -24.0, 27.5, 1],
     ];
-    for (const [cx, cz, ch] of chimneys) {
+    for (const [cx, cz, ch, face] of chimneys) {
       // Square volcanic lava-stone kiln base + arched furnace flue recess
       batch.addBox(mats.lavaAshlar, 4.5, 4.6, 4.5, cx, m.plazaY, cz, true);
       batch.addBox(mats.syracuseLimestone, 4.85, 0.42, 4.85, cx, m.plazaY + 4.55, cz);
@@ -321,6 +380,11 @@ export function buildStazioneCiminiereModule(
       // Corbeled brick & limestone crown ring
       batch.addCyl(mats.syracuseLimestone, 1.35, 1.05, 1.15, cx, m.plazaY + 4.8 + ch, cz, 14);
       batch.addCyl(mats.darkBasalt, 1.18, 1.25, 0.55, cx, m.plazaY + 5.95 + ch, cz, 14);
+      // Arched furnace flue opening on the visible face of the kiln base
+      batch.addBox(mats.darkBasalt, 1.5, 2.5, 0.16, cx, m.plazaY, cz + face * 2.3);
+      batch.addBox(mats.syracuseLimestone, 2.1, 0.32, 0.26, cx, m.plazaY + 2.5, cz + face * 2.3);
+      // Flared brick corbel course under the crown
+      batch.addCyl(mats.redKilnBrick, 1.12, 0.98, 0.5, cx, m.plazaY + 4.4 + ch, cz, 14);
       pushSpecLocalCircle(circles, spec, cx, cz, 2.7);
     }
 
