@@ -12,8 +12,10 @@ import {
 import {
   AMENANO_CANAL_POINTS,
   ARCHI_MARINA_SPLINE_POINTS,
+  ARCHI_TRANSITION_RAMP_POINTS,
   BORSELLINO_FOUNTAIN_CENTER,
   CHIOSCO_DUSMET_POS,
+  COASTAL_RAILWAY_SPLINE_POINTS,
   GIARDINO_PACINI_BASE_Y,
   GIARDINO_PACINI_LAYOUT,
   GIARDINO_PACINI_POLYGON,
@@ -63,6 +65,12 @@ interface PaciniMats {
   flowerRed: THREE.MeshStandardMaterial;
   flowerPink: THREE.MeshStandardMaterial;
   flowerGold: THREE.MeshStandardMaterial;
+  ballast: THREE.MeshStandardMaterial;
+  railSteel: THREE.MeshStandardMaterial;
+  sleeper: THREE.MeshStandardMaterial;
+  galvSteel: THREE.MeshStandardMaterial;
+  acousticGlass: THREE.MeshStandardMaterial;
+  wireDark: THREE.MeshStandardMaterial;
 }
 
 function makeProceduralTex(
@@ -234,6 +242,56 @@ function createPaciniMaterials(): PaciniMats {
     flowerRed: new THREE.MeshStandardMaterial({ color: 0xc93545, roughness: 0.78 }),
     flowerPink: new THREE.MeshStandardMaterial({ color: 0xd95f8c, roughness: 0.78 }),
     flowerGold: new THREE.MeshStandardMaterial({ color: 0xe6a82e, roughness: 0.78 }),
+    ballast: new THREE.MeshStandardMaterial({
+      map: makeProceduralTex(
+        256,
+        (ctx, s) => {
+          ctx.fillStyle = '#5a5855';
+          ctx.fillRect(0, 0, s, s);
+          const rng = mulberry32(4327);
+          for (let i = 0; i < 4200; i++) {
+            const x = rng() * s;
+            const y = rng() * s;
+            const v = 64 + Math.floor(rng() * 58);
+            ctx.fillStyle = `rgb(${v + 4},${v + 2},${v})`;
+            ctx.fillRect(x, y, 2.5, 2.5);
+          }
+        },
+        0.35,
+        0.35,
+      ),
+      roughness: 0.96,
+      metalness: 0.02,
+    }),
+    railSteel: new THREE.MeshStandardMaterial({
+      color: 0x454a52,
+      roughness: 0.36,
+      metalness: 0.82,
+    }),
+    sleeper: new THREE.MeshStandardMaterial({
+      color: 0x7c7870,
+      roughness: 0.9,
+      metalness: 0.04,
+    }),
+    galvSteel: new THREE.MeshStandardMaterial({
+      color: 0x8e969e,
+      roughness: 0.38,
+      metalness: 0.74,
+    }),
+    acousticGlass: new THREE.MeshStandardMaterial({
+      color: 0xcde0ea,
+      roughness: 0.22,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    wireDark: new THREE.MeshStandardMaterial({
+      color: 0x2a2d32,
+      roughness: 0.45,
+      metalness: 0.75,
+    }),
   };
 }
 
@@ -639,6 +697,276 @@ function buildCurvedArchiDellaMarina(
 
     parent.add(bay);
   }
+
+  // Terminal masonry abutment & descending volcanic-stone ramp at Piazza San Francesco di Paola
+  // bringing the elevated Archi della Marina rail deck smoothly down to ground-level coastal tracks.
+  const rampCurve = new THREE.CatmullRomCurve3(
+    ARCHI_TRANSITION_RAMP_POINTS.map(([x, z]) => new THREE.Vector3(x, baseY, z)),
+    false,
+    'centripetal',
+    0.4,
+  );
+  const rampSteps = 10;
+  const startDeckY = baseY + spandrelTopY + 0.36;
+  const endDeckY = 0.28;
+  for (let i = 0; i < rampSteps; i++) {
+    const u0 = i / rampSteps;
+    const u1 = (i + 1) / rampSteps;
+    const p0 = rampCurve.getPointAt(u0);
+    const p1 = rampCurve.getPointAt(u1);
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.2) continue;
+    const yaw = Math.atan2(-dz, dx);
+    const mx = (p0.x + p1.x) * 0.5;
+    const mz = (p0.z + p1.z) * 0.5;
+    const topY = THREE.MathUtils.lerp(startDeckY, endDeckY, (u0 + u1) * 0.5);
+    const wallH = Math.max(0.45, topY - 0.02);
+    const rampW = THREE.MathUtils.lerp(depth + 0.5, 5.4, (u0 + u1) * 0.5);
+
+    const seg = new THREE.Group();
+    seg.position.set(mx, 0, mz);
+    seg.rotation.y = yaw;
+
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, wallH, rampW), M.lava, 0, wallH * 0.5, 0);
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.28, 0.22, rampW + 0.32), M.lime, 0, topY + 0.04, 0);
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, 0.14, rampW - 0.3), M.ballast, 0, topY + 0.18, 0, false, true);
+    // Descending steel rail pair
+    const pitch = Math.atan2(
+      THREE.MathUtils.lerp(startDeckY, endDeckY, u1) - THREE.MathUtils.lerp(startDeckY, endDeckY, u0),
+      segLen,
+    );
+    for (const rz of [-0.72, 0.72]) {
+      const rail = addMesh(seg, new THREE.BoxGeometry(segLen + 0.28, 0.11, 0.09), M.railSteel, 0, topY + 0.28, rz, false, false);
+      rail.rotation.z = pitch;
+    }
+    if (i < 6) {
+      // Parapet shoulders tapering down on upper half of the abutment ramp
+      const paraH = THREE.MathUtils.lerp(0.82, 0.35, i / 5);
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, paraH, 0.3), M.lava, 0, topY + 0.14 + paraH * 0.5, -rampW * 0.5 + 0.12);
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, paraH, 0.3), M.lava, 0, topY + 0.14 + paraH * 0.5, rampW * 0.5 - 0.12);
+    }
+    parent.add(seg);
+
+    // Tight collider only on the elevated solid abutment body (clear of Via Dusmet & Piazza S. Francesco di Paola)
+    if (wallH > 1.0) {
+      colliders.push(obbToCollider(makeOBB(mx, mz, segLen * 0.5, rampW * 0.48, yaw)));
+    }
+  }
+}
+
+/**
+ * Ground-level 3-track FS coastal railway corridor continuing from the Archi della Marina
+ * terminal ramp behind Piazza dei Martiri della Libertà and Via VI Aprile into Stazione Centrale.
+ * Includes crushed volcanic ballast, 3 parallel steel tracks with instanced concrete sleepers,
+ * western lava-stone retaining wall + translucent frosted-glass acoustic barrier panels, and
+ * galvanized steel FS catenary portals with overhead contact & messenger wires.
+ */
+function buildCoastalGroundRailway(
+  parent: THREE.Object3D,
+  M: PaciniMats,
+  colliders: OrientedAABB[],
+): void {
+  const railCurve = new THREE.CatmullRomCurve3(
+    COASTAL_RAILWAY_SPLINE_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    false,
+    'centripetal',
+    0.4,
+  );
+  const totalLen = railCurve.getLength();
+  const segCount = Math.max(40, Math.round(totalLen / 10));
+  const trackOffsets = [-3.5, 0.0, 3.5]; // 3 parallel FS tracks
+  const corridorW = 11.8;
+  const wallOffsetW = -corridorW * 0.5 - 0.25; // Strictly on western (Via VI Aprile) edge of tracks
+
+  // Pre-sample centerline points & frames (tangent = forward, left = west toward Via VI Aprile)
+  const pts: THREE.Vector3[] = [];
+  const tans: THREE.Vector3[] = [];
+  const lefts: THREE.Vector3[] = [];
+  for (let i = 0; i <= segCount; i++) {
+    const u = i / segCount;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    // Moving NE (+x, -z): left (west/inland toward Piazza dei Martiri & Via VI Aprile) = (tan.z, 0, -tan.x)
+    const left = new THREE.Vector3(tan.z, 0, -tan.x).normalize();
+    pts.push(pt);
+    tans.push(tan);
+    lefts.push(left);
+  }
+
+  // 1. Continuous crushed volcanic ballast bed, 6 steel rails, and western lava-stone retaining wall
+  for (let i = 0; i < segCount; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.2) continue;
+    const mx = (a.x + b.x) * 0.5;
+    const mz = (a.z + b.z) * 0.5;
+    const yaw = Math.atan2(-dz, dx);
+
+    const seg = new THREE.Group();
+    seg.position.set(mx, 0, mz);
+    seg.rotation.y = yaw;
+
+    // Sloped volcanic ballast bed
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.35, 0.26, corridorW), M.ballast, 0, 0.13, 0, false, true);
+    // Low eastern coastal shoulder curb
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.35, 0.38, 0.42), M.lava, 0, 0.19, corridorW * 0.5 + 0.1, false, true);
+
+    // 3 parallel tracks (6 crisp steel rail ribbons)
+    for (const tz of trackOffsets) {
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.1, 0.085), M.railSteel, 0, 0.34, tz - 0.72, false, false);
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.1, 0.085), M.railSteel, 0, 0.34, tz + 0.72, false, false);
+    }
+
+    // Western road-facing lava-stone retaining wall + concrete coping (matching Street View `image_e0b710a0.png`)
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.96, 0.42), M.lava, 0, 0.48, wallOffsetW, true, true);
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.34, 0.12, 0.5), M.lime, 0, 1.0, wallOffsetW, false, true);
+    // Top galvanized rail along acoustic glass wall
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.08, 0.09), M.galvSteel, 0, 3.02, wallOffsetW, false, false);
+
+    parent.add(seg);
+
+    // Tight OBB collider strictly along the western retaining wall (keeps Via VI Aprile 100% wide open!)
+    const leftDir = lefts[i].clone().add(lefts[i + 1]).normalize();
+    const wx = mx + leftDir.x * (-wallOffsetW);
+    const wz = mz + leftDir.z * (-wallOffsetW);
+    colliders.push(obbToCollider(makeOBB(wx, wz, segLen * 0.5, 0.28, yaw)));
+  }
+
+  // 2. Instanced concrete sleepers across all 3 tracks
+  const sleeperSpacing = 1.25;
+  const sleeperSteps = Math.floor(totalLen / sleeperSpacing);
+  const sleeperGeo = new THREE.BoxGeometry(0.24, 0.08, 2.28);
+  const sleeperInst = new THREE.InstancedMesh(sleeperGeo, M.sleeper, sleeperSteps * trackOffsets.length);
+  sleeperInst.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  let si = 0;
+  for (let i = 0; i < sleeperSteps; i++) {
+    const u = (i + 0.5) / sleeperSteps;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-tan.z, tan.x);
+    for (const tz of trackOffsets) {
+      dummy.position.set(pt.x + right.x * tz, 0.27, pt.z + right.z * tz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sleeperInst.setMatrixAt(si++, dummy.matrix);
+    }
+  }
+  sleeperInst.instanceMatrix.needsUpdate = true;
+  sleeperInst.computeBoundingSphere();
+  parent.add(sleeperInst);
+
+  // 3. Instanced galvanized steel H-posts & translucent frosted-glass acoustic barrier panels
+  const panelSpan = 4.2;
+  const panelCount = Math.max(12, Math.floor(totalLen / panelSpan));
+  const postGeo = new THREE.BoxGeometry(0.12, 2.1, 0.14);
+  const glassGeo = new THREE.BoxGeometry(panelSpan - 0.16, 1.92, 0.045);
+  const postInst = new THREE.InstancedMesh(postGeo, M.galvSteel, panelCount + 1);
+  const glassInst = new THREE.InstancedMesh(glassGeo, M.acousticGlass, panelCount);
+  postInst.castShadow = true;
+
+  for (let i = 0; i <= panelCount; i++) {
+    const u = i / panelCount;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-tan.z, tan.x);
+    dummy.position.set(pt.x + right.x * wallOffsetW, 2.02, pt.z + right.z * wallOffsetW);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    postInst.setMatrixAt(i, dummy.matrix);
+  }
+  for (let i = 0; i < panelCount; i++) {
+    const u0 = i / panelCount;
+    const u1 = (i + 1) / panelCount;
+    const p0 = railCurve.getPointAt(u0);
+    const p1 = railCurve.getPointAt(u1);
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const segLen = Math.hypot(dx, dz);
+    const tan = new THREE.Vector3(dx, 0, dz).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-dz, dx);
+    dummy.position.set(
+      (p0.x + p1.x) * 0.5 + right.x * wallOffsetW,
+      2.02,
+      (p0.z + p1.z) * 0.5 + right.z * wallOffsetW,
+    );
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(Math.max(0.2, (segLen - 0.14) / (panelSpan - 0.16)), 1, 1);
+    dummy.updateMatrix();
+    glassInst.setMatrixAt(i, dummy.matrix);
+  }
+  postInst.instanceMatrix.needsUpdate = true;
+  glassInst.instanceMatrix.needsUpdate = true;
+  postInst.computeBoundingSphere();
+  glassInst.computeBoundingSphere();
+  parent.add(postInst, glassInst);
+
+  // 4. Galvanized FS Catenary Portals (masts + cross-beams + overhead contact & messenger wires)
+  const portalSpacing = 34.0;
+  const portalCount = Math.max(8, Math.floor(totalLen / portalSpacing));
+  const mastH = 7.45;
+  const portalHalfSpan = corridorW * 0.5 + 0.35;
+  const mastGeo = new THREE.BoxGeometry(0.22, mastH, 0.22);
+  const crossBeamGeo = new THREE.BoxGeometry(0.18, 0.22, portalHalfSpan * 2 + 0.4);
+  const mastInst = new THREE.InstancedMesh(mastGeo, M.galvSteel, (portalCount + 1) * 2);
+  const beamInst = new THREE.InstancedMesh(crossBeamGeo, M.galvSteel, portalCount + 1);
+  mastInst.castShadow = true;
+
+  const portalCenters: { pt: THREE.Vector3; right: THREE.Vector3 }[] = [];
+  let mi = 0;
+  for (let i = 0; i <= portalCount; i++) {
+    const u = i / portalCount;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-tan.z, tan.x);
+    portalCenters.push({ pt, right });
+
+    for (const side of [-portalHalfSpan, portalHalfSpan]) {
+      dummy.position.set(pt.x + right.x * side, mastH * 0.5, pt.z + right.z * side);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mastInst.setMatrixAt(mi++, dummy.matrix);
+    }
+
+    dummy.position.set(pt.x, mastH - 0.32, pt.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    beamInst.setMatrixAt(i, dummy.matrix);
+  }
+  mastInst.instanceMatrix.needsUpdate = true;
+  beamInst.instanceMatrix.needsUpdate = true;
+  mastInst.computeBoundingSphere();
+  beamInst.computeBoundingSphere();
+  parent.add(mastInst, beamInst);
+
+  // Continuous overhead contact wires (y = 5.75m) & messenger wires (y = 6.75m) over all 3 tracks
+  for (let i = 0; i < portalCenters.length - 1; i++) {
+    const p0 = portalCenters[i];
+    const p1 = portalCenters[i + 1];
+    for (const tz of trackOffsets) {
+      const ax = p0.pt.x + p0.right.x * tz;
+      const az = p0.pt.z + p0.right.z * tz;
+      const bx = p1.pt.x + p1.right.x * tz;
+      const bz = p1.pt.z + p1.right.z * tz;
+      const span = Math.hypot(bx - ax, bz - az);
+      if (span < 0.5) continue;
+      addOrientedSegment(parent, new THREE.BoxGeometry(0.045, 0.045, span), M.wireDark, ax, az, bx, bz, 5.75, false, false);
+      addOrientedSegment(parent, new THREE.BoxGeometry(0.035, 0.035, span), M.wireDark, ax, az, bx, bz, 6.72, false, false);
+    }
+  }
 }
 
 function addInstancedGroves(
@@ -1013,9 +1341,10 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
   }
 
   // ============================================================================
-  // PART 2: CURVED ARCHI DELLA MARINA VIADUCT (WSW -> ENE along coast/park)
+  // PART 2: CURVED ARCHI DELLA MARINA VIADUCT + GROUND-LEVEL COASTAL RAILWAY
   // ============================================================================
   buildCurvedArchiDellaMarina(root, M, colliders);
+  buildCoastalGroundRailway(root, M, colliders);
 
   // ============================================================================
   // PART 3: PIAZZA PAOLO BORSELLINO / PIAZZA ALCALÀ (Exact Trapezoid East of Ionica)

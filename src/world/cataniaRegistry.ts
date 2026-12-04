@@ -94,6 +94,14 @@ import {
   PIAZZA_DANTE_POLYGON,
   SAN_NICOLO_ARENA_POLYGON,
 } from './benedettini/benedettiniLayout';
+import {
+  GIARDINETTO_NORD_POLYGON,
+  GIARDINO_PROSERPINA_SOUTH_POLYGON,
+  PASSEGGIATA_MARINA_POLYGON,
+  PIAZZA_MARTIRI_CENTER,
+  PIAZZA_MARTIRI_PERIMETER_PALAZZI,
+  PIAZZA_MARTIRI_POLYGON,
+} from './sectors/piazzaMartiriLayout';
 
 export type StructureComplex =
   | 'duomo'
@@ -803,6 +811,106 @@ export const CATANIA_STANDALONE_STRUCTURES: readonly StandaloneStructureSpec[] =
     ],
     roadMaskMode: 'passable',
     isGroundSurface: true,
+  }),
+  defineStructure({
+    id: 'piazza_martiri',
+    name: "Piazza dei Martiri della Libertà · Statua di Sant'Agata",
+    complex: 'centro_storico',
+    // Exact 23-vertex oval island strictly inset inside real OSM SS114 rotary ring
+    x: PIAZZA_MARTIRI_CENTER.x,
+    z: PIAZZA_MARTIRI_CENTER.z,
+    yaw: PIAZZA_MARTIRI_CENTER.yaw,
+    nativeW: PIAZZA_MARTIRI_CENTER.width,
+    nativeD: PIAZZA_MARTIRI_CENTER.depth,
+    targetW: PIAZZA_MARTIRI_CENTER.width,
+    targetD: PIAZZA_MARTIRI_CENTER.depth,
+    halfW: PIAZZA_MARTIRI_CENTER.width * 0.5,
+    halfD: PIAZZA_MARTIRI_CENTER.depth * 0.5,
+    worldPolygon: PIAZZA_MARTIRI_POLYGON,
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+  defineStructure({
+    id: 'giardinetto_nord_martiri',
+    name: 'Giardinetto Nord · Piazza dei Martiri',
+    complex: 'centro_storico',
+    x: 753.0,
+    z: -214.0,
+    yaw: 0,
+    nativeW: 38.0,
+    nativeD: 29.0,
+    targetW: 38.0,
+    targetD: 29.0,
+    halfW: 19.0,
+    halfD: 14.5,
+    worldPolygon: GIARDINETTO_NORD_POLYGON,
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+  defineStructure({
+    id: 'passeggiata_alla_marina',
+    name: 'Passeggiata alla Marina',
+    complex: 'centro_storico',
+    x: 926.0,
+    z: -270.0,
+    yaw: -0.62,
+    nativeW: 10.0,
+    nativeD: 510.0,
+    targetW: 10.0,
+    targetD: 510.0,
+    halfW: 5.0,
+    halfD: 255.0,
+    worldPolygon: PASSEGGIATA_MARINA_POLYGON,
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+  defineStructure({
+    id: 'giardino_proserpina_south',
+    name: 'Giardino della Fontana di Proserpina · Via VI Aprile',
+    complex: 'centro_storico',
+    x: 1033.0,
+    z: -471.0,
+    yaw: -0.64,
+    nativeW: 34.0,
+    nativeD: 92.0,
+    targetW: 34.0,
+    targetD: 92.0,
+    halfW: 17.0,
+    halfD: 46.0,
+    worldPolygon: GIARDINO_PROSERPINA_SOUTH_POLYGON,
+    roadMaskMode: 'passable',
+    isGroundSurface: true,
+  }),
+  ...PIAZZA_MARTIRI_PERIMETER_PALAZZI.map((pal) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [px, pz] of pal.polygon) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    const w = maxX - minX;
+    const d = maxZ - minZ;
+    return defineStructure({
+      id: pal.id,
+      name: pal.name,
+      complex: 'centro_storico',
+      x: (minX + maxX) * 0.5,
+      z: (minZ + maxZ) * 0.5,
+      yaw: 0,
+      nativeW: w,
+      nativeD: d,
+      targetW: w,
+      targetD: d,
+      halfW: w * 0.5,
+      halfD: d * 0.5,
+      worldPolygon: pal.polygon,
+      roadMaskMode: 'solid',
+      roadMaskInset: 0.92,
+    });
   }),
 
   // ═══════════════════════════════════════════════════════════════════════════

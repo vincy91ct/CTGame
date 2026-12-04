@@ -24,6 +24,10 @@ import {
   ZO_CULTURE_CENTER,
   type Pt2D,
 } from './vialeAfricaLayout';
+import {
+  buildFontanaAndGiardinoProserpina,
+  type ProserpinaFountainHandle,
+} from './fontanaProserpina';
 
 export interface StazioneCiminiereHandle {
   group: THREE.Group;
@@ -322,8 +326,7 @@ export function buildStazioneCiminiereModule(
     roughness: 0.35,
   });
 
-  let proserpinaWater: THREE.Mesh | null = null;
-  const jetMeshes: THREE.Mesh[] = [];
+  let proserpinaHandle: ProserpinaFountainHandle | null = null;
 
   // =========================================================================
   // PART A: STAZIONE CATANIA CENTRALE (1:1 FABBRICATO VIAGGIATORI, CANOPIES & RAIL FAN)
@@ -590,43 +593,10 @@ export function buildStazioneCiminiereModule(
       pBatch.addCyl(mats.wroughtIron, 0.12, 0.14, 3.4, rcX + bx, 0.18, rcZ + 1.1, 8);
     }
 
-    // --- Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) on station forecourt axis ---
+    // --- Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) & Giardino della Stazione ---
     const proX = PROSERPINA_FOUNTAIN_CENTER.x;
     const proZ = PROSERPINA_FOUNTAIN_CENTER.z;
-    const fY = 0.16;
-    pBatch.addCyl(mats.lavaAshlar, 8.0, 8.4, 0.36, proX, fY, proZ, 28);
-    pBatch.addCyl(mats.syracuseLimestone, 7.2, 7.5, 0.72, proX, fY + 0.34, proZ, 28);
-    const rimGeo = new THREE.TorusGeometry(7.02, 0.3, 12, 32);
-    rimGeo.rotateX(Math.PI / 2);
-    pBatch.add(rimGeo, mats.warmMarble, proX, fY + 1.18, proZ);
-    // Dramatic volcanic basalt rockwork cliff pinnacle
-    const rockBase = new THREE.DodecahedronGeometry(2.85, 1);
-    rockBase.scale(1.12, 0.94, 1.12);
-    pBatch.add(rockBase, mats.lavaFlow1669, proX, fY + 2.0, proZ);
-    const rockMid = new THREE.DodecahedronGeometry(1.82, 1);
-    rockMid.scale(1.0, 1.18, 1.0);
-    pBatch.add(rockMid, mats.lavaFlow1669, proX, fY + 3.65, proZ);
-    // 4 Rearing Cavalli Marini (Sea Horses) bursting radially from the lava cliff
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const hx = proX + Math.cos(a) * 3.15;
-      const hz = proZ + Math.sin(a) * 3.15;
-      pBatch.addBox(mats.warmMarble, 0.76, 1.75, 1.65, hx, fY + 1.2, hz, false, -a);
-      pBatch.addCyl(
-        mats.warmMarble,
-        0.3,
-        0.4,
-        1.35,
-        hx + Math.cos(a) * 0.48,
-        fY + 2.48,
-        hz + Math.sin(a) * 0.48,
-        10,
-      );
-    }
-    // Crowning Sculptural Group of Pluto & Proserpina
-    pBatch.addCyl(mats.warmMarble, 0.58, 0.76, 2.45, proX - 0.28, fY + 4.55, proZ, 12);
-    pBatch.addCyl(mats.warmMarble, 0.44, 0.55, 2.15, proX + 0.36, fY + 5.1, proZ + 0.14, 12);
-    circles.push({ x: proX, z: proZ, r: 7.8 });
+    proserpinaHandle = buildFontanaAndGiardinoProserpina(pGroup, circles);
 
     // --- Chiosco della Stazione (OSM way 57708193) ---
     const chX = CHIOSCO_STAZIONE_CENTER.x;
@@ -677,23 +647,9 @@ export function buildStazioneCiminiereModule(
 
     pBatch.flush(pGroup, isSoftwareGl, 'piazza-giovanni-xxiii-static');
 
-    // Animated shimmering turquoise water disc & radial spray arcs in Fontana del Ratto di Proserpina
-    const wGeo = new THREE.CylinderGeometry(6.78, 6.78, 0.12, 28);
-    proserpinaWater = new THREE.Mesh(wGeo, mats.fountainWater);
-    proserpinaWater.position.set(proX, fY + 1.12, proZ);
-    proserpinaWater.name = 'proserpina-fountain-water';
-    pGroup.add(proserpinaWater);
-
-    const jetGeo = new THREE.ConeGeometry(0.32, 2.2, 8);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const jet = new THREE.Mesh(jetGeo, mats.fountainWater);
-      jet.position.set(proX + Math.cos(a) * 3.8, fY + 2.0, proZ + Math.sin(a) * 3.8);
-      jet.rotation.z = -Math.cos(a) * 0.32;
-      jet.rotation.x = Math.sin(a) * 0.32;
-      pGroup.add(jet);
-      jetMeshes.push(jet);
-    }
+    // (Fontana del Ratto di Proserpina animated dark water, 12 arching corona jets,
+    //  rearing hippocampi, Pluto & Proserpina, Chorisia speciosa & Giardino di Proserpina
+    //  are mounted cleanly above via buildFontanaAndGiardinoProserpina.)
 
     // Palms & historic lamps around Piazza Papa Giovanni XXIII & Metro Giovanni XXIII
     addInstancedPalms(
@@ -1012,14 +968,8 @@ export function buildStazioneCiminiereModule(
   }
 
   const update = (_dt: number, elapsed: number) => {
-    if (proserpinaWater) {
-      proserpinaWater.rotation.y = elapsed * 0.14;
-      const mat = proserpinaWater.material as THREE.MeshStandardMaterial;
-      mat.opacity = 0.84 + Math.sin(elapsed * 2.1) * 0.05;
-    }
-    for (let i = 0; i < jetMeshes.length; i++) {
-      const s = 0.92 + Math.sin(elapsed * 4.2 + i * 1.57) * 0.1;
-      jetMeshes[i].scale.set(1, s, 1);
+    if (proserpinaHandle) {
+      proserpinaHandle.update(elapsed);
     }
   };
 

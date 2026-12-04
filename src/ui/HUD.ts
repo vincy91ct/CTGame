@@ -6,6 +6,10 @@ import {
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
+import {
+  PIAZZA_MARTIRI_CENTER,
+  getPiazzaMartiriMapGeometry,
+} from '../world/sectors/piazzaMartiriLayout';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import {
   CATANIA_STANDALONE_STRUCTURES,
@@ -183,7 +187,8 @@ const MINIMAP_STRUCTURE_SHAPES: readonly RadarStructureShape[] = CATANIA_STANDAL
     (s) =>
       s.id !== 'villa_bellini' &&
       s.id !== 'giardino_pacini' &&
-      s.id !== 'piazza_borsellino',
+      s.id !== 'piazza_borsellino' &&
+      s.id !== 'piazza_martiri',
   )
   .map((spec) => ({
     spec,
@@ -212,6 +217,7 @@ const MINIMAP_ROMA_PT = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_
 const MINIMAP_BORGO_PT = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
 const MINIMAP_GIOENI_PT = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
 const MINIMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
+const MINIMAP_MARTIRI_GEO = getPiazzaMartiriMapGeometry();
 // Exact 1:1 WGS84 coordinates for Corso Italia & Lungomare squares/waterfront
 const MINIMAP_CORSO_LABEL_PTS = [
   { pt: TRENTO_CENTER, text: 'P. Trento', color: '#ffe3a8' },
@@ -1209,8 +1215,95 @@ export class HUD {
       ctx.stroke();
     }
 
-    // Curved Archi della Marina Viaduct drawn ABOVE Via Pardo, Giardino Pacini & Via Ionica
-    if (Math.hypot(MINIMAP_PACINI_GEO.piazzettaCenter[0] - state.x, MINIMAP_PACINI_GEO.piazzettaCenter[1] - state.z) < visRadiusM + 140) {
+    // Real 1:1 Piazza dei Martiri della Libertà (oval park, twin lawns, central stone plaza & Statua di Sant'Agata)
+    if (Math.hypot(PIAZZA_MARTIRI_CENTER.x - state.x, PIAZZA_MARTIRI_CENTER.z - state.z) < visRadiusM + 140) {
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.outerPolygon);
+      ctx.fillStyle = '#4e4c45';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 206, 180, 0.48)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      for (const lawn of [MINIMAP_MARTIRI_GEO.northLawn, MINIMAP_MARTIRI_GEO.southLawn]) {
+        drawRadarPoly(lawn);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.48)';
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.centralPlaza);
+      ctx.fillStyle = '#737067';
+      ctx.fill();
+
+      ctx.fillStyle = '#7d7a70';
+      ctx.beginPath();
+      ctx.arc(
+        MINIMAP_MARTIRI_GEO.terraceCenter[0],
+        MINIMAP_MARTIRI_GEO.terraceCenter[1],
+        MINIMAP_MARTIRI_GEO.terraceRadius,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(MINIMAP_MARTIRI_GEO.statuePos[0], MINIMAP_MARTIRI_GEO.statuePos[1], 3.0, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.giardinettoNord);
+      ctx.fillStyle = '#2b6140';
+      ctx.fill();
+    }
+
+    // Passeggiata alla Marina continuous pedestrian promenade & Giardino di Proserpina
+    if (Math.hypot(920 - state.x, -280 - state.z) < visRadiusM + 360) {
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.passeggiataPolygon);
+      ctx.fillStyle = '#62666b';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(232, 224, 204, 0.58)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      for (const proPark of [
+        MINIMAP_MARTIRI_GEO.giardinoProserpinaSouth,
+        MINIMAP_MARTIRI_GEO.giardinoProserpinaFountain,
+      ]) {
+        drawRadarPoly(proPark);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+      }
+    }
+
+    // Ground-level FS Coastal Railway behind Piazza dei Martiri & Via VI Aprile -> Stazione Centrale
+    if (Math.hypot(910 - state.x, -210 - state.z) < visRadiusM + 480) {
+      const coastalRailPts = MINIMAP_PACINI_GEO.coastalRailwayPoints;
+      if (coastalRailPts.length >= 2) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(120, 132, 146, 0.72)';
+        ctx.lineWidth = 8.5;
+        ctx.beginPath();
+        ctx.moveTo(coastalRailPts[0][0], coastalRailPts[0][1]);
+        for (let i = 1; i < coastalRailPts.length; i++) {
+          ctx.lineTo(coastalRailPts[i][0], coastalRailPts[i][1]);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(218, 228, 240, 0.82)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
+    // Curved Archi della Marina Viaduct drawn ABOVE Via Pardo, Giardino Pacini & Via Dusmet (ends at Piazza S. Francesco di Paola)
+    if (Math.hypot(365 - state.x, 72 - state.z) < visRadiusM + 460) {
       const archiPts = MINIMAP_PACINI_GEO.archiPoints;
       ctx.save();
       ctx.lineCap = 'round';
@@ -1290,6 +1383,7 @@ export class HUD {
     tryDrawUprightLabel(MINIMAP_GIOENI_PT.x, MINIMAP_GIOENI_PT.z, 'Tondo Gioeni', '#ffe3a8');
     tryDrawUprightLabel(MINIMAP_PACINI_GEO.piazzettaCenter[0], MINIMAP_PACINI_GEO.piazzettaCenter[1], 'Giardino Pacini', '#9be3b4');
     tryDrawUprightLabel(MINIMAP_PACINI_GEO.fountainCenter[0], MINIMAP_PACINI_GEO.fountainCenter[1], 'P. Borsellino', '#ffe3a8');
+    tryDrawUprightLabel(PIAZZA_MARTIRI_CENTER.x, PIAZZA_MARTIRI_CENTER.z, 'P. Martiri', '#ffe3a8');
 
     // Major 1:1 Iconic Landmarks
     for (let li = 0; li < MINIMAP_LANDMARK_IDS.length; li++) {

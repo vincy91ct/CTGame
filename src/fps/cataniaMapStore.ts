@@ -10,6 +10,10 @@ import {
   PIAZZA_BORSELLINO_SPAWN,
 } from '../world/sectors/giardinoPaciniLayout';
 import {
+  PASSEGGIATA_MARINA_SPAWN,
+  PIAZZA_MARTIRI_SPAWN,
+} from '../world/sectors/piazzaMartiriLayout';
+import {
   LUNGOMARE_CAMERA_PRESETS,
   LUNGOMARE_STATIONS,
 } from '../world/lungomare/lungomareLayout';
@@ -213,6 +217,26 @@ export function buildCataniaPlaceCatalog(
     x: PIAZZA_BORSELLINO_SPAWN.x,
     z: PIAZZA_BORSELLINO_SPAWN.z,
     keywords: ['piazza alcala', 'alcalà', 'borsellino', 'bus', 'amts', 'fontana', 'colombo', 'giardino pacini'],
+  });
+  add({
+    id: 'piazza_martiri',
+    name: 'Piazza dei Martiri della Libertà',
+    shortName: 'P. Martiri',
+    category: 'Centro',
+    subtitle: "Statua di Sant'Agata · Via Vittorio Emanuele II · Via Dusmet",
+    x: PIAZZA_MARTIRI_SPAWN.x,
+    z: PIAZZA_MARTIRI_SPAWN.z,
+    keywords: ['martiri', 'liberta', 'libertà', 'sant agata', 'statua', 'chianu', 'vi aprile', '6 aprile', 'vittorio emanuele', 'dusmet', 'stazione'],
+  });
+  add({
+    id: 'passeggiata_marina',
+    name: 'Passeggiata alla Marina',
+    shortName: 'Passeggiata',
+    category: 'Lungomare',
+    subtitle: 'Area pedonale costiera · Piazza dei Martiri · Via VI Aprile · Stazione',
+    x: PASSEGGIATA_MARINA_SPAWN.x,
+    z: PASSEGGIATA_MARINA_SPAWN.z,
+    keywords: ['passeggiata', 'marina', 'passiatore', 'pedonale', 'via vi aprile', 'via sei aprile', 'martiri', 'stazione', 'proserpina'],
   });
   add({
     id: 'piazza_universita',

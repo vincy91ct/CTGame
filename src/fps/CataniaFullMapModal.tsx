@@ -7,6 +7,7 @@ import {
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
+import { getPiazzaMartiriMapGeometry } from '../world/sectors/piazzaMartiriLayout';
 import {
   CATANIA_STANDALONE_STRUCTURES,
   getStructureWorldPolygon,
@@ -89,6 +90,7 @@ import type { ControllerFamily } from '../game/GamepadManager';
 import { cycleIndex, getGamepadGlyphs, stepFocusIndex } from '../ui/gamepadMenuNav';
 
 const FULLMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
+const FULLMAP_MARTIRI_GEO = getPiazzaMartiriMapGeometry();
 
 const MAP_CATEGORIES: readonly MapPlaceCategory[] = [
   'Tutti',
@@ -173,7 +175,8 @@ const FULLMAP_STRUCTURE_SHAPES: readonly MapStructureShape[] = CATANIA_STANDALON
     (s) =>
       s.id !== 'villa_bellini' &&
       s.id !== 'giardino_pacini' &&
-      s.id !== 'piazza_borsellino',
+      s.id !== 'piazza_borsellino' &&
+      s.id !== 'piazza_martiri',
   )
   .map((spec) => ({
     spec,
@@ -812,17 +815,34 @@ export function CataniaFullMapModal() {
       );
       ctx.fill();
 
+      // Giardino della Fontana di Proserpina (south triangular park + fountain forecourt lawn + Chorisia)
+      for (const proPark of [
+        FULLMAP_MARTIRI_GEO.giardinoProserpinaSouth,
+        FULLMAP_MARTIRI_GEO.giardinoProserpinaFountain,
+      ]) {
+        drawPoly(proPark);
+        ctx.fillStyle = '#255b3c';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+        ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#e284ac';
+      ctx.beginPath();
+      ctx.arc(1111.2, -526.2, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
       // Piazza Papa Giovanni XXIII central roundabout island + Fontana del Ratto di Proserpina
       ctx.fillStyle = '#255b3c';
       ctx.beginPath();
       ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 21.0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#38a2c8';
+      ctx.fillStyle = '#287a96';
       ctx.beginPath();
       ctx.arc(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, PROSERPINA_FOUNTAIN_CENTER.outerRadius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(220, 240, 250, 0.78)';
-      ctx.lineWidth = Math.max(0.9, 1.3 / viewport.pxPerMeter);
+      ctx.strokeStyle = 'rgba(224, 244, 252, 0.85)';
+      ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
       ctx.stroke();
 
       // Le Ciminiere 1:1 historic refinery halls, Teatro dark curved dome, Zō Jacaranda & 7 red-brick chimneys
@@ -1219,12 +1239,120 @@ export function CataniaFullMapModal() {
     ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
     ctx.stroke();
 
+    // 5B. Piazza dei Martiri della Libertà (1:1 oval park, twin lawns, stone plaza & Statua di Sant'Agata)
+    drawPoly(FULLMAP_MARTIRI_GEO.outerPolygon);
+    ctx.fillStyle = '#4e4c45';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 206, 180, 0.48)';
+    ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    for (const lawn of [FULLMAP_MARTIRI_GEO.northLawn, FULLMAP_MARTIRI_GEO.southLawn]) {
+      drawPoly(lawn);
+      ctx.fillStyle = '#255b3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+
+    drawPoly(FULLMAP_MARTIRI_GEO.centralPlaza);
+    ctx.fillStyle = '#737067';
+    ctx.fill();
+
+    ctx.fillStyle = '#7d7a70';
+    ctx.beginPath();
+    ctx.arc(
+      FULLMAP_MARTIRI_GEO.terraceCenter[0],
+      FULLMAP_MARTIRI_GEO.terraceCenter[1],
+      FULLMAP_MARTIRI_GEO.terraceRadius,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 206, 180, 0.55)';
+    ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(
+      FULLMAP_MARTIRI_GEO.statuePos[0],
+      FULLMAP_MARTIRI_GEO.statuePos[1],
+      3.1,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+
+    // 5B-bis. Giardinetto Nord, Passeggiata alla Marina promenade & Historic Perimeter Palazzi
+    drawPoly(FULLMAP_MARTIRI_GEO.giardinettoNord);
+    ctx.fillStyle = '#255b3c';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+    ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    drawPoly(FULLMAP_MARTIRI_GEO.passeggiataPolygon);
+    ctx.fillStyle = '#62666b';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(232, 224, 204, 0.65)';
+    ctx.lineWidth = Math.max(0.8, 1.2 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    // Subtle limestone centerline ticks representing Passeggiata alla Marina diamond medallions
+    const pSp = FULLMAP_MARTIRI_GEO.passeggiataSpline;
+    if (pSp.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(240, 232, 212, 0.58)';
+      ctx.lineWidth = Math.max(1.2, 2.0 / viewport.pxPerMeter);
+      ctx.setLineDash([4, 18]);
+      ctx.beginPath();
+      ctx.moveTo(pSp[0][0], pSp[0][1]);
+      for (let i = 1; i < pSp.length; i++) ctx.lineTo(pSp[i][0], pSp[i][1]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const pal of FULLMAP_MARTIRI_GEO.perimeterPalazzi) {
+      drawPoly(pal.polygon);
+      ctx.fillStyle = '#5a4e44';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(235, 222, 198, 0.52)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+
+    // 5C. Ground-level FS Coastal Railway behind Piazza dei Martiri & Via VI Aprile -> Stazione Centrale
+    const coastalRailPts = FULLMAP_PACINI_GEO.coastalRailwayPoints;
+    if (coastalRailPts.length >= 2) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(116, 128, 142, 0.72)';
+      ctx.lineWidth = Math.max(4.5, 9.5);
+      ctx.beginPath();
+      ctx.moveTo(coastalRailPts[0][0], coastalRailPts[0][1]);
+      for (let i = 1; i < coastalRailPts.length; i++) {
+        ctx.lineTo(coastalRailPts[i][0], coastalRailPts[i][1]);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(214, 224, 236, 0.78)';
+      ctx.lineWidth = Math.max(1.0, 1.8 / viewport.pxPerMeter);
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 5D. Curved Archi della Marina Masonry Viaduct (Giardino Pacini -> Piazza San Francesco di Paola)
     const archiPts = FULLMAP_PACINI_GEO.archiPoints;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#c87c5d';
-    ctx.lineWidth = Math.max(2.4, 3.4);
+    ctx.lineWidth = Math.max(2.4, 3.6);
     ctx.beginPath();
     ctx.moveTo(archiPts[0][0], archiPts[0][1]);
     for (let i = 1; i < archiPts.length; i++) {

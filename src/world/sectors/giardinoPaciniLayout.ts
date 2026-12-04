@@ -35,7 +35,11 @@ export const GIARDINO_PACINI_POLYGON: readonly Point2D[] =
 export const PIAZZA_BORSELLINO_POLYGON: readonly Point2D[] =
   STRUCTURE_BY_ID.piazza_borsellino.worldPolygon!;
 
-/** Real 1:1 curved centerline points of the Archi della Marina viaduct from Giardino Pacini along Via Dusmet to Stazione Centrale rail fan (~1.25 km). */
+/**
+ * Real 1:1 curved centerline points of the elevated 19th-century Archi della Marina
+ * masonry viaduct: Giardino Pacini -> Piazza Borsellino -> Via Cardinale Dusmet ->
+ * Vecchia Dogana -> Via Calì -> Piazza San Francesco di Paola (where the real arches end).
+ */
 export const ARCHI_MARINA_SPLINE_POINTS: readonly Point2D[] = [
   [10, 102],
   [28, 92],
@@ -50,13 +54,40 @@ export const ARCHI_MARINA_SPLINE_POINTS: readonly Point2D[] = [
   [395, 102],
   [475, 109],
   [555, 97],
-  [628, 70],
-  [702, 26],
-  [768, -56],
-  [816, -142],
-  [870, -225],
-  [968, -296],
-  [1048, -354],
+  [608, 82],
+  [658, 57],
+  [692, 36],
+  [716, 18],
+];
+
+/**
+ * Descending volcanic-stone abutment ramp transitioning the elevated Archi della Marina
+ * rail deck down to ground-level grade between Piazza San Francesco di Paola and Via Sorace.
+ */
+export const ARCHI_TRANSITION_RAMP_POINTS: readonly Point2D[] = [
+  [716, 18],
+  [728, 5],
+  [740, -10],
+];
+
+/**
+ * Ground-level multi-track FS coastal railway corridor continuing seamlessly from the
+ * end of the Archi della Marina transition ramp along Via Dusmet, behind Piazza dei Martiri
+ * della Libertà and Via VI Aprile, directly into Stazione Catania Centrale's southern rail
+ * throat (`COASTAL_RAIL_MASTER_SPINE[0] = [1128, -412]`). Strictly inland of the coastline.
+ */
+export const COASTAL_RAILWAY_SPLINE_POINTS: readonly Point2D[] = [
+  [740, -10],
+  [763, -44],
+  [784, -82],
+  [805, -125],
+  [825, -165],
+  [847, -208],
+  [869, -246],
+  [902, -288],
+  [945, -330],
+  [1002, -366],
+  [1065, -391],
   [1128, -412],
 ];
 
@@ -133,6 +164,7 @@ export function getGiardinoPaciniMapGeometry(): {
   fountainCenter: [number, number];
   archiLine: [[number, number], [number, number]];
   archiPoints: [number, number][];
+  coastalRailwayPoints: [number, number][];
 } {
   return {
     parkCorners: GIARDINO_PACINI_POLYGON.map(([x, z]) => [x, z]),
@@ -155,6 +187,11 @@ export function getGiardinoPaciniMapGeometry(): {
       ],
     ],
     archiPoints: ARCHI_MARINA_SPLINE_POINTS.map(([x, z]) => [x, z]),
+    coastalRailwayPoints: [
+      [ARCHI_TRANSITION_RAMP_POINTS[0][0], ARCHI_TRANSITION_RAMP_POINTS[0][1]],
+      [ARCHI_TRANSITION_RAMP_POINTS[1][0], ARCHI_TRANSITION_RAMP_POINTS[1][1]],
+      ...COASTAL_RAILWAY_SPLINE_POINTS.map(([x, z]): [number, number] => [x, z]),
+    ],
   };
 }
 
@@ -243,6 +280,9 @@ export function giardinoPaciniGroundHeight(wx: number, wz: number): number | nul
 export function giardinoPaciniLocationName(wx: number, wz: number): string | null {
   if (minDistanceToPolyline(wx, wz, ARCHI_MARINA_SPLINE_POINTS) <= 4.5) {
     return wx < 220 ? 'Archi della Marina · Giardino Pacini' : 'Archi della Marina · Via Cardinale Dusmet';
+  }
+  if (minDistanceToPolyline(wx, wz, COASTAL_RAILWAY_SPLINE_POINTS) <= 6.2) {
+    return 'Ferrovia Costiera · Via VI Aprile';
   }
   if (pointInPolygon2D(wx, wz, GIARDINO_PACINI_POLYGON)) {
     return 'Giardino Pacini';

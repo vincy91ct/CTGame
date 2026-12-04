@@ -23,6 +23,14 @@ import {
   giardinoPaciniGroundHeight,
   giardinoPaciniLocationName,
 } from './sectors/giardinoPaciniLayout';
+import { buildPiazzaMartiriEnsemble } from './sectors/piazzaMartiri';
+import { buildPiazzaMartiriPerimeterEnsemble } from './sectors/piazzaMartiriPerimeter';
+import { buildPasseggiataMarinaEnsemble } from './sectors/passeggiataMarina';
+import {
+  PIAZZA_MARTIRI_LANDMARKS,
+  piazzaMartiriGroundHeight,
+  piazzaMartiriLocationName,
+} from './sectors/piazzaMartiriLayout';
 import { CATANIA_NORTH_LANDMARKS } from './sectors/cataniaNorth';
 import {
   SANGIULIANO_Z,
@@ -545,6 +553,13 @@ export function buildCity(isSoftwareGl = false): City {
   buildGiardinoPaciniAndAlcalaEnsemble(giardinoPaciniGroup, colliders, circles);
   group.add(giardinoPaciniGroup);
 
+  const piazzaMartiriGroup = new THREE.Group();
+  piazzaMartiriGroup.name = 'PiazzaDeiMartiriEnsemble';
+  buildPiazzaMartiriEnsemble(piazzaMartiriGroup, colliders, circles);
+  buildPiazzaMartiriPerimeterEnsemble(piazzaMartiriGroup, colliders, circles);
+  buildPasseggiataMarinaEnsemble(piazzaMartiriGroup, colliders, circles);
+  group.add(piazzaMartiriGroup);
+
   // Piazza Trento & Piazza Giovanni Verga plazas (Corso Italia roads & palazzi come from 1:1 OSM chunks)
   const corsoHandle = buildCorsoItaliaCorridor(worldStaticGroup, colliders, circles, sidewalk);
 
@@ -557,6 +572,7 @@ export function buildCity(isSoftwareGl = false): City {
   landmarks.push(
     ...LANDMARKS,
     ...GIARDINO_PACINI_LANDMARKS,
+    ...PIAZZA_MARTIRI_LANDMARKS,
     ...VILLA_BELLINI_LANDMARKS,
     ...CORSO_ITALIA_LANDMARKS,
     { name: 'Piazza Cavour · Fontana di Cerere (Il Borgo)', x: FONTANA_CERERE_CENTER.x, z: FONTANA_CERERE_CENTER.z },
@@ -660,6 +676,7 @@ export function buildCity(isSoftwareGl = false): City {
       monumentPlazasHandle.group,
       piazzaCavourHandle.group,
       giardinoPaciniGroup,
+      piazzaMartiriGroup,
       centroStoricoGroup,
       portoSudGroup,
       borgoNordGroup,
@@ -672,6 +689,7 @@ export function buildCity(isSoftwareGl = false): City {
 
   // Merge static unmerged ensembles by material to eliminate thousands of redundant draw calls
   mergeStaticMeshes(giardinoPaciniGroup);
+  mergeStaticMeshes(piazzaMartiriGroup);
   mergeStaticMeshes(piazzaCavourHandle.group);
   mergeStaticMeshes(cibaliDistrictGroup);
   mergeStaticMeshes(centroStoricoGroup);
@@ -1029,6 +1047,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   // 1. High-precision active 1:1 Hero Corridors & Monument Plazas
   const deName = duomoEtneaLocationName(x, z);
   if (deName) return deName;
+  const martiriName = piazzaMartiriLocationName(x, z);
+  if (martiriName) return martiriName;
   const gpName = giardinoPaciniLocationName(x, z);
   if (gpName) return gpName;
   const stName = stesicoroLocationName(x, z);
@@ -1060,8 +1080,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   let matchedGroundPlaza: string | null = null;
   for (let i = 0; i < CATANIA_STANDALONE_STRUCTURES.length; i++) {
     const s = CATANIA_STANDALONE_STRUCTURES[i];
-    // Villa Bellini & Giardino Pacini are already resolved with exact polygons + dual-level Via Sant'Euplio above
-    if (s.id === 'villa_bellini' || s.id === 'giardino_pacini') continue;
+    // Villa Bellini, Giardino Pacini & Piazza dei Martiri are already resolved with exact polygons above
+    if (s.id === 'villa_bellini' || s.id === 'giardino_pacini' || s.id === 'piazza_martiri') continue;
     const inside = s.worldPolygon
       ? pointInPolygon2D(x, z, s.worldPolygon)
       : pointInOBB(x, z, s.obb, 0.5);
@@ -1127,6 +1147,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
 export function getGroundHeight(x: number, z: number, currentY?: number): number {
   const deY = duomoEtneaGroundHeight(x, z, sidewalk);
   if (deY !== null) return deY;
+  const martiriY = piazzaMartiriGroundHeight(x, z);
+  if (martiriY !== null) return martiriY;
   const gpY = giardinoPaciniGroundHeight(x, z);
   if (gpY !== null) return gpY;
   const stY = stesicoroGroundHeight(x, z, sidewalk);

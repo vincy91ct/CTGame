@@ -18,6 +18,7 @@ import {
 } from '../world/cataniaRegistry';
 import { pointInPolygon2D } from '../world/orientedFrame';
 import { GIARDINO_PACINI_POLYGON } from '../world/sectors/giardinoPaciniLayout';
+import { PIAZZA_MARTIRI_STATUE_POS } from '../world/sectors/piazzaMartiriLayout';
 import {
   isInViaSantEuplioRoadway,
   VILLA_BELLINI_MONUMENTS,
@@ -167,6 +168,16 @@ export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
     distance: 74,
   },
   structFlood('porta_garibaldi', 'porta_garibaldi', 0, 0, 10.5, 64, 76, 0xffcf84),
+  {
+    id: 'statua_sant_agata_martiri',
+    name: "Statua di Sant'Agata · Piazza dei Martiri",
+    x: PIAZZA_MARTIRI_STATUE_POS[0],
+    y: 12.5,
+    z: PIAZZA_MARTIRI_STATUE_POS[1],
+    color: 0xffd592,
+    intensity: 62,
+    distance: 78,
+  },
   { id: 'stazione_centrale', name: 'Stazione Catania Centrale', x: 1132.0, y: 14.5, z: -518.0, color: 0xffe0b0, intensity: 68, distance: 92 },
   { id: 'proserpina_fountain', name: 'Fontana del Ratto di Proserpina', x: 1098.0, y: 10.5, z: -535.0, color: 0xffe8be, intensity: 58, distance: 74 },
   { id: 'metro_giovanni_xxiii', name: 'Metro Giovanni XXIII', x: 1084.5, y: 9.5, z: -632.0, color: 0xfff0d4, intensity: 48, distance: 66 },

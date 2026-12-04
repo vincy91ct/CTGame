@@ -59,6 +59,8 @@ import {
 } from './sectors/villaBelliniLayout';
 import {
   ARCHI_MARINA_SPLINE_POINTS,
+  ARCHI_TRANSITION_RAMP_POINTS,
+  COASTAL_RAILWAY_SPLINE_POINTS,
   GIARDINO_PACINI_BASE_Y,
   GIARDINO_PACINI_POLYGON,
   GIARDINO_PACINI_SPAWN,
@@ -66,9 +68,26 @@ import {
   PIAZZA_BORSELLINO_POLYGON,
   PIAZZA_BORSELLINO_SPAWN,
   PONTICELLO_BRIDGE,
+  getGiardinoPaciniMapGeometry,
   giardinoPaciniGroundHeight,
   giardinoPaciniLocationName,
 } from './sectors/giardinoPaciniLayout';
+import {
+  GIARDINETTO_NORD_Y,
+  GIARDINO_PROSERPINA_Y,
+  PASSEGGIATA_MARINA_SPAWN,
+  PASSEGGIATA_MARINA_SPLINE,
+  PASSEGGIATA_MARINA_Y,
+  PIAZZA_MARTIRI_PERIMETER_PALAZZI,
+  PIAZZA_MARTIRI_PLAZA_Y,
+  PIAZZA_MARTIRI_POLYGON,
+  PIAZZA_MARTIRI_SPAWN,
+  PIAZZA_MARTIRI_STATUE_POS,
+  PIAZZA_MARTIRI_TERRACE_Y,
+  getPiazzaMartiriMapGeometry,
+  piazzaMartiriGroundHeight,
+  piazzaMartiriLocationName,
+} from './sectors/piazzaMartiriLayout';
 import {
   PAVE_Y,
   duomoEtneaGroundHeight,
@@ -1561,6 +1580,7 @@ test('1:1 Complete Corso Italia medians, Metro Italia, Circonvallazione Nord/Est
   // 4. Expanded Map Catalog contains all Centro Storico, Nord, Circonvallazione, Porto & La Playa places strictly on land
   const catalog = buildCataniaPlaceCatalog([]);
   for (const requiredId of [
+    'piazza_martiri',
     'via_crociferi',
     'arco_san_benedetto',
     'villa_cerami',
@@ -1582,6 +1602,126 @@ test('1:1 Complete Corso Italia medians, Metro Italia, Circonvallazione Nord/Est
     assert.equal(isPointInSea(place.x, place.z), false, `Catalog entry ${requiredId} must be strictly on land`);
   }
 });
+
+test('1:1 Piazza dei Martiri della Libertà & Corrected Archi della Marina + Ground-Level Coastal Railway', () => {
+  // 1. Archi della Marina terminates at Piazza San Francesco di Paola (south of Piazza dei Martiri) & stays inland
+  const archiEnd = ARCHI_MARINA_SPLINE_POINTS[ARCHI_MARINA_SPLINE_POINTS.length - 1];
+  assert.ok(archiEnd[1] > 0, `Archi della Marina must terminate near Piazza San Francesco di Paola (z > 0), got z=${archiEnd[1]}`);
+  for (const [ax, az] of ARCHI_MARINA_SPLINE_POINTS) {
+    assert.equal(isPointInSea(ax, az), false, `Archi point (${ax}, ${az}) must remain inland`);
+  }
+  for (const [rx, rz] of ARCHI_TRANSITION_RAMP_POINTS) {
+    assert.equal(isPointInSea(rx, rz), false, `Archi transition ramp point (${rx}, ${rz}) must remain inland`);
+  }
+
+  // 2. Ground-level coastal railway connects Archi ramp seamlessly to Stazione Centrale rail fan & stays 100% inland
+  const railStart = COASTAL_RAILWAY_SPLINE_POINTS[0];
+  const rampEnd = ARCHI_TRANSITION_RAMP_POINTS[ARCHI_TRANSITION_RAMP_POINTS.length - 1];
+  assert.deepEqual(railStart, rampEnd, 'Coastal railway must connect directly to the Archi transition ramp end');
+  const railEnd = COASTAL_RAILWAY_SPLINE_POINTS[COASTAL_RAILWAY_SPLINE_POINTS.length - 1];
+  assert.deepEqual(railEnd, [1128, -412], 'Coastal railway must meet Stazione Centrale COASTAL_RAIL_MASTER_SPINE[0]');
+  for (const [cx, cz] of COASTAL_RAILWAY_SPLINE_POINTS) {
+    assert.equal(isPointInSea(cx, cz), false, `Coastal railway point (${cx}, ${cz}) must stay strictly inland of waterline`);
+    assert.ok(coastXAtZ(cz) - cx >= 18, `Coastal railway point (${cx}, ${cz}) must maintain >= 18m inland margin`);
+  }
+  const mapPaciniGeo = getGiardinoPaciniMapGeometry();
+  assert.ok(mapPaciniGeo.coastalRailwayPoints.length >= COASTAL_RAILWAY_SPLINE_POINTS.length);
+
+  // 3. Piazza dei Martiri della Libertà: walkable elevation, statue toponymy, and ZERO SS114 rotary road intrusion
+  assert.ok(STRUCTURE_BY_ID.piazza_martiri, 'piazza_martiri must be registered in STRUCTURE_BY_ID');
+  assert.ok(PIAZZA_MARTIRI_POLYGON.length >= 20);
+  assert.equal(piazzaMartiriGroundHeight(PIAZZA_MARTIRI_SPAWN.x, PIAZZA_MARTIRI_SPAWN.z), PIAZZA_MARTIRI_PLAZA_Y);
+  assert.ok(
+    (piazzaMartiriGroundHeight(PIAZZA_MARTIRI_STATUE_POS[0], PIAZZA_MARTIRI_STATUE_POS[1]) ?? 0) > PIAZZA_MARTIRI_TERRACE_Y,
+    'Statua di Sant\'Agata stepped stylobate must rise above the northern terrace',
+  );
+  assert.equal(
+    getLocationName(PIAZZA_MARTIRI_SPAWN.x, PIAZZA_MARTIRI_SPAWN.z),
+    'Piazza dei Martiri della Libertà',
+  );
+  assert.equal(
+    piazzaMartiriLocationName(PIAZZA_MARTIRI_STATUE_POS[0], PIAZZA_MARTIRI_STATUE_POS[1]),
+    "Monumento a Sant'Agata · Piazza dei Martiri",
+  );
+
+  // Surrounding SS114 rotary carriageways must remain outside Piazza dei Martiri island polygon
+  for (const [roadName, rx, rz] of [
+    ['SS114 North Arc', 805.1, -234.4],
+    ['SS114 West / Via Vittorio Emanuele II mouth', 743.1, -173.6],
+    ['SS114 South Arc', 762.1, -113.9],
+    ['Via VI Aprile East Carriageway', 801.8, -161.9],
+  ] as const) {
+    assert.equal(piazzaMartiriGroundHeight(rx, rz), null, `${roadName} (${rx}, ${rz}) must not be covered by Piazza dei Martiri island`);
+  }
+
+  const martiriMapGeo = getPiazzaMartiriMapGeometry();
+  assert.ok(martiriMapGeo.northLawn.length >= 8 && martiriMapGeo.southLawn.length >= 8 && martiriMapGeo.centralPlaza.length >= 6);
+  assert.ok(martiriMapGeo.giardinettoNord.length >= 5);
+  assert.ok(martiriMapGeo.passeggiataPolygon.length >= 20 && martiriMapGeo.passeggiataSpline.length >= 10);
+  assert.ok(martiriMapGeo.giardinoProserpinaSouth.length >= 6 && martiriMapGeo.giardinoProserpinaFountain.length >= 5);
+  assert.equal(martiriMapGeo.perimeterPalazzi.length, 6);
+});
+
+test('1:1 Piazza dei Martiri Perimeter Palazzi, Giardinetto Nord, Passeggiata alla Marina, Via VI Aprile & Giardino di Proserpina', () => {
+  // 1. All 6 historic perimeter palazzi are registered in STRUCTURE_BY_ID and never intrude on active OSM roads
+  assert.equal(PIAZZA_MARTIRI_PERIMETER_PALAZZI.length, 6);
+  const keyRoadSamples: readonly [string, number, number][] = [
+    ['Via Vittorio Emanuele II mouth', 723.7, -164.3],
+    ['Via Vittorio Emanuele II junction', 739.0, -170.6],
+    ['Via Rabbordone west edge', 728.1, -241.2],
+    ['Via Giuseppe Terranova', 782.3, -245.8],
+    ['Piazza dei Martiri North secondary road', 772.5, -234.7],
+    ['Via Dusmet curve', 750.6, -50.6],
+    ['Via Dusmet south junction', 764.3, -70.9],
+    ['Via Sei Aprile NB mid', 918.6, -352.5],
+    ['Via Sei Aprile NB north', 996.4, -455.6],
+    ['Via Sei Aprile SB mid', 966.9, -435.6],
+    ['Stazione inner lane', 1047.3, -505.4],
+  ];
+
+  for (const pal of PIAZZA_MARTIRI_PERIMETER_PALAZZI) {
+    assert.ok(STRUCTURE_BY_ID[pal.id], `Perimeter palazzo ${pal.id} must be registered in STRUCTURE_BY_ID`);
+    for (const [rLabel, rx, rz] of keyRoadSamples) {
+      assert.equal(
+        pointInPolygon2D(rx, rz, pal.polygon),
+        false,
+        `Palazzo ${pal.id} must not overlap road ${rLabel} (${rx}, ${rz})`,
+      );
+    }
+  }
+
+  // 2. Giardinetto Nord, Passeggiata alla Marina & Giardino di Proserpina walkable heights, toponymy & land clearance
+  assert.equal(piazzaMartiriGroundHeight(752.0, -218.0), GIARDINETTO_NORD_Y);
+  assert.equal(piazzaMartiriLocationName(752.0, -218.0), 'Giardinetto · Piazza dei Martiri della Libertà');
+
+  assert.equal(piazzaMartiriGroundHeight(PASSEGGIATA_MARINA_SPAWN.x, PASSEGGIATA_MARINA_SPAWN.z), PASSEGGIATA_MARINA_Y);
+  assert.equal(getLocationName(PASSEGGIATA_MARINA_SPAWN.x, PASSEGGIATA_MARINA_SPAWN.z), 'Passeggiata alla Marina');
+  for (const [px, pz] of PASSEGGIATA_MARINA_SPLINE) {
+    assert.equal(isPointInSea(px, pz), false, `Passeggiata alla Marina point (${px}, ${pz}) must remain inland`);
+  }
+
+  assert.equal(piazzaMartiriGroundHeight(1038.0, -478.0), GIARDINO_PROSERPINA_Y);
+  assert.equal(
+    getLocationName(1038.0, -478.0),
+    'Giardino della Fontana di Proserpina · Via VI Aprile',
+  );
+
+  // 3. Every active OSM road along Via Vittorio Emanuele II, Via Dusmet & Via VI Aprile stays flush (ground height === null)
+  for (const [rLabel, rx, rz] of keyRoadSamples) {
+    assert.equal(
+      piazzaMartiriGroundHeight(rx, rz),
+      null,
+      `Road ${rLabel} (${rx}, ${rz}) must not be covered by promenade or garden polygons`,
+    );
+  }
+
+  // 4. Passeggiata alla Marina fast-travel teleport is present in the Map Catalog strictly on land
+  const catalog = buildCataniaPlaceCatalog([]);
+  const passPlace = catalog.find((p) => p.id === 'passeggiata_marina');
+  assert.ok(passPlace, 'Missing passeggiata_marina in buildCataniaPlaceCatalog');
+  assert.equal(isPointInSea(passPlace.x, passPlace.z), false, 'passeggiata_marina teleport must be strictly on land');
+});
+
 
 
 
