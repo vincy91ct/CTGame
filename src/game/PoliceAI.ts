@@ -7,6 +7,15 @@ import { CONFIG } from '../config';
 import type { NpcShotEvent } from '../people/GangMember';
 import type { OrientedAABB } from '../world/orientedFrame';
 import { circleIntersectsColliderList, getColliderGrid } from '../world/colliderGrid';
+import {
+  STADIO_VEHICLE_PORTALS,
+  computeVehicleAvoidance,
+  isInsideStadioBowl,
+  pickBestStadioPortal,
+  planEmergencyRoute,
+  type ObstacleVehicleLike,
+  type RouteWaypoint,
+} from './emergencyRouting';
 
 export interface PoliceTarget {
   x: number;
@@ -287,8 +296,40 @@ export class PoliceOfficer {
   get isDead(): boolean { return !this.alive; }
   get isInjured(): boolean { return false; }
 
+  private beingCarried = false;
+  private loaded = false;
+
+  get isLoaded(): boolean { return this.loaded; }
+
   get needsMedicalAttention(): boolean {
-    return !this.alive && !this.emsAssessed;
+    return !this.alive && !this.emsAssessed && !this.beingCarried && !this.loaded;
+  }
+
+  /** Positioned horizontally between two 118 paramedics while being carried to the ambulance. */
+  setCarryPosition(x: number, y: number, z: number, heading: number) {
+    if (this.alive || this.loaded) return;
+    this.beingCarried = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = y;
+    this.heading = heading;
+    this.group.rotation.y = heading;
+    this.group.rotation.x = 1.54;
+    this.group.rotation.z = 0;
+    this.group.position.set(x, y + 0.72, z);
+  }
+
+  /** Hide fallen officer once loaded into the rear of a 118 ambulance. */
+  finishLoadedByParamedic() {
+    this.loaded = true;
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.emsAssessed = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.group.visible = false;
   }
 
   hit(vx: number, vz: number, dmg = 1): 'flinch' | 'dead' {
@@ -379,6 +420,7 @@ export class PoliceOfficer {
     getGroundY: (x: number, z: number) => number,
     hooks?: PoliceCombatHooks,
   ): boolean {
+    if (this.loaded || this.beingCarried) return false;
     this.time += dt;
     this.baseGroundY = getGroundY(this.x, this.z);
 
@@ -726,6 +768,9 @@ interface PoliceSlot {
   dismountCd: number;
   crewDeployed: boolean;
   abandonedT: number;
+  waypoints: RouteWaypoint[];
+  wpIdx: number;
+  replanCd: number;
 }
 
 /**
@@ -784,6 +829,7 @@ export class PoliceAI {
         role: 'chaser', mode: 'chase', modeT: 0,
         unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
         officers: [], dismountCd: 0, crewDeployed: false, abandonedT: 0,
+        waypoints: [], wpIdx: 0, replanCd: 0,
       };
       this.slots.push(slot);
       this.slotByCar.set(car, slot);
@@ -870,6 +916,19 @@ export class PoliceAI {
    */
   private pickSpawnSpotSmart(exclude?: ArcadeCar): { x: number; z: number; heading: number } {
     const t = this.lastTarget;
+    // If target is inside Stadio Angelo Massimino, spawn cruisers outside the North/South tunnel portals facing in!
+    if (t && isInsideStadioBowl(t.x, t.z)) {
+      const side = (this.roleCounter % 2 === 0) ? 'north' : 'south';
+      const portal = STADIO_VEHICLE_PORTALS[side];
+      const awayX = portal.outerApproach.x - portal.innerExit.x;
+      const awayZ = portal.outerApproach.z - portal.innerExit.z;
+      const len = Math.hypot(awayX, awayZ) || 1;
+      const sx = clamp(portal.outerApproach.x + (awayX / len) * 18, this.city.bounds.xMin + 12, this.city.bounds.xMax - 12);
+      const sz = clamp(portal.outerApproach.z + (awayZ / len) * 18, this.city.bounds.zMin + 12, this.city.bounds.zMax - 12);
+      const heading = Math.atan2(portal.tunnelOuter.x - sx, portal.tunnelOuter.z - sz);
+      return { x: sx, z: sz, heading };
+    }
+
     let best = this.pickSpawnSpot();
     if (!t) return best;
 
@@ -985,6 +1044,7 @@ export class PoliceAI {
     info: { onRoad: (x: number, z: number) => boolean; colliders: any[]; bounds: any },
     getGroundY?: (x: number, z: number) => number,
     hooks?: PoliceCombatHooks,
+    otherVehicles: readonly ObstacleVehicleLike[] = [],
   ) {
     if (!this.scene) return;
 
@@ -1114,7 +1174,7 @@ export class PoliceAI {
         // Brake hard and angle slightly sideways for tactical cover while approaching stop distance
         const angToTarget = Math.atan2(dx, dz);
         const approachErr = angleDiff(angToTarget, car.heading);
-        const brakeSteer = dist < 17 ? clamp(approachErr * 1.1 + (slot.role === 'flankR' ? -0.35 : 0.35), -1, 1) : clamp(approachErr * 1.8, -1, 1);
+        const brakeSteer = dist < 17 ? clamp(-approachErr * 1.1 + (slot.role === 'flankR' ? -0.35 : 0.35), -1, 1) : clamp(-approachErr * 1.8, -1, 1);
         car.update(
           dt,
           { throttle: speed > 3.2 ? -1 : (dist > CONFIG.police.dismountDist ? 0.35 : 0), steer: brakeSteer, handbrake: speed > 4.2 },
@@ -1135,16 +1195,52 @@ export class PoliceAI {
         continue;
       }
 
-      // --- obiettivo in base al ruolo ---
-      this.computeGoal(slot, car, target, dist, speed);
-      const gx = this._goal.x - car.x;
-      const gz = this._goal.z - car.z;
+      // --- obiettivo in base al ruolo (con passaggio automatico dai tunnel dello Stadio Massimino!) ---
+      slot.replanCd = Math.max(0, slot.replanCd - dt);
+      const carInBowl = isInsideStadioBowl(car.x, car.z);
+      const targetInBowl = isInsideStadioBowl(target.x, target.z);
+      let navGoalX = target.x;
+      let navGoalZ = target.z;
+      let inStadiumPortal = false;
+
+      if (carInBowl !== targetInBowl) {
+        if (slot.waypoints.length === 0 || slot.replanCd <= 0) {
+          slot.waypoints = planEmergencyRoute(car.x, car.z, target.x, target.z, {
+            colliders: info.colliders,
+            onRoad: info.onRoad,
+            clearance: 2.0,
+            allowStadiumPortals: true,
+          });
+          slot.wpIdx = 0;
+          slot.replanCd = 2.2;
+        }
+        while (slot.wpIdx < slot.waypoints.length - 1) {
+          const wp = slot.waypoints[slot.wpIdx];
+          if (Math.hypot(wp.x - car.x, wp.z - car.z) < (wp.isPortal ? 5.2 : 7.5)) slot.wpIdx++;
+          else break;
+        }
+        const wp = slot.waypoints[Math.min(slot.wpIdx, slot.waypoints.length - 1)];
+        if (wp) {
+          navGoalX = wp.x;
+          navGoalZ = wp.z;
+          inStadiumPortal = !!wp.isPortal;
+        }
+      } else {
+        slot.waypoints.length = 0;
+        slot.wpIdx = 0;
+        this.computeGoal(slot, car, target, dist, speed);
+        navGoalX = this._goal.x;
+        navGoalZ = this._goal.z;
+      }
+
+      const gx = navGoalX - car.x;
+      const gz = navGoalZ - car.z;
       const gd = Math.hypot(gx, gz) || 1;
       let vx = gx / gd;
       let vz = gz / gd;
 
       // --- separazione dalle altre volanti ---
-      const closeFactor = dist < 8 ? 0.5 : 1; // vicino al giocatore conta meno
+      const closeFactor = dist < 8 || inStadiumPortal ? 0.35 : 1;
       for (let j = 0; j < this.active.length; j++) {
         if (j === i) continue;
         const o = this.active[j];
@@ -1163,7 +1259,7 @@ export class PoliceAI {
 
       // --- 5-ray building collider avoidance feelers + road preference ---
       const h = car.heading;
-      const lookDist = clamp(10 + speed * 0.45, 10, 22);
+      const lookDist = clamp(10 + speed * 0.45, 10, inStadiumPortal ? 12 : 22);
       const colGrid = getColliderGrid(info.colliders);
       const hitF = colGrid.raycastXZ(car.x, car.z, Math.sin(h), Math.cos(h), lookDist);
       const hitL1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.44), Math.cos(h + 0.44), lookDist);
@@ -1186,7 +1282,7 @@ export class PoliceAI {
           slot.mode = 'reverse';
           slot.modeT = TUNING.reverseTime;
         }
-      } else if (info.onRoad(car.x, car.z)) {
+      } else if (!inStadiumPortal && !carInBowl && info.onRoad(car.x, car.z)) {
         const L = TUNING.feelerLen;
         const fOk = info.onRoad(car.x + Math.sin(h) * L, car.z + Math.cos(h) * L);
         if (!fOk) {
@@ -1201,25 +1297,29 @@ export class PoliceAI {
         }
       }
 
+      // Avoid slamming into parked cars, ambulances & civilian traffic
+      if (otherVehicles.length > 0 && dist > 9) {
+        const va = computeVehicleAvoidance(car.x, car.z, car.heading, speed, otherVehicles, car);
+        err += va.steerBias * 0.65;
+        if (va.speedCapFactor < 0.5 && speed > 9) obstacleSlow = true;
+      }
+
       const absErr = Math.abs(err);
-      let steer = clamp(err * TUNING.steerGain, -1, 1);
-      let throttle = 1;
+      // Correct ArcadeCar steering polarity: heading -= steer * turnRate * dt
+      let steer = clamp(-err * TUNING.steerGain, -1, 1);
+      let throttle = inStadiumPortal ? (speed > 11.5 ? 0.15 : 0.72) : 1;
       let handbrake = false;
 
       if (slot.mode === 'reverse') {
-        // retromarcia con sterzo invertito: il muso gira verso l'obiettivo
         slot.modeT -= dt;
         throttle = -1;
         steer = -steer;
         if (slot.modeT <= 0) slot.mode = 'chase';
       } else {
-        if (obstacleSlow) throttle = 0.25;
-        // curva stretta ad alta velocità: alza il piede / derapa
+        if (obstacleSlow) throttle = Math.min(throttle, 0.25);
         if (speed > TUNING.cornerSpeed && absErr > 0.9) throttle = Math.min(throttle, 0.35);
-        if (speed > TUNING.driftSpeed && absErr > 1.1 && dist > 10) handbrake = true;
-        // obiettivo dietro e vicino: non sfrecciare via, rallenta per girarsi
+        if (speed > TUNING.driftSpeed && absErr > 1.1 && dist > 10 && !inStadiumPortal) handbrake = true;
         if (absErr > 2.2 && dist < 25 && speed > 8) throttle = Math.min(throttle, 0.2);
-        // dopo lo speronamento, accelera meno finché non si è defilata
         if (slot.retreatT > 0) throttle = Math.min(throttle, 0.7);
       }
 
@@ -1390,6 +1490,13 @@ export class PoliceAI {
   }
 
   private spawnPointNear(target: PoliceTarget, car: ArcadeCar, dist = 30): { x: number; z: number } {
+    if (isInsideStadioBowl(target.x, target.z)) {
+      const side = pickBestStadioPortal(car.x, car.z, target.x, target.z, true);
+      const portal = STADIO_VEHICLE_PORTALS[side];
+      this._spawnPos.x = portal.outerApproach.x;
+      this._spawnPos.z = portal.outerApproach.z;
+      return this._spawnPos;
+    }
     const dirX = car.x - target.x, dirZ = car.z - target.z;
     const d = Math.hypot(dirX, dirZ) || 1;
     this._spawnPos.x = clamp(target.x + (dirX / d) * dist, this.city.bounds.xMin + 8, this.city.bounds.xMax - 8);

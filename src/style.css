@@ -2559,6 +2559,62 @@ body.touch-active .fifa98-player-bar {
   color: rgba(226, 234, 244, 0.78);
 }
 
+/* ============================================================================
+   GAMEPAD MENU FOCUS RINGS & LEGEND BARS (Start Screen, Pause/Settings, Map)
+   ============================================================================ */
+.gp-focus {
+  outline: 2.5px solid #ffd166 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(255, 209, 102, 0.22);
+}
 
+.pause-row.gp-focus {
+  border-radius: 10px;
+  background: rgba(255, 209, 102, 0.08);
+  outline-offset: 0;
+}
 
+.catania-map-row.gp-focus {
+  background: rgba(255, 209, 102, 0.16);
+  border-color: rgba(255, 209, 102, 0.7);
+  outline-offset: -2px;
+}
 
+.catania-map-canvas-pane.gp-pane-active {
+  box-shadow: inset 0 0 0 2px rgba(92, 225, 255, 0.45);
+}
+
+.catania-map-sidebar.gp-pane-active {
+  box-shadow: inset 0 0 0 2px rgba(255, 209, 102, 0.45);
+}
+
+.pause-gp-bar {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 18px;
+  padding: 9px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 12, 19, 0.88);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(226, 234, 244, 0.86);
+}
+
+.pause-gp-bar.show {
+  display: flex;
+}
+
+.pause-gp-bar kbd {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.42);
+  color: #ffe299;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+}

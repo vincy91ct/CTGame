@@ -29,6 +29,7 @@ import { LA_PLAYA_LIDI, PT_FARO_BISCARI_BEACON } from '../world/portoSud/index';
 import type { CataniaDistrictEntry } from '../world/osmCataniaStreamer';
 import type { MinimapCityData } from '../ui/HUD';
 import type { MapPlace, MapPlaceItemCategory } from './cataniaMapLogic';
+import type { ControllerFamily } from '../game/GamepadManager';
 
 export interface CataniaMapPlayerState {
   x: number;
@@ -58,12 +59,23 @@ export interface CataniaMapSnapshot {
   callbacks: CataniaMapCallbacks | null;
 }
 
-/** Shared mutable gamepad axis bridge polled by CataniaFullMapModal while open. */
+/** Shared mutable gamepad axis & button bridge polled by CataniaFullMapModal while open. */
 export const cataniaMapGamepadBridge = {
+  connected: false,
+  family: 'generic' as ControllerFamily,
   panX: 0,
   panY: 0,
   zoomDelta: 0,
+  navXSeq: 0,
+  navXDir: 0 as -1 | 0 | 1,
+  navYSeq: 0,
+  navYDir: 0 as -1 | 0 | 1,
+  lbSeq: 0,
+  rbSeq: 0,
   confirmSeq: 0,
+  switchFocusSeq: 0,
+  centerPlayerSeq: 0,
+  fitCitySeq: 0,
 };
 
 const DUOMO_DEFAULT_SPAWN = specLocalToWorld(-12, 10, STRUCTURE_BY_ID.piazza_duomo_plaza);
@@ -109,9 +121,13 @@ export function updateCataniaMapSnapshot(patch: Partial<CataniaMapSnapshot>): vo
 
 export function resetCataniaMapStore(): void {
   currentMapSnapshot = INITIAL_MAP_SNAPSHOT;
+  cataniaMapGamepadBridge.connected = false;
+  cataniaMapGamepadBridge.family = 'generic';
   cataniaMapGamepadBridge.panX = 0;
   cataniaMapGamepadBridge.panY = 0;
   cataniaMapGamepadBridge.zoomDelta = 0;
+  cataniaMapGamepadBridge.navXDir = 0;
+  cataniaMapGamepadBridge.navYDir = 0;
   mapListeners.forEach((fn) => fn());
 }
 

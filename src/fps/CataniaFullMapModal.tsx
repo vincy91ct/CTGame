@@ -85,6 +85,8 @@ import {
   getCataniaMapSnapshot,
   subscribeCataniaMap,
 } from './cataniaMapStore';
+import type { ControllerFamily } from '../game/GamepadManager';
+import { cycleIndex, getGamepadGlyphs, stepFocusIndex } from '../ui/gamepadMenuNav';
 
 const FULLMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
 
@@ -203,6 +205,7 @@ export function CataniaFullMapModal() {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const [canvasSize, setCanvasSize] = useState({ w: 920, h: 720 });
   const [viewport, setViewport] = useState<MapViewport>(() =>
@@ -213,6 +216,12 @@ export function CataniaFullMapModal() {
   const [selected, setSelected] = useState<SelectedPoint | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  // Gamepad navigation state: map crosshair cursor vs place list sidebar
+  const [gpConnected, setGpConnected] = useState(cataniaMapGamepadBridge.connected);
+  const [gpFamily, setGpFamily] = useState<ControllerFamily>(cataniaMapGamepadBridge.family);
+  const [gpFocusMode, setGpFocusMode] = useState<'map' | 'list'>('map');
+  const [gpListIdx, setGpListIdx] = useState(0);
 
   const dragRef = useRef<{
     active: boolean;
@@ -236,7 +245,16 @@ export function CataniaFullMapModal() {
   const pinchDistRef = useRef<number | null>(null);
   const pinchedRef = useRef(false);
 
-  const lastConfirmSeqRef = useRef(cataniaMapGamepadBridge.confirmSeq);
+  const gpSeqRef = useRef({
+    confirm: cataniaMapGamepadBridge.confirmSeq,
+    lb: cataniaMapGamepadBridge.lbSeq,
+    rb: cataniaMapGamepadBridge.rbSeq,
+    navX: cataniaMapGamepadBridge.navXSeq,
+    navY: cataniaMapGamepadBridge.navYSeq,
+    switchFocus: cataniaMapGamepadBridge.switchFocusSeq,
+    centerPlayer: cataniaMapGamepadBridge.centerPlayerSeq,
+    fitCity: cataniaMapGamepadBridge.fitCitySeq,
+  });
   const wasOpenRef = useRef(false);
 
   const filteredPlaces = useMemo(
@@ -244,11 +262,46 @@ export function CataniaFullMapModal() {
     [snap.places, query, category, snap.player.x, snap.player.z],
   );
 
+  // Latest state refs so the gamepad polling interval never drops button edges
+  const latestRef = useRef({
+    viewport,
+    canvasSize,
+    filteredPlaces,
+    selected,
+    category,
+    gpFocusMode,
+    gpListIdx,
+    callbacks: snap.callbacks,
+  });
+  latestRef.current = {
+    viewport,
+    canvasSize,
+    filteredPlaces,
+    selected,
+    category,
+    gpFocusMode,
+    gpListIdx,
+    callbacks: snap.callbacks,
+  };
+
   // Reset view centered nicely on player (at readable urban zoom) whenever modal opens
   useEffect(() => {
     if (snap.open && !wasOpenRef.current) {
       wasOpenRef.current = true;
-      lastConfirmSeqRef.current = cataniaMapGamepadBridge.confirmSeq;
+      gpSeqRef.current = {
+        confirm: cataniaMapGamepadBridge.confirmSeq,
+        lb: cataniaMapGamepadBridge.lbSeq,
+        rb: cataniaMapGamepadBridge.rbSeq,
+        navX: cataniaMapGamepadBridge.navXSeq,
+        navY: cataniaMapGamepadBridge.navYSeq,
+        switchFocus: cataniaMapGamepadBridge.switchFocusSeq,
+        centerPlayer: cataniaMapGamepadBridge.centerPlayerSeq,
+        fitCity: cataniaMapGamepadBridge.fitCitySeq,
+      };
+      setGpConnected(cataniaMapGamepadBridge.connected);
+      setGpFamily(cataniaMapGamepadBridge.family);
+      setGpFocusMode('map');
+      setGpListIdx(0);
       setQuery('');
       setCategory('Tutti');
       setSelected(null);
@@ -373,7 +426,7 @@ export function CataniaFullMapModal() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [snap.open, handleClose, handleZoomBy, handleTeleport, selected]);
 
-  // Smooth gamepad pan (Left Stick), zoom (RT/LT) and confirm teleport (A) while map is open
+  // Smooth gamepad navigation: Left Stick pan, RT/LT zoom, LB/RB categories, X list/map toggle, Y center, R3 fit, A teleport
   useEffect(() => {
     if (!snap.open) return;
     let lastT = performance.now();
@@ -382,9 +435,88 @@ export function CataniaFullMapModal() {
       const dt = Math.min(0.08, Math.max(0.016, (now - lastT) / 1000));
       lastT = now;
 
-      const gx = cataniaMapGamepadBridge.panX;
-      const gy = cataniaMapGamepadBridge.panY;
-      const gz = cataniaMapGamepadBridge.zoomDelta;
+      const bridge = cataniaMapGamepadBridge;
+      const cur = latestRef.current;
+      const seq = gpSeqRef.current;
+
+      setGpConnected((prev) => (prev === bridge.connected ? prev : bridge.connected));
+      setGpFamily((prev) => (prev === bridge.family ? prev : bridge.family));
+
+      // LB / RB cycles category tabs in both map and list modes
+      if (bridge.lbSeq !== seq.lb || bridge.rbSeq !== seq.rb) {
+        const delta: -1 | 1 = bridge.rbSeq !== seq.rb ? 1 : -1;
+        seq.lb = bridge.lbSeq;
+        seq.rb = bridge.rbSeq;
+        const curCatIdx = MAP_CATEGORIES.indexOf(cur.category);
+        const nextCatIdx = cycleIndex(curCatIdx < 0 ? 0 : curCatIdx, delta, MAP_CATEGORIES.length);
+        setCategory(MAP_CATEGORIES[nextCatIdx]);
+        setGpListIdx(0);
+      }
+
+      // X / Square toggles focus between map cursor and place list sidebar
+      if (bridge.switchFocusSeq !== seq.switchFocus) {
+        seq.switchFocus = bridge.switchFocusSeq;
+        if (cur.gpFocusMode === 'map') {
+          setGpFocusMode('list');
+          if (cur.filteredPlaces.length > 0) {
+            const matchIdx = cur.selected?.id
+              ? cur.filteredPlaces.findIndex((p) => p.id === cur.selected?.id)
+              : 0;
+            const nextIdx = matchIdx >= 0 ? matchIdx : 0;
+            setGpListIdx(nextIdx);
+            handleSelectPlace(cur.filteredPlaces[nextIdx]);
+          }
+        } else {
+          setGpFocusMode('map');
+        }
+      }
+
+      // Y / Triangle centers on player; R3 fits entire city
+      if (bridge.centerPlayerSeq !== seq.centerPlayer) {
+        seq.centerPlayer = bridge.centerPlayerSeq;
+        handleCenterOnPlayer();
+      }
+      if (bridge.fitCitySeq !== seq.fitCity) {
+        seq.fitCity = bridge.fitCitySeq;
+        handleFitCity();
+      }
+
+      // List mode: D-Pad / Stick Up-Down browses places, Left returns to map, A teleports
+      if (cur.gpFocusMode === 'list') {
+        if (bridge.navYSeq !== seq.navY) {
+          seq.navY = bridge.navYSeq;
+          if (cur.filteredPlaces.length > 0 && bridge.navYDir !== 0) {
+            const nextIdx = stepFocusIndex(cur.gpListIdx, bridge.navYDir, cur.filteredPlaces.length, true);
+            setGpListIdx(nextIdx);
+            handleSelectPlace(cur.filteredPlaces[nextIdx]);
+          }
+        }
+        if (bridge.navXSeq !== seq.navX) {
+          seq.navX = bridge.navXSeq;
+          if (bridge.navXDir === -1) {
+            setGpFocusMode('map');
+          }
+        }
+        if (bridge.confirmSeq !== seq.confirm) {
+          seq.confirm = bridge.confirmSeq;
+          const place = cur.filteredPlaces[cur.gpListIdx];
+          if (place) {
+            handleTeleport(place.x, place.z, place.name);
+          } else if (cur.selected) {
+            handleTeleport(cur.selected.x, cur.selected.z, cur.selected.name);
+          }
+        }
+        return;
+      }
+
+      // Sync unused list nav seqs while in map mode so switching later doesn't replay old pulses
+      seq.navX = bridge.navXSeq;
+      seq.navY = bridge.navYSeq;
+
+      // Map mode: Left Stick pans crosshair, RT/LT zooms, A teleports to snapped place or crosshair
+      const gx = bridge.panX;
+      const gy = bridge.panY;
+      const gz = bridge.zoomDelta;
       if (Math.abs(gx) > 0.05 || Math.abs(gy) > 0.05 || Math.abs(gz) > 0.05) {
         setViewport((prev) => {
           let next = prev;
@@ -395,10 +527,10 @@ export function CataniaFullMapModal() {
             next = zoomViewportAt(
               next,
               Math.pow(2.1, gz * dt),
-              canvasSize.w * 0.5,
-              canvasSize.h * 0.5,
-              canvasSize.w,
-              canvasSize.h,
+              cur.canvasSize.w * 0.5,
+              cur.canvasSize.h * 0.5,
+              cur.canvasSize.w,
+              cur.canvasSize.h,
               CATANIA_MAP_BOUNDS,
             );
           }
@@ -406,18 +538,40 @@ export function CataniaFullMapModal() {
         });
       }
 
-      if (cataniaMapGamepadBridge.confirmSeq !== lastConfirmSeqRef.current) {
-        lastConfirmSeqRef.current = cataniaMapGamepadBridge.confirmSeq;
-        if (selected) {
-          handleTeleport(selected.x, selected.z, selected.name);
+      if (bridge.confirmSeq !== seq.confirm) {
+        seq.confirm = bridge.confirmSeq;
+        const snapped = findNearestPlaceOnScreen(
+          cur.filteredPlaces,
+          cur.canvasSize.w * 0.5,
+          cur.canvasSize.h * 0.5,
+          cur.viewport,
+          cur.canvasSize.w,
+          cur.canvasSize.h,
+          28,
+        );
+        if (snapped) {
+          handleTeleport(snapped.x, snapped.z, snapped.name);
+        } else if (cur.selected && !bridge.connected) {
+          handleTeleport(cur.selected.x, cur.selected.z, cur.selected.name);
         } else {
-          const targetName = snap.callbacks?.getLocationName(viewport.centerX, viewport.centerZ) ?? 'Catania';
-          handleTeleport(viewport.centerX, viewport.centerZ, targetName);
+          const targetName =
+            cur.callbacks?.getLocationName(cur.viewport.centerX, cur.viewport.centerZ) ?? 'Catania';
+          handleTeleport(cur.viewport.centerX, cur.viewport.centerZ, targetName);
         }
       }
-    }, 50);
+    }, 32);
     return () => window.clearInterval(id);
-  }, [snap.open, canvasSize.w, canvasSize.h, selected, handleTeleport, snap.callbacks, viewport.centerX, viewport.centerZ]);
+  }, [snap.open, handleTeleport, handleSelectPlace, handleCenterOnPlayer, handleFitCity]);
+
+  // Keep focused place row scrolled into view when navigating list via gamepad
+  useEffect(() => {
+    if (!snap.open || gpFocusMode !== 'list') return;
+    const container = listRef.current;
+    if (!container) return;
+    const rows = container.querySelectorAll<HTMLButtonElement>('.catania-map-row');
+    const activeRow = rows[gpListIdx];
+    activeRow?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+  }, [snap.open, gpFocusMode, gpListIdx, filteredPlaces.length]);
 
   // Draw crisp HiDPI Catania vector map whenever viewport, selection, hover, or live entities change
   useEffect(() => {
@@ -1268,8 +1422,43 @@ export function CataniaFullMapModal() {
     ctx.stroke();
     ctx.restore();
 
+    // 12. Gamepad central crosshair cursor with magnetic place snap indicator
+    if (gpConnected && gpFocusMode === 'map') {
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      const snapped = findNearestPlaceOnScreen(filteredPlaces, cx, cy, viewport, W, H, 28);
+      ctx.save();
+      ctx.strokeStyle = snapped ? '#ffd166' : 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = snapped ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, snapped ? 14 : 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, cy);
+      ctx.lineTo(cx - 6, cy);
+      ctx.moveTo(cx + 6, cy);
+      ctx.lineTo(cx + 18, cy);
+      ctx.moveTo(cx, cy - 18);
+      ctx.lineTo(cx, cy - 6);
+      ctx.moveTo(cx, cy + 6);
+      ctx.lineTo(cx, cy + 18);
+      ctx.stroke();
+      if (snapped) {
+        ctx.font = '700 11.5px "Avenir Next", "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const tag = `${snapped.shortName}`;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(10, 14, 20, 0.92)';
+        ctx.strokeText(tag, cx, cy + 20);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(tag, cx, cy + 20);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
-  }, [snap, canvasSize, viewport, filteredPlaces, selected, hoveredId]);
+  }, [snap, canvasSize, viewport, filteredPlaces, selected, hoveredId, gpConnected, gpFocusMode]);
 
   if (!snap.open) return null;
 
@@ -1481,7 +1670,10 @@ export function CataniaFullMapModal() {
 
         {/* Body: 2-column Canvas + Search/Teleport Sidebar */}
         <div className="catania-map-body">
-          <div className="catania-map-canvas-pane" ref={canvasWrapRef}>
+          <div
+            className={`catania-map-canvas-pane ${gpConnected && gpFocusMode === 'map' ? 'gp-pane-active' : ''}`}
+            ref={canvasWrapRef}
+          >
             <canvas
               ref={canvasRef}
               data-testid="catania-map-canvas"
@@ -1535,15 +1727,41 @@ export function CataniaFullMapModal() {
 
             {/* Clean unboxed bottom-left legend & zoom percentage */}
             <div className="catania-map-footer-hint">
-              <span>Trascina per spostare</span>
-              <span aria-hidden="true">·</span>
-              <span>Rotella per zoom ({zoomPct}%)</span>
-              <span aria-hidden="true">·</span>
-              <span>Doppio clic teletrasporto</span>
+              {gpConnected ? (
+                (() => {
+                  const g = getGamepadGlyphs(gpFamily);
+                  return (
+                    <>
+                      <span>{gpFocusMode === 'map' ? 'Stick Muovi' : 'D-Pad/Stick Lista'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.rt}/{g.lt} Zoom ({zoomPct}%)</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.lb}/{g.rb} Categorie</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.altX} {gpFocusMode === 'map' ? 'Lista' : 'Mappa'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.altY} Centra</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.confirm} Teletrasporto</span>
+                    </>
+                  );
+                })()
+              ) : (
+                <>
+                  <span>Trascina per spostare</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Rotella per zoom ({zoomPct}%)</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Doppio clic teletrasporto</span>
+                </>
+              )}
             </div>
           </div>
 
-          <aside className="catania-map-sidebar" aria-label="Ricerca luoghi e teletrasporto">
+          <aside
+            className={`catania-map-sidebar ${gpConnected && gpFocusMode === 'list' ? 'gp-pane-active' : ''}`}
+            aria-label="Ricerca luoghi e teletrasporto"
+          >
             <div className="catania-map-search-box">
               <label htmlFor="cataniaMapSearch" className="sr-only">
                 Cerca luoghi, piazze o monumenti
@@ -1578,28 +1796,40 @@ export function CataniaFullMapModal() {
                   role="tab"
                   aria-selected={category === cat}
                   className={`catania-map-cat-btn ${category === cat ? 'active' : ''}`}
-                  onClick={() => setCategory(cat)}
+                  onClick={() => {
+                    setCategory(cat);
+                    setGpListIdx(0);
+                  }}
                 >
                   {cat}
                 </button>
               ))}
             </div>
 
-            <div className="catania-map-list" role="list" aria-label="Elenco luoghi di Catania">
+            <div
+              ref={listRef}
+              className="catania-map-list"
+              role="list"
+              aria-label="Elenco luoghi di Catania"
+            >
               {filteredPlaces.length === 0 ? (
                 <div className="catania-map-empty">
                   Nessun luogo trovato per &ldquo;{query}&rdquo;. Prova a cercare una piazza o clicca direttamente sulla mappa.
                 </div>
               ) : (
-                filteredPlaces.map((place) => {
+                filteredPlaces.map((place, idx) => {
                   const isSel = selected?.id === place.id;
+                  const isGpFocused = gpConnected && gpFocusMode === 'list' && gpListIdx === idx;
                   return (
                     <button
                       key={place.id}
                       type="button"
                       role="listitem"
-                      className={`catania-map-row ${isSel ? 'selected' : ''}`}
-                      onClick={() => handleSelectPlace(place)}
+                      className={`catania-map-row ${isSel ? 'selected' : ''} ${isGpFocused ? 'gp-focus' : ''}`}
+                      onClick={() => {
+                        setGpListIdx(idx);
+                        handleSelectPlace(place);
+                      }}
                       onDoubleClick={() => handleTeleport(place.x, place.z, place.name)}
                     >
                       <span className="catania-map-row-main">
@@ -1632,12 +1862,16 @@ export function CataniaFullMapModal() {
                     className="catania-map-tp-btn"
                     onClick={() => handleTeleport(selected.x, selected.z, selected.name)}
                   >
-                    Teletrasportati qui
+                    {gpConnected
+                      ? `Teletrasportati qui (${getGamepadGlyphs(gpFamily).confirm})`
+                      : 'Teletrasportati qui'}
                   </button>
                 </>
               ) : (
                 <div className="catania-map-sel-placeholder">
-                  Seleziona un luogo dall&apos;elenco o clicca un punto sulla mappa per teletrasportarti.
+                  {gpConnected
+                    ? `Muovi il mirino con lo stick o premi ${getGamepadGlyphs(gpFamily).altX} per l'elenco luoghi, poi ${getGamepadGlyphs(gpFamily).confirm} per teletrasportarti.`
+                    : "Seleziona un luogo dall'elenco o clicca un punto sulla mappa per teletrasportarti."}
                 </div>
               )}
             </div>

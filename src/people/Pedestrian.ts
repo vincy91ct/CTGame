@@ -14,9 +14,24 @@ export interface PedestrianVehicleThreat {
   exploded?: boolean;
 }
 
+export interface PedestrianCorpseRef {
+  id: number;
+  x: number;
+  z: number;
+  isDead: boolean;
+}
+
+export interface PedestrianEmsRef {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 export interface PedestrianStepContext {
   colliders?: readonly OrientedAABB[];
   vehicles?: ReadonlyArray<PedestrianVehicleThreat>;
+  corpses?: ReadonlyArray<PedestrianCorpseRef>;
+  emsResponders?: ReadonlyArray<PedestrianEmsRef>;
 }
 
 // ============================================================================
@@ -339,14 +354,28 @@ export class Pedestrian {
   private speed = 1.8;
   private rng: () => number;
 
-  state: 'walk' | 'flee' | 'fall' | 'rest' | 'injured' | 'dead' = 'walk';
+  state: 'walk' | 'flee' | 'curious' | 'fall' | 'rest' | 'injured' | 'dead' | 'loaded' = 'walk';
   hp = 2;
   emsClaimed = false;
   emsAssessed = false;
+  /** Deterministic ~50/50 split: half of citizens flee in panic, half stop curiously to watch. */
+  readonly curiousDisposition: boolean;
   private poseSettled = false;
+  private beingCarried = false;
   private fleeTimer = 0;
   private fleeDirX = 0;
   private fleeDirZ = 1;
+  private curiousTargetX = 0;
+  private curiousTargetZ = 0;
+  private curiousStandX = 0;
+  private curiousStandZ = 0;
+  private curiousTimer = 0;
+  private curiousCorpseId = -1;
+  private curiousArrived = false;
+  private curiousStandAngle = 0;
+  private curiousStandRadius = 4.2;
+  private seenCorpseCooldown = 0;
+  private lastSeenCorpseId = -1;
   private fallTimer = 0;
   private restTimer = 0;
   private fallVel = { x: 0, z: 0 };
@@ -406,6 +435,7 @@ export class Pedestrian {
     this.x = homeX; this.z = homeZ;
     this.baseGroundY = initialGroundY;
     this.rng = rng;
+    this.curiousDisposition = rng() < 0.5;
 
     const kind = opts?.kind ?? pickPedKind(rng);
     this.kind = kind;
@@ -1185,17 +1215,19 @@ export class Pedestrian {
   // COMPORTAMENTO
   // --------------------------------------------------------------------------
 
-  get inFall() { return this.state === 'fall' || this.state === 'injured' || this.state === 'dead'; }
-  get isDead() { return this.state === 'dead'; }
+  get inFall() { return this.state === 'fall' || this.state === 'injured' || this.state === 'dead' || this.state === 'loaded'; }
+  get isDead() { return this.state === 'dead' || this.state === 'loaded'; }
   get isInjured() { return this.state === 'injured'; }
-  get isDown() { return this.state === 'fall' || this.state === 'injured' || this.state === 'dead'; }
+  get isLoaded() { return this.state === 'loaded'; }
+  get isCurious() { return this.state === 'curious'; }
+  get isDown() { return this.state === 'fall' || this.state === 'injured' || this.state === 'dead' || this.state === 'loaded'; }
   get needsMedicalAttention() {
-    return (this.state === 'injured' || this.state === 'dead') && !this.emsAssessed;
+    return (this.state === 'injured' || this.state === 'dead') && !this.emsAssessed && !this.beingCarried;
   }
 
   /** Non-fatal knock (legacy/low-speed bump): falls briefly then gets up and flees */
   knock(vx: number, vz: number) {
-    if (this.state === 'dead' || this.state === 'injured' || this.state === 'fall' || this.fallCooldown > 0) return;
+    if (this.state === 'dead' || this.state === 'loaded' || this.state === 'injured' || this.state === 'fall' || this.fallCooldown > 0) return;
     this.state = 'fall';
     this.poseSettled = false;
     this.fallCooldown = 3.2;
@@ -1274,7 +1306,7 @@ export class Pedestrian {
 
   /** Panic and sprint away from gunshots, explosions, or burning vehicles */
   fleeFrom(srcX: number, srcZ: number, duration = 6.5) {
-    if (this.state === 'dead' || this.state === 'injured' || this.state === 'fall') return;
+    if (this.state === 'dead' || this.state === 'loaded' || this.state === 'injured' || this.state === 'fall') return;
     const dx = this.x - srcX;
     const dz = this.z - srcZ;
     const d = Math.hypot(dx, dz) || 1;
@@ -1283,7 +1315,54 @@ export class Pedestrian {
     this.fleeDirX = Math.sin(baseAng);
     this.fleeDirZ = Math.cos(baseAng);
     this.fleeTimer = Math.max(this.fleeTimer, duration * (0.8 + this.rng() * 0.4));
+    this.curiousTimer = 0;
+    this.curiousArrived = false;
     this.state = 'flee';
+  }
+
+  /**
+   * Witness reaction to a killing, corpse discovery, or immediate danger.
+   * ~50% of citizens flee in panic right away, while ~50% stop curiously around the body.
+   * Repeated gunfire/explosions ('threat') always scatter even curious onlookers.
+   */
+  reactToIncident(
+    incidentX: number,
+    incidentZ: number,
+    kind: 'killing' | 'corpse' | 'threat',
+    threatX?: number,
+    threatZ?: number,
+    incidentId = -1,
+  ) {
+    if (this.state === 'dead' || this.state === 'loaded' || this.state === 'injured' || this.state === 'fall') return;
+    if (kind === 'threat') {
+      this.fleeFrom(threatX ?? incidentX, threatZ ?? incidentZ, 7.5);
+      return;
+    }
+    if (!this.curiousDisposition) {
+      this.fleeFrom(threatX ?? incidentX, threatZ ?? incidentZ, kind === 'killing' ? 9.0 : 6.5);
+      return;
+    }
+    this.observeIncident(incidentX, incidentZ, incidentId);
+  }
+
+  /** Move to a safe viewing ring (3.2m..5.6m) around a corpse or incident and watch curiously. */
+  observeIncident(tx: number, tz: number, incidentId = -1) {
+    if (this.state === 'dead' || this.state === 'loaded' || this.state === 'injured' || this.state === 'fall') return;
+    const dx = this.x - tx;
+    const dz = this.z - tz;
+    const approachAng = Math.hypot(dx, dz) > 0.25 ? Math.atan2(dx, dz) : this.rng() * Math.PI * 2;
+    this.curiousStandAngle = approachAng + (this.rng() - 0.5) * 0.72;
+    this.curiousStandRadius = 3.2 + this.rng() * 2.4;
+    this.curiousTargetX = tx;
+    this.curiousTargetZ = tz;
+    this.curiousStandX = tx + Math.sin(this.curiousStandAngle) * this.curiousStandRadius;
+    this.curiousStandZ = tz + Math.cos(this.curiousStandAngle) * this.curiousStandRadius;
+    this.curiousCorpseId = incidentId;
+    if (incidentId >= 0) this.lastSeenCorpseId = incidentId;
+    this.curiousTimer = 16 + this.rng() * 8;
+    this.curiousArrived = false;
+    this.fleeTimer = 0;
+    this.state = 'curious';
   }
 
   /** Stabilized and revived on-scene by 118 paramedics */
@@ -1293,15 +1372,48 @@ export class Pedestrian {
     this.state = 'rest';
     this.restTimer = 0.9;
     this.poseSettled = false;
+    this.beingCarried = false;
     this.emsClaimed = false;
     this.emsAssessed = true;
     this.bloodPool.visible = false;
   }
 
+  /** Positioned horizontally between two 118 paramedics while being carried to the ambulance. */
+  setCarryPosition(x: number, y: number, z: number, heading: number) {
+    if (this.state !== 'dead') return;
+    this.beingCarried = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = y;
+    this.heading = heading;
+    this.fallTilt = 1.54;
+    this.fallRoll = 0;
+    this.group.position.set(x, y + 0.58, z);
+    this.group.rotation.y = heading;
+    this.body.position.y = 0.22;
+    this.body.rotation.x = 1.54 * this.fallSign;
+    this.body.rotation.z = 0;
+  }
+
+  /** Finalize body transfer into the rear of the 118 ambulance and hide cleanly from the street. */
+  finishLoadedByParamedic() {
+    this.state = 'loaded';
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.emsAssessed = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.group.visible = false;
+  }
+
   update(dt: number, groundY = this.baseGroundY, animate = true, ctx?: PedestrianStepContext) {
+    if (this.state === 'loaded' || this.beingCarried) return;
     this.baseGroundY = groundY;
     this.time += dt;
     this.fallCooldown = Math.max(0, this.fallCooldown - dt);
+    if (this.seenCorpseCooldown > 0) this.seenCorpseCooldown = Math.max(0, this.seenCorpseCooldown - dt);
 
     // Permanent dead body: settle once and sleep (0 per-frame bone math!)
     if (this.state === 'dead') {
@@ -1438,6 +1550,119 @@ export class Pedestrian {
       return;
     }
 
+    if (this.state === 'curious') {
+      this.curiousTimer -= dt;
+      // Scatter immediately if a fast car comes close
+      if (dodgeX !== 0 || dodgeZ !== 0) {
+        this.fleeFrom(this.x - dodgeX * 6, this.z - dodgeZ * 6, 6.5);
+        if (animate) this.applyPose(dt);
+        else this.syncTransform();
+        return;
+      }
+
+      // If the corpse was loaded/revived by 118, disperse naturally shortly after
+      if (this.curiousCorpseId >= 0 && ctx?.corpses) {
+        let stillPresent = false;
+        for (let i = 0; i < ctx.corpses.length; i++) {
+          if (ctx.corpses[i].id === this.curiousCorpseId) {
+            stillPresent = true;
+            break;
+          }
+        }
+        if (!stillPresent && this.curiousTimer > 1.2) {
+          this.curiousTimer = 1.2;
+        }
+      }
+
+      // Politely step back when a 118 ambulance or paramedic approaches the body
+      if (ctx?.emsResponders && ctx.emsResponders.length > 0) {
+        for (let i = 0; i < ctx.emsResponders.length; i++) {
+          const r = ctx.emsResponders[i];
+          const edx = this.x - r.x;
+          const edz = this.z - r.z;
+          const ed = Math.hypot(edx, edz);
+          if (ed < r.radius + 2.3) {
+            this.curiousStandRadius = Math.min(7.8, this.curiousStandRadius + dt * 3.5);
+            this.curiousStandX = this.curiousTargetX + Math.sin(this.curiousStandAngle) * this.curiousStandRadius;
+            this.curiousStandZ = this.curiousTargetZ + Math.cos(this.curiousStandAngle) * this.curiousStandRadius;
+            this.curiousArrived = false;
+            break;
+          }
+        }
+      }
+
+      const sdx = this.curiousStandX - this.x;
+      const sdz = this.curiousStandZ - this.z;
+      const sd = Math.hypot(sdx, sdz);
+      if (sd > 0.85) {
+        this.curiousArrived = false;
+        const targetHeading = Math.atan2(sdx, sdz);
+        let dh = targetHeading - this.heading;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        this.heading += dh * damp(7.5, dt);
+        const v = this.speed * (this.pushPose ? 1.05 : 1.25);
+        const nx = this.x + Math.sin(this.heading) * v * dt;
+        const nz = this.z + Math.cos(this.heading) * v * dt;
+        const cols = ctx?.colliders;
+        if (!cols || !circleIntersectsColliderList(nx, nz, 0.42, cols)) {
+          this.x = nx;
+          this.z = nz;
+        } else if (!circleIntersectsColliderList(nx, this.z, 0.42, cols)) {
+          this.x = nx;
+        } else if (!circleIntersectsColliderList(this.x, nz, 0.42, cols)) {
+          this.z = nz;
+        } else {
+          // Blocked by a wall: stop right here and watch from current spot
+          this.curiousStandX = this.x;
+          this.curiousStandZ = this.z;
+          this.curiousArrived = true;
+        }
+        this.bobT += dt * (4.6 + v * 1.35) * this.stepRate;
+      } else {
+        this.curiousArrived = true;
+        const lookHeading = Math.atan2(this.curiousTargetX - this.x, this.curiousTargetZ - this.z);
+        let dh = lookHeading - this.heading;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        this.heading += dh * damp(6.5, dt);
+      }
+
+      if (this.curiousTimer <= 0) {
+        this.state = 'walk';
+        this.curiousArrived = false;
+      }
+      if (animate) this.applyPose(dt);
+      else this.syncTransform();
+      return;
+    }
+
+    // Passive corpse discovery while walking calmly down the street
+    if (animate && this.seenCorpseCooldown <= 0 && ctx?.corpses && ctx.corpses.length > 0) {
+      const corpses = ctx.corpses;
+      let nearestIdx = -1;
+      let nearestD2 = 14.5 * 14.5;
+      for (let i = 0; i < corpses.length; i++) {
+        const c = corpses[i];
+        if (c.id === this.lastSeenCorpseId) continue;
+        const cdx = c.x - this.x;
+        const cdz = c.z - this.z;
+        const d2 = cdx * cdx + cdz * cdz;
+        if (d2 < nearestD2) {
+          nearestD2 = d2;
+          nearestIdx = i;
+        }
+      }
+      if (nearestIdx >= 0) {
+        const c = corpses[nearestIdx];
+        this.seenCorpseCooldown = 4.5;
+        this.reactToIncident(c.x, c.z, 'corpse', c.x, c.z, c.id);
+        if (animate) this.applyPose(dt);
+        else this.syncTransform();
+        return;
+      }
+    }
+
     // camminata
     const wp = this.waypoints[this.targetIdx];
     const dx = wp.x - this.x, dz = wp.z - this.z;
@@ -1510,24 +1735,60 @@ export class Pedestrian {
     const k = damp(11, dt);
     const tiltFrac = this.fallTilt / 1.42;
 
-    if (this.state === 'walk' || this.state === 'flee') {
+    if (this.state === 'curious' && this.curiousArrived) {
+      // Curious onlooker stopped at safe ring: leaning forward, looking down at the body with shocked hand-to-mouth/chin gesture
+      const breathe = Math.sin(this.time * 2.1) * 0.012;
+      const headShake = Math.sin(this.time * 1.45) * 0.16;
+      const gesture = Math.sin(this.time * 2.4) * 0.08;
+      this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, this.pelvisBaseY + breathe, k);
+      this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, 0.06, k);
+
+      this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -0.05, k);
+      this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, 0.06, k);
+      this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, 0.08, k);
+      this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, 0.08, k);
+
+      this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, this.stoop + 0.16, k);
+      this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, headShake * 0.22, k);
+
+      if (this.pushPose) {
+        this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, -0.78, k);
+        this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, -0.78, k);
+        this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.04, k);
+        this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.04, k);
+        this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.38, k);
+        this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, -0.38, k);
+      } else {
+        this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, -0.22 + gesture, k);
+        this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.14, k);
+        this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.45, k);
+        this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, this.calmRightArm ? -0.18 : -0.82 + gesture, k);
+        this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, this.calmRightArm ? -0.06 : 0.16, k);
+        this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, this.calmRightArm ? -0.25 : -1.18, k);
+      }
+
+      this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, headShake, damp(5, dt));
+      this.headPivot.rotation.x = lerp(this.headPivot.rotation.x, 0.24, damp(6, dt));
+    } else if (this.state === 'walk' || this.state === 'flee' || this.state === 'curious') {
+      const isFlee = this.state === 'flee';
       const s = Math.sin(this.bobT);
       const c = Math.cos(this.bobT);
 
       // Bacino: rimbalzo del passo + rotazione fianchi
-      const bounce = Math.abs(s) * this.stepBounce;
+      const bounce = Math.abs(s) * this.stepBounce * (isFlee ? 1.45 : 1);
       this.pelvisPivot.position.y = lerp(this.pelvisPivot.position.y, this.pelvisBaseY + bounce, k);
-      this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * 0.12, k);
+      this.pelvisPivot.rotation.y = lerp(this.pelvisPivot.rotation.y, -s * (isFlee ? 0.19 : 0.12), k);
 
       // Gambe
-      this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * this.hipAmp, k);
-      this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * this.hipAmp, k);
-      this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, Math.max(0, c) * 0.62 + 0.05, k);
-      this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, Math.max(0, -c) * 0.62 + 0.05, k);
+      const legAmp = this.hipAmp * (isFlee ? 1.38 : 1);
+      this.leftHip.rotation.x = lerp(this.leftHip.rotation.x, -s * legAmp, k);
+      this.rightHip.rotation.x = lerp(this.rightHip.rotation.x, s * legAmp, k);
+      this.leftKnee.rotation.x = lerp(this.leftKnee.rotation.x, Math.max(0, c) * (isFlee ? 0.88 : 0.62) + 0.05, k);
+      this.rightKnee.rotation.x = lerp(this.rightKnee.rotation.x, Math.max(0, -c) * (isFlee ? 0.88 : 0.62) + 0.05, k);
 
-      // Busto: contro-torsione + curvatura (anziani) / inclinazione (passeggino)
-      const torsoTwist = s * (this.pushPose ? 0.05 : 0.13);
-      const lean = this.stoop + (this.pushPose ? 0.1 : 0.03);
+      // Busto: contro-torsione + curvatura (anziani) / inclinazione (passeggino / fuga)
+      const torsoTwist = s * (this.pushPose ? 0.05 : isFlee ? 0.2 : 0.13);
+      const lean = this.stoop + (this.pushPose ? 0.1 : isFlee ? 0.16 : 0.03);
       this.torsoPivot.rotation.x = lerp(this.torsoPivot.rotation.x, lean, k);
       this.torsoPivot.rotation.y = lerp(this.torsoPivot.rotation.y, torsoTwist, k);
 
@@ -1540,6 +1801,16 @@ export class Pedestrian {
         this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.04, k);
         this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -0.38, k);
         this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, -0.38, k);
+      } else if (isFlee) {
+        // Braccia alte e pompate in fuga di panico
+        const aL = -0.55 + s * this.armAmp * 1.65;
+        const aR = this.calmRightArm ? -0.35 - s * this.armAmp * 0.4 : -0.55 - s * this.armAmp * 1.65;
+        this.leftShoulder.rotation.x = lerp(this.leftShoulder.rotation.x, aL, k);
+        this.rightShoulder.rotation.x = lerp(this.rightShoulder.rotation.x, aR, k);
+        this.leftShoulder.rotation.z = lerp(this.leftShoulder.rotation.z, 0.22, k);
+        this.rightShoulder.rotation.z = lerp(this.rightShoulder.rotation.z, -0.22, k);
+        this.leftElbow.rotation.x = lerp(this.leftElbow.rotation.x, -1.05 - Math.max(0, -s) * 0.28, k);
+        this.rightElbow.rotation.x = lerp(this.rightElbow.rotation.x, this.calmRightArm ? -0.45 : -1.05 - Math.max(0, s) * 0.28, k);
       } else {
         const aL = s * this.armAmp;
         const aR = this.calmRightArm ? -s * this.armAmp * 0.2 - 0.1 : -s * this.armAmp;
@@ -1555,9 +1826,9 @@ export class Pedestrian {
         );
       }
 
-      // Testa: si guarda intorno (meno con il passeggino), compensa la curvatura del busto
-      const lookAmp = this.pushPose ? 0.06 : 0.14;
-      const lookY = Math.sin(this.time * 0.65) * lookAmp;
+      // Testa: si guarda intorno (o si guarda indietro spaventata in fuga)
+      const lookAmp = this.pushPose ? 0.06 : isFlee ? 0.34 : 0.14;
+      const lookY = Math.sin(this.time * (isFlee ? 2.6 : 0.65)) * lookAmp;
       this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, lookY - torsoTwist * 0.5, damp(6, dt));
       this.headPivot.rotation.x = lerp(this.headPivot.rotation.x, Math.sin(this.time * 1.1) * 0.03 - lean * 0.85, damp(6, dt));
 

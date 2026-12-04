@@ -104,6 +104,8 @@ export interface GamepadFrame {
   confirmPressed: boolean;
   firePressed: boolean;
   aimPressed: boolean;
+  lbPressed: boolean;
+  rbPressed: boolean;
   /** Frame-rate independent menu navigation pulses (-1, 0, 1) */
   navX: -1 | 0 | 1;
   navY: -1 | 0 | 1;
@@ -186,6 +188,8 @@ export function resetGamepadFrame(out: GamepadFrame): GamepadFrame {
   out.confirmPressed = false;
   out.firePressed = false;
   out.aimPressed = false;
+  out.lbPressed = false;
+  out.rbPressed = false;
   out.navX = 0;
   out.navY = 0;
   return out;
@@ -416,6 +420,8 @@ export function mapStandardGamepad(
   out.restartPressed = edge(0) || edge(2) || edge(9);
   out.firePressed = !suppressEdges && fire && !prevFire;
   out.aimPressed = !suppressEdges && aim && !prevAim;
+  out.lbPressed = edge(4);       // LB / L1
+  out.rbPressed = edge(5);       // RB / R1
   out.navX = 0;
   out.navY = 0;
 

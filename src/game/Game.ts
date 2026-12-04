@@ -25,7 +25,7 @@ import { isPointInSea, signedCoastDistance } from '../world/cataniaCoastline';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { CIBALI_PEDESTRIAN_LOOPS } from '../world/cibali/cibaliLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
-import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
+import { STRUCTURE_BY_ID, specLocalToWorld, worldToSpecLocal } from '../world/cataniaRegistry';
 import {
   rayIntersectColliderXZ,
   resolveCircleAgainstCollider,
@@ -48,12 +48,17 @@ import { OPPONENT_TEAMS, pickRandomOpponent } from '../football/footballTeams';
 import {
   PITCH_HALF_X,
   PITCH_HALF_Z,
+  PITCH_WORLD_Y,
   createFootballMatch,
+  damageAmbientFootballPlayer,
   getMatchDisplayMinute,
   isPointInsideMassiminoStadium,
+  reviveAmbientFootballPlayer,
   stepFootballMatch,
+  stepSuspendedFootballMatch,
   type FootballInput,
   type FootballMatchState,
+  type FootballPlayer,
 } from '../football/footballEngine';
 import { FootballMatchScene } from '../football/FootballMatchScene';
 import {
@@ -75,6 +80,8 @@ import { evaluateCitySchedule } from '../world/citySchedule';
 import { TrafficDirector, isPedestrianOnlyPoint } from '../traffic/TrafficDirector';
 import {
   Pedestrian,
+  type PedestrianCorpseRef,
+  type PedestrianEmsRef,
   type PedestrianStepContext,
   type PedestrianVehicleThreat,
 } from '../people/Pedestrian';
@@ -85,6 +92,7 @@ import { Combat } from './Combat';
 import { WantedSystem } from './WantedSystem';
 import { PoliceAI, type PoliceCombatHooks, type PoliceOfficer, type PoliceTarget } from './PoliceAI';
 import { Emergency118, type EmergencyCasualty } from './Emergency118';
+import type { ObstacleVehicleLike } from './emergencyRouting';
 import { Pickups } from './Pickups';
 import { Sparks } from '../fx/Sparks';
 import { ObjectiveArrow } from '../fx/ObjectiveArrow';
@@ -302,7 +310,16 @@ export class Game {
   private lastScheduleTrafficScale = -1;
   private lastSchedulePedScale = 1.0;
   private _pedThreatBuf: PedestrianVehicleThreat[] = [];
-  private _pedStepCtx: PedestrianStepContext = { colliders: [], vehicles: this._pedThreatBuf };
+  private _pedCorpsesBuf: PedestrianCorpseRef[] = [];
+  private _pedEmsBuf: PedestrianEmsRef[] = [];
+  private _obstacleVehBuf: ObstacleVehicleLike[] = [];
+  private _pedStepCtx: PedestrianStepContext = {
+    colliders: [],
+    vehicles: this._pedThreatBuf,
+    corpses: this._pedCorpsesBuf,
+    emsResponders: this._pedEmsBuf,
+  };
+  private _footballCasualties = new Map<number, EmergencyCasualty>();
   // ————— Isolated FIFA '98 Stadio Angelo Massimino match state —————
   private footballMatch: FootballMatchState | null = null;
   private footballScene: FootballMatchScene | null = null;
@@ -975,17 +992,17 @@ export class Game {
     this.police = new PoliceAI(this.city, (speed, car) => this.onRam(speed, car));
     this.police.attach(this.scene);
 
-    // Pronto Soccorso 118 — autonomous ambulances & paramedics (permitted in Duomo & lower Via Etnea)
+    // Pronto Soccorso 118 — autonomous ambulances & paramedics (permitted in Duomo, lower Via Etnea & Stadio Massimino pitch)
     this.emergency = new Emergency118(this.city, {
       onDispatched: () => {
         this.hud.showToast('118 IN ARRIVO · SOCCORSI ATTIVATI');
       },
       onRevived: () => {
         this.sfx.reviveChime();
-        this.hud.showToast('118: FERITO SOCCORSO');
+        this.hud.showToast('118: FERITO RIANIMATO SUL POSTO');
       },
-      onAssessedFatal: () => {
-        this.hud.showToast('118: DECESSO CONSTATATO');
+      onBodyLoaded: () => {
+        this.hud.showToast('118: SALMA CARICATA IN AMBULANZA');
       },
     });
     this.emergency.attach(this.scene);
@@ -2728,28 +2745,80 @@ export class Game {
       });
     }
     this.updateWanted(dt);
-    this.police.update(dt, this.policeTarget(), this._worldInfo, this.city.getGroundHeight, this._policeHooks);
-    this.updatePickupsAndArrow(dt);
 
     const focusX = this.held ? this.held.x : this.player.x;
     const focusZ = this.held ? this.held.z : this.player.z;
 
-    // Gather casualties (injured/dead pedestrians, dead enemies, fallen officers) & tick Pronto Soccorso 118
+    // Gather nearby obstacle vehicles (zero-GC) so 118 ambulances & police cruisers avoid slamming into cars
+    const obsVehs = this._obstacleVehBuf;
+    obsVehs.length = 0;
+    const obsRangeSq = 155 * 155;
+    if (this.held && !this.held.exploded) obsVehs.push(this.held);
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c === this.held || c.exploded) continue;
+      const dx = c.x - focusX, dz = c.z - focusZ;
+      if (dx * dx + dz * dz < obsRangeSq) obsVehs.push(c);
+    }
+    const tCarsPre = this.traffic.cars;
+    for (let i = 0; i < tCarsPre.length; i++) {
+      const c = tCarsPre[i];
+      if (c.exploded || (c as any)._dormant) continue;
+      const dx = c.x - focusX, dz = c.z - focusZ;
+      if (dx * dx + dz * dz < obsRangeSq) obsVehs.push(c);
+    }
+    for (let i = 0; i < this.police.live.length; i++) {
+      const c = this.police.live[i];
+      if (!c.exploded) obsVehs.push(c);
+    }
+    const activeAmbsPre = this.emergency.activeCars;
+    for (let i = 0; i < activeAmbsPre.length; i++) {
+      const c = activeAmbsPre[i];
+      if (!c.exploded) obsVehs.push(c);
+    }
+
+    this.police.update(dt, this.policeTarget(), this._worldInfo, this.city.getGroundHeight, this._policeHooks, obsVehs);
+    this.updatePickupsAndArrow(dt);
+
+    // Gather casualties (injured/dead pedestrians, dead enemies, fallen officers, downed stadium footballers) & corpse refs
     const casualties = this._casualtiesBuf;
     casualties.length = 0;
+    const pedCorpses = this._pedCorpsesBuf;
+    pedCorpses.length = 0;
+
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
+      if (p.isLoaded) continue;
       if (p.needsMedicalAttention || p.emsClaimed) casualties.push(p);
+      if (p.isDead || p.isInjured) {
+        pedCorpses.push({ id: i, x: p.x, z: p.z, isDead: p.isDead });
+      }
     }
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
+      if (g.isLoaded) continue;
       if (!g.alive && (g.needsMedicalAttention || g.emsClaimed)) casualties.push(g);
+      if (!g.alive) {
+        pedCorpses.push({ id: 10000 + i, x: g.x, z: g.z, isDead: true });
+      }
     }
     for (let i = 0; i < this.police.fallenOfficers.length; i++) {
       const o = this.police.fallenOfficers[i];
+      if (o.isLoaded) continue;
       if (o.needsMedicalAttention || o.emsClaimed) casualties.push(o);
+      pedCorpses.push({ id: 20000 + i, x: o.x, z: o.z, isDead: true });
     }
-    this.emergency.update(dt, casualties, this._worldInfo, this.city.getGroundHeight, focusX, focusZ);
+    if (this.ambientFootballMatch) {
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState !== 'injured' && fp.lifeState !== 'dead') continue;
+        const cas = this.getOrSyncFootballCasualty(fp);
+        if (cas.needsMedicalAttention || cas.emsClaimed) casualties.push(cas);
+      }
+    }
+
+    this.emergency.update(dt, casualties, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, obsVehs);
 
     // Sync Italian bitonal 118 siren audio
     const wantEmsSiren = !this.gameOver && this.emergency.sirenActive;
@@ -2802,12 +2871,20 @@ export class Game {
       const dx = c.x - focusX, dz = c.z - focusZ;
       if (dx * dx + dz * dz < threatRangeSq) pedThreats.push(c);
     }
+    this.emergency.fillResponderRefs(this._pedEmsBuf);
     this._pedStepCtx.colliders = this.city.colliders;
     this._pedStepCtx.vehicles = pedThreats;
+    this._pedStepCtx.corpses = pedCorpses;
+    this._pedStepCtx.emsResponders = this._pedEmsBuf;
 
     const pedActiveFrac = clamp(this.lastSchedulePedScale / 1.35, 0.38, 1.0);
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
+      if (p.isLoaded) {
+        p.group.visible = false;
+        p.setShadowsEnabled(false);
+        continue;
+      }
       const dx = p.x - focusX, dz = p.z - focusZ;
       const d2 = dx * dx + dz * dz;
       if (p.isDead || p.isInjured || p.needsMedicalAttention || p.emsClaimed) {
@@ -3087,6 +3164,95 @@ export class Game {
       this.ambientFootballScene = null;
     }
     this.ambientFootballMatch = null;
+    this._footballCasualties.clear();
+  }
+
+  private getOrSyncFootballCasualty(fp: FootballPlayer): EmergencyCasualty {
+    const spec = STRUCTURE_BY_ID.stadio_massimino;
+    const wp = specLocalToWorld(fp.x, fp.z, spec);
+    let cas = this._footballCasualties.get(fp.id);
+    if (!cas) {
+      const pos3 = new THREE.Vector3(wp.x, PITCH_WORLD_Y, wp.z);
+      cas = {
+        x: wp.x,
+        z: wp.z,
+        pos3,
+        get isDead() { return fp.lifeState === 'dead'; },
+        get isInjured() { return fp.lifeState === 'injured'; },
+        get emsClaimed() { return !!fp.emsClaimed; },
+        set emsClaimed(v: boolean) { fp.emsClaimed = v; },
+        get emsAssessed() { return !!fp.emsAssessed; },
+        set emsAssessed(v: boolean) { fp.emsAssessed = v; },
+        get needsMedicalAttention() {
+          return (fp.lifeState === 'injured' || fp.lifeState === 'dead') && !fp.emsAssessed && !fp.carryLocalPos;
+        },
+        reviveByParamedic: () => {
+          reviveAmbientFootballPlayer(fp);
+        },
+        setCarryPosition: (wx: number, wy: number, wz: number, worldHeading: number) => {
+          const loc = worldToSpecLocal(wx, wz, spec);
+          fp.x = loc.lx;
+          fp.z = loc.lz;
+          fp.carryLocalPos = {
+            x: loc.lx,
+            y: Math.max(PITCH_WORLD_Y, wy) + 0.56,
+            z: loc.lz,
+            facing: worldHeading - spec.yaw,
+          };
+        },
+        finishLoadedByParamedic: () => {
+          fp.lifeState = 'loaded';
+          fp.carryLocalPos = null;
+          fp.emsClaimed = false;
+          fp.emsAssessed = true;
+        },
+      };
+      this._footballCasualties.set(fp.id, cas);
+    } else {
+      cas.x = wp.x;
+      cas.z = wp.z;
+      cas.pos3.set(wp.x, PITCH_WORLD_Y, wp.z);
+    }
+    return cas;
+  }
+
+  private hitAmbientFootballer(
+    fp: FootballPlayer,
+    damage: number,
+    worldImpX: number,
+    worldImpZ: number,
+    attackerWorldX: number,
+    attackerWorldZ: number,
+  ): 'injured' | 'dead' {
+    const match = this.ambientFootballMatch;
+    if (!match) return 'dead';
+    const spec = STRUCTURE_BY_ID.stadio_massimino;
+    const invLoc = worldToSpecLocal(attackerWorldX, attackerWorldZ, spec);
+    const cosR = Math.cos(spec.yaw);
+    const sinR = Math.sin(spec.yaw);
+    const impLocX = worldImpX * cosR - worldImpZ * sinR;
+    const impLocZ = worldImpX * sinR + worldImpZ * cosR;
+    const res = damageAmbientFootballPlayer(match, fp.id, damage, impLocX, impLocZ, invLoc.lx, invLoc.lz);
+
+    const wp = specLocalToWorld(fp.x, fp.z, spec);
+    this.sparks.burst(wp.x, PITCH_WORLD_Y + 0.95, wp.z, { color: 0xffe4b5, count: 9, speed: 5.0, scale: 0.78 });
+    this.notifyPedestriansOfKilling(wp.x, wp.z, attackerWorldX, attackerWorldZ, 36);
+
+    if (res.newlySuspended) {
+      this.sfx.playRefereeWhistle('fulltime');
+      this.hud.showToast('PARTITA SOSPESA · INVASIONE DI CAMPO! SOCCORSI E POLIZIA IN CAMPO!');
+      this.wanted.crime(2);
+    } else {
+      this.wanted.crime(1);
+    }
+    if (res.outcome === 'dead') this.sfx.kill();
+    else this.sfx.hurt();
+
+    this.hud.setWanted(this.wanted.level);
+    this.police.setActiveCount(this.wanted.targetPoliceCount);
+    if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
+    this.sirenLevel = this.wanted.level;
+    return res.outcome;
   }
 
   private updateAmbientFootballMatch(
@@ -3095,7 +3261,8 @@ export class Game {
     focusZ: number,
     stadiumMatchActive: boolean,
   ): void {
-    if (this.footballMatch || !stadiumMatchActive) {
+    const keepSuspended = !!this.ambientFootballMatch?.suspended;
+    if (this.footballMatch || (!stadiumMatchActive && !keepSuspended)) {
       if (this.ambientFootballMatch) this.cleanupAmbientFootballMatch();
       return;
     }
@@ -3124,12 +3291,18 @@ export class Game {
       return;
     }
 
-    if (distSq > 225 * 225) {
+    const cleanupDist = keepSuspended ? 275 : 225;
+    if (distSq > cleanupDist * cleanupDist) {
       this.cleanupAmbientFootballMatch();
       return;
     }
 
-    stepFootballMatch(this.ambientFootballMatch, this._idleFootballInput, dt);
+    if (this.ambientFootballMatch.suspended) {
+      const invLoc = worldToSpecLocal(focusX, focusZ, STRUCTURE_BY_ID.stadio_massimino);
+      stepSuspendedFootballMatch(this.ambientFootballMatch, dt, invLoc.lx, invLoc.lz);
+    } else {
+      stepFootballMatch(this.ambientFootballMatch, this._idleFootballInput, dt);
+    }
     this.ambientFootballScene?.syncVisuals(this.ambientFootballMatch, dt);
   }
 
@@ -3642,11 +3815,12 @@ export class Game {
     const min = this.settings.cameraMode === 'top' ? 0.8 : isFp ? 0.25 : 0.45;
     const max: number = spec.maxRange;
     let bestT: number = max;
-    let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null;
+    let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | 'footballer' | null;
     let bestGang: GangMember | null = null;
     let bestPed: Pedestrian | null = null;
     let bestOfficer: PoliceOfficer | null = null;
     let bestCar: ArcadeCar | null = null;
+    let bestFootballer: FootballPlayer | null = null;
 
     // 1. Building walls (spatial-grid OBB raycast)
     getColliderGrid(this.city.colliders).forEachAlongRayXZ(
@@ -3690,6 +3864,19 @@ export class Game {
       if (t !== null && t < bestT) { bestT = t; bestKind = 'ped'; bestPed = p; }
     }
 
+    // 4b. Ambient Stadio Angelo Massimino footballers (pitch-invader combat!)
+    if (this.ambientFootballMatch) {
+      const spec = STRUCTURE_BY_ID.stadio_massimino;
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState === 'dead' || fp.lifeState === 'loaded') continue;
+        const wp = specLocalToWorld(fp.x, fp.z, spec);
+        const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, wp.x, wp.z, PITCH_WORLD_Y - 0.1, PITCH_WORLD_Y + 1.85, figR, min, bestT);
+        if (t !== null && t < bestT) { bestT = t; bestKind = 'footballer'; bestFootballer = fp; }
+      }
+    }
+
     // 5. ALL vehicles (police cruisers, traffic cars, parked cars, 118 ambulances)
     const carLists = [this.police.live, this.traffic.cars, this.cars, this.emergency.activeCars];
     for (let li = 0; li < carLists.length; li++) {
@@ -3715,8 +3902,8 @@ export class Game {
     this.sfx.shot();
     this.rumble(spec.id === 'magnum' ? 75 : 42, spec.id === 'magnum' ? 0.45 : 0.25, spec.id === 'magnum' ? 0.28 : 0.12);
 
-    // Gunfire startles nearby pedestrians & alerts close gang members
-    this.panicPedestriansNear(this.player.x, this.player.z, 22);
+    // Close gunfire startles bystanders right beside the shooter & alerts close gang members
+    this.panicPedestriansNear(this.player.x, this.player.z, bestKind === 'ped' || bestKind === 'gang' || bestKind === 'officer' ? 11 : 20);
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
       if (!g.alive) continue;
@@ -3731,8 +3918,12 @@ export class Game {
       this.hitmarkerKill = st === 'dead';
       this.hudDirty = true;
       this.sparks.burst(bestGang.x, this.city.getGroundHeight(bestGang.x, bestGang.z) + 0.95, bestGang.z, { color: 0xffe28a, count: 10, speed: 5.5, scale: 0.9 });
-      if (st === 'dead') this.onGangKill(bestGang);
-      else this.sfx.beep();
+      if (st === 'dead') {
+        this.onGangKill(bestGang);
+        this.notifyPedestriansOfKilling(bestGang.x, bestGang.z, this.player.x, this.player.z, 30);
+      } else {
+        this.sfx.beep();
+      }
     } else if (bestKind === 'officer' && bestOfficer) {
       const dmgToOfficer = spec.id === 'magnum' ? 1.4 : 0.72;
       const st = bestOfficer.hit(dir.x, dir.z, dmgToOfficer);
@@ -3744,6 +3935,7 @@ export class Game {
         this.sfx.kill();
         this.wanted.crime(2);
         this.hud.showToast('AGENTE ABBATTUTO · +2 STELLE');
+        this.notifyPedestriansOfKilling(bestOfficer.x, bestOfficer.z, this.player.x, this.player.z, 30);
       } else {
         this.sfx.hurt();
         this.wanted.crime(1);
@@ -3753,9 +3945,13 @@ export class Game {
       if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
       this.sirenLevel = this.wanted.level;
     } else if (bestKind === 'ped' && bestPed) {
-      const outcome = bestPed.hitByBullet(dir.x * 3.2, dir.z * 3.2, 2);
+      const dmgToPed = spec.id === 'magnum' ? 2 : (Math.random() < 0.65 ? 2 : 1);
+      const outcome = bestPed.hitByBullet(dir.x * 3.2, dir.z * 3.2, dmgToPed);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = outcome === 'dead';
+      this.hudDirty = true;
       this.sparks.burst(bestPed.x, this.city.getGroundHeight(bestPed.x, bestPed.z) + 0.9, bestPed.z, { color: 0xfff0c8, count: 7, speed: 4.5, scale: 0.7 });
-      this.panicPedestriansNear(bestPed.x, bestPed.z, 26);
+      this.notifyPedestriansOfKilling(bestPed.x, bestPed.z, this.player.x, this.player.z, 32);
       if (outcome === 'dead') this.sfx.kill();
       else this.sfx.hurt();
       this.wanted.crime(1);
@@ -3763,6 +3959,12 @@ export class Game {
       this.police.setActiveCount(this.wanted.targetPoliceCount);
       if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
       this.sirenLevel = this.wanted.level;
+    } else if (bestKind === 'footballer' && bestFootballer) {
+      const dmgToPlayer = spec.id === 'magnum' ? 2 : 1.5;
+      const outcome = this.hitAmbientFootballer(bestFootballer, dmgToPlayer, dir.x * 4.5, dir.z * 4.5, this.player.x, this.player.z);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = outcome === 'dead';
+      this.hudDirty = true;
     } else if (bestKind === 'car' && bestCar) {
       const hood = bestCar.getHoodWorld();
       const hitEngine = Math.hypot(end.x - hood.x, end.z - hood.z) < 1.55;
@@ -4109,13 +4311,35 @@ export class Game {
         this.shakeIfPlayer(v, 0.28);
         this.sfx.impact(0.8);
         if (outcome === 'dead' || outcome === 'injured') {
-          this.panicPedestriansNear(p.x, p.z, 20);
+          this.notifyPedestriansOfKilling(p.x, p.z, v.x, v.z, 26);
         }
         if (v === this.held && this.wanted.crimePedHit()) {
           this.hud.setWanted(this.wanted.level);
           this.police.setActiveCount(this.wanted.targetPoliceCount);
           if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
           this.sirenLevel = this.wanted.level;
+        }
+      }
+    }
+
+    // Ambient Stadio Angelo Massimino footballers hit by a vehicle driven onto the pitch!
+    if (this.ambientFootballMatch && speed > 3.5) {
+      const spec = STRUCTURE_BY_ID.stadio_massimino;
+      const fPlayers = this.ambientFootballMatch.players;
+      const minFp = v.bodyRadius * 0.85 + 0.55;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState === 'dead' || fp.lifeState === 'loaded') continue;
+        const wp = specLocalToWorld(fp.x, fp.z, spec);
+        const dx = wp.x - v.x, dz = wp.z - v.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minFp) {
+          const nx = dx / (d || 1), nz = dz / (d || 1);
+          const imp = speed * 0.65 + 2.8;
+          const dmg = speed >= 9.5 ? 2 : 1;
+          this.hitAmbientFootballer(fp, dmg, nx * imp, nz * imp, v.x, v.z);
+          this.shakeIfPlayer(v, 0.3);
+          this.sfx.impact(0.85);
         }
       }
     }
@@ -4630,7 +4854,20 @@ export class Game {
       if (p.isDown) continue;
       const dx = p.x - x, dz = p.z - z;
       if (dx * dx + dz * dz < r2) {
-        p.fleeFrom(x, z);
+        p.reactToIncident(x, z, 'threat', x, z);
+      }
+    }
+  }
+
+  /** Witness reaction to a killing/victim: ~50% flee in panic immediately, ~50% stop curiously around the body. */
+  private notifyPedestriansOfKilling(victimX: number, victimZ: number, attackerX: number, attackerZ: number, radius = 30) {
+    const r2 = radius * radius;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isDown) continue;
+      const dx = p.x - victimX, dz = p.z - victimZ;
+      if (dx * dx + dz * dz < r2) {
+        p.reactToIncident(victimX, victimZ, 'killing', attackerX, attackerZ);
       }
     }
   }
@@ -4790,6 +5027,21 @@ export class Game {
       if (d < blastR) {
         const nx = dx / (d || 1), nz = dz / (d || 1);
         o.killByImpact(nx * 7, nz * 7);
+      }
+    }
+    if (this.ambientFootballMatch) {
+      const spec = STRUCTURE_BY_ID.stadio_massimino;
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState === 'dead' || fp.lifeState === 'loaded') continue;
+        const wp = specLocalToWorld(fp.x, fp.z, spec);
+        const dx = wp.x - car.x, dz = wp.z - car.z;
+        const d = Math.hypot(dx, dz);
+        if (d < blastR) {
+          const nx = dx / (d || 1), nz = dz / (d || 1);
+          this.hitAmbientFootballer(fp, 2, nx * 8, nz * 8, car.x, car.z);
+        }
       }
     }
 
@@ -4956,6 +5208,8 @@ export class Game {
 
     // Full-screen map & pause toggles (M / Select / Touch Mappa, Esc / P / Start / B)
     if (this.fullMapOpen) {
+      cataniaMapGamepadBridge.connected = this.gpFrame.connected;
+      cataniaMapGamepadBridge.family = this.gpFrame.family;
       if (this.gpFrame.mapPressed || this.gpFrame.backPressed) {
         this.setFullMapOpen(false, false);
       } else if (this.gpFrame.pausePressed) {
@@ -4965,9 +5219,20 @@ export class Game {
         cataniaMapGamepadBridge.panX = this.gpFrame.moveX;
         cataniaMapGamepadBridge.panY = this.gpFrame.moveY;
         cataniaMapGamepadBridge.zoomDelta = this.gpFrame.throttle - this.gpFrame.brake;
-        if (this.gpFrame.confirmPressed) {
-          cataniaMapGamepadBridge.confirmSeq++;
+        if (this.gpFrame.navX !== 0) {
+          cataniaMapGamepadBridge.navXDir = this.gpFrame.navX;
+          cataniaMapGamepadBridge.navXSeq++;
         }
+        if (this.gpFrame.navY !== 0) {
+          cataniaMapGamepadBridge.navYDir = this.gpFrame.navY;
+          cataniaMapGamepadBridge.navYSeq++;
+        }
+        if (this.gpFrame.lbPressed) cataniaMapGamepadBridge.lbSeq++;
+        if (this.gpFrame.rbPressed) cataniaMapGamepadBridge.rbSeq++;
+        if (this.gpFrame.confirmPressed) cataniaMapGamepadBridge.confirmSeq++;
+        if (this.gpFrame.reloadPressed) cataniaMapGamepadBridge.switchFocusSeq++;
+        if (this.gpFrame.interactPressed) cataniaMapGamepadBridge.centerPlayerSeq++;
+        if (this.gpFrame.cameraPressed) cataniaMapGamepadBridge.fitCitySeq++;
       }
       this.touch.setContext({
         inVehicle: !!this.held,
@@ -5000,6 +5265,8 @@ export class Game {
       this.setFullMapOpen(true, false);
     } else if (this.gpFrame.pausePressed || this.gpFrame.backPressed) {
       this.setPaused(false);
+    } else {
+      this.pauseMenu.handleGamepad(this.gpFrame);
     }
 
     if (this.paused) {
