@@ -4,17 +4,20 @@ import { ArcadeCar, type CollisionInfo } from '../vehicles/ArcadeCar';
 import type { City } from '../world/City';
 import { CONFIG } from '../config';
 import { angleDiff, clamp, damp, lerp, mulberry32 } from '../utils';
-import { circleIntersectsColliderList, getColliderGrid } from '../world/colliderGrid';
+import { circleIntersectsColliderList, getCircleGrid, type SpatialCircle } from '../world/colliderGrid';
 import type { OrientedAABB } from '../world/orientedFrame';
 import { isPointInSea } from '../world/cataniaCoastline';
 import {
   STADIO_VEHICLE_PORTALS,
   computeVehicleAvoidance,
   findNearestClearPoint,
+  findNearestRoadClearPoint,
   isInsideStadioBowl,
   isInsideStadioComplex,
+  isSegmentClear,
   pickBestStadioPortal,
   planEmergencyRoute,
+  sampleObstacleFeelers,
   type ObstacleVehicleLike,
   type RouteWaypoint,
 } from './emergencyRouting';
@@ -238,6 +241,7 @@ class Paramedic118 {
     groundY: number,
     colliders?: readonly OrientedAABB[],
     carrying = false,
+    circles?: readonly SpatialCircle[],
   ): boolean {
     this.time += dt;
     this.baseGroundY = groundY;
@@ -278,16 +282,20 @@ class Paramedic118 {
     const step = Math.min(d, moveSpeed * dt);
     const nx = this.x + (dx / d) * step;
     const nz = this.z + (dz / d) * step;
+    const cirGrid = circles && circles.length > 0 ? getCircleGrid(circles) : null;
+    const hitObs = (px: number, pz: number, rad = 0.44) =>
+      (!!colliders && circleIntersectsColliderList(px, pz, rad, colliders)) ||
+      (!!cirGrid && cirGrid.intersectsCircle(px, pz, rad));
     let moved = false;
 
-    if (!colliders || !circleIntersectsColliderList(nx, nz, 0.44, colliders)) {
+    if (!hitObs(nx, nz)) {
       this.x = nx;
       this.z = nz;
       moved = true;
-    } else if (!circleIntersectsColliderList(nx, this.z, 0.44, colliders)) {
+    } else if (!hitObs(nx, this.z)) {
       this.x = nx;
       moved = true;
-    } else if (!circleIntersectsColliderList(this.x, nz, 0.44, colliders)) {
+    } else if (!hitObs(this.x, nz)) {
       this.z = nz;
       moved = true;
     }
@@ -299,6 +307,7 @@ class Paramedic118 {
       if (colliders && this.replanCd <= 0) {
         this.waypoints = planEmergencyRoute(this.x, this.z, tx, tz, {
           colliders,
+          circles,
           clearance: 0.55,
           cellSize: 2.5,
           allowStadiumPortals: true,
@@ -306,13 +315,13 @@ class Paramedic118 {
         this.wpIdx = 0;
         this.replanCd = 1.6;
       }
-      if (this.stuckT > 2.2) {
-        // Gentle lateral sidestep if blocked by a tiny corner
+      if (this.stuckT > 2.0) {
+        // Gentle lateral sidestep if blocked by a tiny corner or post
         const perpX = -dz / d;
         const perpZ = dx / d;
         const sidex = this.x + perpX * moveSpeed * dt;
         const sidez = this.z + perpZ * moveSpeed * dt;
-        if (!colliders || !circleIntersectsColliderList(sidex, sidez, 0.42, colliders)) {
+        if (!hitObs(sidex, sidez, 0.42)) {
           this.x = sidex;
           this.z = sidez;
         }
@@ -576,7 +585,7 @@ export class Emergency118 {
       if (u.state === 'dispatching') {
         u.dispatchT += dt;
         const tgt = u.target;
-        if (!tgt || tgt.emsAssessed || (u.dispatchT > 42 && Math.hypot(tgt.x - car.x, tgt.z - car.z) > 30)) {
+        if (!tgt || tgt.emsAssessed || (u.dispatchT > 65 && Math.hypot(tgt.x - car.x, tgt.z - car.z) > 30)) {
           if (tgt && !tgt.emsAssessed) tgt.emsClaimed = false;
           u.target = null;
           this.beginDeparture(u, focusX, focusZ, info);
@@ -587,9 +596,12 @@ export class Emergency118 {
         const dz = tgt.z - car.z;
         const dist = Math.hypot(dx, dz);
 
-        // Make sure we only disembark once on the same side of the stadium wall (not parked outside the wall!)
+        // Only disembark once on the same side of the stadium wall AND NOT separated from the patient by a building wall!
         const sameBowlSide = isInsideStadioBowl(car.x, car.z) === isInsideStadioBowl(tgt.x, tgt.z);
-        if (sameBowlSide && dist <= CONFIG.emergency.arriveDist + 1.2) {
+        const clearToPatient =
+          dist <= CONFIG.emergency.arriveDist + 1.4 &&
+          (dist <= 5.5 || isSegmentClear(car.x, car.z, tgt.x, tgt.z, info.colliders, 0.7));
+        if (sameBowlSide && clearToPatient) {
           const gy = getGroundY(car.x, car.z, car.y);
           car.update(dt, { throttle: car.speedAbs > 0.8 ? -1 : 0, steer: 0, handbrake: true }, info, gy, getGroundY);
           if (car.speedAbs < 1.8) {
@@ -613,6 +625,7 @@ export class Emergency118 {
         // Two paramedics walk around any obstacles to opposite sides of the casualty, then kneel and treat
         const angleBase = Math.atan2(car.x - tgt.x, car.z - tgt.z);
         let arrivedCount = 0;
+        const cityCircles = info.circles ?? this.city.circles;
         for (let pIdx = 0; pIdx < 2; pIdx++) {
           const pm = u.paramedics[pIdx];
           const sideAng = angleBase + (pIdx === 0 ? 0.65 : -0.65);
@@ -620,7 +633,7 @@ export class Emergency118 {
           const standZ = tgt.z + Math.cos(sideAng) * 1.15;
           const pGy = getGroundY(pm.x, pm.z, pm.baseGroundY);
           if (pm.state === 'walk_to_patient') {
-            const reached = pm.moveToward(dt, standX, standZ, pGy, info.colliders, false);
+            const reached = pm.moveToward(dt, standX, standZ, pGy, info.colliders, false, cityCircles);
             if (reached) pm.state = 'treat';
           } else {
             pm.treatPose(dt, tgt.x, tgt.z, pGy);
@@ -664,6 +677,7 @@ export class Emergency118 {
         u.carryTimer -= dt;
         const rearX = car.x - car.forwardX * 3.0;
         const rearZ = car.z - car.forwardZ * 3.0;
+        const cityCircles = info.circles ?? this.city.circles;
         let arrivedCount = 0;
         for (let pIdx = 0; pIdx < 2; pIdx++) {
           const pm = u.paramedics[pIdx];
@@ -671,7 +685,7 @@ export class Emergency118 {
           const destX = rearX + car.sideX * sideOff;
           const destZ = rearZ + car.sideZ * sideOff;
           const pGy = getGroundY(pm.x, pm.z, pm.baseGroundY);
-          const reached = pm.moveToward(dt, destX, destZ, pGy, info.colliders, true);
+          const reached = pm.moveToward(dt, destX, destZ, pGy, info.colliders, true, cityCircles);
           if (reached) arrivedCount++;
         }
 
@@ -695,6 +709,7 @@ export class Emergency118 {
         car.update(dt, { throttle: 0, steer: 0, handbrake: true }, info, gy, getGroundY);
         const rearX = car.x - car.forwardX * 2.8;
         const rearZ = car.z - car.forwardZ * 2.8;
+        const cityCircles = info.circles ?? this.city.circles;
         let stowedCount = 0;
         for (let pIdx = 0; pIdx < 2; pIdx++) {
           const pm = u.paramedics[pIdx];
@@ -707,6 +722,7 @@ export class Emergency118 {
             pGy,
             info.colliders,
             false,
+            cityCircles,
           );
           if (back) {
             pm.stow();
@@ -816,8 +832,9 @@ export class Emergency118 {
     const spawn = this.findSpawnPoint(target.x, target.z, info);
     u.waypoints = planEmergencyRoute(spawn.x, spawn.z, target.x, target.z, {
       colliders: info.colliders,
+      circles: info.circles ?? this.city.circles,
       onRoad: info.onRoad,
-      clearance: 2.05,
+      clearance: 2.15,
       allowStadiumPortals: true,
     });
     u.wpIdx = 0;
@@ -892,8 +909,9 @@ export class Emergency118 {
     u.departTarget.z = dz;
     u.waypoints = planEmergencyRoute(u.car.x, u.car.z, dx, dz, {
       colliders: info.colliders,
+      circles: info.circles ?? this.city.circles,
       onRoad: info.onRoad,
-      clearance: 2.05,
+      clearance: 2.15,
       allowStadiumPortals: true,
     });
     u.wpIdx = 0;
@@ -944,6 +962,8 @@ export class Emergency118 {
 
       if (isPointInSea(sx, sz, -6) || isInsideStadioComplex(sx, sz)) continue;
       if (this.collidesBuilding(sx, sz, 2.6)) continue;
+      const cityCircles = info.circles ?? this.city.circles;
+      if (cityCircles && cityCircles.length > 0 && getCircleGrid(cityCircles).intersectsCircle(sx, sz, 2.2)) continue;
 
       if (info.onRoad(sx, sz)) {
         return { x: sx, z: sz };
@@ -952,14 +972,15 @@ export class Emergency118 {
     }
 
     if (fallback) return fallback;
-    const clear = findNearestClearPoint(
+    return findNearestRoadClearPoint(
       clamp(tx + 50, B.xMin + 14, B.xMax - 14),
       clamp(tz, B.zMin + 14, B.zMax - 14),
       info.colliders,
-      2.6,
-      30,
+      2.5,
+      info.onRoad,
+      info.circles ?? this.city.circles,
+      36,
     );
-    return clear;
   }
 
   private collidesBuilding(x: number, z: number, r: number): boolean {
@@ -967,10 +988,10 @@ export class Emergency118 {
   }
 
   /**
-   * Intelligent A* waypoint + 5-ray wall feeler + dynamic vehicle avoidance driver.
+   * Intelligent road-first A* waypoint + 7-ray bumper-width building/circle feeler + dynamic vehicle avoidance driver.
    * Uses the exact ArcadeCar steering polarity (steer = -headingError * gain) so
-   * ambulances track corridors, dodge traffic/parked cars, and drive cleanly through
-   * Stadio Massimino tunnels onto the grass pitch without getting stuck.
+   * ambulances follow real streets around palazzi, fountains & trees, dodge traffic/parked cars,
+   * and drive cleanly through Stadio Massimino tunnels onto the grass pitch without getting stuck.
    */
   private driveAlongRoute(
     dt: number,
@@ -984,14 +1005,16 @@ export class Emergency118 {
   ) {
     const car = u.car;
     const spd = car.speedAbs;
+    const cityCircles = info.circles ?? this.city.circles;
     u.replanCd = Math.max(0, u.replanCd - dt);
 
     // Ensure we always have a valid waypoint list
     if (u.waypoints.length === 0) {
       u.waypoints = planEmergencyRoute(car.x, car.z, goalX, goalZ, {
         colliders: info.colliders,
+        circles: cityCircles,
         onRoad: info.onRoad,
-        clearance: 2.05,
+        clearance: 2.15,
         allowStadiumPortals: true,
       });
       u.wpIdx = 0;
@@ -1000,7 +1023,7 @@ export class Emergency118 {
     // Advance passed waypoints (tighter tolerance on stadium tunnel portals so the van stays centered!)
     while (u.wpIdx < u.waypoints.length - 1) {
       const wp = u.waypoints[u.wpIdx];
-      const reachR = wp.isPortal ? 5.2 : 7.5;
+      const reachR = wp.isPortal ? 5.2 : 8.0;
       if (Math.hypot(wp.x - car.x, wp.z - car.z) <= reachR) {
         u.wpIdx++;
       } else {
@@ -1008,13 +1031,44 @@ export class Emergency118 {
       }
     }
 
-    const activeWp = u.waypoints[Math.min(u.wpIdx, u.waypoints.length - 1)] ?? { x: goalX, z: goalZ };
+    let activeWp = u.waypoints[Math.min(u.wpIdx, u.waypoints.length - 1)] ?? { x: goalX, z: goalZ };
+
+    // If the car drifted off course and a building/fountain now blocks the line to activeWp, replan immediately!
+    if (
+      u.replanCd <= 0 &&
+      !activeWp.isPortal &&
+      !isSegmentClear(car.x, car.z, activeWp.x, activeWp.z, info.colliders, 1.7, cityCircles)
+    ) {
+      u.waypoints = planEmergencyRoute(car.x, car.z, goalX, goalZ, {
+        colliders: info.colliders,
+        circles: cityCircles,
+        onRoad: info.onRoad,
+        clearance: 2.15,
+        allowStadiumPortals: true,
+      });
+      u.wpIdx = 0;
+      u.replanCd = 1.6;
+      activeWp = u.waypoints[0] ?? { x: goalX, z: goalZ };
+    }
+
     const wpDx = activeWp.x - car.x;
     const wpDz = activeWp.z - car.z;
     const wpDist = Math.hypot(wpDx, wpDz);
     const inPortal = !!activeWp.isPortal;
 
-    // Track real spatial progress so wedged ambulances recover cleanly and replan
+    // 7-ray bumper-width building + circle + coastline feelers
+    const feelDist = clamp(9.0 + spd * 0.48, 9.0, inPortal ? 12 : 20);
+    const feelers = sampleObstacleFeelers(
+      car.x,
+      car.z,
+      car.heading,
+      feelDist,
+      info.colliders,
+      cityCircles,
+      1.18,
+    );
+
+    // Track real spatial progress so wedged ambulances reverse cleanly & replan along real roads
     u.progressT += dt;
     if (u.progressT >= 1.45) {
       const moved = Math.hypot(car.x - u.lastProgressX, car.z - u.lastProgressZ);
@@ -1024,13 +1078,15 @@ export class Emergency118 {
       if (moved < 1.5 && goalDist > CONFIG.emergency.arriveDist + 1.5 && u.reverseT <= 0) {
         u.unstickAttempts++;
         if (u.unstickAttempts >= 3) {
-          // Last-resort graceful unstick: reposition slightly onto the clearest point toward activeWp & replan
-          const clear = findNearestClearPoint(
-            car.x + (wpDx / (wpDist || 1)) * 3.5,
-            car.z + (wpDz / (wpDist || 1)) * 3.5,
+          // Last-resort graceful unstick onto the nearest clear paved street spot & immediate fresh A* route
+          const clear = findNearestRoadClearPoint(
+            car.x + (wpDx / (wpDist || 1)) * 4.5,
+            car.z + (wpDz / (wpDist || 1)) * 4.5,
             info.colliders,
-            2.3,
-            14,
+            2.4,
+            info.onRoad,
+            cityCircles,
+            24,
           );
           const gy = getGroundY(clear.x, clear.z, car.y);
           car.x = clear.x;
@@ -1038,26 +1094,32 @@ export class Emergency118 {
           car.y = gy;
           car.vx = 0;
           car.vz = 0;
-          car.heading = Math.atan2(activeWp.x - clear.x, activeWp.z - clear.z);
-          u.unstickAttempts = 0;
-        } else {
-          u.reverseT = 1.15;
-          const h = car.heading;
-          const colGrid = getColliderGrid(info.colliders);
-          const lClear = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.65), Math.cos(h + 0.65), 10) ?? 10;
-          const rClear = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.65), Math.cos(h - 0.65), 10) ?? 10;
-          // While reversing, positive steer increases heading (+h = left ray), negative steer decreases heading (-h = right ray)
-          u.reverseSteer = lClear >= rClear ? 0.78 : -0.78;
-        }
-        if (u.replanCd <= 0) {
-          u.waypoints = planEmergencyRoute(car.x, car.z, goalX, goalZ, {
+          u.waypoints = planEmergencyRoute(clear.x, clear.z, goalX, goalZ, {
             colliders: info.colliders,
+            circles: cityCircles,
             onRoad: info.onRoad,
-            clearance: 2.05,
+            clearance: 2.15,
             allowStadiumPortals: true,
           });
           u.wpIdx = 0;
+          const nextW = u.waypoints[0] ?? activeWp;
+          car.heading = Math.atan2(nextW.x - clear.x, nextW.z - clear.z);
+          u.unstickAttempts = 0;
           u.replanCd = 2.0;
+        } else {
+          u.reverseT = 1.2;
+          u.reverseSteer = feelers.bestReverseSteer;
+          if (u.replanCd <= 0) {
+            u.waypoints = planEmergencyRoute(car.x, car.z, goalX, goalZ, {
+              colliders: info.colliders,
+              circles: cityCircles,
+              onRoad: info.onRoad,
+              clearance: 2.15,
+              allowStadiumPortals: true,
+            });
+            u.wpIdx = 0;
+            u.replanCd = 1.8;
+          }
         }
       } else if (moved > 4.5) {
         u.unstickAttempts = 0;
@@ -1067,53 +1129,50 @@ export class Emergency118 {
     const desired = Math.atan2(wpDx, wpDz);
     let err = angleDiff(desired, car.heading);
 
-    // 5-ray building feelers in heading-space (+h is left ray, -h is right ray)
-    const h = car.heading;
-    const feelDist = clamp(8.5 + spd * 0.45, 8.5, inPortal ? 12 : 19);
-    const colGrid = getColliderGrid(info.colliders);
-    const hitF = colGrid.raycastXZ(car.x, car.z, Math.sin(h), Math.cos(h), feelDist);
-    const hitL1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.42), Math.cos(h + 0.42), feelDist);
-    const hitR1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.42), Math.cos(h - 0.42), feelDist);
-    const hitL2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.88), Math.cos(h + 0.88), feelDist * 0.8);
-    const hitR2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.88), Math.cos(h - 0.88), feelDist * 0.8);
-
-    const clrF = hitF ?? feelDist;
-    const clrL = (hitL1 ?? feelDist) * 0.65 + (hitL2 ?? feelDist * 0.8) * 0.35;
-    const clrR = (hitR1 ?? feelDist) * 0.65 + (hitR2 ?? feelDist * 0.8) * 0.35;
-
     let speedCap = inPortal ? 11.5 : 19.0;
-    if (hitF !== null && clrF < feelDist * 0.92) {
-      const urgency = 1 - clrF / feelDist;
-      if (clrL > clrR + 0.9) err += (0.55 + urgency * 0.95);
-      else if (clrR > clrL + 0.9) err -= (0.55 + urgency * 0.95);
-      else err += (err >= 0 ? 0.75 : -0.75);
-      if (clrF < 7.5) speedCap = Math.min(speedCap, 7.5);
-      if (clrF < 4.2 && clrL < 5.0 && clrR < 5.0 && u.reverseT <= 0) {
-        u.reverseT = 1.0;
-        u.reverseSteer = clrL >= clrR ? 0.75 : -0.75;
+
+    // Predictive upcoming corner slowdown so the ambulance takes crisp 90° street turns without hitting corners
+    if (!inPortal && u.wpIdx + 1 < u.waypoints.length && wpDist < 22) {
+      const nextWp = u.waypoints[u.wpIdx + 1];
+      const seg2Yaw = Math.atan2(nextWp.x - activeWp.x, nextWp.z - activeWp.z);
+      const bend = Math.abs(angleDiff(seg2Yaw, desired));
+      if (bend > 0.5) {
+        speedCap = Math.min(speedCap, clamp(15.5 - bend * 6.2, 6.8, 14.5));
+      }
+    }
+
+    if (feelers.hitFront) {
+      const urgency = 1 - feelers.clrF / feelDist;
+      if (feelers.clrL > feelers.clrR + 0.85) err += (0.62 + urgency * 1.0);
+      else if (feelers.clrR > feelers.clrL + 0.85) err -= (0.62 + urgency * 1.0);
+      else err += (err >= 0 ? 0.85 : -0.85);
+      if (feelers.clrF < 8.0) speedCap = Math.min(speedCap, 7.2);
+      if (feelers.boxedIn && u.reverseT <= 0) {
+        u.reverseT = 1.1;
+        u.reverseSteer = feelers.bestReverseSteer;
       }
     }
 
     // Dynamic vehicle avoidance (parked cars, civilian traffic, police cruisers, other ambulances)
     if (otherVehicles.length > 0) {
       const vehAvoid = computeVehicleAvoidance(car.x, car.z, car.heading, spd, otherVehicles, car);
-      err += vehAvoid.steerBias * 0.75;
+      err += vehAvoid.steerBias * 0.78;
       speedCap = Math.min(speedCap, 18.0 * vehAvoid.speedCapFactor);
       if (vehAvoid.blockedAhead && spd < 2.2 && u.reverseT <= 0) {
-        u.reverseT = 0.85;
-        u.reverseSteer = vehAvoid.steerBias >= 0 ? 0.72 : -0.72;
+        u.reverseT = 0.9;
+        u.reverseSteer = vehAvoid.steerBias >= 0 ? 0.78 : -0.78;
       }
     }
 
     // CRITICAL: ArcadeCar updates `heading -= steer * turnRate * dt` while driving forward,
     // so positive heading error `err` requires NEGATIVE `steer`!
-    let steer = clamp(-err * 2.35, -1, 1);
+    let steer = clamp(-err * 2.4, -1, 1);
     let throttle = 0.85;
     const handbrake = false;
 
     if (u.reverseT > 0) {
       u.reverseT -= dt;
-      throttle = -0.82;
+      throttle = -0.84;
       steer = u.reverseSteer;
     } else {
       // Smooth cornering & approach speed control
@@ -1122,7 +1181,7 @@ export class Emergency118 {
       else if (absErr > 0.6) speedCap = Math.min(speedCap, 10.5);
       if (goalDist < 18) speedCap = Math.min(speedCap, clamp(goalDist * 0.62, 4.2, 13.0));
 
-      if (spd > speedCap + 2.0) throttle = -0.55;
+      if (spd > speedCap + 2.0) throttle = -0.58;
       else if (spd > speedCap) throttle = 0.08;
       else throttle = clamp((speedCap - spd) * 0.25 + 0.35, 0.35, 0.92);
     }

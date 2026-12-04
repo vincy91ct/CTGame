@@ -46,9 +46,6 @@ interface PasseggiataMats {
   crosswalkWhite: THREE.MeshStandardMaterial;
   busGlass: THREE.MeshStandardMaterial;
   busBlue: THREE.MeshStandardMaterial;
-  carBody: THREE.MeshStandardMaterial;
-  carGlass: THREE.MeshStandardMaterial;
-  carWheel: THREE.MeshStandardMaterial;
 }
 
 interface SampledSplinePoint {
@@ -230,21 +227,6 @@ function createPasseggiataMaterials(): PasseggiataMats {
       color: 0x1e5c9e,
       roughness: 0.45,
       metalness: 0.2,
-    }),
-    carBody: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.34,
-      metalness: 0.58,
-    }),
-    carGlass: new THREE.MeshStandardMaterial({
-      color: 0x1d2a36,
-      roughness: 0.18,
-      metalness: 0.32,
-    }),
-    carWheel: new THREE.MeshStandardMaterial({
-      color: 0x1b1e21,
-      roughness: 0.85,
-      metalness: 0.15,
     }),
   };
 }
@@ -777,9 +759,9 @@ function buildPromenadeFurnitureAndOleanders(
 }
 
 /**
- * Adds painted white parallel roadside parking bays along the west curb of Passeggiata alla
- * Marina (strictly inset inside the curb bay, clear of Via VI Aprile's driving lane) plus
- * a realistic low-poly instanced row of parked Mediterranean urban cars.
+ * Adds painted white parallel roadside parking bay markings along the west curb of
+ * Passeggiata alla Marina (real drivable vehicles are spawned into these bays via
+ * `CATANIA_PARKED_VEHICLES` in `vehicleSpawns.ts`, with zero static prop cars).
  */
 function buildParallelParkingBays(
   parent: THREE.Object3D,
@@ -797,7 +779,6 @@ function buildParallelParkingBays(
   if (bays.length === 0) return;
 
   const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
 
   // Crisp white painted parking bay ticks along the asphalt edge
   const tickGeo = new THREE.PlaneGeometry(2.05, 0.14);
@@ -815,73 +796,6 @@ function buildParallelParkingBays(
   tickInst.instanceMatrix.needsUpdate = true;
   tickInst.computeBoundingSphere();
   parent.add(tickInst);
-
-  // Curated row of realistic parked compact cars (leaving ~45% of bays naturally open)
-  const rng = mulberry32(8429);
-  const parkedCars = bays.filter(() => rng() > 0.48);
-  if (parkedCars.length === 0) return;
-
-  const chassisInst = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.74, 0.66, 3.85),
-    M.carBody,
-    parkedCars.length,
-  );
-  const cabinInst = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.48, 0.56, 2.05),
-    M.carGlass,
-    parkedCars.length,
-  );
-  const wheelInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.31, 0.31, 0.22, 10),
-    M.carWheel,
-    parkedCars.length * 4,
-  );
-  chassisInst.castShadow = cabinInst.castShadow = true;
-  chassisInst.receiveShadow = true;
-
-  const carColors = [0xdde2e6, 0x3b4552, 0x8f9aa6, 0x2a313a, 0x9b3634, 0xc9b99b, 0x2e4c6d];
-  parkedCars.forEach((sp, i) => {
-    const cx = sp.x - sp.nx * (PASSEGGIATA_HALF_WIDTH + 1.08);
-    const cz = sp.z - sp.nz * (PASSEGGIATA_HALF_WIDTH + 1.08);
-
-    dummy.position.set(cx, 0.62, cz);
-    dummy.rotation.set(0, sp.yaw, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    chassisInst.setMatrixAt(i, dummy.matrix);
-    color.setHex(carColors[i % carColors.length]);
-    chassisInst.setColorAt(i, color);
-
-    dummy.position.set(cx - sp.tx * 0.12, 1.18, cz - sp.tz * 0.12);
-    dummy.rotation.set(0, sp.yaw, 0);
-    dummy.updateMatrix();
-    cabinInst.setMatrixAt(i, dummy.matrix);
-
-    const wOffsets: readonly [number, number][] = [
-      [-0.84, 1.2],
-      [0.84, 1.2],
-      [-0.84, -1.2],
-      [0.84, -1.2],
-    ];
-    wOffsets.forEach(([wx, wz], wi) => {
-      const worldX = cx + sp.nx * wx + sp.tx * wz;
-      const worldZ = cz + sp.nz * wx + sp.tz * wz;
-      dummy.position.set(worldX, 0.34, worldZ);
-      dummy.rotation.set(0, sp.yaw, Math.PI / 2);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      wheelInst.setMatrixAt(i * 4 + wi, dummy.matrix);
-    });
-  });
-
-  chassisInst.instanceMatrix.needsUpdate = true;
-  cabinInst.instanceMatrix.needsUpdate = true;
-  wheelInst.instanceMatrix.needsUpdate = true;
-  if (chassisInst.instanceColor) chassisInst.instanceColor.needsUpdate = true;
-  chassisInst.computeBoundingSphere();
-  cabinInst.computeBoundingSphere();
-  wheelInst.computeBoundingSphere();
-  parent.add(chassisInst, cabinInst, wheelInst);
 }
 
 /**

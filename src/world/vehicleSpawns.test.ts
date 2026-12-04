@@ -8,6 +8,7 @@ import {
 import { pointInPolygon2D, type Point2D } from './orientedFrame';
 import { PIAZZA_CAVOUR_SOUTH_PARKING_POLYGON, FONTANA_CERERE_CENTER } from './sectors/piazzaCavourLayout';
 import { PIAZZA_BORSELLINO_POLYGON, GIARDINO_PACINI_SPAWN } from './sectors/giardinoPaciniLayout';
+import { PASSEGGIATA_MARINA_SPAWN, PIAZZA_MARTIRI_SPAWN } from './sectors/piazzaMartiriLayout';
 import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import {
   PIAZZA_EUROPA_TELEPORTS,
@@ -38,12 +39,16 @@ describe('Catania initial vehicle spawn placement & exclusion rules', () => {
     assert.equal(isForbiddenVehicleSpawnPoint(FONTANA_MALAVOGLIA_CENTER.x, FONTANA_MALAVOGLIA_CENTER.z), true, 'Fontana dei Malavoglia must be forbidden');
     assert.equal(isForbiddenVehicleSpawnPoint(PIAZZA_EUROPA_TELEPORTS.parcoOvest.x, PIAZZA_EUROPA_TELEPORTS.parcoOvest.z), true, 'Piazza Europa Parco Ovest must be forbidden');
     assert.equal(isForbiddenVehicleSpawnPoint(PIAZZA_EUROPA_TELEPORTS.borghettoFloor.x, PIAZZA_EUROPA_TELEPORTS.borghettoFloor.z), true, 'Borghetto Europa pit must be forbidden');
+    assert.equal(isForbiddenVehicleSpawnPoint(PIAZZA_MARTIRI_SPAWN.x, PIAZZA_MARTIRI_SPAWN.z), true, 'Piazza dei Martiri pedestrian park island must be forbidden');
+    assert.equal(isForbiddenVehicleSpawnPoint(PASSEGGIATA_MARINA_SPAWN.x, PASSEGGIATA_MARINA_SPAWN.z), true, 'Passeggiata alla Marina pedestrian promenade must be forbidden');
   });
 
-  it('covers all 5 iconic Catania parking areas and busy road curbs with zero overlap', () => {
+  it('covers all iconic Catania parking areas and busy road curbs with zero overlap', () => {
     const requiredZones = [
       'Parcheggio del Borgo',
       'Piazza Alcalà',
+      'Piazza dei Martiri',
+      'Via VI Aprile',
       'Piazza Trento',
       'Parcheggio di Piazza Verga',
       'Parcheggio di Piazza Europa',

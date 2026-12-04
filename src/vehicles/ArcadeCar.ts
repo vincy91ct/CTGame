@@ -30,6 +30,7 @@ export interface CarInput {
 export interface CollisionInfo {
   onRoad: (x: number, z: number) => boolean;
   colliders: OrientedAABB[];
+  circles?: readonly { x: number; z: number; r: number }[];
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
 }
 

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {
   STADIO_VEHICLE_PORTALS,
   computeVehicleAvoidance,
+  findNearestRoadClearPoint,
   isInsideStadioBowl,
   isSegmentClear,
   pickBestStadioPortal,
   planEmergencyRoute,
+  sampleObstacleFeelers,
 } from './emergencyRouting';
 import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { STADIO_PITCH_TELEPORT_POS } from '../world/stadio/stadioLayout';
@@ -135,4 +137,112 @@ test('ArcadeCar steering polarity converges heading monotonically toward target 
     }
     assert.ok(prevAbsErr < 0.08, `Heading must converge close to target (remaining err=${prevAbsErr})`);
   }
+});
+
+test('planEmergencyRoute routes cleanly around circular fountains/monuments and stays on paved streets across multi-block detours', () => {
+  // Large circular fountain/monument (radius 9m) centered at (0, 28) on the straight path from (0, 0) to (0, 60)
+  const circles = [
+    { x: 0, z: 28, r: 9.0 },
+    { x: -16, z: 28, r: 2.2 }, // tree/column on left
+  ];
+
+  assert.equal(isSegmentClear(0, 0, 0, 60, [], 2.15, circles), false);
+  const fountainRoute = planEmergencyRoute(0, 0, 0, 60, {
+    colliders: [],
+    circles,
+    clearance: 2.15,
+    allowStadiumPortals: false,
+  });
+
+  assert.ok(fountainRoute.length >= 2, 'Route around circular fountain must include detour waypoints');
+  let px = 0;
+  let pz = 0;
+  for (const wp of fountainRoute) {
+    assert.equal(
+      isSegmentClear(px, pz, wp.x, wp.z, [], 1.6, circles),
+      true,
+      `Route segment (${px.toFixed(1)},${pz.toFixed(1)})->(${wp.x.toFixed(1)},${wp.z.toFixed(1)}) must not clip fountain/tree circles`,
+    );
+    px = wp.x;
+    pz = wp.z;
+  }
+  const endPt = fountainRoute[fountainRoute.length - 1];
+  assert.ok(Math.hypot(endPt.x - 0, endPt.z - 60) < 5.0, 'Detour route must reach final destination');
+
+  // Long multi-block urban detour (> 300m) with a 200m wide building barrier + paved street detour at x = +125
+  const longWall: OrientedAABB = {
+    x: 0,
+    z: 160,
+    hw: 105,
+    hd: 2.5, // thin 5m wall to also verify midpoint non-tunneling on coarse cells!
+    yaw: 0,
+    cos: 1,
+    sin: 0,
+    minX: -105,
+    maxX: 105,
+    minZ: 157.5,
+    maxZ: 162.5,
+    h: 16,
+  };
+  const onRoad = (x: number, z: number) =>
+    Math.abs(x) < 10 || Math.abs(x - 125) < 10 || Math.abs(z) < 10 || Math.abs(z - 320) < 10;
+
+  const longRoute = planEmergencyRoute(0, 0, 0, 320, {
+    colliders: [longWall],
+    onRoad,
+    clearance: 2.15,
+    allowStadiumPortals: false,
+  });
+
+  assert.ok(longRoute.length >= 3, 'Multi-block detour must generate street waypoints around the 210m barrier');
+  let lpx = 0;
+  let lpz = 0;
+  for (const wp of longRoute) {
+    assert.equal(
+      isSegmentClear(lpx, lpz, wp.x, wp.z, [longWall], 1.5),
+      true,
+      `Long-distance route segment (${lpx.toFixed(1)},${lpz.toFixed(1)})->(${wp.x.toFixed(1)},${wp.z.toFixed(1)}) must NEVER tunnel through thin wall`,
+    );
+    lpx = wp.x;
+    lpz = wp.z;
+  }
+  const longEnd = longRoute[longRoute.length - 1];
+  assert.ok(Math.hypot(longEnd.x - 0, longEnd.z - 320) < 8.0, 'Long detour must arrive at destination');
+  // Must prefer the paved street on the right (x ≈ +125) rather than off-road left (x ≈ -115)
+  assert.ok(longRoute.some((w) => w.x > 105), 'Road-first A* must prefer the paved street corridor at x = +125');
+});
+
+test('sampleObstacleFeelers catches bumper-edge circles/walls and findNearestRoadClearPoint escapes buildings onto roads', () => {
+  // Tree trunk positioned offset to the +heading (left) bumper edge at (+1.1, +7.0)
+  const circles = [{ x: 1.1, z: 7.0, r: 0.7 }];
+  const feel = sampleObstacleFeelers(0, 0, 0, 15, [], circles, 1.15);
+  assert.equal(feel.hitFront, true, 'Left-bumper ray must detect tree trunk at bumper edge');
+  assert.ok(feel.clrF < 7.0, `Expected forward bumper clearance < 7m, got ${feel.clrF}`);
+
+  // Building covering (-10..10, -10..10) with paved road along x = 16
+  const bldg: OrientedAABB = {
+    x: 0,
+    z: 0,
+    hw: 10,
+    hd: 10,
+    yaw: 0,
+    cos: 1,
+    sin: 0,
+    minX: -10,
+    maxX: 10,
+    minZ: -10,
+    maxZ: 10,
+    h: 15,
+  };
+  const safePt = findNearestRoadClearPoint(
+    0,
+    0,
+    [bldg],
+    2.2,
+    (x) => Math.abs(x - 16) < 4,
+    [],
+    28,
+  );
+  assert.ok(Math.abs(safePt.x - 16) < 4.5, `Expected recovery point on paved road x≈16, got (${safePt.x}, ${safePt.z})`);
+  assert.equal(isSegmentClear(safePt.x, safePt.z, safePt.x + 0.3, safePt.z, [bldg], 2.0), true);
 });

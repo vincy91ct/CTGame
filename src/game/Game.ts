@@ -77,7 +77,11 @@ import { Sfx } from './Audio';
 import { Fire } from '../fx/Fire';
 import { Scorch } from '../fx/Scorch';
 import { evaluateCitySchedule } from '../world/citySchedule';
-import { TrafficDirector, isPedestrianOnlyPoint } from '../traffic/TrafficDirector';
+import {
+  TrafficDirector,
+  isPedestrianOnlyPoint,
+  type TrafficPedestrianLike,
+} from '../traffic/TrafficDirector';
 import {
   Pedestrian,
   type PedestrianCorpseRef,
@@ -313,6 +317,7 @@ export class Game {
   private _pedCorpsesBuf: PedestrianCorpseRef[] = [];
   private _pedEmsBuf: PedestrianEmsRef[] = [];
   private _obstacleVehBuf: ObstacleVehicleLike[] = [];
+  private _trafficPedsBuf: TrafficPedestrianLike[] = [];
   private _pedStepCtx: PedestrianStepContext = {
     colliders: [],
     vehicles: this._pedThreatBuf,
@@ -2847,7 +2852,31 @@ export class Game {
       this.traffic.setDensityScale(targetTrafficScale, focusX, focusZ);
     }
 
-    this.traffic.update(dt, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, emergCars);
+    // Gather nearby live pedestrians + player on foot (zero-GC) so bot drivers brake & yield cleanly
+    const trafficPeds = this._trafficPedsBuf;
+    trafficPeds.length = 0;
+    if (!this.held && !this.gameOver) {
+      trafficPeds.push(this.player);
+    }
+    const pedDetectSq = 145 * 145;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isDead || p.isLoaded || (p as any)._dormant) continue;
+      const dx = p.x - focusX;
+      const dz = p.z - focusZ;
+      if (dx * dx + dz * dz < pedDetectSq) trafficPeds.push(p);
+    }
+
+    this.traffic.update(
+      dt,
+      this._worldInfo,
+      this.city.getGroundHeight,
+      focusX,
+      focusZ,
+      emergCars,
+      this.cars,
+      trafficPeds,
+    );
 
     // Gather nearby moving vehicles (zero-GC) for pedestrian curb-dodge reflex
     const pedThreats = this._pedThreatBuf;

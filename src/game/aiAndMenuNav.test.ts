@@ -17,6 +17,13 @@ import {
   stepFocusIndex,
   stepSliderValue,
 } from '../ui/gamepadMenuNav';
+import {
+  computeCurveSpeedLimit,
+  createDriverPersonality,
+  createRecoveryState,
+  evaluateDriverSpeed,
+  stepBotRecovery,
+} from '../traffic/trafficAiLogic';
 
 function makePad(pressedIndices: number[], id = 'Xbox Wireless Controller'): GamepadLike {
   const buttons = Array.from({ length: 16 }, (_, idx) => ({
@@ -113,4 +120,89 @@ test('mapStandardGamepad detects LB and RB rising edges only on initial press', 
   mapStandardGamepad(makePad([5]), prev, frame);
   assert.equal(frame.rbPressed, true);
   assert.equal(frame.lbPressed, false);
+});
+
+test('trafficAiLogic IDM brakes smoothly for closing lead car, pedestrians, and upcoming sharp bends', () => {
+  const personality = createDriverPersonality(3, false);
+
+  // 1. Predictive curve slowdown before a 90° bend within 10m
+  const straightSpeed = computeCurveSpeedLimit(12, 0.05, 10);
+  const sharpTurnSpeed = computeCurveSpeedLimit(12, Math.PI / 2, 10);
+  assert.equal(straightSpeed, 12);
+  assert.ok(sharpTurnSpeed < 7.5, `Expected corner slowdown < 7.5 m/s, got ${sharpTurnSpeed}`);
+
+  // 2. Smooth proportional braking when closing fast on a slower lead vehicle
+  const closingDecision = evaluateDriverSpeed({
+    currentSpeed: 12,
+    freeSpeed: 12,
+    leadGap: 11,
+    leadSpeed: 2,
+    pedDist: Infinity,
+    upcomingTurnRad: 0,
+    distToTurn: Infinity,
+    yieldForSiren: false,
+    emergencyClose: false,
+    intersectionBlocked: false,
+    intersectionDist: Infinity,
+    overtaking: false,
+    personality,
+  });
+  assert.ok(closingDecision.targetSpeed < 8, 'Bot must slow down for slower lead car ahead');
+  assert.ok(closingDecision.throttle < 0, 'Bot must apply smooth proportional brake when closing');
+  assert.equal(closingDecision.yieldingToPed, false);
+
+  // 3. Full yield & hard brake for pedestrian stepping into forward safety cone
+  const pedDecision = evaluateDriverSpeed({
+    currentSpeed: 9,
+    freeSpeed: 11,
+    leadGap: Infinity,
+    leadSpeed: 11,
+    pedDist: 5.0,
+    upcomingTurnRad: 0,
+    distToTurn: Infinity,
+    yieldForSiren: false,
+    emergencyClose: false,
+    intersectionBlocked: false,
+    intersectionDist: Infinity,
+    overtaking: false,
+    personality,
+  });
+  assert.equal(pedDecision.targetSpeed, 0);
+  assert.equal(pedDecision.yieldingToPed, true);
+  assert.ok(pedDecision.throttle < -0.5, 'Bot must brake firmly for pedestrian in path');
+});
+
+test('trafficAiLogic recovery engages lateral lane-change bypass, reverse maneuver, and off-screen respawn', () => {
+  const rec = createRecoveryState();
+
+  // 1. Stationary obstacle ahead with clear left passing lane -> smooth lateral bypass (laneBias -> -1)
+  for (let i = 0; i < 10; i++) {
+    stepBotRecovery(rec, 0.1, 3.0, true, true, true, false, 1);
+  }
+  assert.ok(rec.laneBias <= -0.95, `Expected full left lane bypass, got ${rec.laneBias}`);
+
+  // 2. Physically wedged with adjacent lane blocked -> triggers reverse-and-countersteer after 4.4s
+  const stuckRec = createRecoveryState();
+  let reversed = false;
+  for (let i = 0; i < 50; i++) {
+    const out = stepBotRecovery(stuckRec, 0.1, 0.05, true, true, false, false, -1);
+    if (out.reversing) {
+      reversed = true;
+      assert.ok(out.reverseThrottle < 0, 'Reverse recovery must apply reverse throttle');
+      assert.ok(out.reverseSteer < 0, 'Reverse recovery must apply counter-steer');
+      break;
+    }
+  }
+  assert.equal(reversed, true, 'Wedged bot must enter reverse recovery maneuver');
+
+  // 3. Sustained hard deadlock (> 9.5s total) eventually requests clean off-screen respawn
+  let respawnRequested = false;
+  for (let i = 0; i < 80; i++) {
+    const out = stepBotRecovery(stuckRec, 0.1, 0.0, true, true, false, false, 1);
+    if (out.requestOffscreenRespawn) {
+      respawnRequested = true;
+      break;
+    }
+  }
+  assert.equal(respawnRequested, true, 'Hard-deadlocked bot must request off-screen respawn');
 });

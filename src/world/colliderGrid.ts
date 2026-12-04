@@ -276,6 +276,43 @@ export class CircleSpatialGrid {
     });
     return hit;
   }
+
+  /** Raycast in XZ plane against all circular colliders expanded by `pad`, returning closest hit distance in [0, maxT]. */
+  raycastXZ(ox: number, oz: number, dx: number, dz: number, maxT: number, pad = 0): number | null {
+    const ex = ox + dx * maxT;
+    const ez = oz + dz * maxT;
+    const expand = pad + 3.5;
+    const minX = Math.min(ox, ex) - expand;
+    const maxX = Math.max(ox, ex) + expand;
+    const minZ = Math.min(oz, ez) - expand;
+    const maxZ = Math.max(oz, ez) + expand;
+    let best = maxT;
+    let found = false;
+    this.forEachInAABB(minX, maxX, minZ, maxZ, (c) => {
+      const R = c.r + pad;
+      const fx = ox - c.x;
+      const fz = oz - c.z;
+      const b = fx * dx + fz * dz;
+      const cTerm = fx * fx + fz * fz - R * R;
+      if (cTerm <= 0) {
+        // Ray starts inside expanded circle; flag hit only if moving further inward
+        if (b < 0 && 0.05 < best) {
+          best = 0.05;
+          found = true;
+        }
+        return;
+      }
+      if (b > 0) return; // Circle is behind ray origin
+      const disc = b * b - cTerm;
+      if (disc < 0) return;
+      const t = -b - Math.sqrt(disc);
+      if (t >= 0 && t < best) {
+        best = t;
+        found = true;
+      }
+    });
+    return found ? best : null;
+  }
 }
 
 const _circleGridCache = new WeakMap<readonly SpatialCircle[], CircleSpatialGrid>();

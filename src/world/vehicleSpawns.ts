@@ -40,6 +40,12 @@ import {
   BORSELLINO_FOUNTAIN_CENTER,
   GIARDINO_PACINI_POLYGON,
 } from './sectors/giardinoPaciniLayout';
+import {
+  GIARDINETTO_NORD_POLYGON,
+  GIARDINO_PROSERPINA_SOUTH_POLYGON,
+  PASSEGGIATA_MARINA_POLYGON,
+  PIAZZA_MARTIRI_POLYGON,
+} from './sectors/piazzaMartiriLayout';
 import { PIAZZA_CAVOUR_GARDEN_POLYGON } from './sectors/piazzaCavourLayout';
 import {
   FONTANA_MALAVOGLIA_CENTER,
@@ -150,6 +156,10 @@ export function isForbiddenVehicleSpawnPoint(
 
   // 4. Dedicated landscaped parks, pedestrian islands, fountains & Borghetto Europa pit
   if (pointInPolygonPadded(x, z, GIARDINO_PACINI_POLYGON, margin)) return true;
+  if (pointInPolygonPadded(x, z, PIAZZA_MARTIRI_POLYGON, margin)) return true;
+  if (pointInPolygonPadded(x, z, GIARDINETTO_NORD_POLYGON, margin)) return true;
+  if (pointInPolygonPadded(x, z, PASSEGGIATA_MARINA_POLYGON, margin)) return true;
+  if (pointInPolygonPadded(x, z, GIARDINO_PROSERPINA_SOUTH_POLYGON, margin)) return true;
   if (pointInPolygonPadded(x, z, PIAZZA_CAVOUR_GARDEN_POLYGON, margin)) return true;
   if (pointInPolygonPadded(x, z, PIAZZA_EUROPA_PARCO_OVEST_POLYGON, margin)) return true;
   if (pointInPolygonPadded(x, z, PIAZZA_EUROPA_EAST_POLYGON, margin)) return true;
@@ -308,6 +318,23 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   // Polizia & coastal curb right along Rotatoria Porto / Via Dusmet Est (east of Piazza Alcalà)
   curbSpawn(195.2, 173.9, 209.1, 152.6, 0.5, 2.8, false, 'police', 'Piazza Alcalà · Rotatoria Porto'),
   curbSpawn(209.1, 152.6, 221.0, 130.2, 0.5, 2.8, false, 'sports', 'Piazza Alcalà · Rotatoria Porto'),
+
+  // ── 1B. Piazza dei Martiri della Libertà, Passeggiata alla Marina & Via VI Aprile bays (100% drivable!) ──
+  // Parallel roadside parking bays along SS114 East curb flanking Passeggiata alla Marina
+  curbSpawn(782.7, -125.4, 801.8, -161.9, 0.30, 3.6, false, 'sedan', 'Piazza dei Martiri · Passeggiata alla Marina'),
+  curbSpawn(782.7, -125.4, 801.8, -161.9, 0.68, 3.6, false, 'taxi', 'Piazza dei Martiri · Passeggiata alla Marina'),
+  curbSpawn(801.8, -161.9, 820.9, -198.9, 0.42, 3.6, false, 'sports', 'Piazza dei Martiri · Passeggiata alla Marina'),
+  curbSpawn(801.8, -161.9, 820.9, -198.9, 0.78, 3.6, false, 'scooter', 'Piazza dei Martiri · Passeggiata alla Marina'),
+  // Piazza dei Martiri North & Palazzo Nord-Ovest / Giardinetto Nord service curbs
+  curbSpawn(772.5, -234.7, 728.4, -231.7, 0.32, 2.8, false, 'sedan', 'Piazza dei Martiri Nord'),
+  curbSpawn(772.5, -234.7, 728.4, -231.7, 0.72, 2.8, false, 'motorcycle', 'Piazza dei Martiri Nord'),
+  curbSpawn(728.4, -231.7, 729.3, -198.4, 0.68, 2.2, false, 'taxi', 'Piazza dei Martiri · Via Vittorio Emanuele II'),
+  // Via VI Aprile (SS114) roadside parking bays along Passeggiata alla Marina toward Stazione Centrale
+  curbSpawn(845.9, -249.0, 880.6, -301.0, 0.38, 3.0, false, 'sedan', 'Via VI Aprile · Passeggiata alla Marina'),
+  curbSpawn(845.9, -249.0, 880.6, -301.0, 0.78, 3.0, false, 'van', 'Via VI Aprile · Passeggiata alla Marina'),
+  curbSpawn(880.6, -301.0, 918.6, -352.5, 0.34, 3.0, false, 'sports', 'Via VI Aprile · Passeggiata alla Marina'),
+  curbSpawn(918.6, -352.5, 949.3, -390.9, 0.50, 3.0, false, 'taxi', 'Via VI Aprile · Passeggiata alla Marina'),
+  curbSpawn(949.3, -390.9, 976.9, -428.9, 0.48, 3.0, false, 'bus', 'Via VI Aprile · Stazione Centrale'),
 
   // ── 2. Parcheggio del Borgo (Piazza Cavour Sud painted diagonal stalls) ──
   // North row stalls (local z = -7.2, clear of divider island at z = -4.0)

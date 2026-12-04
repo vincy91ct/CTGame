@@ -4,7 +4,7 @@ import {
   worldToSpecLocal,
 } from '../world/cataniaRegistry';
 import { isPointInSea } from '../world/cataniaCoastline';
-import { getColliderGrid } from '../world/colliderGrid';
+import { getCircleGrid, getColliderGrid, type CircleSpatialGrid, type ColliderSpatialGrid, type SpatialCircle } from '../world/colliderGrid';
 import type { OrientedAABB } from '../world/orientedFrame';
 import {
   STADIO_METRICS,
@@ -21,10 +21,12 @@ export interface RouteWaypoint {
 
 export interface EmergencyRouteOptions {
   colliders: readonly OrientedAABB[];
+  /** Circular obstacles (fountains, statues, trees, poles, columns) to route cleanly around. */
+  circles?: readonly SpatialCircle[];
   onRoad?: (x: number, z: number) => boolean;
-  /** Clearance radius in meters (default 2.05m for ambulances/police cars, 0.55m for paramedics). */
+  /** Clearance radius in meters (default 2.15m for ambulances/police cars, 0.55m for paramedics). */
   clearance?: number;
-  /** Grid step size in meters (default 4.5m). */
+  /** Optional explicit grid step size in meters (auto-scales with route distance when omitted). */
   cellSize?: number;
   /** Allow routing through Stadio Angelo Massimino North/South tunnels onto the pitch. */
   allowStadiumPortals?: boolean;
@@ -104,7 +106,20 @@ export function pickBestStadioPortal(
   return nCost <= sCost ? 'north' : 'south';
 }
 
-/** Checks whether the straight segment (x0,z0)->(x1,z1) is free of static colliders with given radius. */
+function isPointObstructed(
+  x: number,
+  z: number,
+  colGrid: ColliderSpatialGrid,
+  cirGrid: CircleSpatialGrid | null,
+  clearance: number,
+): boolean {
+  if (isPointInSea(x, z, -3.5)) return true;
+  if (colGrid.intersectsCircle(x, z, clearance)) return true;
+  if (cirGrid && cirGrid.intersectsCircle(x, z, clearance * 0.85)) return true;
+  return false;
+}
+
+/** Checks whether the straight segment (x0,z0)->(x1,z1) is free of static colliders, circles, and sea with given radius. */
 export function isSegmentClear(
   x0: number,
   z0: number,
@@ -112,43 +127,50 @@ export function isSegmentClear(
   z1: number,
   colliders: readonly OrientedAABB[],
   clearance: number,
+  circles?: readonly SpatialCircle[],
+  requireRoad?: (x: number, z: number) => boolean,
 ): boolean {
   const dx = x1 - x0;
   const dz = z1 - z0;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.25) return true;
-  const grid = getColliderGrid(colliders);
-  const step = Math.max(1.2, clearance * 0.85);
+  const colGrid = getColliderGrid(colliders);
+  const cirGrid = circles && circles.length > 0 ? getCircleGrid(circles) : null;
+  const step = Math.max(1.15, Math.min(2.2, clearance * 0.8));
   const steps = Math.ceil(dist / step);
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const x = x0 + dx * t;
     const z = z0 + dz * t;
-    if (grid.intersectsCircle(x, z, clearance)) return false;
-    if (isPointInSea(x, z, -4)) return false;
+    if (isPointObstructed(x, z, colGrid, cirGrid, clearance)) return false;
+    if (requireRoad && !requireRoad(x, z) && !isPointInStadioEntrance(x, z) && !isInsideStadioBowl(x, z)) {
+      return false;
+    }
   }
   return true;
 }
 
-/** Find the closest collider-free point near (x, z) by expanding radial rings. */
+/** Find the closest collider- and circle-free point near (x, z) by expanding radial rings. */
 export function findNearestClearPoint(
   x: number,
   z: number,
   colliders: readonly OrientedAABB[],
   clearance: number,
-  maxRadius = 18,
+  maxRadius = 22,
+  circles?: readonly SpatialCircle[],
 ): { x: number; z: number } {
-  const grid = getColliderGrid(colliders);
-  if (!grid.intersectsCircle(x, z, clearance) && !isPointInSea(x, z, -4)) {
+  const colGrid = getColliderGrid(colliders);
+  const cirGrid = circles && circles.length > 0 ? getCircleGrid(circles) : null;
+  if (!isPointObstructed(x, z, colGrid, cirGrid, clearance)) {
     return { x, z };
   }
   for (let r = 2.0; r <= maxRadius; r += 2.2) {
-    const count = 12;
+    const count = 16;
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2;
       const cx = x + Math.cos(a) * r;
       const cz = z + Math.sin(a) * r;
-      if (!grid.intersectsCircle(cx, cz, clearance) && !isPointInSea(cx, cz, -4)) {
+      if (!isPointObstructed(cx, cz, colGrid, cirGrid, clearance)) {
         return { x: cx, z: cz };
       }
     }
@@ -157,8 +179,50 @@ export function findNearestClearPoint(
 }
 
 /**
- * Local bounded A* pathfinder over Catania's static colliders + road cost weighting.
- * Fast enough (<0.4ms) to call on dispatch, replan, or stadium entry without frame drops.
+ * Find the closest clear point near (x, z), strongly preferring a paved drivable road (`onRoad`).
+ * Used for emergency vehicle spawns, recovery repositioning, and unreachable-building fallbacks.
+ */
+export function findNearestRoadClearPoint(
+  x: number,
+  z: number,
+  colliders: readonly OrientedAABB[],
+  clearance: number,
+  onRoad?: (px: number, pz: number) => boolean,
+  circles?: readonly SpatialCircle[],
+  maxRadius = 32,
+): { x: number; z: number } {
+  const colGrid = getColliderGrid(colliders);
+  const cirGrid = circles && circles.length > 0 ? getCircleGrid(circles) : null;
+  const isOk = (px: number, pz: number) => !isPointObstructed(px, pz, colGrid, cirGrid, clearance);
+
+  if (isOk(x, z) && (!onRoad || onRoad(x, z))) {
+    return { x, z };
+  }
+
+  let fallback: { x: number; z: number } | null = isOk(x, z) ? { x, z } : null;
+  for (let r = 2.5; r <= maxRadius; r += 2.5) {
+    const count = 16;
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * Math.PI * 2;
+      const cx = x + Math.cos(a) * r;
+      const cz = z + Math.sin(a) * r;
+      if (!isOk(cx, cz)) continue;
+      if (!onRoad || onRoad(cx, cz)) return { x: cx, z: cz };
+      if (!fallback) fallback = { x: cx, z: cz };
+    }
+  }
+  return fallback ?? { x, z };
+}
+
+/**
+ * Adaptive multi-scale road-first A* pathfinder over Catania's buildings (`colliders`),
+ * circular obstacles (`circles`: fountains, trees, statues, poles), coastline, and drivable streets (`onRoad`).
+ *
+ * Key guarantees:
+ *  - Checks both cell centers AND step midpoints so paths NEVER tunnel through thin walls/fences;
+ *  - Strongly favors drivable streets & street centerlines over cutting through plazas/courtyards;
+ *  - Dynamically adapts cell size so long urban detours (up to 520m+ across multiple blocks) always resolve;
+ *  - Never appends an obstructed direct jump when a goal is enclosed behind a solid wall.
  */
 function planLocalGridAStar(
   sx: number,
@@ -167,49 +231,48 @@ function planLocalGridAStar(
   gz: number,
   opts: EmergencyRouteOptions,
 ): RouteWaypoint[] {
-  const clearance = opts.clearance ?? 2.05;
-  const cellSize = opts.cellSize ?? 4.5;
+  const clearance = opts.clearance ?? 2.15;
   const colliders = opts.colliders;
+  const circles = opts.circles;
   const onRoad = opts.onRoad;
 
+  const colGrid = getColliderGrid(colliders);
+  const cirGrid = circles && circles.length > 0 ? getCircleGrid(circles) : null;
+
   const directDist = Math.hypot(gx - sx, gz - sz);
-  if (directDist < 6.0) {
+  if (directDist < 5.5 && isSegmentClear(sx, sz, gx, gz, colliders, clearance * 0.85, circles)) {
     return [{ x: gx, z: gz }];
   }
 
-  // Fast-path: if straight line is completely clear AND short (or mostly on-road / inside stadium), skip grid search
+  // Fast-path: only skip A* when VERY close AND straight segment is completely free of buildings & circles (and stays on road if both ends are on road)
+  const bothOnRoad = !!onRoad && onRoad(sx, sz) && onRoad(gx, gz);
   if (
-    directDist <= 38 &&
-    isSegmentClear(sx, sz, gx, gz, colliders, clearance + 0.25)
+    directDist <= 26 &&
+    isSegmentClear(sx, sz, gx, gz, colliders, clearance + 0.35, circles, bothOnRoad ? onRoad : undefined)
   ) {
     return [{ x: gx, z: gz }];
   }
 
-  const grid = getColliderGrid(colliders);
-  const startClear = findNearestClearPoint(sx, sz, colliders, clearance, 14);
-  const goalClear = findNearestClearPoint(gx, gz, colliders, clearance, 16);
+  const startClear = findNearestClearPoint(sx, sz, colliders, clearance * 0.9, 18, circles);
+  const goalClear = findNearestClearPoint(gx, gz, colliders, clearance * 0.9, 24, circles);
 
-  const pad = 42;
-  let minX = Math.min(startClear.x, goalClear.x) - pad;
-  let maxX = Math.max(startClear.x, goalClear.x) + pad;
-  let minZ = Math.min(startClear.z, goalClear.z) - pad;
-  let maxZ = Math.max(startClear.z, goalClear.z) + pad;
+  // Generous search padding so vehicles can detour cleanly around large historic palazzi & parallel arterial streets
+  const pad = Math.max(60, Math.min(145, directDist * 0.44));
+  const minX = Math.min(startClear.x, goalClear.x) - pad;
+  const maxX = Math.max(startClear.x, goalClear.x) + pad;
+  const minZ = Math.min(startClear.z, goalClear.z) - pad;
+  const maxZ = Math.max(startClear.z, goalClear.z) + pad;
 
-  // Cap grid dimensions to keep A* strictly O(1) bounded (< 3600 cells)
-  const maxSpan = 260;
-  if (maxX - minX > maxSpan) {
-    const midX = (startClear.x + goalClear.x) * 0.5;
-    minX = midX - maxSpan * 0.5;
-    maxX = midX + maxSpan * 0.5;
-  }
-  if (maxZ - minZ > maxSpan) {
-    const midZ = (startClear.z + goalClear.z) * 0.5;
-    minZ = midZ - maxSpan * 0.5;
-    maxZ = midZ + maxSpan * 0.5;
-  }
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+  const maxGridDim = 76;
+  const baseCell =
+    opts.cellSize ??
+    (directDist <= 95 ? 4.0 : directDist <= 190 ? 5.2 : 6.8);
+  const cellSize = Math.max(baseCell, spanX / (maxGridDim - 1), spanZ / (maxGridDim - 1));
 
-  const cols = Math.max(6, Math.min(64, Math.ceil((maxX - minX) / cellSize) + 1));
-  const rows = Math.max(6, Math.min(64, Math.ceil((maxZ - minZ) / cellSize) + 1));
+  const cols = Math.max(6, Math.min(maxGridDim, Math.ceil(spanX / cellSize) + 1));
+  const rows = Math.max(6, Math.min(maxGridDim, Math.ceil(spanZ / cellSize) + 1));
   const total = cols * rows;
 
   const clampCol = (x: number) => Math.max(0, Math.min(cols - 1, Math.round((x - minX) / cellSize)));
@@ -241,7 +304,7 @@ function planLocalGridAStar(
     const r = (idx - c) / cols;
     const wx = cellX(c);
     const wz = cellZ(r);
-    if (isPointInSea(wx, wz, -4) || grid.intersectsCircle(wx, wz, clearance)) {
+    if (isPointObstructed(wx, wz, colGrid, cirGrid, clearance)) {
       cellState[idx] = 3;
       return 3;
     }
@@ -254,13 +317,16 @@ function planLocalGridAStar(
     return cellState[idx];
   };
 
+  // Need edge-midpoint obstacle verification whenever grid step exceeds ~1.7× vehicle radius (prevents thin-wall tunneling!)
+  const checkEdgeMidpoint = cellSize > clearance * 1.65;
+
   const gScore = new Float32Array(total);
   gScore.fill(Infinity);
   const parent = new Int32Array(total);
   parent.fill(-1);
   const closed = new Uint8Array(total);
 
-  // Simple binary min-heap on indices
+  // Binary min-heap on cell indices
   const heapIdx = new Int32Array(total);
   const heapF = new Float32Array(total);
   let heapSize = 0;
@@ -312,7 +378,7 @@ function planLocalGridAStar(
   let closestIdx = startIdx;
   let closestH = Math.hypot(gc - sc, gr - sr);
   let expanded = 0;
-  const maxExpand = 1400;
+  const maxExpand = 3600;
 
   while (heapSize > 0 && expanded < maxExpand) {
     const cur = heapPop();
@@ -333,7 +399,10 @@ function planLocalGridAStar(
       closestIdx = cur;
     }
 
+    const curWx = cellX(cc);
+    const curWz = cellZ(cr);
     const baseG = gScore[cur];
+
     for (let d = 0; d < 8; d++) {
       const nc = cc + DIRS[d][0];
       const nr = cr + DIRS[d][1];
@@ -351,16 +420,24 @@ function planLocalGridAStar(
         if (s1 === 3 || s2 === 3) continue;
       }
 
-      // Soft cost: strongly prefer roads & center of corridors over scraping walls/plazas
-      let terrainMul = st === 1 ? 1.0 : 2.1;
-      // Add mild wall-hugging penalty when adjacent to a solid obstacle
+      // Prevent tunneling across thin walls/fences/fountains between coarse cell centers
+      if (checkEdgeMidpoint && nIdx !== goalIdx) {
+        const mx = (curWx + cellX(nc)) * 0.5;
+        const mz = (curWz + cellZ(nr)) * 0.5;
+        if (isPointObstructed(mx, mz, colGrid, cirGrid, clearance * 0.92)) continue;
+      }
+
+      // Strong road-network preference: vehicles stay on paved streets & corridors rather than cutting across sidewalks/plazas
+      let terrainMul = st === 1 ? 1.0 : 3.4;
+
+      // Centerline cushion: penalize cells right next to building facades/walls so turning cars never scrape corners
       if (
         (nc + 1 < cols && evalCell(nr * cols + (nc + 1)) === 3) ||
         (nc - 1 >= 0 && evalCell(nr * cols + (nc - 1)) === 3) ||
         (nr + 1 < rows && evalCell((nr + 1) * cols + nc) === 3) ||
         (nr - 1 >= 0 && evalCell((nr - 1) * cols + nc) === 3)
       ) {
-        terrainMul += 0.55;
+        terrainMul += 0.9;
       }
 
       const ng = baseG + DIRS[d][2] * terrainMul;
@@ -368,7 +445,7 @@ function planLocalGridAStar(
         gScore[nIdx] = ng;
         parent[nIdx] = cur;
         const h = Math.hypot(gc - nc, gr - nr);
-        heapPush(nIdx, ng + h * 1.12);
+        heapPush(nIdx, ng + h * 1.15);
       }
     }
   }
@@ -386,23 +463,49 @@ function planLocalGridAStar(
   }
   rawPts.reverse();
 
-  // Replace last grid cell with exact clear target coordinate
+  // Only replace the final cell with exact `goalClear` if A* actually reached the goal (or has clear LOS to it)!
+  // NEVER blindly overwrite a partial path with an obstructed jump through a building wall!
   if (rawPts.length > 0) {
-    rawPts[rawPts.length - 1] = { x: goalClear.x, z: goalClear.z };
-  } else {
+    if (found) {
+      const prevPt = rawPts.length >= 2 ? rawPts[rawPts.length - 2] : startClear;
+      if (isSegmentClear(prevPt.x, prevPt.z, goalClear.x, goalClear.z, colliders, clearance * 0.9, circles)) {
+        rawPts[rawPts.length - 1] = { x: goalClear.x, z: goalClear.z };
+      } else {
+        rawPts.push({ x: goalClear.x, z: goalClear.z });
+      }
+    }
+  } else if (isSegmentClear(startClear.x, startClear.z, goalClear.x, goalClear.z, colliders, clearance * 0.85, circles)) {
     rawPts.push({ x: goalClear.x, z: goalClear.z });
+  } else {
+    // Fallback to nearest reachable road point beside the car rather than aiming through a wall
+    const nearRoad = findNearestRoadClearPoint(startClear.x, startClear.z, colliders, clearance, onRoad, circles, 22);
+    rawPts.push(nearRoad);
   }
 
-  // String-pull smoothing: skip redundant intermediate nodes when clear line of sight exists
+  // Road-preserving string-pull smoothing: collapses collinear street segments while NEVER cutting across building corners or off-road plazas
   const smoothed: RouteWaypoint[] = [];
   let anchorX = startClear.x;
   let anchorZ = startClear.z;
   let i = 0;
   while (i < rawPts.length) {
     let farthest = i;
+    const anchorOnRoad = !!onRoad && onRoad(anchorX, anchorZ);
     const lookMax = Math.min(rawPts.length - 1, i + 10);
     for (let j = lookMax; j > i; j--) {
-      if (isSegmentClear(anchorX, anchorZ, rawPts[j].x, rawPts[j].z, colliders, clearance + 0.15)) {
+      const targetPt = rawPts[j];
+      const keepOnRoad = anchorOnRoad && !!onRoad && onRoad(targetPt.x, targetPt.z);
+      if (
+        isSegmentClear(
+          anchorX,
+          anchorZ,
+          targetPt.x,
+          targetPt.z,
+          colliders,
+          clearance + 0.45,
+          circles,
+          keepOnRoad ? onRoad : undefined,
+        )
+      ) {
         farthest = j;
         break;
       }
@@ -415,6 +518,79 @@ function planLocalGridAStar(
   }
 
   return smoothed;
+}
+
+export interface ObstacleFeelerResult {
+  /** Minimum clear distance straight ahead across center + left/right bumper rays. */
+  clrF: number;
+  /** Weighted clearance on the +heading (left) side. */
+  clrL: number;
+  /** Weighted clearance on the -heading (right) side. */
+  clrR: number;
+  /** True if any forward bumper ray hit within lookDist. */
+  hitFront: boolean;
+  /** True if tightly boxed in ahead and on both flanks (should reverse cleanly). */
+  boxedIn: boolean;
+  /** Preferred steering direction while reversing (+1 or -1) to swing nose toward the more open flank. */
+  bestReverseSteer: number;
+}
+
+/**
+ * 7-ray bumper-width obstacle feeler against BOTH building colliders AND circular obstacles
+ * (fountains, trees, statues, poles) + coastline.
+ * Prevents emergency vehicles from snagging left/right fenders on building corners or trees.
+ */
+export function sampleObstacleFeelers(
+  carX: number,
+  carZ: number,
+  heading: number,
+  lookDist: number,
+  colliders: readonly OrientedAABB[],
+  circles?: readonly SpatialCircle[],
+  bumperHalfWidth = 1.15,
+): ObstacleFeelerResult {
+  const colGrid = getColliderGrid(colliders);
+  const cirGrid = circles && circles.length > 0 ? getCircleGrid(circles) : null;
+
+  const cast = (ox: number, oz: number, ang: number, maxD: number, circlePad: number): number => {
+    const dx = Math.sin(ang);
+    const dz = Math.cos(ang);
+    let best = maxD;
+    const hCol = colGrid.raycastXZ(ox, oz, dx, dz, best);
+    if (hCol !== null && hCol < best) best = hCol;
+    if (cirGrid) {
+      const hCir = cirGrid.raycastXZ(ox, oz, dx, dz, best, circlePad);
+      if (hCir !== null && hCir < best) best = hCir;
+    }
+    // Check sea boundary at tip & midpoint
+    if (isPointInSea(ox + dx * Math.min(best, maxD * 0.55), oz + dz * Math.min(best, maxD * 0.55), -3.0)) {
+      best = Math.min(best, maxD * 0.4);
+    }
+    return best;
+  };
+
+  // In ArcadeCar: forward = (sin h, cos h); +heading side (left) = (cos h, -sin h)
+  const sx = Math.cos(heading);
+  const sz = -Math.sin(heading);
+
+  const fCenter = cast(carX, carZ, heading, lookDist, 0.9);
+  const fLeftBumper = cast(carX + sx * bumperHalfWidth, carZ + sz * bumperHalfWidth, heading, lookDist * 0.92, 0.55);
+  const fRightBumper = cast(carX - sx * bumperHalfWidth, carZ - sz * bumperHalfWidth, heading, lookDist * 0.92, 0.55);
+
+  const l1 = cast(carX, carZ, heading + 0.42, lookDist, 0.85);
+  const r1 = cast(carX, carZ, heading - 0.42, lookDist, 0.85);
+  const l2 = cast(carX, carZ, heading + 0.92, lookDist * 0.82, 0.75);
+  const r2 = cast(carX, carZ, heading - 0.92, lookDist * 0.82, 0.75);
+
+  const clrF = Math.min(fCenter, fLeftBumper, fRightBumper);
+  const clrL = Math.min(l1, fLeftBumper + 1.8) * 0.62 + l2 * 0.38;
+  const clrR = Math.min(r1, fRightBumper + 1.8) * 0.62 + r2 * 0.38;
+  const hitFront = clrF < lookDist * 0.9;
+  const boxedIn = clrF < 4.4 && clrL < 5.4 && clrR < 5.4;
+  // While reversing (vF < -0.5), ArcadeCar heading += steer * dt -> +steer swings nose toward +heading (left)
+  const bestReverseSteer = clrL >= clrR ? 0.82 : -0.82;
+
+  return { clrF, clrL, clrR, hitFront, boxedIn, bestReverseSteer };
 }
 
 /**
