@@ -55,6 +55,7 @@ describe('Settings granular graphics & hardware auto-calibration', () => {
         drawDistance: 9999,
         populationScale: -2,
         aaMode: 'invalid_mode',
+        touchSteerMode: 'tilt_invalid',
       }),
     });
 
@@ -65,6 +66,14 @@ describe('Settings granular graphics & hardware auto-calibration', () => {
     assert.equal(loaded.drawDistance, 560);
     assert.equal(loaded.populationScale, 0.5);
     assert.equal(loaded.aaMode, 'msaa2');
+    assert.equal(loaded.touchSteerMode, 'buttons');
+
+    mockLocalStorage({
+      'catania-arcane-settings-fps-v1': JSON.stringify({
+        touchSteerMode: 'stick',
+      }),
+    });
+    assert.equal(loadSettings().touchSteerMode, 'stick');
   });
 
   it('applies hardware recommendation only when in auto mode unless forced', () => {

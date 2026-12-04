@@ -50,6 +50,7 @@ export const Fifa98Hud: React.FC = () => {
 
   return (
     <div
+      className="fifa98-hud"
       data-testid="fifa98-hud"
       style={{
         position: 'fixed',
@@ -62,6 +63,7 @@ export const Fifa98Hud: React.FC = () => {
     >
       {/* ==================== 1. CLASSIC FIFA '98 TOP-LEFT TV SCOREBUG ==================== */}
       <div
+        className="fifa98-scorebug"
         data-testid="fifa98-scorebug"
         style={{
           position: 'absolute',
@@ -193,6 +195,7 @@ export const Fifa98Hud: React.FC = () => {
 
       {/* ==================== 2. TOP-RIGHT CAMERA & EXIT ACTIONS ==================== */}
       <div
+        className="fifa98-top-actions"
         style={{
           position: 'absolute',
           top: 18,
@@ -205,6 +208,7 @@ export const Fifa98Hud: React.FC = () => {
       >
         <button
           type="button"
+          className="fifa98-top-btn"
           tabIndex={-1}
           data-hud-interactive="true"
           onClick={(e) => {
@@ -224,10 +228,11 @@ export const Fifa98Hud: React.FC = () => {
             whiteSpace: 'nowrap',
           }}
         >
-          [V] CAM: {CAM_LABELS[snap.cameraPreset]}
+          <span className="fifa98-kb-only">[V] </span>CAM: {CAM_LABELS[snap.cameraPreset]}
         </button>
         <button
           type="button"
+          className="fifa98-top-btn"
           tabIndex={-1}
           data-hud-interactive="true"
           data-testid="fifa98-exit-btn"
@@ -248,7 +253,7 @@ export const Fifa98Hud: React.FC = () => {
             whiteSpace: 'nowrap',
           }}
         >
-          [E] ESCI PARTITA
+          <span className="fifa98-kb-only">[E] </span>ESCI<span className="fifa98-kb-only"> PARTITA</span>
         </button>
       </div>
 
@@ -302,6 +307,7 @@ export const Fifa98Hud: React.FC = () => {
       {/* ==================== 4. BOTTOM-LEFT ACTIVE PLAYER & SHOT POWER GAUGE ==================== */}
       {!isFulltime && (
         <div
+          className="fifa98-player-bar"
           data-testid="fifa98-player-bar"
           style={{
             position: 'absolute',
@@ -416,6 +422,7 @@ export const Fifa98Hud: React.FC = () => {
       {/* ==================== 5. BOTTOM-CENTER CLASSIC FIFA '98 2D PITCH RADAR ==================== */}
       {!isFulltime && (
         <div
+          className="fifa98-radar"
           data-testid="fifa98-radar"
           style={{
             position: 'absolute',
@@ -487,6 +494,7 @@ export const Fifa98Hud: React.FC = () => {
       {/* ==================== 6. BOTTOM-RIGHT COMPACT CONTROLS GUIDE ==================== */}
       {!isFulltime && (
         <div
+          className="fifa98-controls-guide"
           style={{
             position: 'absolute',
             right: 20,

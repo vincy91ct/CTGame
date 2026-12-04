@@ -289,6 +289,8 @@ export class HUD {
   private lastCrossTarget: boolean | null = null;
   private restartHandler: (() => void) | null = null;
   private minimapClickHandler: (() => void) | null = null;
+  private minimapResizeObserver: ResizeObserver | null = null;
+  private lastMinimapOpenAt = 0;
   private readonly onResize = () => this.syncMinimapRingRadius();
 
   constructor(container: HTMLElement) {
@@ -397,6 +399,10 @@ export class HUD {
     this.minimapRingEl = this.root.querySelector('#minimapRing')!;
     this.syncMinimapRingRadius();
     window.addEventListener('resize', this.onResize, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.minimapResizeObserver = new ResizeObserver(() => this.syncMinimapRingRadius());
+      this.minimapResizeObserver.observe(this.minimapRingEl);
+    }
     this.crosshairEl = this.root.querySelector('#crosshair')!;
     this.ammoReserveEl = this.root.querySelector('#ammoReserve');
     this.reloadPill = this.root.querySelector('#reload')!;
@@ -418,9 +424,40 @@ export class HUD {
       this.lastWantedGlow = 0;
     }
 
-    // Clicking the circular minimap opens the full-screen Catania map without triggering weapon fire or pointer lock
+    // Tapping or clicking the circular minimap opens the full-screen Catania map immediately without firing or rotating camera
+    let mapTouchDownX = 0;
+    let mapTouchDownY = 0;
+    let mapTouchPid: number | null = null;
+    const triggerMinimapOpen = () => {
+      const now = performance.now();
+      if (now - this.lastMinimapOpenAt < 320) return;
+      this.lastMinimapOpenAt = now;
+      this.minimapRingEl.blur();
+      this.minimapClickHandler?.();
+    };
     this.minimapRingEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      if (e.pointerType === 'touch') {
+        e.preventDefault();
+        mapTouchPid = e.pointerId;
+        mapTouchDownX = e.clientX;
+        mapTouchDownY = e.clientY;
+        this.minimapRingEl.classList.add('pressed');
+      }
+    });
+    this.minimapRingEl.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch' || e.pointerId !== mapTouchPid) return;
+      e.stopPropagation();
+      e.preventDefault();
+      mapTouchPid = null;
+      this.minimapRingEl.classList.remove('pressed');
+      if (Math.hypot(e.clientX - mapTouchDownX, e.clientY - mapTouchDownY) < 22) {
+        triggerMinimapOpen();
+      }
+    });
+    this.minimapRingEl.addEventListener('pointercancel', () => {
+      mapTouchPid = null;
+      this.minimapRingEl.classList.remove('pressed');
     });
     this.minimapRingEl.addEventListener('mousedown', (e) => {
       e.stopPropagation();
@@ -428,8 +465,7 @@ export class HUD {
     this.minimapRingEl.addEventListener('click', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      this.minimapRingEl.blur();
-      this.minimapClickHandler?.();
+      triggerMinimapOpen();
     });
 
     const restartBtn = this.root.querySelector<HTMLButtonElement>('#gameOverRestartBtn');
@@ -458,6 +494,8 @@ export class HUD {
 
   dispose() {
     window.removeEventListener('resize', this.onResize);
+    this.minimapResizeObserver?.disconnect();
+    this.minimapResizeObserver = null;
     if (this.cashPopTimer) {
       clearTimeout(this.cashPopTimer);
       this.cashPopTimer = null;

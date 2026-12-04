@@ -493,7 +493,7 @@ export class Game {
     this.hud = new HUD(container);
     this.hud.setGameOverRestartHandler(() => this.locationRestart());
     this.hud.setMinimapClickHandler(() => {
-      if (!this.gameOver) this.setFullMapOpen(true, false);
+      if (!this.gameOver && !this.footballMatch) this.setFullMapOpen(true, false);
     });
     this.hud.setCash(CONFIG.cash);
     this.hud.setWanted(0);
@@ -652,12 +652,17 @@ export class Game {
       }
       this.hud.setHint(this.currentLocationHint());
     });
-    this.touch = new TouchControls(container, this.settings.touchControls, () => {
-      if (!this.input.isMousePriorityActive()) {
-        this.activeInput = 'touch';
-      }
-      this.sfx.ensure();
-    });
+    this.touch = new TouchControls(
+      container,
+      this.settings.touchControls,
+      () => {
+        if (!this.input.isMousePriorityActive()) {
+          this.activeInput = 'touch';
+        }
+        this.sfx.ensure();
+      },
+      this.settings.touchSteerMode,
+    );
     if (this.touch.enabled) {
       this.activeInput = 'touch';
     }
@@ -1576,6 +1581,7 @@ export class Game {
     this.pauseMenu?.syncFullscreenSwitch(isFs);
 
     this.touch?.setMode(s.touchControls);
+    this.touch?.setSteerMode(s.touchSteerMode);
     if (this.touch?.enabled) {
       if (this.isLocked()) this.unlockPointer();
       if (this.activeInput === 'keyboard' && !this.input.isMousePriorityActive()) {
@@ -2322,7 +2328,7 @@ export class Game {
           ? 'SCENDI IN CAMPO · PARTITA CATANIA FC'
           : 'GIOCA PARTITA · CATANIA FC (3 MIN)';
         if (this.touch.visible) {
-          this.hud.setPrompt(`TOCCA AZIONE · ${liveLabel}`);
+          this.hud.setPrompt(`TOCCA SALI · ${liveLabel}`);
         } else {
           const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
           this.hud.setPrompt(`<span class="key">${badge}</span> ${liveLabel}`);
@@ -2515,6 +2521,7 @@ export class Game {
         this.input.down('ShiftLeft') ||
         this.input.down('ShiftRight') ||
         this.gpFrame.sprint ||
+        this.touchFrame.boost ||
         this.touchFrame.sprint;
       car.update(
         dt,
@@ -2662,10 +2669,13 @@ export class Game {
     }
     this.touch.setContext({
       inVehicle: !!this.held,
+      inFootballMatch: false,
       canBoard: this.canBoardVehicle,
       cameraMode: this.settings.cameraMode,
       paused: this.paused,
       gameOver: this.gameOver,
+      nosRatio: this.held ? this.held.nfs.nos / 100 : 0,
+      nosActive: this.held ? this.held.nfs.nosActive : false,
     });
 
     // ————— Step 4 & FPS systems —————
@@ -3189,6 +3199,17 @@ export class Game {
     this.sfx.updateStadiumCrowd(true, match.crowdExcitement);
 
     matchScene.updateCamera(this.rig.camera, match, 0.016);
+    this.touch.setContext({
+      inVehicle: false,
+      inFootballMatch: true,
+      footballHasBall: match.ball.ownerId === match.controlledPlayerId,
+      footballShotPower: match.shotPower,
+      footballFulltime: match.phase === 'fulltime',
+      canBoard: false,
+      cameraMode: this.settings.cameraMode,
+      paused: this.paused,
+      gameOver: this.gameOver,
+    });
     this.publishFpsHud(true);
     this.publishFootballHud(true);
     return true;
@@ -3212,6 +3233,14 @@ export class Game {
     this.hud.setHint(this.currentLocationHint());
     this.exitCooldown = 0.7;
     this.input.clear();
+    this.touch.setContext({
+      inVehicle: false,
+      inFootballMatch: false,
+      canBoard: false,
+      cameraMode: this.settings.cameraMode,
+      paused: this.paused,
+      gameOver: this.gameOver,
+    });
     this.publishFpsHud(true);
   }
 
@@ -3237,47 +3266,56 @@ export class Game {
       this.publishFootballHud(true);
     }
 
-    // Read screen-space directional movement (WASD + Arrows + Gamepad stick)
+    // Read screen-space directional movement (WASD + Arrows + Gamepad stick + Touch stick)
     const rightIn =
       ((this.input.down('KeyD') || this.input.down('ArrowRight')) ? 1 : 0) -
       ((this.input.down('KeyA') || this.input.down('ArrowLeft')) ? 1 : 0) +
-      this.gpFrame.moveX;
+      this.gpFrame.moveX +
+      this.touchFrame.moveX;
     const upIn =
       ((this.input.down('KeyW') || this.input.down('ArrowUp')) ? 1 : 0) -
       ((this.input.down('KeyS') || this.input.down('ArrowDown')) ? 1 : 0) -
-      this.gpFrame.moveY;
+      this.gpFrame.moveY -
+      this.touchFrame.moveY;
     scene.mapScreenInputToPitch(clamp(rightIn, -1, 1), clamp(upIn, -1, 1), this._footballPitchInput);
 
     const shootDown =
       this.input.down('KeyK') ||
       this.input.down('Space') ||
       this.input.leftMouseDown ||
-      this.gpFrame.fire;
+      this.gpFrame.fire ||
+      this.touchFrame.footballShootHeld;
     const passDown =
       this.input.down('KeyJ') ||
       this.input.rightMouseDown ||
-      this.gpFrame.reloadPressed;
+      this.gpFrame.reloadPressed ||
+      this.touchFrame.footballPassPressed;
+    const shootQuickTap = this.touchFrame.footballShootPressed && !shootDown;
 
     this._footballInput.moveX = this._footballPitchInput.moveX;
     this._footballInput.moveZ = this._footballPitchInput.moveZ;
     this._footballInput.sprint =
       this.input.down('ShiftLeft') ||
       this.input.down('ShiftRight') ||
-      this.gpFrame.sprint;
+      this.gpFrame.sprint ||
+      this.touchFrame.footballSprintHeld;
     this._footballInput.passPressed =
       this.input.pressed('KeyJ') ||
       this.gpFrame.reloadPressed ||
+      this.touchFrame.footballPassPressed ||
       (passDown && !this.footballPassPrev);
     this._footballInput.shootHeld = shootDown;
     this._footballInput.shootPressed =
       this.input.pressed('KeyK') ||
       this.input.pressed('Space') ||
+      this.touchFrame.footballShootPressed ||
       (shootDown && !this.footballShootPrev);
-    this._footballInput.shootReleased = !shootDown && this.footballShootPrev;
+    this._footballInput.shootReleased = (!shootDown && this.footballShootPrev) || shootQuickTap;
     this._footballInput.lobPressed =
       this.input.pressed('KeyL') ||
       this.input.pressed('KeyQ') ||
-      this.gpFrame.aimPressed;
+      this.gpFrame.aimPressed ||
+      this.touchFrame.footballLobPressed;
 
     this.footballShootPrev = shootDown;
     this.footballPassPrev = passDown;
@@ -3329,6 +3367,18 @@ export class Game {
     const [sx, sz] = STADIO_PITCH_TELEPORT_POS;
     this.updateEnvironmentAndLighting(dt, sx, 0.36, sz);
     fpsWeaponViewState.visible = false;
+
+    this.touch.setContext({
+      inVehicle: false,
+      inFootballMatch: true,
+      footballHasBall: match.ball.ownerId === match.controlledPlayerId,
+      footballShotPower: match.shotPower,
+      footballFulltime: match.phase === 'fulltime',
+      canBoard: false,
+      cameraMode: this.settings.cameraMode,
+      paused: this.paused,
+      gameOver: this.gameOver,
+    });
 
     const forceHud =
       match.phase !== prevPhase ||
@@ -4857,6 +4907,7 @@ export class Game {
       fpsWeaponViewState.visible = false;
       this.touch.setContext({
         inVehicle: false,
+        inFootballMatch: false,
         canBoard: false,
         cameraMode: this.settings.cameraMode,
         paused: true,
@@ -4920,6 +4971,7 @@ export class Game {
       }
       this.touch.setContext({
         inVehicle: !!this.held,
+        inFootballMatch: !!this.footballMatch,
         canBoard: false,
         cameraMode: this.settings.cameraMode,
         paused: true,
@@ -4933,6 +4985,7 @@ export class Game {
     if (!this.paused) {
       if (
         !this.gameOver &&
+        !this.footballMatch &&
         (this.gpFrame.mapPressed || this.touchFrame.mapPressed)
       ) {
         this.setFullMapOpen(true, false);
@@ -4942,7 +4995,7 @@ export class Game {
       if (this.input.pressed('Escape') || this.input.pressed('KeyP') || this.gpFrame.pausePressed || this.touchFrame.pausePressed) {
         this.setPaused(true);
       }
-    } else if (this.gpFrame.mapPressed) {
+    } else if (this.gpFrame.mapPressed && !this.footballMatch) {
       this.setPaused(false, false);
       this.setFullMapOpen(true, false);
     } else if (this.gpFrame.pausePressed || this.gpFrame.backPressed) {
@@ -4952,6 +5005,7 @@ export class Game {
     if (this.paused) {
       this.touch.setContext({
         inVehicle: !!this.held,
+        inFootballMatch: !!this.footballMatch,
         canBoard: false,
         cameraMode: this.settings.cameraMode,
         paused: true,

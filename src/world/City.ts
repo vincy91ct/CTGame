@@ -34,7 +34,6 @@ import {
   DUOMO_ETNEA_EW_STREETS,
   DUOMO_ETNEA_LANDMARKS,
   DUOMO_ETNEA_NS_STREETS,
-  ETNEA_CORRIDOR_FRAME,
   PLAZA,
   VIA_ETNEA_HALF_W,
   duomoEtneaGroundHeight,
@@ -54,23 +53,17 @@ import {
 } from './streetPolylines';
 import { buildDuomoAndUniversitaStandalone } from './duomoEtnea';
 import {
-  STESICORO_FRAME,
   STESICORO_LANDMARKS,
-  STESICORO_Z,
   stesicoroGroundHeight,
-  stesicoroLocalToWorld,
   stesicoroLocationName,
 } from './stesicoroLayout';
 import { getCataniaLandPolygon } from './cataniaCoastline';
 import { buildPiazzaStesicoroStandalone } from './piazzaStesicoro';
 import {
-  CORSO_ANGLE_RAD,
   CORSO_FULL_CORRIDOR_POINTS,
   CORSO_ITALIA_LANDMARKS,
-  CORSO_PLAZAS,
   corsoItaliaGroundHeight,
   corsoItaliaLocationName,
-  corsoPoint,
   isPointOnCorsoItaliaRoad,
 } from './corsoItaliaLayout';
 import { TRENTO_CENTER, VERGA_CENTER } from './sectors/trentoVergaLayout';
@@ -99,7 +92,6 @@ import {
   lungomareGroundHeight,
   lungomareLocationName,
   piazzaEuropaLocationName,
-  samplePolylineAtArcLength,
   LUNGOMARE_ROAD_WORLD_POINTS,
   LUNGOMARE_STATIONS,
 } from './lungomare/index';
@@ -125,10 +117,13 @@ import {
 import {
   CIBALI_BOUNDS,
   CIBALI_LANDMARKS,
-  CIBALI_PARKED_VEHICLES,
   CIBALI_POLYLINES,
   cibaliGroundHeight,
 } from './cibali/index';
+import {
+  CATANIA_PARKED_VEHICLES,
+  isForbiddenVehicleSpawnPoint,
+} from './vehicleSpawns';
 import {
   PLEBISCITO_BOUNDS,
   PLEBISCITO_LANDMARKS,
@@ -796,74 +791,11 @@ export function buildCity(isSoftwareGl = false): City {
     streamer.syncActiveColliders(colliders, baseColliderCount, playerX, playerZ);
   };
 
-  // —— Helper to transform Etnea-local and Lungomare-polyline parked cars cleanly into 1:1 world space ——
-  const etneaCar = (lx: number, lz: number, localHeading: number, type: CarType): CarSpawn => {
-    const w = etneaLocalToWorld(lx, lz);
-    return { x: w.x, z: w.z, heading: localHeading + ETNEA_CORRIDOR_FRAME.yaw, type };
-  };
-  const coastCar = (arcS: number, lateral: number, reverseHeading: boolean, type: CarType): CarSpawn => {
-    const p = samplePolylineAtArcLength(LUNGOMARE_ROAD_WORLD_POINTS, arcS);
-    return {
-      x: p.x + p.rightX * lateral,
-      z: p.z + p.rightZ * lateral,
-      heading: p.yaw + (reverseHeading ? Math.PI : 0),
-      type,
-    };
-  };
-
-  // —— parked vehicles (ZERO trucks in historic center; heavy freight trucks strictly at Zona Porto & Circonvallazione) ——
-  const rawParkedCars: CarSpawn[] = [
-    etneaCar(-46.0, 0.0, Math.PI / 2, 'taxi'),
-    etneaCar(-45.0, 16.2, -Math.PI / 2, 'sedan'),
-    etneaCar(-24.5, 15.8, Math.PI / 2, 'sedan'),
-    etneaCar(10.5, 15.8, Math.PI / 2, 'taxi'),
-    etneaCar(16.2, 15.8, Math.PI / 2, 'motorcycle'),
-    etneaCar(31.8, 15.8, -Math.PI / 2, 'sports'),
-    etneaCar(52.0, CATANIA_Z.viaVittorioEmanuele, Math.PI / 2, 'sports'),
-    etneaCar(24.0, CATANIA_Z.viaVittorioEmanuele, Math.PI / 2, 'sedan'),
-    etneaCar(56.0, 18.0, -Math.PI / 2, 'bus'),
-    etneaCar(-30, 45, Math.PI / 2, 'van'),
-    etneaCar(-16.5, 15.8, Math.PI / 2, 'scooter'),
-    // Corso Sicilia AMTS bus at the bus stop & taxi along the south curb (realigned STESICORO_FRAME)
-    { ...stesicoroLocalToWorld(54.0, STESICORO_Z - 3.6), heading: Math.PI / 2 - STESICORO_FRAME.yaw, type: 'bus' },
-    { ...stesicoroLocalToWorld(74.0, STESICORO_Z + 3.4), heading: -Math.PI / 2 - STESICORO_FRAME.yaw, type: 'van' },
-    { ...stesicoroLocalToWorld(64.5, STESICORO_Z + 3.6), heading: -Math.PI / 2 - STESICORO_FRAME.yaw, type: 'taxi' },
-    { ...stesicoroLocalToWorld(44.0, STESICORO_Z + 3.5), heading: -Math.PI / 2 - STESICORO_FRAME.yaw, type: 'scooter' },
-    // Zona Porto (1:1 Via Domenico Tempio / Piazza Alcalà south approach) freight trucks & port buses
-    { x: 520, z: 540, heading: Math.PI / 2, type: 'bus' },
-    { x: 640, z: 580, heading: -Math.PI / 2, type: 'truck' },
-    { x: 760, z: 460, heading: Math.PI / 2, type: 'truck' },
-    { x: 890, z: 220, heading: 0, type: 'truck' },
-    { x: 80, z: 560, heading: Math.PI / 2, type: 'police' },
-    // Viale XX Settembre -> Corso Italia -> Piazza Europa (1:1 world stations)
-    { ...corsoPoint(180, 2.8), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'taxi' },
-    { ...corsoPoint(420, -2.8), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'sedan' },
-    { ...corsoPoint(740, 3.6), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'bus' },
-    { ...corsoPoint(1160, -3.6), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'sports' },
-    { ...corsoPoint(1480, 3.6), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'sedan' },
-    { ...corsoPoint(CORSO_PLAZAS.europa.sCenter - 24, 7.5), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'bus' },
-    { ...corsoPoint(CORSO_PLAZAS.europa.sCenter + 24, -7.5), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'taxi' },
-    { ...corsoPoint(520, 3.2), heading: Math.PI / 2 - CORSO_ANGLE_RAD, type: 'scooter' },
-    { ...corsoPoint(1320, -3.2), heading: -Math.PI / 2 - CORSO_ANGLE_RAD, type: 'motorcycle' },
-    // Complete 1:1 Lungomare di Catania parked coastal fleet
-    coastCar(352, 3.3, false, 'scooter'),
-    coastCar(360, 3.3, false, 'motorcycle'),
-    coastCar(1210, 3.5, true, 'bus'),
-    coastCar(1235, 3.3, false, 'scooter'),
-    coastCar(1835, 3.3, false, 'sedan'),
-    // Quartiere Cibali & Stadio Angelo Massimino parked fleet
-    ...CIBALI_PARKED_VEHICLES,
-  ];
-  const parkedCars: CarSpawn[] = rawParkedCars.filter((car) => {
-    // Never spawn a parked car inside any solid standalone monument/palazzo OBB
-    for (let i = 0; i < CATANIA_STANDALONE_STRUCTURES.length; i++) {
-      const s = CATANIA_STANDALONE_STRUCTURES[i];
-      if (s.roadMaskMode === 'solid' && !s.isGroundSurface && pointInOBB(car.x, car.z, s.obb, 0.8)) {
-        return false;
-      }
-    }
-    return true;
-  });
+  // —— Curated 1:1 parked vehicles strictly in authentic Catania parking lots & busy road curbs ——
+  // Excludes ALL parks, pedestrian squares, garden beds, raised islands, fountains & solid monuments.
+  const parkedCars: CarSpawn[] = CATANIA_PARKED_VEHICLES
+    .filter((car) => !isForbiddenVehicleSpawnPoint(car.x, car.z, 0.8))
+    .map(({ x, z, heading, type }) => ({ x, z, heading, type }));
 
   const blockGrid = createBlockGrid(blocks);
   const onRoad = (x: number, z: number) => {
@@ -915,14 +847,61 @@ export function buildCity(isSoftwareGl = false): City {
     });
   };
 
-  // Via Etnea Alta (North of Piazza Stesicoro -> Villa Bellini -> Piazza Cavour -> Tondo Gioeni)
-  // Lower Via Etnea & Piazza del Duomo remain strictly pedestrian-only!
-  pushEtneaSegmentRoute(0, STESICORO_Z - 32, 0, CATANIA_Z.circonvallazione, VIA_ETNEA_HALF_W * 2, 'bus-corridor', 'Via Etnea Alta');
+  // Real 1:1 OSM arterial boulevards (strictly clear of Villa Bellini, Piazza Cavour garden, and pedestrian Piazza del Duomo / Via Etnea bassa!)
+  trafficRoutes.push({
+    kind: 'polyline',
+    points: [
+      [-192.1, -808.9],
+      [-196.1, -862.7],
+      [-200.1, -916.7],
+      [-212.0, -976.5],
+      [-298.0, -1213.6],
+      [-288.0, -1662.0],
+      [-298.5, -1752.0],
+      [-335.2, -1935.1],
+      [-412.2, -2329.6],
+      [-467.8, -2614.2],
+    ],
+    width: 10.6,
+    roadClass: 'bus-corridor',
+    name: "Via Sant'Euplio · Via Etnea Alta",
+  });
+  trafficRoutes.push({
+    kind: 'polyline',
+    points: [
+      [-0.8, -589.5],
+      [50.0, -593.4],
+      [141.3, -600.7],
+      [244.8, -608.7],
+      [336.2, -616.1],
+    ],
+    width: 11.0,
+    roadClass: 'bus-corridor',
+    name: 'Corso Sicilia',
+  });
+  trafficRoutes.push({
+    kind: 'polyline',
+    points: [
+      [-420.0, -1188.0],
+      [-298.0, -1213.6],
+    ],
+    width: 8.5,
+    roadClass: 'bus-corridor',
+    name: 'Viale Regina Margherita',
+  });
+  trafficRoutes.push({
+    kind: 'polyline',
+    points: [
+      [-126.6, -979.3],
+      [15.2, -1007.7],
+      [213.6, -1047.4],
+      [307.2, -1066.1],
+    ],
+    width: 9.0,
+    roadClass: 'bus-corridor',
+    name: 'Via Umberto I',
+  });
   pushEtneaSegmentRoute(-95, SANGIULIANO_Z, 95, SANGIULIANO_Z, 7.0, 'center', 'Via Sangiuliano (Quattro Canti)');
-  pushEtneaSegmentRoute(42, STESICORO_Z, 100, STESICORO_Z, 11.0, 'bus-corridor', 'Corso Sicilia');
-  pushEtneaSegmentRoute(-98, CATANIA_Z.vialeReginaMargherita, 0, CATANIA_Z.vialeReginaMargherita, 7.2, 'bus-corridor', 'Viale Regina Margherita');
-  pushEtneaSegmentRoute(-98, CATANIA_Z.viaPaciniUmberto, 98, CATANIA_Z.viaPaciniUmberto, 8.5, 'bus-corridor', 'Via Umberto I');
-  pushEtneaSegmentRoute(-98, CATANIA_Z.piazzaCavourBorgo, 98, CATANIA_Z.piazzaCavourBorgo, 8.5, 'bus-corridor', 'Piazza Cavour (Il Borgo)');
   pushEtneaSegmentRoute(-98, CATANIA_Z.circonvallazione, 98, CATANIA_Z.circonvallazione, 13.5, 'peripheral', 'Viale Andrea Doria (Circonvallazione)');
 
   // Unified ~2.1 km express AMTS bus & car corridor from Piazza Roma -> Viale XX Settembre -> Corso Italia -> Piazza Europa

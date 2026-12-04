@@ -6,6 +6,7 @@ import type { CarType } from '../world/CarFactory';
 import type { RoadClass } from '../world/streetPolylines';
 import type { Sfx } from '../game/Audio';
 import { CATANIA_Z, etneaWorldToLocal } from '../world/duomoEtneaLayout';
+import { isForbiddenVehicleSpawnPoint } from '../world/vehicleSpawns';
 
 export interface AxialRoute {
   kind: 'axial';
@@ -243,35 +244,58 @@ export class TrafficDirector {
     return this.toActiveRoute(picked);
   }
 
-  private spawnOnRoute(type: CarType, route: Route) {
+  private spawnOnRoute(type: CarType, initialRoute: Route) {
     const margin = 12;
-    const car = this.newCar(type, route);
-    if (route.kind === 'axial') {
-      const lo = route.min + margin;
-      const hi = Math.max(lo + 4, route.max - margin);
-      for (let tries = 0; tries < 50; tries++) {
-        const pos = lo + this.rng() * (hi - lo);
-        this.placeAtCoord(car, route, pos);
-        if (isPedestrianOnlyPoint(car.x, car.z)) continue;
-        const pc = this.playerCarGetter();
-        const farFromPlayer = !pc || Math.hypot(car.x - pc.x, car.z - pc.z) > 36;
-        if (farFromPlayer && !this.overlapsExisting(car.x, car.z, 9.5)) break;
+    let activeRoute = initialRoute;
+    const car = this.newCar(type, activeRoute);
+    let placed = false;
+
+    for (let routeAttempt = 0; routeAttempt < 6 && !placed; routeAttempt++) {
+      if (routeAttempt > 0) {
+        activeRoute = this.randomRoute(type);
+        (car as any)._route = activeRoute;
       }
-    } else {
-      const maxSeg = route.points.length - 1;
-      for (let tries = 0; tries < 40; tries++) {
-        const segIdx = route.dir === 1
-          ? Math.floor(this.rng() * maxSeg)
-          : 1 + Math.floor(this.rng() * maxSeg);
-        const t = 0.12 + this.rng() * 0.76;
-        this.placeOnPolyline(car, route, segIdx, t);
-        if (isPedestrianOnlyPoint(car.x, car.z)) continue;
-        const pc = this.playerCarGetter();
-        const farFromPlayer = !pc || Math.hypot(car.x - pc.x, car.z - pc.z) > 36;
-        if (farFromPlayer && !this.overlapsExisting(car.x, car.z, 9.5)) break;
+
+      if (activeRoute.kind === 'axial') {
+        const lo = activeRoute.min + margin;
+        const hi = Math.max(lo + 4, activeRoute.max - margin);
+        for (let tries = 0; tries < 50; tries++) {
+          const pos = lo + this.rng() * (hi - lo);
+          this.placeAtCoord(car, activeRoute, pos);
+          if (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 1.0)) {
+            continue;
+          }
+          const pc = this.playerCarGetter();
+          const farFromPlayer = !pc || Math.hypot(car.x - pc.x, car.z - pc.z) > 36;
+          if (farFromPlayer && !this.overlapsExisting(car.x, car.z, 9.5)) {
+            placed = true;
+            break;
+          }
+        }
+      } else {
+        const maxSeg = activeRoute.points.length - 1;
+        for (let tries = 0; tries < 40; tries++) {
+          const segIdx = activeRoute.dir === 1
+            ? Math.floor(this.rng() * maxSeg)
+            : 1 + Math.floor(this.rng() * maxSeg);
+          const t = 0.12 + this.rng() * 0.76;
+          this.placeOnPolyline(car, activeRoute, segIdx, t);
+          if (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 1.0)) {
+            continue;
+          }
+          const pc = this.playerCarGetter();
+          const farFromPlayer = !pc || Math.hypot(car.x - pc.x, car.z - pc.z) > 36;
+          if (farFromPlayer && !this.overlapsExisting(car.x, car.z, 9.5)) {
+            placed = true;
+            break;
+          }
+        }
       }
     }
-    this.cars.push(car);
+
+    if (placed) {
+      this.cars.push(car);
+    }
   }
 
   private overlapsExisting(x: number, z: number, minDist: number): boolean {

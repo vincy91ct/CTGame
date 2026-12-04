@@ -86,6 +86,7 @@ export const NfsDrivingHud: React.FC = () => {
       {/* Top-center transient Drift Chain / Slingshot / Near-Miss Banner */}
       {(showDriftBanner || showNearMiss || snap.exitBoostActive) && (
         <div
+          className="nfs-drift-banner"
           style={{
             position: 'absolute',
             top: 74,
@@ -192,8 +193,9 @@ export const NfsDrivingHud: React.FC = () => {
         </div>
       )}
 
-      {/* Bottom-right NFS Racing Cluster (aligned cleanly to the left of the circular minimap) */}
+      {/* Bottom-right NFS Racing Cluster (aligned cleanly to the left of the circular minimap; auto-centered on touch) */}
       <div
+        className="nfs-cluster"
         style={{
           position: 'absolute',
           right: 256,
@@ -238,7 +240,7 @@ export const NfsDrivingHud: React.FC = () => {
               color: snap.cameraMode === 'first' ? '#7de8ff' : '#ffd166',
             }}
           >
-            [V] {camBadge}
+            <span className="nfs-kb-only">[V] </span>{camBadge}
           </span>
         </div>
 
@@ -377,7 +379,7 @@ export const NfsDrivingHud: React.FC = () => {
                 color: snap.nosActive ? '#6af6ff' : snap.nosLockout ? '#7a8a9e' : '#38d4ff',
               }}
             >
-              {snap.nosActive ? 'NITRO ATTIVO' : 'NITRO [SHIFT]'}
+              {snap.nosActive ? 'NITRO ATTIVO' : <>NITRO<span className="nfs-kb-only"> [SHIFT]</span></>}
             </span>
             <span
               style={{
@@ -453,6 +455,7 @@ export const NfsDrivingHud: React.FC = () => {
             />
           </div>
           <span
+            className="nfs-kb-only"
             style={{
               fontSize: 9,
               fontWeight: 800,

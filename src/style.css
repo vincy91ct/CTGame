@@ -589,6 +589,19 @@ canvas { display: block; }
 }
 
 /* ═══════════════════ Touch Controls Overlay (Mobile & Tablet) ═══════════════════ */
+/* Open-canvas drag-to-look layer sits BELOW #hud (z-index 10) so minimap & HUD buttons are always tappable */
+.touch-look-zone {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: none;
+  pointer-events: auto;
+  touch-action: none;
+}
+.touch-look-zone.show {
+  display: block;
+}
+
 .touch-controls {
   position: fixed;
   inset: 0;
@@ -604,18 +617,10 @@ canvas { display: block; }
   display: block;
 }
 
-.touch-look-zone {
-  position: fixed;
-  inset: 0;
-  pointer-events: auto;
-  touch-action: none;
-  z-index: 1;
-}
-
-/* Top-left/center utility controls (Visuale & Pausa) */
+/* Top-center utility controls (Visuale, Scendi in auto, Pausa) */
 .touch-top-bar {
   position: fixed;
-  top: calc(14px + env(safe-area-inset-top, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -634,7 +639,7 @@ canvas { display: block; }
   padding: 0 13px;
   border-radius: 13px;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(16, 20, 27, 0.78);
+  background: rgba(16, 20, 27, 0.82);
   color: #f4f6f8;
   font: inherit;
   font-size: 12px;
@@ -644,6 +649,7 @@ canvas { display: block; }
   box-shadow: 0 6px 18px rgba(8, 12, 18, 0.45);
   touch-action: none;
   cursor: pointer;
+  white-space: nowrap;
   transition: transform 0.1s ease, background-color 0.12s ease, border-color 0.12s ease;
 }
 .touch-mini-btn.pressed {
@@ -651,6 +657,15 @@ canvas { display: block; }
   background: rgba(255, 209, 102, 0.25);
   border-color: #ffd166;
   color: #ffd166;
+}
+.touch-top-exit-btn {
+  display: none;
+  border-color: rgba(255, 209, 102, 0.62);
+  background: rgba(34, 27, 14, 0.86);
+  color: #ffe399;
+}
+.touch-controls.in-vehicle .touch-top-exit-btn {
+  display: inline-flex;
 }
 
 /* Shared tactile touch button base (>= 48px) */
@@ -662,7 +677,7 @@ canvas { display: block; }
   gap: 2px;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 255, 255, 0.24);
-  background: rgba(16, 20, 27, 0.72);
+  background: rgba(16, 20, 27, 0.74);
   color: #f4f6f8;
   font: inherit;
   font-size: 10px;
@@ -673,6 +688,7 @@ canvas { display: block; }
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
+  white-space: nowrap;
   transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease, opacity 0.16s ease;
 }
 .touch-btn.pressed {
@@ -691,11 +707,11 @@ canvas { display: block; }
   opacity: 0.38;
 }
 
-/* Left thumb zone — On-foot virtual analog joystick */
+/* Left thumb zone — On-foot & FIFA analog joystick */
 .touch-left-foot {
   position: fixed;
-  left: calc(22px + env(safe-area-inset-left, 0px));
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   z-index: 4;
   pointer-events: auto;
 }
@@ -743,11 +759,11 @@ canvas { display: block; }
   will-change: transform;
 }
 
-/* Left thumb zone — Driving steering buttons */
+/* Left thumb zone — Driving steering (buttons mode or analog stick mode) */
 .touch-left-drive {
   position: fixed;
-  left: calc(20px + env(safe-area-inset-left, 0px));
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   z-index: 4;
   display: none;
 }
@@ -760,16 +776,70 @@ canvas { display: block; }
   touch-action: none;
 }
 .touch-steer-btn {
-  width: 68px;
-  height: 68px;
-  border-radius: 18px;
+  width: 74px;
+  height: 74px;
+  border-radius: 20px;
+}
+.touch-steer-stick-track {
+  display: none;
+  position: relative;
+  width: 174px;
+  height: 78px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(20, 26, 36, 0.78), rgba(12, 16, 24, 0.86));
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 10px 26px rgba(8, 12, 18, 0.52), inset 0 0 18px rgba(0, 0, 0, 0.48);
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.touch-steer-stick-track.active {
+  border-color: rgba(255, 209, 102, 0.78);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.24), 0 10px 26px rgba(8, 12, 18, 0.52);
+}
+.touch-steer-stick-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-54%);
+  font-size: 26px;
+  font-weight: 800;
+  color: rgba(244, 246, 248, 0.42);
+  pointer-events: none;
+}
+.touch-steer-stick-arrow.left { left: 16px; }
+.touch-steer-stick-arrow.right { right: 16px; }
+.touch-steer-stick-center {
+  position: absolute;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+.touch-steer-stick-knob {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(155deg, rgba(255, 209, 102, 0.94), rgba(238, 162, 46, 0.9));
+  border: 2px solid rgba(255, 245, 214, 0.88);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+  will-change: transform;
+}
+.touch-controls.steer-mode-stick .touch-steer-pad {
+  display: none;
+}
+.touch-controls.steer-mode-stick .touch-steer-stick-track {
+  display: flex;
 }
 
 /* Right thumb zone — On-foot combat cluster */
 .touch-right-foot {
   position: fixed;
-  right: calc(20px + env(safe-area-inset-right, 0px));
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   width: 196px;
   height: 176px;
   z-index: 4;
@@ -828,13 +898,13 @@ canvas { display: block; }
   box-shadow: 0 0 22px rgba(255, 209, 102, 0.48), 0 8px 20px rgba(8, 12, 18, 0.45);
 }
 
-/* Right thumb zone — Driving pedals & exit */
+/* Right thumb zone — NFS Driving pedals, dedicated Nitro (NOS) & Drift */
 .touch-right-drive {
   position: fixed;
-  right: calc(20px + env(safe-area-inset-right, 0px));
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  width: 176px;
-  height: 162px;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: 178px;
+  height: 174px;
   z-index: 4;
   display: none;
   pointer-events: none;
@@ -846,105 +916,262 @@ canvas { display: block; }
 }
 .touch-pedal.gas {
   right: 0;
-  width: 74px;
-  height: 92px;
-  border-color: rgba(255, 209, 102, 0.72);
-  background: linear-gradient(170deg, rgba(255, 209, 102, 0.32), rgba(20, 26, 36, 0.84));
+  width: 78px;
+  height: 96px;
+  border-color: rgba(255, 209, 102, 0.74);
+  background: linear-gradient(170deg, rgba(255, 209, 102, 0.32), rgba(20, 26, 36, 0.86));
   color: #ffe399;
 }
 .touch-pedal.gas.pressed {
-  background: linear-gradient(170deg, rgba(255, 209, 102, 0.88), rgba(235, 165, 48, 0.88));
+  background: linear-gradient(170deg, rgba(255, 209, 102, 0.9), rgba(235, 165, 48, 0.9));
   color: #231d0c;
 }
 .touch-pedal.brake {
-  right: 88px;
-  width: 64px;
-  height: 76px;
-  border-color: rgba(255, 91, 100, 0.62);
-  background: linear-gradient(170deg, rgba(235, 72, 82, 0.28), rgba(20, 26, 36, 0.84));
+  right: 92px;
+  width: 66px;
+  height: 78px;
+  border-color: rgba(255, 91, 100, 0.65);
+  background: linear-gradient(170deg, rgba(235, 72, 82, 0.28), rgba(20, 26, 36, 0.86));
   color: #ffb8bc;
 }
 .touch-pedal.brake.pressed {
-  background: linear-gradient(170deg, rgba(235, 72, 82, 0.88), rgba(180, 38, 48, 0.9));
+  background: linear-gradient(170deg, rgba(235, 72, 82, 0.9), rgba(180, 38, 48, 0.92));
   color: #ffffff;
 }
-.touch-exit-btn {
+.touch-nitro-btn {
   position: absolute;
-  right: 10px;
-  bottom: 104px;
-  border-color: rgba(255, 209, 102, 0.55);
-  color: #ffe399;
+  right: 8px;
+  bottom: 110px;
+  width: 62px;
+  height: 62px;
+  overflow: hidden;
+  border-color: rgba(34, 211, 238, 0.72);
+  background: rgba(10, 24, 38, 0.84);
+  color: #7ef7ff;
+}
+.touch-nitro-btn svg,
+.touch-nitro-btn span:not(.touch-nitro-fill) {
+  position: relative;
+  z-index: 2;
+}
+.touch-nitro-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 75%;
+  background: linear-gradient(180deg, rgba(56, 244, 255, 0.32) 0%, rgba(2, 132, 199, 0.45) 100%);
+  pointer-events: none;
+  z-index: 1;
+  transition: height 90ms linear;
+}
+.touch-nitro-btn.pressed,
+.touch-nitro-btn.active-nos {
+  border-color: #7efbff;
+  background: rgba(8, 52, 74, 0.92);
+  color: #ffffff;
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.56), 0 6px 18px rgba(8, 12, 18, 0.5);
+}
+.touch-nitro-btn.depleted {
+  opacity: 0.48;
+  border-color: rgba(148, 163, 184, 0.38);
+  color: #94a3b8;
 }
 .touch-drift-btn {
   position: absolute;
-  right: 92px;
-  bottom: 90px;
+  right: 96px;
+  bottom: 92px;
+  width: 58px;
+  height: 58px;
+  border-color: rgba(255, 176, 32, 0.58);
+  color: #ffd98a;
 }
 
-/* Context switch: on-foot vs in-vehicle */
+/* Right thumb zone — FIFA '98 Stadium Match 4-button arcade cluster */
+.touch-right-football {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: 196px;
+  height: 178px;
+  z-index: 4;
+  display: none;
+  pointer-events: none;
+}
+.touch-fifa-btn {
+  position: absolute;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.touch-fifa-shoot {
+  right: 4px;
+  bottom: 4px;
+  width: 74px;
+  height: 74px;
+  border-color: rgba(239, 68, 68, 0.78);
+  background: linear-gradient(155deg, rgba(225, 29, 56, 0.84), rgba(153, 27, 42, 0.88));
+  color: #fff5f5;
+}
+.touch-fifa-shoot.pressed {
+  background: linear-gradient(155deg, #f43f5e, #be123c);
+  border-color: #facc15;
+  color: #ffffff;
+}
+.touch-fifa-power-svg {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  pointer-events: none;
+}
+.touch-fifa-pass {
+  right: 94px;
+  bottom: 8px;
+  width: 66px;
+  height: 66px;
+  border-color: rgba(44, 181, 245, 0.78);
+  background: linear-gradient(155deg, rgba(14, 116, 178, 0.82), rgba(10, 46, 82, 0.88));
+  color: #e0f6ff;
+}
+.touch-fifa-pass.pressed {
+  background: linear-gradient(155deg, #38bdf8, #0284c7);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+.touch-fifa-lob {
+  right: 98px;
+  bottom: 90px;
+  width: 60px;
+  height: 60px;
+  border-color: rgba(74, 222, 128, 0.72);
+  background: linear-gradient(155deg, rgba(22, 128, 68, 0.82), rgba(10, 48, 28, 0.88));
+  color: #dcfce7;
+}
+.touch-fifa-lob.pressed {
+  background: linear-gradient(155deg, #4ade80, #16a34a);
+  border-color: #ffffff;
+  color: #052e16;
+}
+.touch-fifa-sprint {
+  right: 10px;
+  bottom: 94px;
+  width: 62px;
+  height: 62px;
+  border-color: rgba(250, 204, 21, 0.72);
+  background: linear-gradient(155deg, rgba(180, 124, 18, 0.72), rgba(32, 26, 12, 0.86));
+  color: #fef08a;
+}
+.touch-fifa-sprint.pressed {
+  background: linear-gradient(155deg, #facc15, #ca8a04);
+  border-color: #ffffff;
+  color: #1c1917;
+}
+
+/* Context switching: on-foot vs in-vehicle vs FIFA stadium match */
 .touch-controls.in-vehicle .touch-left-foot,
-.touch-controls.in-vehicle .touch-right-foot {
+.touch-controls.in-vehicle .touch-right-foot,
+.touch-controls.in-vehicle .touch-right-football {
   display: none;
 }
 .touch-controls.in-vehicle .touch-left-drive,
 .touch-controls.in-vehicle .touch-right-drive {
   display: block;
 }
+.touch-controls.in-football .touch-right-foot,
+.touch-controls.in-football .touch-left-drive,
+.touch-controls.in-football .touch-right-drive,
+.touch-controls.in-football .touch-cam-btn,
+.touch-controls.in-football .touch-top-exit-btn {
+  display: none;
+}
+.touch-controls.in-football .touch-left-foot,
+.touch-controls.in-football .touch-right-football {
+  display: block;
+}
 
 /* ═══════════════════ Touch-Active HUD Adaptation (Zero Overlap) ═══════════════════ */
 body.touch-active .hud-top {
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  right: calc(14px + env(safe-area-inset-right, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
   justify-content: flex-end;
 }
 body.touch-active .hud-top-left {
   position: fixed;
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  top: calc(152px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  top: calc(114px + env(safe-area-inset-top, 0px));
   margin-top: 0;
-  gap: 8px;
+  gap: 6px;
 }
 body.touch-active .wanted-stars {
-  gap: 4px;
+  gap: 3px;
 }
 body.touch-active .wanted-stars svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 body.touch-active .stats-panel {
-  min-width: 158px;
-  padding: 8px 11px;
+  min-width: 148px;
+  padding: 7px 10px;
 }
 body.touch-active .stat-cash {
-  font-size: 15px;
+  font-size: 14px;
 }
-/* Move circular GTA minimap cleanly to top-left so bottom-right thumb zone is 100% unobstructed */
+
+/* Compact circular minimap in top-left (76px), tappable to open full Catania map */
 body.touch-active .minimap-wrap {
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px));
   right: auto;
   bottom: auto;
+  z-index: 15;
   flex-direction: column-reverse;
   align-items: flex-start;
-  gap: 5px;
+  gap: 4px;
 }
 body.touch-active .minimap-ring {
-  width: 108px;
-  height: 108px;
+  width: 76px;
+  height: 76px;
+  border-width: 2px;
+  border-color: rgba(255, 209, 102, 0.72);
+  box-shadow: 0 8px 20px rgba(6, 10, 16, 0.65), inset 0 0 12px rgba(0, 0, 0, 0.6);
+  touch-action: manipulation;
+}
+body.touch-active .minimap-ring.pressed {
+  transform: scale(0.93);
+  border-color: #ffffff;
+}
+body.touch-active .minimap-north {
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  font-size: 8.5px;
+}
+body.touch-active .minimap-map-hint {
+  left: auto;
+  right: -2px;
+  bottom: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 9px;
+  border-radius: 50%;
 }
 body.touch-active .minimap-legend {
-  max-width: 148px;
-  padding: 4px 8px;
+  max-width: 118px;
+  padding: 3px 7px;
+  border-radius: 8px;
   text-align: left;
 }
 body.touch-active .minimap-street {
-  font-size: 10px;
+  font-size: 9.5px;
 }
 body.touch-active .minimap-keys {
   display: none;
 }
-/* Center speedometer & vehicle health bar neatly between left & right driving thumb clusters */
+
+/* Center legacy speedometer & vehicle health bar neatly between left & right driving thumb clusters */
 body.touch-active .speedo {
   left: 50%;
   right: auto;
@@ -966,22 +1193,87 @@ body.touch-active .car-health-track {
   height: 8px;
 }
 body.touch-active .hud-bottom-left {
-  left: calc(18px + env(safe-area-inset-left, 0px));
-  bottom: calc(168px + env(safe-area-inset-bottom, 0px));
-  max-width: calc(100vw - 44px);
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(164px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 40px);
 }
 body.touch-active .prompt {
   font-size: 12px;
   padding: 7px 12px;
 }
 
+/* NFS Driving HUD — compact centered cluster between steering & pedals on touch */
+body.touch-active .nfs-kb-only {
+  display: none !important;
+}
+body.touch-active .nfs-drift-banner {
+  top: calc(62px + env(safe-area-inset-top, 0px)) !important;
+}
+body.touch-active .nfs-cluster {
+  left: 50% !important;
+  right: auto !important;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  transform: translateX(-50%) scale(0.76);
+  transform-origin: bottom center;
+}
+
+/* FIFA '98 Stadium Match HUD — touch-ergonomic layout with zero thumb overlap */
+body.touch-active .fifa98-controls-guide,
+body.touch-active .fifa98-kb-only {
+  display: none !important;
+}
+body.touch-active .fifa98-scorebug {
+  top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+  left: calc(10px + env(safe-area-inset-left, 0px)) !important;
+  transform: scale(0.8);
+  transform-origin: top left;
+}
+body.touch-active .fifa98-top-actions {
+  top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+  right: calc(10px + env(safe-area-inset-right, 0px)) !important;
+  gap: 6px !important;
+}
+body.touch-active .fifa98-top-btn {
+  min-height: 44px;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+}
+body.touch-active .fifa98-radar {
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+  transform: translateX(-50%) scale(0.68) !important;
+  transform-origin: bottom center;
+}
+body.touch-active .fifa98-player-bar {
+  left: 50% !important;
+  bottom: calc(102px + env(safe-area-inset-bottom, 0px)) !important;
+  width: 204px !important;
+  transform: translateX(-50%) scale(0.8);
+  transform-origin: bottom center;
+}
+
 @media (max-height: 440px) {
-  body.touch-active .minimap-ring { width: 92px; height: 92px; }
-  .touch-joy-base { width: 116px; height: 116px; }
-  .touch-joy-stick { width: 48px; height: 48px; }
+  body.touch-active .minimap-ring { width: 68px; height: 68px; }
+  body.touch-active .hud-top-left { top: calc(104px + env(safe-area-inset-top, 0px)); }
+  .touch-joy-base { width: 114px; height: 114px; }
+  .touch-joy-stick { width: 46px; height: 46px; }
+  .touch-steer-btn { width: 66px; height: 66px; }
+  .touch-steer-stick-track { width: 156px; height: 68px; }
+  .touch-steer-stick-knob { width: 48px; height: 48px; }
   .touch-fire-btn { width: 70px; height: 70px; }
-  .touch-pedal.gas { height: 82px; width: 68px; }
-  .touch-pedal.brake { height: 68px; width: 58px; right: 78px; }
+  .touch-pedal.gas { height: 84px; width: 70px; }
+  .touch-pedal.brake { height: 68px; width: 58px; right: 80px; }
+  .touch-nitro-btn { width: 56px; height: 56px; bottom: 96px; right: 6px; }
+  .touch-drift-btn { width: 52px; height: 52px; bottom: 80px; right: 82px; }
+  .touch-right-football { width: 178px; height: 160px; }
+  .touch-fifa-shoot { width: 66px; height: 66px; }
+  .touch-fifa-pass { width: 58px; height: 58px; right: 82px; }
+  .touch-fifa-lob { width: 54px; height: 54px; right: 84px; bottom: 78px; }
+  .touch-fifa-sprint { width: 56px; height: 56px; right: 8px; bottom: 82px; }
+  body.touch-active .nfs-cluster { transform: translateX(-50%) scale(0.64); }
+  body.touch-active .fifa98-scorebug { transform: scale(0.72); }
+  body.touch-active .fifa98-radar { transform: translateX(-50%) scale(0.58) !important; }
+  body.touch-active .fifa98-player-bar { bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important; transform: translateX(-50%) scale(0.72); }
 }
 
 @media (prefers-reduced-motion: reduce) {

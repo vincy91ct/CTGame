@@ -59,6 +59,11 @@ const TOUCH_LABELS: Record<GameSettings['touchControls'], string> = {
   off: 'Off',
 };
 
+const TOUCH_STEER_LABELS: Record<GameSettings['touchSteerMode'], string> = {
+  buttons: 'Pulsanti',
+  stick: 'Stick',
+};
+
 export interface PauseRunStats {
   cash: number;
   wanted: number;
@@ -312,6 +317,7 @@ export class PauseMenu {
         | 'reflectionsQuality'
         | 'cameraMode'
         | 'touchControls'
+        | 'touchSteerMode'
         | 'envTimePreset'
         | 'envWeatherPreset'
         | 'envSeaPreset'
@@ -350,6 +356,7 @@ export class PauseMenu {
         this.callbacks.onChange({ ...this.settings });
         return;
       } else if (key === 'touchControls') this.settings.touchControls = val as GameSettings['touchControls'];
+      else if (key === 'touchSteerMode') this.settings.touchSteerMode = val as GameSettings['touchSteerMode'];
       else if (key === 'cameraMode') {
         this.settings.cameraMode = val as GameSettings['cameraMode'];
         this.runStats.cameraMode = this.settings.cameraMode;
@@ -574,10 +581,20 @@ export class PauseMenu {
         ${this.sliderHtml('mouseSensitivity', 'Sensibilità visuale', 0.4, 2.0, 0.05, 'Velocità di rotazione con mouse, touch o stick destro')}
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Controlli touch<span class="pause-row-hint">Joystick e pedali su smartphone e tablet</span></div>
+            <div class="pause-row-label">Controlli touch<span class="pause-row-hint">Joystick, pedali guida e comandi FIFA su smartphone e tablet</span></div>
             <div class="seg-group" data-seg-group="touchControls" role="radiogroup" aria-label="Controlli touch">
               ${(['auto', 'on', 'off'] as const)
                 .map((m) => `<button type="button" class="seg-btn ${s.touchControls === m ? 'active' : ''}" data-seg="${m}" role="radio" aria-checked="${s.touchControls === m}">${TOUCH_LABELS[m]}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Sterzo guida touch<span class="pause-row-hint">Scegli tra frecce Sinistra/Destra o stick analogico alla guida</span></div>
+            <div class="seg-group" data-seg-group="touchSteerMode" role="radiogroup" aria-label="Sterzo guida touch">
+              ${(['buttons', 'stick'] as const)
+                .map((m) => `<button type="button" class="seg-btn ${s.touchSteerMode === m ? 'active' : ''}" data-seg="${m}" role="radio" aria-checked="${s.touchSteerMode === m}">${TOUCH_STEER_LABELS[m]}</button>`)
                 .join('')}
             </div>
           </div>
@@ -813,6 +830,16 @@ export class PauseMenu {
           <div><dt>Visuale 1ª / 3ª persona</dt><dd>R3</dd></div>
           <div><dt>Pausa</dt><dd>Start / Options</dd></div>
         </dl>
+        <div class="pause-cheat-title">Controlli Touch</div>
+        <dl class="pause-cheat">
+          <div><dt>Mappa completa</dt><dd>Tocca la minimappa in alto a SX</dd></div>
+          <div><dt>Guida — Sterzo</dt><dd>Frecce SX/DX o Stick (Impostazioni)</dd></div>
+          <div><dt>Guida — Gas / Nitro</dt><dd>Pedale Gas + tasto Nitro (NOS)</dd></div>
+          <div><dt>Guida — Freno / Drift / Scendi</dt><dd>Pedale Freno, Drift e Scendi separati</dd></div>
+          <div><dt>FIFA — Movimento</dt><dd>Stick analogico sinistro</dd></div>
+          <div><dt>FIFA — Tira / Scivolata</dt><dd>Tieni premuto per caricare, rilascia</dd></div>
+          <div><dt>FIFA — Passa / Lancio / Scatto</dt><dd>Tasti rapidi a destra</dd></div>
+        </dl>
       `;
     }
 
@@ -854,6 +881,7 @@ export class PauseMenu {
       | 'reflectionsQuality'
       | 'cameraMode'
       | 'touchControls'
+      | 'touchSteerMode'
       | 'envTimePreset'
       | 'envWeatherPreset'
       | 'envSeaPreset';

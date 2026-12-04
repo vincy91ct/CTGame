@@ -232,6 +232,10 @@ export function CataniaFullMapModal() {
     movedPx: 0,
   });
 
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchDistRef = useRef<number | null>(null);
+  const pinchedRef = useRef(false);
+
   const lastConfirmSeqRef = useRef(cataniaMapGamepadBridge.confirmSeq);
   const wasOpenRef = useRef(false);
 
@@ -1281,8 +1285,23 @@ export function CataniaFullMapModal() {
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
+    if (e.pointerType !== 'touch' && e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchesRef.current;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        const pts = Array.from(touches.values());
+        pinchDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchedRef.current = true;
+        dragRef.current.active = false;
+        setDragging(false);
+        return;
+      }
+      pinchedRef.current = false;
+    }
+
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -1296,6 +1315,29 @@ export function CataniaFullMapModal() {
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchesRef.current;
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (touches.size === 2) {
+        const pts = Array.from(touches.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const prevDist = pinchDistRef.current;
+        pinchDistRef.current = dist;
+        if (prevDist && prevDist > 8 && dist > 8) {
+          const factor = dist / prevDist;
+          const midClientX = (pts[0].x + pts[1].x) * 0.5;
+          const midClientY = (pts[0].y + pts[1].y) * 0.5;
+          const { sx, sy } = getLocalCanvasXY(midClientX, midClientY);
+          setViewport((prev) =>
+            zoomViewportAt(prev, factor, sx, sy, canvasSize.w, canvasSize.h, CATANIA_MAP_BOUNDS),
+          );
+        }
+        return;
+      }
+    }
+
     const d = dragRef.current;
     if (d.active && d.pointerId === e.pointerId) {
       const dx = e.clientX - d.lastX;
@@ -1306,6 +1348,7 @@ export function CataniaFullMapModal() {
       setViewport((prev) => panViewportByPixels(prev, dx, dy, CATANIA_MAP_BOUNDS));
       return;
     }
+    if (e.pointerType === 'touch') return;
     const { sx, sy } = getLocalCanvasXY(e.clientX, e.clientY);
     const hit = findNearestPlaceOnScreen(
       filteredPlaces,
@@ -1320,12 +1363,28 @@ export function CataniaFullMapModal() {
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchesRef.current;
+      touches.delete(e.pointerId);
+      if (touches.size < 2) {
+        pinchDistRef.current = null;
+      }
+      if (pinchedRef.current) {
+        if (touches.size === 0) pinchedRef.current = false;
+        dragRef.current.active = false;
+        setDragging(false);
+        return;
+      }
+    }
+
     const d = dragRef.current;
     if (!d.active || d.pointerId !== e.pointerId) return;
     d.active = false;
     setDragging(false);
 
-    if (d.movedPx < 6) {
+    const tapSlop = e.pointerType === 'touch' ? 12 : 6;
+    const hitRadius = e.pointerType === 'touch' ? 28 : 18;
+    if (d.movedPx < tapSlop) {
       const { sx, sy } = getLocalCanvasXY(e.clientX, e.clientY);
       const hit = findNearestPlaceOnScreen(
         filteredPlaces,
@@ -1334,7 +1393,7 @@ export function CataniaFullMapModal() {
         viewport,
         canvasSize.w,
         canvasSize.h,
-        18,
+        hitRadius,
       );
       if (hit) {
         handleSelectPlace(hit);
