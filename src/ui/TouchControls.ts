@@ -49,6 +49,15 @@ const CAMERA_SHORT: Record<GameSettings['cameraMode'], string> = {
 
 const FIFA_POWER_RING_CIRCUMFERENCE = 2 * Math.PI * 33; // r = 33 inside 74x74 button SVG
 
+function safeSetPointerCapture(el: Element, pointerId: number): void {
+  if (typeof el.setPointerCapture !== 'function') return;
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // Ignore InvalidStateError / NotFoundError for synthetic, inactive, or hidden-element pointers
+  }
+}
+
 export function detectTouchCapability(): boolean {
   if (typeof window === 'undefined') return false;
   const mm = typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null;
@@ -218,20 +227,19 @@ export class TouchControls {
     this.root.className = 'touch-controls';
     this.root.setAttribute('aria-hidden', 'true');
     this.root.innerHTML = `
-      <div class="touch-top-bar" data-hud-interactive="1">
-        <button type="button" class="touch-mini-btn touch-cam-btn" data-tbtn="camera" aria-label="Cambia visuale">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-          <span class="touch-mini-label" id="touchCamLabel">Alto</span>
+      <div class="touch-map-side-bar" data-hud-interactive="1">
+        <button type="button" class="touch-mini-btn touch-icon-btn" data-tbtn="pause" aria-label="Pausa" title="Pausa">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>
         </button>
-        <button type="button" class="touch-mini-btn touch-top-exit-btn" data-tbtn="interact" aria-label="Scendi dal veicolo">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-          <span class="touch-mini-label">Scendi</span>
-        </button>
-        <button type="button" class="touch-mini-btn" data-tbtn="pause" aria-label="Pausa">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>
-          <span class="touch-mini-label">Pausa</span>
+        <button type="button" class="touch-mini-btn touch-icon-btn touch-cam-btn" id="touchCamBtn" data-tbtn="camera" aria-label="Cambia visuale: Alto" title="Cambia visuale">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span class="touch-sr-only" id="touchCamLabel">Alto</span>
         </button>
       </div>
+
+      <button type="button" class="touch-mini-btn touch-icon-btn touch-top-exit-btn" data-tbtn="interact" data-hud-interactive="1" aria-label="Scendi dal veicolo" title="Scendi dal veicolo">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
 
       <!-- Left thumb zone: on-foot & FIFA analog joystick -->
       <div class="touch-left-foot" id="touchLeftFoot" data-hud-interactive="1">
@@ -378,6 +386,8 @@ export class TouchControls {
   private bindEvents() {
     // Auto-detect real physical touch input (mobile/tablet or touching a 2-in-1 screen)
     window.addEventListener('pointerdown', this.onGlobalPointerDown, { passive: true, capture: true });
+    window.addEventListener('pointerup', this.onGlobalPointerEnd, { passive: true });
+    window.addEventListener('pointercancel', this.onGlobalPointerEnd, { passive: true });
     window.addEventListener('blur', this.resetAllPointers);
 
     // 1. Virtual joystick (left thumb on foot & FIFA match)
@@ -387,11 +397,11 @@ export class TouchControls {
       e.stopPropagation();
       this.markActivity();
       this.joyPointerId = e.pointerId;
-      this.joyBase.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.joyBase, e.pointerId);
       const rect = this.joyBase.getBoundingClientRect();
       this.joyCenterX = rect.left + rect.width * 0.5;
       this.joyCenterY = rect.top + rect.height * 0.5;
-      this.joyMaxRadius = Math.max(32, rect.width * 0.36);
+      this.joyMaxRadius = Math.max(26, rect.width * 0.36);
       this.updateJoystick(e.clientX, e.clientY);
     });
     this.joyBase.addEventListener('pointermove', (e) => {
@@ -420,7 +430,7 @@ export class TouchControls {
       e.stopPropagation();
       this.markActivity();
       this.steerPointerId = e.pointerId;
-      this.steerPad.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.steerPad, e.pointerId);
       this.updateSteerButtons(e.clientX);
     });
     this.steerPad.addEventListener('pointermove', (e) => {
@@ -447,7 +457,7 @@ export class TouchControls {
       e.stopPropagation();
       this.markActivity();
       this.steerStickPointerId = e.pointerId;
-      this.steerStickTrack.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.steerStickTrack, e.pointerId);
       this.steerStickTrack.classList.add('active');
       this.updateSteerStick(e.clientX);
     });
@@ -479,7 +489,7 @@ export class TouchControls {
       this.fireLastY = e.clientY;
       this.holdingFire = true;
       this.fireBtn.classList.add('pressed');
-      this.fireBtn.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.fireBtn, e.pointerId);
     });
     this.fireBtn.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.firePointerId) return;
@@ -510,7 +520,7 @@ export class TouchControls {
       this.lookPointerId = e.pointerId;
       this.lookLastX = e.clientX;
       this.lookLastY = e.clientY;
-      this.lookZone.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.lookZone, e.pointerId);
     });
     this.lookZone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.lookPointerId) return;
@@ -548,7 +558,7 @@ export class TouchControls {
         e.stopPropagation();
         this.markActivity();
         pid = e.pointerId;
-        btn.setPointerCapture?.(e.pointerId);
+        safeSetPointerCapture(btn, e.pointerId);
         setHeld(true);
       });
       const release = (e: PointerEvent) => {
@@ -559,6 +569,7 @@ export class TouchControls {
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('lostpointercapture', release);
+      this.holdPointerCleanup.set(btn, release);
     });
 
     // 6. FIFA '98 Stadium Match 4-button arcade cluster
@@ -569,7 +580,7 @@ export class TouchControls {
       e.stopPropagation();
       this.markActivity();
       this.fifaShootPointerId = e.pointerId;
-      this.fifaShootBtn.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.fifaShootBtn, e.pointerId);
       this.holdingFifaShoot = true;
       this.qFifaShootPressed = true;
       this.fifaShootBtn.classList.add('pressed');
@@ -615,7 +626,7 @@ export class TouchControls {
       e.stopPropagation();
       this.markActivity();
       this.fifaSprintPointerId = e.pointerId;
-      this.fifaSprintBtn.setPointerCapture?.(e.pointerId);
+      safeSetPointerCapture(this.fifaSprintBtn, e.pointerId);
       this.holdingFifaSprint = true;
       this.fifaSprintBtn.classList.add('pressed');
     });
@@ -655,6 +666,50 @@ export class TouchControls {
       btn.addEventListener('pointercancel', up);
     });
   }
+
+  private holdPointerCleanup = new Map<HTMLElement, (e: PointerEvent) => void>();
+
+  private onGlobalPointerEnd = (e: PointerEvent) => {
+    if (e.pointerId === this.joyPointerId) {
+      this.joyPointerId = null;
+      this.joyX = 0;
+      this.joyY = 0;
+      this.joyAutoSprint = false;
+      this.joyStick.style.transform = 'translate3d(0px, 0px, 0)';
+      this.joyBase.classList.remove('active', 'sprinting');
+    }
+    if (e.pointerId === this.steerPointerId) {
+      this.steerPointerId = null;
+      this.steerVal = 0;
+      this.steerLeftBtn.classList.remove('pressed');
+      this.steerRightBtn.classList.remove('pressed');
+    }
+    if (e.pointerId === this.steerStickPointerId) {
+      this.steerStickPointerId = null;
+      this.steerVal = 0;
+      this.steerStickTrack.classList.remove('active');
+      this.steerStickKnob.style.transform = 'translate3d(0px, 0px, 0)';
+    }
+    if (e.pointerId === this.firePointerId) {
+      this.firePointerId = null;
+      this.holdingFire = false;
+      this.fireBtn.classList.remove('pressed');
+    }
+    if (e.pointerId === this.lookPointerId) {
+      this.lookPointerId = null;
+    }
+    if (e.pointerId === this.fifaShootPointerId) {
+      this.fifaShootPointerId = null;
+      this.holdingFifaShoot = false;
+      this.fifaShootBtn.classList.remove('pressed');
+    }
+    if (e.pointerId === this.fifaSprintPointerId) {
+      this.fifaSprintPointerId = null;
+      this.holdingFifaSprint = false;
+      this.fifaSprintBtn.classList.remove('pressed');
+    }
+    this.holdPointerCleanup.forEach((release) => release(e));
+  };
 
   private onGlobalPointerDown = (e: PointerEvent) => {
     if (e.pointerType !== 'touch') return;
@@ -828,7 +883,9 @@ export class TouchControls {
       this.boardBtn.classList.toggle('ready', next.canBoard);
     }
     if (camChanged) {
-      this.cameraLabelEl.textContent = CAMERA_SHORT[next.cameraMode];
+      const camLabel = CAMERA_SHORT[next.cameraMode];
+      this.cameraLabelEl.textContent = camLabel;
+      this.cameraLabelEl.parentElement?.setAttribute('aria-label', `Cambia visuale: ${camLabel}`);
       if (next.cameraMode === 'top' && this.aimToggled) {
         this.aimToggled = false;
         this.aimBtn.classList.remove('toggled');
@@ -887,6 +944,8 @@ export class TouchControls {
 
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('touch-active', enabled);
+      document.body.classList.toggle('touch-in-vehicle', enabled && !!this.ctx.inVehicle && !inFootball);
+      document.body.classList.toggle('touch-in-football', enabled && inFootball);
     }
   }
 
@@ -960,9 +1019,12 @@ export class TouchControls {
 
   dispose() {
     window.removeEventListener('pointerdown', this.onGlobalPointerDown, { capture: true });
+    window.removeEventListener('pointerup', this.onGlobalPointerEnd);
+    window.removeEventListener('pointercancel', this.onGlobalPointerEnd);
     window.removeEventListener('blur', this.resetAllPointers);
+    this.holdPointerCleanup.clear();
     this.lookZone.remove();
     this.root.remove();
-    document.body.classList.remove('touch-active');
+    document.body.classList.remove('touch-active', 'touch-in-vehicle', 'touch-in-football');
   }
 }

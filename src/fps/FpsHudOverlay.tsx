@@ -40,10 +40,11 @@ export function FpsHudOverlay() {
   const ghostPct = Math.max(hpPct, Math.min(100, (snap.ghostHp / Math.max(1, snap.maxHp)) * 100));
   const hpTone = snap.critical ? 'critical' : hpPct <= 58 ? 'warn' : 'healthy';
 
-  const stanceLabel =
-    snap.stance === 'crouch' ? 'ACCOVACCIATO' : snap.stance === 'air' ? 'IN VOLO' : 'IN PIEDI';
-  const camLabel =
-    snap.cameraMode === 'first' ? '1ª PERSONA' : snap.cameraMode === 'third' ? '3ª PERSONA' : "DALL'ALTO";
+  const healthStatusText = snap.isRegenerating
+    ? (snap.inCover ? 'RIPARO · RICARICA' : 'RICARICA SALUTE')
+    : snap.critical
+      ? 'SALUTE CRITICA'
+      : null;
 
   const showDmg = snap.damageFlashEnabled && !snap.gameOver;
   const critAlpha = snap.critical && !snap.gameOver ? Math.min(0.65, (32 - snap.hp) / 32 * 0.65) : 0;
@@ -161,85 +162,64 @@ export function FpsHudOverlay() {
         </div>
       )}
 
-      {/* ==================== 4. SINGLE REGENERATING HEALTH BAR (TOP-LEFT) ==================== */}
+      {/* ==================== 4. COMPACT TOP-RIGHT HUD STACK (UNDER CASH BAR) ==================== */}
       {showCombatHud && (
-        <div
-          data-testid="fps-health-bar"
-          className={`fps-health-wrap ${hpTone} ${snap.isRegenerating ? 'is-regen' : ''}`}
-        >
-          <div className="fps-health-head">
-            <span className="fps-health-label">SALUTE</span>
-            <div className="fps-health-nums">
-              {snap.armor > 0 && <span className="fps-armor-num">ARM {Math.round(snap.armor)}%</span>}
-              <span className="fps-hp-num">{Math.ceil(snap.hp)}</span>
+        <div className="fps-top-right-stack">
+          {/* Resized Regenerating Health Bar (directly beneath cash bar) */}
+          <div
+            data-testid="fps-health-bar"
+            className={`fps-health-wrap ${hpTone} ${snap.isRegenerating ? 'is-regen' : ''}`}
+          >
+            <div className="fps-health-head">
+              <span className="fps-health-label">SALUTE</span>
+              <div className="fps-health-nums">
+                {snap.armor > 0 && <span className="fps-armor-num">ARM {Math.round(snap.armor)}%</span>}
+                <span className="fps-hp-num">{Math.ceil(snap.hp)}</span>
+              </div>
             </div>
+            <div className="fps-health-track">
+              <div className="fps-health-ghost" style={{ width: `${ghostPct.toFixed(1)}%` }} />
+              <div className="fps-health-fill" style={{ width: `${hpPct.toFixed(1)}%` }} />
+              {snap.isRegenerating && <div className="fps-health-sheen" />}
+            </div>
+            {healthStatusText && <div className="fps-health-status">{healthStatusText}</div>}
           </div>
-          <div className="fps-health-track">
-            <div className="fps-health-ghost" style={{ width: `${ghostPct.toFixed(1)}%` }} />
-            <div className="fps-health-fill" style={{ width: `${hpPct.toFixed(1)}%` }} />
-            {snap.isRegenerating && <div className="fps-health-sheen" />}
-          </div>
-          {(snap.isRegenerating || snap.hp < snap.maxHp) && (
-            <div className="fps-health-status">
-              {snap.isRegenerating
-                ? (snap.inCover ? 'RIPARO · RICARICA RAPIDA' : 'RICARICA SALUTE')
-                : snap.critical
-                  ? 'SALUTE CRITICA · METTITI AL RIPARO'
-                  : `AL RIPARO TRA ${snap.regenCountdownSec.toFixed(1)}s`}
+
+          {/* Minimal Redesigned Weapon Strip (directly beneath health bar, on-foot only) */}
+          {snap.onFoot && (
+            <div data-testid="fps-weapon-dock" className="fps-weapon-dock">
+              <div className="fps-weapon-card">
+                <div className="fps-weapon-row">
+                  <div className="fps-weapon-id">
+                    <span className="fps-weapon-icon">
+                      <WeaponIcon id={activeWeapon.id} compact />
+                    </span>
+                    <span className="fps-weapon-name">{activeWeapon.shortName}</span>
+                  </div>
+                  <div className="fps-weapon-ammo">
+                    <span className={`fps-ammo-mag ${activeWeapon.mag <= Math.ceil(activeWeapon.magSize * 0.25) ? 'is-low' : ''}`}>
+                      {activeWeapon.mag}
+                    </span>
+                    <span className="fps-ammo-sep">/</span>
+                    <span className="fps-ammo-res">{activeWeapon.reserve}</span>
+                  </div>
+                </div>
+                {snap.reloading ? (
+                  <div className="fps-reload-track">
+                    <div className="fps-reload-fill" style={{ width: `${Math.round(snap.reloadPct * 100)}%` }} />
+                  </div>
+                ) : (
+                  <div className="fps-weapon-secondary">
+                    <span className="fps-keycap">Q</span>
+                    <span className="fps-weapon-sec-name">{secondaryWeapon.shortName}</span>
+                    <span className="fps-weapon-sec-ammo">
+                      {secondaryWeapon.mag}/{secondaryWeapon.reserve}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
-        </div>
-      )}
-
-      {/* ==================== 5. 2-SLOT WEAPON STRIP & STANCE (BOTTOM-LEFT) ==================== */}
-      {showCombatHud && snap.onFoot && (
-        <div data-testid="fps-weapon-dock" className="fps-weapon-dock">
-          <div className="fps-weapon-card">
-            <div className="fps-weapon-active">
-              <div className="fps-weapon-meta">
-                <span className="fps-weapon-slot-idx">{snap.activeSlot + 1}</span>
-                <span className="fps-weapon-name">{activeWeapon.name}</span>
-              </div>
-              <div className="fps-weapon-row">
-                <span className="fps-weapon-icon">
-                  <WeaponIcon id={activeWeapon.id} />
-                </span>
-                <div className="fps-weapon-ammo">
-                  <span className={`fps-ammo-mag ${activeWeapon.mag <= Math.ceil(activeWeapon.magSize * 0.25) ? 'is-low' : ''}`}>
-                    {activeWeapon.mag}
-                  </span>
-                  <span className="fps-ammo-sep">/</span>
-                  <span className="fps-ammo-res">{activeWeapon.reserve}</span>
-                </div>
-              </div>
-              {snap.reloading && (
-                <div className="fps-reload-track">
-                  <div className="fps-reload-fill" style={{ width: `${Math.round(snap.reloadPct * 100)}%` }} />
-                </div>
-              )}
-            </div>
-
-            <div className="fps-weapon-secondary">
-              <span className="fps-keycap">Q</span>
-              <span className="fps-weapon-sec-icon">
-                <WeaponIcon id={secondaryWeapon.id} compact />
-              </span>
-              <span className="fps-weapon-sec-name">{secondaryWeapon.shortName}</span>
-              <span className="fps-weapon-sec-ammo">
-                {secondaryWeapon.mag}/{secondaryWeapon.reserve}
-              </span>
-            </div>
-          </div>
-
-          <div className="fps-stance-bar">
-            <span className={`fps-stance-item ${snap.stance !== 'stand' ? 'is-active' : ''}`}>
-              {stanceLabel}
-            </span>
-            <span className="fps-stance-sep">·</span>
-            <span className="fps-stance-item">
-              {camLabel} <kbd className="fps-mini-key">V</kbd>
-            </span>
-          </div>
         </div>
       )}
     </div>

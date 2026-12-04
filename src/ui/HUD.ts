@@ -246,6 +246,7 @@ export class HUD {
   private weaponAmmoEl: HTMLDivElement;
   private armorEl: HTMLDivElement;
   private promptEl: HTMLDivElement;
+  private vehiclePromptEl: HTMLDivElement;
   private speedoEl: HTMLDivElement;
   private crosshairEl: HTMLDivElement;
   private carHealthEl: HTMLDivElement;
@@ -290,6 +291,7 @@ export class HUD {
   private lastRecoil = -1;
   private lastArmor = -1;
   private lastPrompt: string | null | undefined = undefined;
+  private lastVehiclePrompt: string | null | undefined = undefined;
   private lastSpeed = -1;
   private lastSpeedShow: boolean | null = null;
   private lastCarHealth = -1;
@@ -335,6 +337,7 @@ export class HUD {
               </span>
             </div>
           </div>
+          <div id="vehiclePrompt" class="prompt vehicle-prompt"></div>
         </div>
       </div>
 
@@ -349,11 +352,6 @@ export class HUD {
       <div id="minimapWrap" class="minimap-wrap">
         <div class="minimap-legend">
           <div id="minimapStreet" class="minimap-street">Piazza del Duomo</div>
-          <div class="minimap-keys">
-            <span class="minimap-key"><i class="minimap-swatch main"></i>Corso</span>
-            <span class="minimap-key"><i class="minimap-swatch road"></i>Via</span>
-            <span class="minimap-key"><i class="minimap-swatch park"></i>Parco</span>
-          </div>
         </div>
         <button
           type="button"
@@ -401,6 +399,7 @@ export class HUD {
     this.weaponAmmoEl = this.root.querySelector('#ammo')!;
     this.armorEl = this.root.querySelector('#armor')!;
     this.promptEl = this.root.querySelector('#prompt')!;
+    this.vehiclePromptEl = this.root.querySelector('#vehiclePrompt')!;
     this.speedoEl = this.root.querySelector('#speedo')!;
     this.carHealthEl = this.root.querySelector('#carHealth')!;
     this.carHealthFill = this.root.querySelector('#carHealthFill')!;
@@ -678,6 +677,13 @@ export class HUD {
     this.lastPrompt = html;
     if (html) { this.promptEl.innerHTML = html; this.promptEl.classList.add('show'); }
     else this.promptEl.classList.remove('show');
+  }
+
+  setVehiclePrompt(html: string | null) {
+    if (html === this.lastVehiclePrompt) return;
+    this.lastVehiclePrompt = html;
+    if (html) { this.vehiclePromptEl.innerHTML = html; this.vehiclePromptEl.classList.add('show'); }
+    else this.vehiclePromptEl.classList.remove('show');
   }
 
   setHint(_text: string) {

@@ -1666,7 +1666,11 @@ export function CataniaFullMapModal() {
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType !== 'touch' && e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore InvalidStateError when pointer is synthetic or inactive
+    }
 
     if (e.pointerType === 'touch') {
       const touches = activeTouchesRef.current;

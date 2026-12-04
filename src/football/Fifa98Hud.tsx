@@ -14,8 +14,8 @@ function formatCountdown(sec: number): string {
 }
 
 const CAM_LABELS: Record<FootballCameraPreset, string> = {
-  broadcast: 'TELEVISIVA',
-  wide: 'ALTA TELE',
+  broadcast: 'TV',
+  wide: 'ALTA',
   action: 'AZIONE',
 };
 
@@ -35,10 +35,6 @@ export const Fifa98Hud: React.FC = () => {
 
   const isFulltime = snap.phase === 'fulltime';
   const showBanner = !isFulltime && snap.bannerVisible && snap.bannerTitle.length > 0;
-  const staminaPct = Math.round(Math.max(0, Math.min(1, snap.controlledStamina)) * 100);
-  const powerPct = Math.round(Math.max(0, Math.min(1, snap.shotPower)) * 100);
-  const powerColor =
-    powerPct > 78 ? '#ef4444' : powerPct > 45 ? '#facc15' : '#22c55e';
   const awayPoss = 100 - snap.homePossessionPct;
 
   const bannerAccent =
@@ -78,25 +74,6 @@ export const Fifa98Hud: React.FC = () => {
           overflow: 'hidden',
         }}
       >
-        {/* FIFA '98 Broadcast Gold Brand Tag */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            padding: '4px 9px',
-            background: 'linear-gradient(180deg, #facc15 0%, #ca8a04 100%)',
-            color: '#0a0f1c',
-            fontWeight: 900,
-            letterSpacing: '0.06em',
-            lineHeight: 1,
-          }}
-        >
-          <span style={{ fontSize: 13 }}>98</span>
-          <span style={{ fontSize: 9, letterSpacing: '0.1em' }}>LIVE</span>
-        </div>
-
         {/* Home Team (Catania FC Rossazzurri) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '6px 10px 6px 10px' }}>
           <span
@@ -193,67 +170,34 @@ export const Fifa98Hud: React.FC = () => {
         </div>
       </div>
 
-      {/* ==================== 2. TOP-RIGHT CAMERA & EXIT ACTIONS ==================== */}
-      <div
-        className="fifa98-top-actions"
-        style={{
-          position: 'absolute',
-          top: 18,
-          right: 20,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          pointerEvents: 'auto',
-        }}
-      >
+      {/* ==================== 2. TOP-RIGHT COMPACT TEXT-ONLY CAMERA & EXIT ==================== */}
+      <div className="fifa98-top-actions">
         <button
           type="button"
-          className="fifa98-top-btn"
+          className="fifa98-top-btn fifa98-top-btn--cam"
           tabIndex={-1}
           data-hud-interactive="true"
+          title={`Cambia visuale (${CAM_LABELS[snap.cameraPreset]})`}
           onClick={(e) => {
             e.currentTarget.blur();
             footballHudActions.onCycleCamera?.();
           }}
-          style={{
-            padding: '7px 12px',
-            background: 'rgba(13, 22, 40, 0.92)',
-            border: '1px solid rgba(148, 163, 184, 0.5)',
-            borderRadius: 4,
-            color: '#f1f5f9',
-            fontSize: 13,
-            fontWeight: 800,
-            letterSpacing: '0.06em',
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
         >
-          <span className="fifa98-kb-only">[V] </span>CAM: {CAM_LABELS[snap.cameraPreset]}
+          <span className="fifa98-kb-only">V </span>CAM · {CAM_LABELS[snap.cameraPreset]}
         </button>
         <button
           type="button"
-          className="fifa98-top-btn"
+          className="fifa98-top-btn fifa98-top-btn--exit"
           tabIndex={-1}
           data-hud-interactive="true"
           data-testid="fifa98-exit-btn"
+          title="Esci dalla partita"
           onClick={(e) => {
             e.currentTarget.blur();
             footballHudActions.onExit?.();
           }}
-          style={{
-            padding: '7px 13px',
-            background: 'rgba(185, 28, 44, 0.94)',
-            border: '1px solid rgba(254, 202, 202, 0.55)',
-            borderRadius: 4,
-            color: '#ffffff',
-            fontSize: 13,
-            fontWeight: 800,
-            letterSpacing: '0.06em',
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
         >
-          <span className="fifa98-kb-only">[E] </span>ESCI<span className="fifa98-kb-only"> PARTITA</span>
+          <span className="fifa98-kb-only">E </span>ESCI
         </button>
       </div>
 
@@ -304,120 +248,7 @@ export const Fifa98Hud: React.FC = () => {
         </div>
       )}
 
-      {/* ==================== 4. BOTTOM-LEFT ACTIVE PLAYER & SHOT POWER GAUGE ==================== */}
-      {!isFulltime && (
-        <div
-          className="fifa98-player-bar"
-          data-testid="fifa98-player-bar"
-          style={{
-            position: 'absolute',
-            left: 20,
-            bottom: 20,
-            width: 236,
-            background: 'rgba(10, 18, 34, 0.92)',
-            border: '2px solid rgba(44, 181, 245, 0.75)',
-            borderRadius: 4,
-            padding: '8px 12px',
-            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.58)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: 26,
-                  height: 24,
-                  background: '#e11d38',
-                  color: '#ffffff',
-                  fontSize: 16,
-                  fontWeight: 900,
-                  borderRadius: 3,
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                {snap.controlledNumber}
-              </span>
-              <span
-                style={{
-                  fontSize: 20,
-                  fontWeight: 900,
-                  letterSpacing: '0.05em',
-                  color: '#f8fafc',
-                }}
-              >
-                {snap.controlledName}
-              </span>
-            </div>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                letterSpacing: '0.08em',
-                color: snap.humanHasBall ? '#facc15' : '#94a3b8',
-              }}
-            >
-              {snap.humanHasBall ? 'PALLA' : 'DIFESA'}
-            </span>
-          </div>
-
-          {/* Sprint Stamina Meter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 11, fontWeight: 800, color: '#94a3b8', width: 44 }}>SCATTO</span>
-            <div
-              style={{
-                flex: 1,
-                height: 7,
-                background: 'rgba(255,255,255,0.12)',
-                borderRadius: 2,
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${staminaPct}%`,
-                  height: '100%',
-                  background: staminaPct > 35 ? '#22c55e' : '#f59e0b',
-                }}
-              />
-            </div>
-          </div>
-
-          {/* FIFA '98 Shot Power Meter (lights up when charging shot) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 800,
-                color: snap.shotCharging ? '#facc15' : '#64748b',
-                width: 44,
-              }}
-            >
-              TIRO
-            </span>
-            <div
-              style={{
-                flex: 1,
-                height: 9,
-                background: 'rgba(255,255,255,0.10)',
-                border: '1px solid rgba(255,255,255,0.18)',
-                borderRadius: 2,
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${powerPct}%`,
-                  height: '100%',
-                  background: powerColor,
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Active player card removed: only clean player name is shown to the bottom-right of the pitch */}
 
       {/* ==================== 5. BOTTOM-CENTER CLASSIC FIFA '98 2D PITCH RADAR ==================== */}
       {!isFulltime && (
@@ -491,35 +322,10 @@ export const Fifa98Hud: React.FC = () => {
         </div>
       )}
 
-      {/* ==================== 6. BOTTOM-RIGHT COMPACT CONTROLS GUIDE ==================== */}
+      {/* ==================== 5. BOTTOM-RIGHT OF PITCH: PLAYER NAME ONLY ==================== */}
       {!isFulltime && (
-        <div
-          className="fifa98-controls-guide"
-          style={{
-            position: 'absolute',
-            right: 20,
-            bottom: 20,
-            padding: '7px 12px',
-            background: 'rgba(10, 18, 34, 0.88)',
-            border: '1px solid rgba(148, 163, 184, 0.35)',
-            borderRadius: 4,
-            color: '#cbd5e1',
-            fontSize: 13,
-            fontWeight: 700,
-            letterSpacing: '0.04em',
-            lineHeight: 1.35,
-            textAlign: 'right',
-          }}
-        >
-          <div>
-            <span style={{ color: '#facc15' }}>WASD / FRECCE</span> Muovi ·{' '}
-            <span style={{ color: '#facc15' }}>SHIFT</span> Scatto
-          </div>
-          <div>
-            <span style={{ color: '#38bdf8' }}>J / DX</span> Passa / Cambia ·{' '}
-            <span style={{ color: '#ef4444' }}>K / SPAZIO / SX</span> Tira / Scivolata ·{' '}
-            <span style={{ color: '#4ade80' }}>L / Q</span> Lancio
-          </div>
+        <div className="fifa98-player-name" data-testid="fifa98-player-name">
+          {snap.controlledName}
         </div>
       )}
 

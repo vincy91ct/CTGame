@@ -1379,6 +1379,9 @@ export class Game {
     this.gamepad.dispose();
     this.touch.dispose();
     this.hud.dispose();
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('in-vehicle');
+    }
     this.sfx.updateStadiumCrowd(false);
     this.sfx.dispose();
     this.cleanupAmbientFootballMatch();
@@ -2386,6 +2389,9 @@ export class Game {
           }
           this.held = car;
           this.canBoardVehicle = false;
+          if (typeof document !== 'undefined') {
+            document.body.classList.add('in-vehicle');
+          }
           car.enter();
           car.justExitedAt = -10;
           car.setCockpitView(this.settings.cameraMode === 'first');
@@ -2467,13 +2473,15 @@ export class Game {
       } else {
         this.hud.setPrompt(null);
       }
+      this.hud.setVehiclePrompt(null);
     } else {
       this.canBoardVehicle = false;
+      this.hud.setPrompt(null);
       if (this.touch.visible) {
-        this.hud.setPrompt(null);
+        this.hud.setVehiclePrompt(null);
       } else {
         const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
-        this.hud.setPrompt(`<span class="key">${badge}</span> SCENDI DAL VEICOLO`);
+        this.hud.setVehiclePrompt(`<span class="key">${badge}</span> ESCI DAL VEICOLO`);
       }
       if (wantInteract) {
         const car = this.held;
@@ -2483,6 +2491,9 @@ export class Game {
         const rawX = car.x + fx * fwdOffset + car.sideX * sideOffset;
         const rawZ = car.z + fz * fwdOffset + car.sideZ * sideOffset;
         this.held = null;
+        if (typeof document !== 'undefined') {
+          document.body.classList.remove('in-vehicle');
+        }
         car.exit();
         const safe = this.resolvePointVsObstacles(rawX, rawZ, CONFIG.player.radius, true);
         const px = safe.x, pz = safe.z;
@@ -2493,6 +2504,7 @@ export class Game {
         this.hud.setSpeed(0, false);
         this.hud.setCarHealth(1, false);
         this.hud.setPrompt(null);
+        this.hud.setVehiclePrompt(null);
         this.sfx.updateVehicleDriveAudio(false);
         resetDrivingHudSnapshot();
         this.driftBankFlash = 0;
@@ -3516,6 +3528,9 @@ export class Game {
     if (this.held) {
       this.held.exit();
       this.held = null;
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('in-vehicle');
+      }
       resetDrivingHudSnapshot();
       this.sfx.updateVehicleDriveAudio(false);
     }
@@ -3552,6 +3567,7 @@ export class Game {
     this.unlockPointer();
     this.input.clear();
     this.hud.setPrompt(null);
+    this.hud.setVehiclePrompt(null);
     this.hud.setLockHint(false);
     this.hud.setCrosshair(0, 0, false);
     this.hud.setMatchHidden(true);
@@ -4393,6 +4409,8 @@ export class Game {
 
     if (hitRes.died) {
       this.gameOver = true;
+      this.hud.setPrompt(null);
+      this.hud.setVehiclePrompt(null);
       this.onGameOver();
       this.hud.showGameOver('€' + this.cash.toLocaleString('it-IT'));
       this.sfx.sirenStop();
@@ -5282,6 +5300,10 @@ export class Game {
     // 4. Player inside or near the blast radius
     if (this.held === car) {
       this.held = null;
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('in-vehicle');
+      }
+      this.hud.setVehiclePrompt(null);
       car.exit();
       const fx = car.forwardX, fz = car.forwardZ;
       const px = car.x - fx * 3.4, pz = car.z - fz * 3.4;
