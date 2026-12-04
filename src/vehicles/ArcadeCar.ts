@@ -10,7 +10,7 @@ import {
   type BuiltCar,
 } from '../world/CarFactory';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
-import { getColliderGrid } from '../world/colliderGrid';
+import { getCircleGrid, getColliderGrid } from '../world/colliderGrid';
 import {
   createNfsDriveState,
   registerNfsNearMiss,
@@ -610,41 +610,83 @@ export class ArcadeCar {
     this.x = clamp(this.x, B.xMin, B.xMax);
     this.z = clamp(this.z, B.zMin, B.zMax);
 
-    // ---- collisions (two circles via O(1) spatial hash grid) ----
+    // ---- collisions (two chassis circles vs OBB colliders AND circular props via O(1) spatial grids) ----
     this.impactImpulse = 0;
     const r = p.collisionRadius;
     const off = p.collisionOffset;
     const colGrid = getColliderGrid(info.colliders);
-    for (let dir = 1; dir >= -1; dir -= 2) {
-      const cx = this.x + nfx * off * dir;
-      const cz = this.z + nfz * off * dir;
-      let pushX = 0, pushZ = 0;
-      colGrid.forEachInAABB(cx - r, cx + r, cz - r, cz + r, (b) => {
-        const hit = resolveCircleAgainstCollider(cx, cz, r, b);
-        if (!hit) return;
-        pushX += hit.pushX;
-        pushZ += hit.pushZ;
-        if (this.controlled) {
-          const slide = resolveArcadeWallImpact(this.vx, this.vz, hit.nx, hit.nz, p.collisionRestitution);
-          this.vx = slide.vx;
-          this.vz = slide.vz;
-          this.impactImpulse = Math.max(this.impactImpulse, slide.impactImpulse);
-          this.wallScrapeIntensity = Math.max(this.wallScrapeIntensity, slide.wallScrape);
-          if (slide.wallScrape > 0.15) {
-            this.nfs.wallScrape = Math.max(this.nfs.wallScrape, slide.wallScrape);
-          }
-        } else {
-          const vn = this.vx * hit.nx + this.vz * hit.nz;
-          if (vn < 0) {
-            const restitution = p.collisionRestitution;
-            this.vx -= (1 + restitution) * vn * hit.nx;
-            this.vz -= (1 + restitution) * vn * hit.nz;
-            this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
-          }
+    const cirGrid = info.circles && info.circles.length > 0 ? getCircleGrid(info.circles) : null;
+    const applySurfaceResponse = (nx: number, nz: number) => {
+      if (this.controlled) {
+        const slide = resolveArcadeWallImpact(this.vx, this.vz, nx, nz, p.collisionRestitution);
+        this.vx = slide.vx;
+        this.vz = slide.vz;
+        this.impactImpulse = Math.max(this.impactImpulse, slide.impactImpulse);
+        this.wallScrapeIntensity = Math.max(this.wallScrapeIntensity, slide.wallScrape);
+        if (slide.wallScrape > 0.15) {
+          this.nfs.wallScrape = Math.max(this.nfs.wallScrape, slide.wallScrape);
         }
-      });
-      this.x += pushX; this.z += pushZ;
+      } else {
+        const vn = this.vx * nx + this.vz * nz;
+        if (vn < 0) {
+          const restitution = p.collisionRestitution;
+          this.vx -= (1 + restitution) * vn * nx;
+          this.vz -= (1 + restitution) * vn * nz;
+          this.impactImpulse = Math.max(this.impactImpulse, Math.abs(vn));
+        }
+      }
+    };
+
+    for (let iter = 0; iter < 2; iter++) {
+      let anyHit = false;
+      for (let dir = 1; dir >= -1; dir -= 2) {
+        const cx = this.x + nfx * off * dir;
+        const cz = this.z + nfz * off * dir;
+        let pushX = 0;
+        let pushZ = 0;
+
+        colGrid.forEachInAABB(cx - r, cx + r, cz - r, cz + r, (b) => {
+          const hit = resolveCircleAgainstCollider(cx + pushX, cz + pushZ, r, b);
+          if (!hit) return;
+          anyHit = true;
+          pushX += hit.pushX;
+          pushZ += hit.pushZ;
+          applySurfaceResponse(hit.nx, hit.nz);
+        });
+
+        if (cirGrid) {
+          cirGrid.forEachInAABB(cx - r, cx + r, cz - r, cz + r, (c) => {
+            const pcx = cx + pushX;
+            const pcz = cz + pushZ;
+            const dx = pcx - c.x;
+            const dz = pcz - c.z;
+            const min = r + c.r;
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= min * min) return;
+            anyHit = true;
+            let nx = 1;
+            let nz = 0;
+            let pen = min;
+            if (d2 > 1e-8) {
+              const d = Math.sqrt(d2);
+              nx = dx / d;
+              nz = dz / d;
+              pen = min - d;
+            }
+            pushX += nx * pen;
+            pushZ += nz * pen;
+            applySurfaceResponse(nx, nz);
+          });
+        }
+
+        this.x += pushX;
+        this.z += pushZ;
+      }
+      if (!anyHit) break;
     }
+
+    this.x = clamp(this.x, B.xMin, B.xMax);
+    this.z = clamp(this.z, B.zMin, B.zMax);
 
     // longitudinal acceleration & lateral G-force cues for realistic 3D chassis suspension
     const rawAccel = dt > 1e-4 ? (vF - this.prevSpeed) / dt : 0;

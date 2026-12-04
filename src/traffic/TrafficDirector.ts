@@ -7,7 +7,9 @@ import type { RoadClass } from '../world/streetPolylines';
 import type { Sfx } from '../game/Audio';
 import { CATANIA_Z, etneaWorldToLocal } from '../world/duomoEtneaLayout';
 import { isForbiddenVehicleSpawnPoint } from '../world/vehicleSpawns';
+import { getCircleGrid, getColliderGrid } from '../world/colliderGrid';
 import {
+  computeTrafficSteer,
   createDriverPersonality,
   createRecoveryState,
   evaluateDriverSpeed,
@@ -29,6 +31,7 @@ export interface AxialRoute {
   max: number;         // valid street span end along travel axis
   dir: 1 | -1;         // movement direction along the axis
   laneOffset: number;  // lateral lane offset for this direction (right-hand)
+  halfWidth: number;   // half of drivable road width (m)
   angle: number;       // desired heading (radians)
   roadClass: RoadClass;
   name: string;
@@ -40,6 +43,7 @@ export interface PolylineRoute {
   segIdx: number;      // index of segment start vertex (between segIdx and segIdx + dir)
   dir: 1 | -1;         // 1 = forward through points, -1 = reverse
   laneOffset: number;  // positive right-hand lateral offset from centerline
+  halfWidth: number;   // half of drivable road width (m)
   roadClass: RoadClass;
   name: string;
 }
@@ -117,7 +121,8 @@ export class TrafficDirector {
   private toActiveRoute(spec: TrafficRoute): Route {
     const dir: 1 | -1 = this.rng() < 0.5 ? 1 : -1;
     const effW = spec.width < 7 ? spec.width + 1.8 : spec.width + 1.5;
-    const offset = clamp(effW * 0.25, 1.55, 2.35);
+    const halfWidth = Math.max(3.4, effW * 0.5);
+    const offset = clamp(effW * 0.24, 1.45, Math.min(2.3, halfWidth - 1.35));
 
     if (spec.kind === 'polyline') {
       const segIdx = dir === 1 ? 0 : spec.points.length - 1;
@@ -127,6 +132,7 @@ export class TrafficDirector {
         segIdx,
         dir,
         laneOffset: offset,
+        halfWidth,
         roadClass: spec.roadClass,
         name: spec.name,
       };
@@ -142,6 +148,7 @@ export class TrafficDirector {
       max: spec.max,
       dir,
       laneOffset,
+      halfWidth,
       angle,
       roadClass: spec.roadClass,
       name: spec.name,
@@ -182,7 +189,7 @@ export class TrafficDirector {
     const offset = 1.9;
     const laneOffset = axis === 'x' ? offset * dir : -offset * dir;
     const angle = axis === 'x' ? (dir === 1 ? Math.PI / 2 : -Math.PI / 2) : (dir === 1 ? 0 : Math.PI);
-    return { kind: 'axial', axis, center, min, max, dir, laneOffset, angle, roadClass: 'center', name: 'Catania' };
+    return { kind: 'axial', axis, center, min, max, dir, laneOffset, halfWidth: 4.8, angle, roadClass: 'center', name: 'Catania' };
   }
 
   private segEndpoints(route: PolylineRoute): { ax: number; az: number; bx: number; bz: number; fx: number; fz: number; rx: number; rz: number; len: number; yaw: number } {
@@ -241,7 +248,10 @@ export class TrafficDirector {
 
   /** Place a car along a polyline route at segment index `segIdx` and fraction `t ∈ [0, 1]` */
   placeOnPolyline(car: ArcadeCar, route: PolylineRoute, segIdx: number, t: number) {
-    route.segIdx = segIdx;
+    const lastIdx = route.points.length - 1;
+    route.segIdx = route.dir === 1
+      ? clamp(segIdx, 0, Math.max(0, lastIdx - 1))
+      : clamp(segIdx, Math.min(1, lastIdx), lastIdx);
     const seg = this.segEndpoints(route);
     car.x = seg.ax + (seg.bx - seg.ax) * t + seg.rx * route.laneOffset;
     car.z = seg.az + (seg.bz - seg.az) * t + seg.rz * route.laneOffset;
@@ -251,6 +261,15 @@ export class TrafficDirector {
     car.setGroundY(gy);
     car.mesh.group.position.set(car.x, gy, car.z);
     car.mesh.group.rotation.y = car.heading;
+  }
+
+  private isSpotBlockedStatic(x: number, z: number, radius: number, enforceCivilianZones: boolean): boolean {
+    if (enforceCivilianZones && (isPedestrianOnlyPoint(x, z) || isForbiddenVehicleSpawnPoint(x, z, 0.8))) {
+      return true;
+    }
+    if (getColliderGrid(this.city.colliders).intersectsCircle(x, z, radius)) return true;
+    if (this.city.circles.length > 0 && getCircleGrid(this.city.circles).intersectsCircle(x, z, radius)) return true;
+    return false;
   }
 
   private pickMatchingRoute(type: CarType, nameFilter: (name: string) => boolean): Route {
@@ -267,6 +286,8 @@ export class TrafficDirector {
     const margin = 12;
     let activeRoute = initialRoute;
     const car = this.newCar(type, activeRoute);
+    const isEmergency = type === 'police' || type === 'carabinieri' || type === 'ambulance' || type === 'firetruck';
+    const clearR = Math.max(1.45, car.bodyRadius * 0.88);
     let placed = false;
 
     for (let routeAttempt = 0; routeAttempt < 8 && !placed; routeAttempt++) {
@@ -281,7 +302,7 @@ export class TrafficDirector {
         for (let tries = 0; tries < 65; tries++) {
           const pos = lo + this.rng() * (hi - lo);
           this.placeAtCoord(car, activeRoute, pos);
-          if (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 1.0)) {
+          if (this.isSpotBlockedStatic(car.x, car.z, clearR, !isEmergency)) {
             continue;
           }
           const pc = this.playerCarGetter();
@@ -299,7 +320,7 @@ export class TrafficDirector {
             : 1 + Math.floor(this.rng() * maxSeg);
           const t = 0.1 + this.rng() * 0.8;
           this.placeOnPolyline(car, activeRoute, segIdx, t);
-          if (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 1.0)) {
+          if (this.isSpotBlockedStatic(car.x, car.z, clearR, !isEmergency)) {
             continue;
           }
           const pc = this.playerCarGetter();
@@ -675,6 +696,107 @@ export class TrafficDirector {
     };
   }
 
+  /** Lightweight zero-GC forward wall, prop, and forbidden-zone feeler for visible traffic bots. */
+  private probeStaticAhead(
+    car: ArcadeCar,
+    info: { colliders: any[]; circles: any[] },
+    enforceCivilianZones: boolean,
+  ): { steerBias: number; speedCap: number; blocked: boolean; openSide: number } {
+    const colGrid = getColliderGrid(info.colliders);
+    const cirGrid = info.circles && info.circles.length > 0 ? getCircleGrid(info.circles) : null;
+    const h = car.heading;
+    const rProbe = Math.max(1.15, car.bodyRadius * 0.62);
+    const look = clamp(4.6 + car.speedAbs * 0.42, 4.6, 11.5);
+
+    const isBlocked = (px: number, pz: number, r: number): boolean => {
+      if (enforceCivilianZones && (isPedestrianOnlyPoint(px, pz) || isForbiddenVehicleSpawnPoint(px, pz, 0.15))) {
+        return true;
+      }
+      if (colGrid.intersectsCircle(px, pz, r)) return true;
+      if (cirGrid && cirGrid.intersectsCircle(px, pz, r)) return true;
+      return false;
+    };
+
+    const fx = Math.sin(h);
+    const fz = Math.cos(h);
+    const nearHit = isBlocked(car.x + fx * 3.1, car.z + fz * 3.1, rProbe);
+    const farHit = nearHit || isBlocked(car.x + fx * look, car.z + fz * look, rProbe);
+
+    if (!farHit) {
+      return { steerBias: 0, speedCap: Infinity, blocked: false, openSide: 0 };
+    }
+
+    // In Three.js XZ: heading + angle turns LEFT, heading - angle turns RIGHT
+    const hl = h + 0.52;
+    const hr = h - 0.52;
+    const sideLook = look * 0.82;
+    const leftBlocked = isBlocked(car.x + Math.sin(hl) * sideLook, car.z + Math.cos(hl) * sideLook, rProbe * 0.92);
+    const rightBlocked = isBlocked(car.x + Math.sin(hr) * sideLook, car.z + Math.cos(hr) * sideLook, rProbe * 0.92);
+
+    if (!leftBlocked && rightBlocked) {
+      // Steer LEFT (negative ArcadeCar steer)
+      return { steerBias: -0.78, speedCap: nearHit ? 4.2 : 6.8, blocked: nearHit, openSide: -1 };
+    }
+    if (!rightBlocked && leftBlocked) {
+      // Steer RIGHT (positive ArcadeCar steer)
+      return { steerBias: 0.78, speedCap: nearHit ? 4.2 : 6.8, blocked: nearHit, openSide: 1 };
+    }
+    if (leftBlocked && rightBlocked) {
+      return { steerBias: 0, speedCap: 0, blocked: true, openSide: 0 };
+    }
+    // Only straight ahead is blocked (e.g. pole/tree/island): ease left around it
+    return { steerBias: -0.58, speedCap: nearHit ? 4.5 : 7.2, blocked: false, openSide: -1 };
+  }
+
+  /** Safely wrap/reset a vehicle onto a clear, non-overlapping spot along its polyline route. */
+  private placeOnPolylineSafe(car: ArcadeCar, route: PolylineRoute, startSeg: number, startT: number) {
+    const isEmergency = car.type === 'police' || car.type === 'carabinieri';
+    const clearR = Math.max(1.4, car.bodyRadius * 0.85);
+    const maxSeg = route.points.length - 1;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const segOff = route.dir * attempt;
+      const segIdx = route.dir === 1
+        ? clamp(startSeg + segOff, 0, Math.max(0, maxSeg - 1))
+        : clamp(startSeg + segOff, Math.min(1, maxSeg), maxSeg);
+      const t = attempt === 0 ? startT : 0.15 + ((attempt * 0.17) % 0.7);
+      this.placeOnPolyline(car, route, segIdx, t);
+      if (!this.isSpotBlockedStatic(car.x, car.z, clearR, !isEmergency) && !this.overlapsOtherCar(car, 6.2)) {
+        return;
+      }
+    }
+    this.placeOnPolyline(car, route, startSeg, startT);
+  }
+
+  /** Safely wrap/reset a vehicle onto a clear, non-overlapping spot along its axial route. */
+  private placeAtCoordSafe(car: ArcadeCar, route: AxialRoute, startPos: number) {
+    const isEmergency = car.type === 'police' || car.type === 'carabinieri';
+    const clearR = Math.max(1.4, car.bodyRadius * 0.85);
+    const margin = 12;
+    const lo = route.min + margin;
+    const hi = Math.max(lo + 4, route.max - margin);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const pos = clamp(startPos + route.dir * attempt * 14, lo, hi);
+      this.placeAtCoord(car, route, pos);
+      if (!this.isSpotBlockedStatic(car.x, car.z, clearR, !isEmergency) && !this.overlapsOtherCar(car, 6.2)) {
+        return;
+      }
+    }
+    this.placeAtCoord(car, route, clamp(startPos, lo, hi));
+  }
+
+  private overlapsOtherCar(car: ArcadeCar, minDist: number): boolean {
+    const minSq = minDist * minDist;
+    const near = this.queryNearby(car.x, car.z, this.nearbyBuf);
+    for (let i = 0; i < near.length; i++) {
+      const o = near[i];
+      if (o === car) continue;
+      const dx = o.x - car.x;
+      const dz = o.z - car.z;
+      if (dx * dx + dz * dz < minSq) return true;
+    }
+    return false;
+  }
+
   update(
     dt: number,
     info: { colliders: any[]; circles: any[]; bounds: any; onRoad: (x: number, z: number) => boolean },
@@ -684,6 +806,7 @@ export class TrafficDirector {
     emergencyCars?: ArcadeCar[],
     parkedCars?: ArcadeCar[],
     pedestrians?: ReadonlyArray<TrafficPedestrianLike>,
+    onPlayerVehicleHit?: (other: ArcadeCar, impactSpeed: number) => void,
   ) {
     // Refresh off-screen density state cleanly & tag O(1) traffic indices
     const activeFrac = clamp(this.densityScale / 1.35, 0.38, 1.0);
@@ -728,7 +851,7 @@ export class TrafficDirector {
     if (emergencyCars) {
       for (let i = 0; i < emergencyCars.length; i++) {
         const ec = emergencyCars[i];
-        if (!ec.exploded && ec !== playerCar) {
+        if (ec !== playerCar && ec.group.visible) {
           (ec as any)._trafficIdx = -1;
           all.push(ec);
         }
@@ -737,7 +860,7 @@ export class TrafficDirector {
     if (parkedCars) {
       for (let i = 0; i < parkedCars.length; i++) {
         const pk = parkedCars[i];
-        if (!pk.exploded && pk !== playerCar && !pk.aiDriven) {
+        if (pk !== playerCar && !pk.aiDriven && pk.group.visible) {
           (pk as any)._trafficIdx = -1;
           all.push(pk);
         }
@@ -864,10 +987,13 @@ export class TrafficDirector {
 
       const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
       const steerLerp = 1 - Math.exp(-stepDt * 11.5);
+      const isEmergencyBot = car.type === 'police' || car.type === 'carabinieri';
+      const maxPullOver = clamp(route.halfWidth - Math.abs(route.laneOffset) - 0.95, 0.35, 1.75);
+      const maxOvertake = clamp(Math.abs(route.laneOffset) + Math.min(1.4, route.halfWidth * 0.25), 1.4, 2.25);
 
       if (route.kind === 'polyline') {
         const seg = this.segEndpoints(route);
-        const curbOffset = route.laneOffset + pullOver * 2.15 + rec.laneBias * 2.35;
+        const curbOffset = route.laneOffset + pullOver * maxPullOver + rec.laneBias * maxOvertake;
         const tgtX = seg.bx + seg.rx * curbOffset;
         const tgtZ = seg.bz + seg.rz * curbOffset;
         const toTgtX = tgtX - car.x;
@@ -878,12 +1004,12 @@ export class TrafficDirector {
         if (distToEnd < 7.5 || passed) {
           const nextIdx = route.segIdx + route.dir;
           if (route.dir === 1 && nextIdx >= route.points.length - 1) {
-            this.placeOnPolyline(car, route, 0, 0.08);
+            this.placeOnPolylineSafe(car, route, 0, 0.08);
             rec.stallTimer = 0;
             rec.laneBias = 0;
             continue;
           } else if (route.dir === -1 && nextIdx <= 0) {
-            this.placeOnPolyline(car, route, route.points.length - 1, 0.08);
+            this.placeOnPolylineSafe(car, route, route.points.length - 1, 0.08);
             rec.stallTimer = 0;
             rec.laneBias = 0;
             continue;
@@ -893,8 +1019,24 @@ export class TrafficDirector {
         }
 
         const activeSeg = this.segEndpoints(route);
-        const along = (car.x - activeSeg.ax) * activeSeg.fx + (car.z - activeSeg.az) * activeSeg.fz;
-        const lookAheadDist = clamp(7.8 + Math.max(0, car.speed) * 0.72, 7.8, 18.0);
+        const relCarX = car.x - activeSeg.ax;
+        const relCarZ = car.z - activeSeg.az;
+        const along = relCarX * activeSeg.fx + relCarZ * activeSeg.fz;
+        const crossTrack = relCarX * activeSeg.rx + relCarZ * activeSeg.rz;
+        const offRouteDist = Math.abs(crossTrack - curbOffset);
+
+        // If knocked far off-road or into a forbidden pedestrian zone, cleanly relocate when safe
+        const inForbidden = !isEmergencyBot && (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 0.4));
+        if ((offRouteDist > 18 && !visible) || (inForbidden && focusDistSq > 45 * 45)) {
+          this.placeOnPolylineSafe(car, route, route.segIdx, clamp(along / activeSeg.len, 0.1, 0.85));
+          rec.stallTimer = 0;
+          rec.laneBias = 0;
+          continue;
+        }
+
+        const lookAheadDist = offRouteDist > 5.5
+          ? clamp(6.0 + offRouteDist * 0.4, 6.0, 13.0)
+          : clamp(8.2 + Math.max(0, car.speed) * 0.68, 8.2, 17.5);
         const { aimX, aimZ, upcomingTurnRad, distToTurn } = this.computePolylineAim(
           route,
           activeSeg,
@@ -940,6 +1082,11 @@ export class TrafficDirector {
           ? this.findPedestrianAhead(car.x, car.z, activeSeg.fx, activeSeg.fz, activeSeg.rx, activeSeg.rz, pedestrians)
           : Infinity;
 
+        const obsProbe = visible ? this.probeStaticAhead(car, info, !isEmergencyBot) : null;
+        if (obsProbe && obsProbe.blocked) {
+          blockedByStationary = true;
+        }
+
         const overtaking = rec.laneBias < -0.35;
         const decision = evaluateDriverSpeed({
           currentSpeed: car.speed,
@@ -964,16 +1111,16 @@ export class TrafficDirector {
           car.speed,
           decision.targetSpeed > 0.6,
           blockedByStationary,
-          adjacentClear,
+          adjacentClear && !(obsProbe && obsProbe.blocked),
           yieldingIntentional,
-          (ci & 1) === 0 ? 1 : -1,
+          obsProbe && obsProbe.openSide !== 0 ? -obsProbe.openSide : ((ci & 1) === 0 ? 1 : -1),
         );
 
-        if (recovery.requestOffscreenRespawn && !visible) {
+        if (recovery.requestOffscreenRespawn && (!visible || focusDistSq > 36 * 36)) {
           const respawnSeg = route.dir === 1
             ? Math.min(route.points.length - 2, route.segIdx + 1)
             : Math.max(1, route.segIdx - 1);
-          this.placeOnPolyline(car, route, respawnSeg, 0.2);
+          this.placeOnPolylineSafe(car, route, respawnSeg, 0.2);
           rec.laneBias = 0;
           continue;
         }
@@ -987,8 +1134,32 @@ export class TrafficDirector {
           (car as any).stuckFor = 0;
         }
 
+        const headingErrAbs = Math.abs(angleDiff(desiredHeading, car.heading));
         let throttle = isCollectingWaste ? (car.speed > 0.6 ? -0.65 : 0) : decision.throttle;
-        let rawSteer = clamp(angleDiff(desiredHeading, car.heading) * 2.95, -1, 1);
+        // Slow down smoothly when sharply misaligned or avoiding a static obstacle so car never slams into facades
+        if (!isCollectingWaste) {
+          let cap = Infinity;
+          if (headingErrAbs > 1.15) cap = Math.min(cap, 4.2);
+          else if (headingErrAbs > 0.55) cap = Math.min(cap, 7.6);
+          if (offRouteDist > 4.5) cap = Math.min(cap, 6.2);
+          if (obsProbe && obsProbe.speedCap < cap) cap = obsProbe.speedCap;
+          if (Number.isFinite(cap)) {
+            if (cap <= 0.2 && car.speed > 0.4) throttle = -0.78;
+            else if (car.speed > cap + 1.2) throttle = Math.min(throttle, -0.45);
+            else if (car.speed > cap) throttle = Math.min(throttle, 0.05);
+          }
+        }
+
+        // CRITICAL: convergent negative-feedback steering for ArcadeCar (`heading -= steer * turnRate * dt`)
+        let rawSteer = computeTrafficSteer(
+          desiredHeading,
+          car.heading,
+          2.65,
+          0,
+          0,
+          0,
+          obsProbe ? obsProbe.steerBias : 0,
+        );
         if (!isCollectingWaste && recovery.reversing) {
           throttle = recovery.reverseThrottle;
           rawSteer = recovery.reverseSteer;
@@ -1052,6 +1223,11 @@ export class TrafficDirector {
         ? this.findPedestrianAhead(car.x, car.z, fx, fz, rx, rz, pedestrians)
         : Infinity;
 
+      const obsProbe = visible ? this.probeStaticAhead(car, info, !isEmergencyBot) : null;
+      if (obsProbe && obsProbe.blocked) {
+        blockedByStationary = true;
+      }
+
       const intCoord = this.nextIntersectionCoord(car, route);
       const intDist = intCoord !== null
         ? Math.abs(intCoord - (route.axis === 'x' ? car.x : car.z))
@@ -1082,22 +1258,33 @@ export class TrafficDirector {
         car.speed,
         decision.targetSpeed > 0.6,
         blockedByStationary,
-        adjacentClear,
+        adjacentClear && !(obsProbe && obsProbe.blocked),
         yieldingIntentional,
-        (ci & 1) === 0 ? 1 : -1,
+        obsProbe && obsProbe.openSide !== 0 ? -obsProbe.openSide : ((ci & 1) === 0 ? 1 : -1),
       );
 
-      if (recovery.requestOffscreenRespawn && !visible) {
+      if (recovery.requestOffscreenRespawn && (!visible || focusDistSq > 36 * 36)) {
         const curPos = route.axis === 'x' ? car.x : car.z;
         const nextPos = clamp(curPos + route.dir * 26, route.min + margin, route.max - margin);
-        this.placeAtCoord(car, route, nextPos);
+        this.placeAtCoordSafe(car, route, nextPos);
         rec.laneBias = 0;
         continue;
       }
 
-      const effLaneOffset = route.laneOffset + curbSign * (pullOver * 2.15 + rec.laneBias * 2.35);
+      const effLaneOffset = route.laneOffset + curbSign * (pullOver * maxPullOver + rec.laneBias * maxOvertake);
       const laneX = route.axis === 'x' ? car.x : route.center + effLaneOffset;
       const laneZ = route.axis === 'z' ? car.z : route.center + effLaneOffset;
+      const err = route.axis === 'x' ? laneZ - car.z : laneX - car.x;
+
+      // Off-road / forbidden-zone watchdog for axial routes
+      const inForbidden = !isEmergencyBot && (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 0.4));
+      if ((Math.abs(err) > 18 && !visible) || (inForbidden && focusDistSq > 45 * 45)) {
+        const curPos = route.axis === 'x' ? car.x : car.z;
+        this.placeAtCoordSafe(car, route, curPos);
+        rec.stallTimer = 0;
+        rec.laneBias = 0;
+        continue;
+      }
 
       const stuckHonk = !yieldForSiren && !isCollectingWaste && (leadGap < personality.minGap + 2.2 || decision.yieldingToPed);
       (car as any).stuckFor = stuckHonk ? ((car as any).stuckFor ?? 0) + stepDt : 0;
@@ -1108,10 +1295,32 @@ export class TrafficDirector {
         (car as any).stuckFor = 0;
       }
 
-      const err = route.axis === 'x' ? laneZ - car.z : laneX - car.x;
       const steerSign = route.axis === 'x' ? route.dir : -route.dir;
+      const headingErrAbs = Math.abs(angleDiff(route.angle, car.heading));
       let throttle = isCollectingWaste ? (car.speed > 0.6 ? -0.65 : 0) : decision.throttle;
-      let rawSteer = clamp(angleDiff(route.angle, car.heading) * 3.15 + err * 0.24 * steerSign, -1, 1);
+      if (!isCollectingWaste) {
+        let cap = Infinity;
+        if (headingErrAbs > 1.15) cap = Math.min(cap, 4.2);
+        else if (headingErrAbs > 0.55) cap = Math.min(cap, 7.6);
+        if (Math.abs(err) > 4.5) cap = Math.min(cap, 6.2);
+        if (obsProbe && obsProbe.speedCap < cap) cap = obsProbe.speedCap;
+        if (Number.isFinite(cap)) {
+          if (cap <= 0.2 && car.speed > 0.4) throttle = -0.78;
+          else if (car.speed > cap + 1.2) throttle = Math.min(throttle, -0.45);
+          else if (car.speed > cap) throttle = Math.min(throttle, 0.05);
+        }
+      }
+
+      // CRITICAL: convergent negative-feedback steering for ArcadeCar (`heading -= steer * turnRate * dt`)
+      let rawSteer = computeTrafficSteer(
+        route.angle,
+        car.heading,
+        2.85,
+        err,
+        steerSign,
+        0.24,
+        obsProbe ? obsProbe.steerBias : 0,
+      );
       if (!isCollectingWaste && recovery.reversing) {
         throttle = recovery.reverseThrottle;
         rawSteer = recovery.reverseSteer;
@@ -1127,71 +1336,123 @@ export class TrafficDirector {
 
       const jitter = Math.floor(this.rng() * 14);
       if (route.axis === 'x') {
-        if (route.dir === 1 && car.x > route.max - margin) this.placeAtCoord(car, route, route.min + margin + jitter);
-        else if (route.dir === -1 && car.x < route.min + margin) this.placeAtCoord(car, route, route.max - margin - jitter);
+        if (route.dir === 1 && car.x > route.max - margin) this.placeAtCoordSafe(car, route, route.min + margin + jitter);
+        else if (route.dir === -1 && car.x < route.min + margin) this.placeAtCoordSafe(car, route, route.max - margin - jitter);
       } else {
-        if (route.dir === 1 && car.z > route.max - margin) this.placeAtCoord(car, route, route.min + margin + jitter);
-        else if (route.dir === -1 && car.z < route.min + margin) this.placeAtCoord(car, route, route.max - margin - jitter);
+        if (route.dir === 1 && car.z > route.max - margin) this.placeAtCoordSafe(car, route, route.min + margin + jitter);
+        else if (route.dir === -1 && car.z < route.min + margin) this.placeAtCoordSafe(car, route, route.max - margin - jitter);
       }
     }
 
-    // ---- Spatial-hashed car-vs-car collision (O(1) index lookup, skip invisible off-screen cars > 265m) ----
+    // ---- Unified spatial-hashed vehicle-vs-vehicle collision across ALL fleets + exploded wrecks ----
+    for (let i = 0; i < all.length; i++) {
+      (all[i] as any)._vehSlotIdx = i;
+    }
     this.pairVisited.clear();
-    for (let i = 0; i < this.cars.length; i++) {
-      const a = this.cars[i];
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i];
       if (a.exploded || (a as any)._dormant || !a.group.visible) continue;
       const nearby = this.queryNearby(a.x, a.z, this.nearbyBuf);
       for (let j = 0; j < nearby.length; j++) {
         const b = nearby[j];
-        if (b === a || b.exploded || (b as any)._dormant) continue;
-        if (b === playerCar) {
-          this.resolvePair(a, playerCar, 1.15);
-          continue;
-        }
-        const bi = (b as any)._trafficIdx as number | undefined;
-        if (bi === undefined || bi < 0) {
-          // Emergency or parked drivable vehicle collision with civilian traffic
-          this.resolvePair(a, b, 0.8);
-          continue;
-        }
+        if (b === a || (b as any)._dormant || !b.group.visible) continue;
+        const bi = (b as any)._vehSlotIdx as number | undefined;
+        if (bi === undefined) continue;
         const lo = i < bi ? i : bi;
         const hi = i < bi ? bi : i;
-        const pairKey = lo * 2048 + hi;
+        const pairKey = lo * 4096 + hi;
         if (this.pairVisited.has(pairKey)) continue;
         this.pairVisited.add(pairKey);
-        this.resolvePair(a, b, 1.0);
+
+        const involvesPlayer = a === playerCar || b === playerCar;
+        const dmgMul = involvesPlayer ? 1.05 : (a.aiDriven && b.aiDriven ? 0.9 : 0.85);
+        const relImpact = this.resolvePair(a, b, dmgMul);
+        if (relImpact > 0 && involvesPlayer && onPlayerVehicleHit) {
+          onPlayerVehicleHit(a === playerCar ? b : a, relImpact);
+        }
       }
     }
   }
 
-  resolvePair(a: ArcadeCar, b: ArcadeCar, damageMul: number): boolean {
-    const dx = b.x - a.x, dz = b.z - a.z;
-    const d = Math.hypot(dx, dz);
-    const min = (a.bodyRadius + b.bodyRadius) * 1.05;
-    if (d >= min || d < 1e-3) return false;
-    const nx = dx / d, nz = dz / d;
-    const overlap = min - d;
-    const totalM = a.mass + b.mass;
-    const shareA = b.mass / totalM;
-    const shareB = a.mass / totalM;
-    a.x -= nx * overlap * 0.9 * shareA; a.z -= nz * overlap * 0.9 * shareA;
-    b.x += nx * overlap * 0.9 * shareB; b.z += nz * overlap * 0.9 * shareB;
-    const relVx = b.vx - a.vx, relVz = b.vz - a.vz;
-    const relN = relVx * nx + relVz * nz;
-    if (relN < 0) {
-      const other = -relN;
-      a.applyCollisionImpulse(-nx * other * shareA, -nz * other * shareA);
-      b.applyCollisionImpulse(nx * other * shareB, nz * other * shareB);
-      if (other > 2.6) {
-        const baseDmg = (other - 2.6) * 1.05 * damageMul;
-        const dmgA = Math.min(28, baseDmg * Math.min(1.8, (b.mass / a.mass) * 0.85));
-        const dmgB = Math.min(28, baseDmg * Math.min(1.8, (a.mass / b.mass) * 0.85));
-        if (a.addDamage(dmgA)) this.onExplode(a);
-        if (b.addDamage(dmgB)) this.onExplode(b);
-        return true;
+  /**
+   * Resolves 2-circle body collision between any two vehicles (including buses/trucks and solid
+   * immovable exploded wrecks). Returns closing impact speed (> 0 if significant impact occurred).
+   */
+  resolvePair(a: ArcadeCar, b: ArcadeCar, damageMul: number): number {
+    if (a.exploded && b.exploded) return 0;
+
+    // Fast broadphase cull before 2x2 bumper-circle check
+    const maxReach = a.bodyRadius + b.bodyRadius + 5.8;
+    const cdx = b.x - a.x;
+    const cdz = b.z - a.z;
+    if (cdx * cdx + cdz * cdz > maxReach * maxReach) return 0;
+
+    const ac = a.collisionCircles;
+    const bc = b.collisionCircles;
+    let deepestPen = 0;
+    let bestNx = 0;
+    let bestNz = 0;
+
+    for (let ia = 0; ia < ac.length; ia++) {
+      const ca = ac[ia];
+      for (let ib = 0; ib < bc.length; ib++) {
+        const cb = bc[ib];
+        const dx = cb.x - ca.x;
+        const dz = cb.z - ca.z;
+        const min = (ca.r + cb.r) * 0.98;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < min * min) {
+          const d = Math.sqrt(d2);
+          const pen = min - d;
+          if (pen > deepestPen) {
+            deepestPen = pen;
+            if (d > 1e-4) {
+              bestNx = dx / d;
+              bestNz = dz / d;
+            } else {
+              const bd = Math.hypot(cdx, cdz) || 1;
+              bestNx = cdx / bd;
+              bestNz = cdz / bd;
+            }
+          }
+        }
       }
     }
-    return false;
+
+    if (deepestPen <= 0) return 0;
+
+    const nx = bestNx;
+    const nz = bestNz;
+    const totalM = a.mass + b.mass;
+    const shareA = a.exploded ? 0 : b.exploded ? 1 : b.mass / totalM;
+    const shareB = b.exploded ? 0 : a.exploded ? 1 : a.mass / totalM;
+
+    a.x -= nx * deepestPen * 0.92 * shareA;
+    a.z -= nz * deepestPen * 0.92 * shareA;
+    b.x += nx * deepestPen * 0.92 * shareB;
+    b.z += nz * deepestPen * 0.92 * shareB;
+
+    const relVx = b.vx - a.vx;
+    const relVz = b.vz - a.vz;
+    const relN = relVx * nx + relVz * nz;
+    if (relN < 0) {
+      const closing = -relN;
+      if (shareA > 0) a.applyCollisionImpulse(-nx * closing * shareA, -nz * closing * shareA);
+      if (shareB > 0) b.applyCollisionImpulse(nx * closing * shareB, nz * closing * shareB);
+      if (closing > 2.4) {
+        const baseDmg = (closing - 2.4) * 1.05 * damageMul;
+        if (!a.exploded) {
+          const dmgA = Math.min(28, baseDmg * Math.min(1.8, (b.mass / a.mass) * 0.85));
+          if (a.addDamage(dmgA)) this.onExplode(a);
+        }
+        if (!b.exploded) {
+          const dmgB = Math.min(28, baseDmg * Math.min(1.8, (a.mass / b.mass) * 0.85));
+          if (b.addDamage(dmgB)) this.onExplode(b);
+        }
+        return closing;
+      }
+    }
+    return 0;
   }
 
   private nextIntersectionCoord(car: ArcadeCar, route: AxialRoute): number | null {

@@ -337,6 +337,13 @@ export class PoliceOfficer {
     return this._pos3;
   }
 
+  setPos(x: number, z: number, groundY = this.baseGroundY) {
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = groundY;
+    this.group.position.set(x, groundY, z);
+  }
+
   get isDead(): boolean { return !this.alive; }
   get isInjured(): boolean { return false; }
 

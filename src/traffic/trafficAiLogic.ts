@@ -1,15 +1,37 @@
-import { clamp } from '../utils';
+import { angleDiff, clamp } from '../utils';
 
 /**
  * Pure Three.js-free Traffic Bot Driver AI Kinematics & Decision Helpers.
  *
  * Implements:
+ *  - Correct negative-feedback ArcadeCar steering law (`heading -= steer * turnRate * dt`);
  *  - Intelligent Driver Model (IDM) smooth following speed & proportional throttle/brake;
  *  - Predictive upcoming-curve speed modulation for multi-segment polylines;
  *  - Forward pedestrian / player-on-foot safety yielding cone;
  *  - Smooth lane-change / overtake bypass around stationary obstacles, wrecks & parked cars;
  *  - Anti-deadlock reverse-and-countersteer recovery state machine.
  */
+
+/**
+ * Computes convergent steering command [-1..1] for ArcadeCar physics.
+ *
+ * CRITICAL polarity: ArcadeCar integrates `heading -= steer * turnRate * dt` while driving
+ * forward, so a positive heading error `angleDiff(desired, current) > 0` requires NEGATIVE
+ * `steer` to increase `heading` toward `desired`.
+ */
+export function computeTrafficSteer(
+  desiredHeading: number,
+  currentHeading: number,
+  headingGain = 2.65,
+  lateralError = 0,
+  lateralSign = 0,
+  lateralGain = 0.24,
+  obstacleBias = 0,
+): number {
+  const hErr = angleDiff(desiredHeading, currentHeading);
+  const latTerm = lateralSign !== 0 ? clamp(lateralError * lateralGain, -0.75, 0.75) * lateralSign : 0;
+  return clamp(-hErr * headingGain + latTerm + obstacleBias, -1, 1);
+}
 
 export interface DriverPersonality {
   /** Individual speed preference multiplier (~0.86..1.14). */

@@ -161,4 +161,47 @@ describe('Procedural Catania urban fauna', () => {
       disposeProceduralAnimalPool();
     });
   });
+
+  it('supports firearm and vehicle impacts on Animal while preserving root identity transform', () => {
+    setFaunaBuildFocus(0, 0);
+
+    // 1. Dog survives a light bullet (1 dmg out of 2 HP) then dies on second shot
+    const dog = new Animal('dog', 10, 12, mulberry32(301), 0.5);
+    assert.equal(dog.alive, true);
+    assert.equal(dog.isDead, false);
+
+    const shot1 = dog.hitByBullet(2.0, 0, 1);
+    assert.equal(shot1, 'hurt');
+    assert.equal(dog.alive, true);
+
+    const shot2 = dog.hitByBullet(2.5, 0, 1);
+    assert.equal(shot2, 'dead');
+    assert.equal(dog.alive, false);
+    assert.equal(dog.isDead, true);
+
+    const xBeforeSlide = dog.x;
+    for (let i = 0; i < 15; i++) {
+      dog.update(0.05, 0, 0, 0.5, true);
+    }
+    assert.ok(dog.x > xBeforeSlide, 'Knockback impulse should slide struck animal along impact vector');
+    assert.equal(dog.group.position.x, 0);
+    assert.equal(dog.group.position.y, 0);
+    assert.equal(dog.group.position.z, 0);
+    assert.equal(dog.group.scale.x, 1);
+
+    // 2. High-speed vehicle impact kills a cat reliably
+    const cat = new Animal('cat', -6, 8, mulberry32(402), 0.5);
+    const carHit = cat.hitByVehicle(0, 5.0, 9.0);
+    assert.equal(carHit, 'dead');
+    assert.equal(cat.alive, false);
+    assert.equal(cat.isDead, true);
+    cat.update(0.1, 0, 0, 0.5, true);
+    assert.equal(cat.group.position.x, 0);
+    assert.equal(cat.group.position.z, 0);
+
+    assert.doesNotThrow(() => {
+      dog.dispose();
+      cat.dispose();
+    });
+  });
 });

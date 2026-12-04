@@ -24,8 +24,30 @@ interface SpeciesConfig {
   roamRadius: number;
   restChance: number;
   defaultSize: number;
+  maxHp: number;
+  colRadius: number;
+  hitRadius: number;
+  hitHeight: number;
   variantSizes?: Readonly<Record<string, number>>;
   seeds: ReadonlyArray<SeedSpec>;
+}
+
+let _sharedAnimalBloodGeo: THREE.BufferGeometry | null = null;
+let _sharedAnimalBloodMat: THREE.MeshBasicMaterial | null = null;
+function getAnimalBloodAssets(): { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } {
+  if (!_sharedAnimalBloodGeo) {
+    _sharedAnimalBloodGeo = new THREE.CircleGeometry(0.42, 12);
+    _sharedAnimalBloodGeo.rotateX(-Math.PI / 2);
+  }
+  if (!_sharedAnimalBloodMat) {
+    _sharedAnimalBloodMat = new THREE.MeshBasicMaterial({
+      color: 0x6f1116,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+  }
+  return { geo: _sharedAnimalBloodGeo, mat: _sharedAnimalBloodMat };
 }
 
 /**
@@ -43,6 +65,10 @@ const SPECIES_CONFIG: Record<AnimalSpecies, SpeciesConfig> = {
     roamRadius: 8.5,
     restChance: 0.22,
     defaultSize: 1.22,
+    maxHp: 2.0,
+    colRadius: 0.44,
+    hitRadius: 0.54,
+    hitHeight: 0.96,
     variantSizes: {
       shepherd: 1.24,  // ~0.96 m ear height (~0.68 m shoulder), ~1.64 m nose-to-tail
       retriever: 1.22, // ~0.86 m head height (~0.62 m shoulder), ~1.51 m nose-to-tail
@@ -64,6 +90,10 @@ const SPECIES_CONFIG: Record<AnimalSpecies, SpeciesConfig> = {
     roamRadius: 8.0,
     restChance: 0.26,
     defaultSize: 1.48, // ~0.45 m ear height (~0.33 m shoulder), ~0.98 m nose-to-tail
+    maxHp: 1.0,
+    colRadius: 0.34,
+    hitRadius: 0.42,
+    hitHeight: 0.56,
     seeds: [
       { seed: 501, variant: 'mackerel', size: 1.48 },
       { seed: 512, variant: 'ginger', size: 1.48 },
@@ -81,6 +111,10 @@ const SPECIES_CONFIG: Record<AnimalSpecies, SpeciesConfig> = {
     roamRadius: 5.0,
     restChance: 0.14,
     defaultSize: 2.05, // ~0.20 m back height, ~0.62 m nose-to-tail (readable urban Rattus norvegicus)
+    maxHp: 1.0,
+    colRadius: 0.22,
+    hitRadius: 0.34,
+    hitHeight: 0.34,
     seeds: [
       { seed: 601, variant: 'wild', size: 2.05 },
       { seed: 602, variant: 'dark', size: 2.05 },
@@ -96,6 +130,10 @@ const SPECIES_CONFIG: Record<AnimalSpecies, SpeciesConfig> = {
     roamRadius: 7.5,
     restChance: 0.34,
     defaultSize: 1.32, // ~0.44 m standing height, ~0.59 m bill-to-tail (European hooded/carrion crow)
+    maxHp: 1.0,
+    colRadius: 0.26,
+    hitRadius: 0.36,
+    hitHeight: 0.52,
     seeds: [
       { seed: 701, variant: 'carrion', size: 1.32 },
       { seed: 702, variant: 'hooded', size: 1.32 },
@@ -110,6 +148,10 @@ const SPECIES_CONFIG: Record<AnimalSpecies, SpeciesConfig> = {
     roamRadius: 6.5,
     restChance: 0.42,
     defaultSize: 1.18, // ~0.39 m standing height, ~0.53 m bill-to-tail (Catania piazza rock dove)
+    maxHp: 1.0,
+    colRadius: 0.26,
+    hitRadius: 0.36,
+    hitHeight: 0.48,
     seeds: [
       { seed: 801, variant: 'rock', size: 1.18 },
       { seed: 802, variant: 'rock', size: 1.18 },
@@ -140,6 +182,12 @@ export class Animal {
   x = 0;
   z = 0;
   heading = 0;
+  hp = 1;
+  maxHp = 1;
+  alive = true;
+  readonly colRadius: number;
+  readonly hitRadius: number;
+  readonly hitHeight: number;
 
   private baseGroundY = 0;
   private _pos3 = new THREE.Vector3();
@@ -150,12 +198,19 @@ export class Animal {
   private homeZ: number;
   private radius: number;
   private target: { x: number; z: number };
-  private state: 'wander' | 'flee' | 'sleep' = 'wander';
+  private state: 'wander' | 'flee' | 'sleep' | 'dead' = 'wander';
   private restTimer = 0;
   private checkTimer = 0;
   private speed: number;
   private fleeBoost: number;
   private fleeSoundCooldown = 0;
+  private knockVX = 0;
+  private knockVZ = 0;
+  private deathT = 0;
+  private deathSide = 1;
+  private poseSettled = false;
+  private hitCooldown = 0;
+  private bloodPool: THREE.Mesh | null = null;
 
   private proc: ProcAnimal | null = null;
   private buildHandle: QueuedAnimalHandle | null = null;
@@ -181,6 +236,12 @@ export class Animal {
     this.heading = rng() * Math.PI * 2;
 
     const cfg = SPECIES_CONFIG[species];
+    this.maxHp = cfg.maxHp;
+    this.hp = cfg.maxHp;
+    this.colRadius = cfg.colRadius;
+    this.hitRadius = cfg.hitRadius;
+    this.hitHeight = cfg.hitHeight;
+    this.deathSide = rng() < 0.5 ? 1 : -1;
     this.radius = options?.roamRadius ?? cfg.roamRadius;
     this.speed = cfg.speed;
     this.fleeBoost = cfg.fleeBoost;
@@ -235,8 +296,16 @@ export class Animal {
       animal.follow(this._followPos, this._followVel, { heading: this.heading });
       animal.update(0);
       this.group.add(animal.object);
-      this.syncActionState();
+      if (!this.alive) {
+        this.applyDeadTransform(1);
+      } else {
+        this.syncActionState();
+      }
     });
+  }
+
+  get isDead(): boolean {
+    return !this.alive;
   }
 
   private pickTarget() {
@@ -265,6 +334,7 @@ export class Animal {
   }
 
   startle(awayX: number, awayZ: number) {
+    if (!this.alive) return;
     this.state = 'flee';
     this.restTimer = 0;
     const len = Math.hypot(awayX, awayZ) || 1;
@@ -285,14 +355,87 @@ export class Animal {
     }
   }
 
+  /** Apply firearm damage + knockback; returns 'hurt' or 'dead'. */
+  hitByBullet(impX: number, impZ: number, dmg = 1): 'hurt' | 'dead' {
+    if (!this.alive) return 'dead';
+    this.hp -= dmg;
+    this.knockVX += impX * 0.55;
+    this.knockVZ += impZ * 0.55;
+    if (this.hp <= 0) {
+      this.die();
+      return 'dead';
+    }
+    this.startle(impX, impZ);
+    return 'hurt';
+  }
+
+  /** Apply vehicle impact damage + knockback; kills reliably at moderate/high speed. */
+  hitByVehicle(impX: number, impZ: number, vehicleSpeed: number): 'hurt' | 'dead' {
+    if (!this.alive) return 'dead';
+    if (this.hitCooldown > 0) return 'hurt';
+    this.hitCooldown = 0.35;
+    const dmg = vehicleSpeed >= 5.2 ? this.maxHp + 1 : vehicleSpeed >= 3.2 ? 1.0 : 0.5;
+    this.hp -= dmg;
+    this.knockVX += impX;
+    this.knockVZ += impZ;
+    if (this.hp <= 0) {
+      this.die();
+      return 'dead';
+    }
+    this.startle(impX, impZ);
+    return 'hurt';
+  }
+
+  private die() {
+    this.alive = false;
+    this.hp = 0;
+    this.state = 'dead';
+    this.deathT = 0;
+    this.poseSettled = false;
+    if (this.proc && this.activeAction !== null) {
+      this.activeAction = null;
+      this.proc.stopAction();
+    }
+    if (!this.bloodPool) {
+      const { geo, mat } = getAnimalBloodAssets();
+      const pool = new THREE.Mesh(geo, mat);
+      const scale = this.species === 'dog' ? 1.0 : this.species === 'cat' ? 0.72 : 0.48;
+      pool.scale.set(scale, 1, scale);
+      pool.position.set(this.x, this.baseGroundY + 0.032, this.z);
+      this.group.add(pool);
+      this.bloodPool = pool;
+    } else {
+      this.bloodPool.visible = true;
+      this.bloodPool.position.set(this.x, this.baseGroundY + 0.032, this.z);
+    }
+  }
+
+  private applyDeadTransform(ease: number) {
+    if (!this.proc) return;
+    const obj = this.proc.object;
+    // Rotate child proc.object onto its side while keeping this.group strictly at identity transform!
+    obj.rotation.order = 'YXZ';
+    obj.rotation.y = this.heading;
+    obj.rotation.z = this.deathSide * 1.48 * ease;
+    obj.position.set(this.x, this.baseGroundY + 0.08 * ease, this.z);
+  }
+
   setPos(x: number, z: number, groundY = this.baseGroundY) {
     this.x = x;
     this.z = z;
     this.baseGroundY = groundY;
+    if (this.bloodPool) {
+      this.bloodPool.position.set(this.x, this.baseGroundY + 0.032, this.z);
+    }
     if (this.proc) {
-      this._followPos.set(this.x, this.baseGroundY, this.z);
-      this._followVel.set(0, 0, 0);
-      this.proc.follow(this._followPos, this._followVel, { heading: this.heading });
+      if (!this.alive) {
+        const ease = 1 - Math.pow(1 - clamp(this.deathT, 0, 1), 3);
+        this.applyDeadTransform(ease);
+      } else {
+        this._followPos.set(this.x, this.baseGroundY, this.z);
+        this._followVel.set(0, 0, 0);
+        this.proc.follow(this._followPos, this._followVel, { heading: this.heading });
+      }
     }
   }
 
@@ -300,6 +443,40 @@ export class Animal {
     if (this.disposed) return;
 
     this.baseGroundY = groundY;
+    if (this.hitCooldown > 0) this.hitCooldown = Math.max(0, this.hitCooldown - dt);
+
+    // Dead collapse & knockback slide settling
+    if (!this.alive) {
+      if (this.poseSettled) return;
+      this.deathT = Math.min(1, this.deathT + dt * 4.2);
+      const ease = 1 - Math.pow(1 - this.deathT, 3);
+      if (Math.abs(this.knockVX) > 0.02 || Math.abs(this.knockVZ) > 0.02) {
+        this.x += this.knockVX * dt;
+        this.z += this.knockVZ * dt;
+        const decay = Math.exp(-5.8 * dt);
+        this.knockVX *= decay;
+        this.knockVZ *= decay;
+      }
+      if (this.bloodPool) {
+        this.bloodPool.position.set(this.x, this.baseGroundY + 0.032, this.z);
+      }
+      this.applyDeadTransform(ease);
+      if (this.deathT >= 1 && Math.hypot(this.knockVX, this.knockVZ) < 0.06) {
+        this.knockVX = 0;
+        this.knockVZ = 0;
+        this.poseSettled = true;
+      }
+      return;
+    }
+
+    if (Math.abs(this.knockVX) > 0.02 || Math.abs(this.knockVZ) > 0.02) {
+      this.x += this.knockVX * dt;
+      this.z += this.knockVZ * dt;
+      const decay = Math.exp(-6.5 * dt);
+      this.knockVX *= decay;
+      this.knockVZ *= decay;
+    }
+
     this.checkTimer -= dt;
     if (this.fleeSoundCooldown > 0) this.fleeSoundCooldown -= dt;
 
@@ -397,6 +574,10 @@ export class Animal {
     this.disposed = true;
     this.buildHandle?.cancel();
     this.buildHandle = null;
+    if (this.bloodPool) {
+      this.group.remove(this.bloodPool);
+      this.bloodPool = null;
+    }
     if (this.proc) {
       this.group.remove(this.proc.object);
       try {

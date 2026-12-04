@@ -19,11 +19,15 @@ import {
 } from '../ui/gamepadMenuNav';
 import {
   computeCurveSpeedLimit,
+  computeTrafficSteer,
   createDriverPersonality,
   createRecoveryState,
   evaluateDriverSpeed,
   stepBotRecovery,
 } from '../traffic/trafficAiLogic';
+import { angleDiff } from '../utils';
+import { ArcadeCar } from '../vehicles/ArcadeCar';
+import { getCircleGrid } from '../world/colliderGrid';
 
 function makePad(pressedIndices: number[], id = 'Xbox Wireless Controller'): GamepadLike {
   const buttons = Array.from({ length: 16 }, (_, idx) => ({
@@ -205,4 +209,110 @@ test('trafficAiLogic recovery engages lateral lane-change bypass, reverse maneuv
     }
   }
   assert.equal(respawnRequested, true, 'Hard-deadlocked bot must request off-screen respawn');
+});
+
+test('computeTrafficSteer converges heading and lateral lane offset under ArcadeCar kinematics', () => {
+  // Verify negative-feedback convergence for all 4 axial headings (+Z, -Z, +X, -X)
+  const cases: Array<{ axis: 'x' | 'z'; dir: 1 | -1; angle: number }> = [
+    { axis: 'z', dir: 1, angle: 0 },
+    { axis: 'z', dir: -1, angle: Math.PI },
+    { axis: 'x', dir: 1, angle: Math.PI / 2 },
+    { axis: 'x', dir: -1, angle: -Math.PI / 2 },
+  ];
+
+  for (const c of cases) {
+    let x = c.axis === 'z' ? 2.4 : 0;
+    let z = c.axis === 'x' ? 2.4 : 0;
+    let heading = c.angle + 0.45;
+    const speed = 10;
+    const dt = 0.05;
+    const steerSign = c.axis === 'x' ? c.dir : -c.dir;
+
+    for (let i = 0; i < 120; i++) {
+      const err = c.axis === 'x' ? (0 - z) : (0 - x);
+      const steer = computeTrafficSteer(c.angle, heading, 2.85, err, steerSign, 0.24, 0);
+      // Exact ArcadeCar forward integration: heading -= steer * turnRate * dt
+      heading -= steer * 1.9 * dt;
+      x += Math.sin(heading) * speed * dt;
+      z += Math.cos(heading) * speed * dt;
+    }
+
+    const finalHeadingErr = Math.abs(angleDiff(c.angle, heading));
+    const finalLateralErr = Math.abs(c.axis === 'x' ? z : x);
+    assert.ok(
+      finalHeadingErr < 0.08,
+      `Axis ${c.axis} dir ${c.dir}: heading failed to converge (err=${finalHeadingErr.toFixed(3)})`,
+    );
+    assert.ok(
+      finalLateralErr < 0.25,
+      `Axis ${c.axis} dir ${c.dir}: lane offset failed to converge (err=${finalLateralErr.toFixed(3)})`,
+    );
+  }
+});
+
+test('ArcadeCar collides solidly with circular world props and CircleSpatialGrid ray traversal finds hit circles', () => {
+  const prevDoc = (globalThis as any).document;
+  const noopGrad = { addColorStop() {} };
+  const fakeCtx = new Proxy(
+    {
+      createLinearGradient: () => noopGrad,
+      createRadialGradient: () => noopGrad,
+      measureText: () => ({ width: 10 }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    },
+    {
+      get(target, prop) {
+        if (prop in target) return (target as any)[prop];
+        return () => {};
+      },
+    },
+  );
+  (globalThis as any).document = {
+    createElement: () => ({ width: 64, height: 64, getContext: () => fakeCtx }),
+  };
+
+  try {
+    const car = new ArcadeCar('sedan', 0, 0, 0);
+    car.vx = 0;
+    car.vz = 14;
+    car.speed = 14;
+
+    const propCircle = { x: 0, z: 3.1, r: 0.9 };
+    const offAxisCircle = { x: 40, z: 40, r: 1.0 };
+    const circles = [propCircle, offAxisCircle];
+    const info = {
+      onRoad: () => true,
+      colliders: [],
+      circles,
+      bounds: { xMin: -200, xMax: 200, zMin: -200, zMax: 200 },
+    };
+
+    let maxImpulse = 0;
+    for (let i = 0; i < 12; i++) {
+      car.update(0.03, { throttle: 1, steer: 0, handbrake: false }, info, 0);
+      if (car.impactImpulse > maxImpulse) maxImpulse = car.impactImpulse;
+    }
+
+    assert.ok(maxImpulse > 1.0, `Expected non-trivial impactImpulse against circular prop, got ${maxImpulse}`);
+    for (const cc of car.collisionCircles) {
+      const d = Math.hypot(cc.x - propCircle.x, cc.z - propCircle.z);
+      assert.ok(
+        d >= cc.r + propCircle.r - 0.12,
+        `Car chassis circle penetrated prop circle (dist=${d.toFixed(3)}, min=${(cc.r + propCircle.r).toFixed(3)})`,
+      );
+    }
+
+    // Verify CircleSpatialGrid.forEachAlongRayXZ visits the aligned prop along +Z ray and skips distant props
+    const grid = getCircleGrid(circles);
+    const visited: typeof circles = [];
+    grid.forEachAlongRayXZ(0, -5, 0, 1, 0, 20, (c) => {
+      visited.push(c);
+    });
+    assert.ok(visited.includes(propCircle), 'Ray traversal must visit aligned circular prop');
+    assert.ok(!visited.includes(offAxisCircle), 'Ray traversal must skip distant off-axis props');
+  } finally {
+    if (prevDoc === undefined) delete (globalThis as any).document;
+    else (globalThis as any).document = prevDoc;
+  }
 });

@@ -313,6 +313,30 @@ export class CircleSpatialGrid {
     });
     return found ? best : null;
   }
+
+  /**
+   * Visit every unique circular collider intersecting the XZ bounding box of a ray segment [minT, maxT].
+   */
+  forEachAlongRayXZ(
+    ox: number,
+    oz: number,
+    dx: number,
+    dz: number,
+    minT: number,
+    maxT: number,
+    visitor: (circle: SpatialCircle) => boolean | void,
+  ): void {
+    const x0 = ox + dx * minT;
+    const z0 = oz + dz * minT;
+    const x1 = ox + dx * maxT;
+    const z1 = oz + dz * maxT;
+    const expand = 4.0;
+    const minX = Math.min(x0, x1) - expand;
+    const maxX = Math.max(x0, x1) + expand;
+    const minZ = Math.min(z0, z1) - expand;
+    const maxZ = Math.max(z0, z1) + expand;
+    this.forEachInAABB(minX, maxX, minZ, maxZ, visitor);
+  }
 }
 
 const _circleGridCache = new WeakMap<readonly SpatialCircle[], CircleSpatialGrid>();
