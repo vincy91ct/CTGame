@@ -48,14 +48,14 @@ export type Route = AxialRoute | PolylineRoute;
 
 /**
  * Pure vehicle-class zoning policy for Catania:
- * - Emergency services ('police', 'ambulance'): permitted EVERYWHERE including pedestrian zones
+ * - Emergency services ('police', 'carabinieri', 'ambulance', 'firetruck'): permitted EVERYWHERE including pedestrian zones
  *   (Piazza del Duomo, lower Via Etnea, Via Dusmet).
  * - Heavy freight trucks ('truck'): STRICTLY Zona Porto ('port') and peripheral arteries ('peripheral').
  * - AMTS city buses ('bus'): major transit boulevards ('bus-corridor'), 'peripheral', and 'port'.
- * - Regular civilian traffic: strictly excluded from 'pedestrian' zones (Duomo & Via Etnea bassa).
+ * - Municipal waste trucks ('garbage') & regular civilian traffic: excluded from 'pedestrian' zones (Duomo & Via Etnea bassa).
  */
 export function routeAllowedForVehicle(type: CarType, roadClass: RoadClass): boolean {
-  if (type === 'police' || type === 'ambulance') return true;
+  if (type === 'police' || type === 'carabinieri' || type === 'ambulance' || type === 'firetruck') return true;
   if (roadClass === 'pedestrian') return false;
   if (type === 'truck') return roadClass === 'port' || roadClass === 'peripheral';
   if (type === 'bus') return roadClass === 'bus-corridor' || roadClass === 'peripheral' || roadClass === 'port';
@@ -93,6 +93,7 @@ export class TrafficDirector {
   private pairVisited = new Set<number>();
   private rushHourScale: number;
   private densityScale = 1.0;
+  private wasteCollectionActive = false;
   private frameIdx = 0;
   private _aiInput = { throttle: 0, steer: 0, handbrake: false };
 
@@ -208,13 +209,14 @@ export class TrafficDirector {
     car.setAiDriven(true);
     const seedIdx = this.cars.length + 1;
     (car as any)._route = route;
-    (car as any)._personality = createDriverPersonality(seedIdx, type === 'bus' || type === 'truck');
+    (car as any)._personality = createDriverPersonality(seedIdx, type === 'bus' || type === 'truck' || type === 'garbage');
     (car as any)._recovery = createRecoveryState();
     (car as any)._steerSmooth = 0;
     (car as any).stuckFor = 0;
     (car as any).honkCooldown = 0;
     (car as any).pullOver = 0;
     (car as any)._dormant = false;
+    (car as any)._nightOnly = false;
     (car as any)._densityRank = ((this.cars.length * 0.61803398875) % 1);
     return car;
   }
@@ -402,6 +404,102 @@ export class TrafficDirector {
       const type: CarType = i < 10 ? 'truck' : i < 16 ? 'bus' : pickMixed(outerPool);
       this.spawnOnRoute(type, this.randomRoute(type));
     }
+
+    // 7. Ambient Arma dei Carabinieri urban patrol cruisers (quiet routine patrol, drivable if entered)
+    const patrolFilters = [isCorsoItalia, isMainBoulevard, isEasternCorridor, isCibali];
+    for (let i = 0; i < patrolFilters.length; i++) {
+      const before = this.cars.length;
+      this.spawnOnRoute('carabinieri', this.pickMatchingRoute('carabinieri', patrolFilters[i]));
+      if (this.cars.length > before) {
+        const patrolCar = this.cars[this.cars.length - 1];
+        patrolCar.forceSiren = false;
+      }
+    }
+
+    // 8. Nocturnal Catania Ambiente waste collection fleet (7 compactor trucks — active ONLY 22:00–05:30)
+    const wasteFilters = [
+      isCorsoItalia,
+      isMainBoulevard,
+      isMainBoulevard,
+      isEasternCorridor,
+      isLungomare,
+      isCibali,
+      () => true,
+    ];
+    for (let i = 0; i < wasteFilters.length; i++) {
+      const before = this.cars.length;
+      this.spawnOnRoute('garbage', this.pickMatchingRoute('garbage', wasteFilters[i]));
+      if (this.cars.length > before) {
+        const truck = this.cars[this.cars.length - 1];
+        (truck as any)._nightOnly = true;
+        (truck as any)._dormant = true;
+        (truck as any)._collectTimer = 10 + this.rng() * 18;
+        (truck as any)._collectStopT = 0;
+        truck.forceSiren = false;
+        truck.group.visible = false;
+        truck.setShadowsEnabled(false);
+      }
+    }
+  }
+
+  /** Activate/deactivate Catania's nocturnal municipal waste collection shift (22:00–05:30) */
+  setWasteCollectionActive(active: boolean, focusX = 0, focusZ = 0) {
+    const changed = active !== this.wasteCollectionActive;
+    this.wasteCollectionActive = active;
+    if (!changed) return;
+
+    const margin = 14;
+    for (let i = 0; i < this.cars.length; i++) {
+      const car = this.cars[i];
+      if (!(car as any)._nightOnly) continue;
+      if (car.controlled || car.exploded || car.onFire) continue;
+
+      if (!active) {
+        (car as any)._dormant = true;
+        (car as any)._collectStopT = 0;
+        car.forceSiren = false;
+        car.group.visible = false;
+        car.setShadowsEnabled(false);
+        car.vx = 0;
+        car.vz = 0;
+        car.speed = 0;
+      } else {
+        (car as any)._dormant = false;
+        (car as any)._collectTimer = 8 + this.rng() * 16;
+        (car as any)._collectStopT = 0;
+        car.forceSiren = true;
+
+        // If the truck is too close to the player or way across the city, reposition cleanly along its route
+        const dFocus = Math.hypot(car.x - focusX, car.z - focusZ);
+        const route = (car as any)._route as Route | undefined;
+        if (route && (dFocus < 42 || dFocus > 230)) {
+          for (let tries = 0; tries < 20; tries++) {
+            if (route.kind === 'axial') {
+              const lo = route.min + margin;
+              const hi = Math.max(lo + 4, route.max - margin);
+              const pos = lo + this.rng() * (hi - lo);
+              this.placeAtCoord(car, route, pos);
+            } else {
+              const maxSeg = Math.max(1, route.points.length - 1);
+              const segIdx = route.dir === 1
+                ? Math.floor(this.rng() * maxSeg)
+                : 1 + Math.floor(this.rng() * maxSeg);
+              this.placeOnPolyline(car, route, segIdx, 0.15 + this.rng() * 0.7);
+            }
+            const dNew = Math.hypot(car.x - focusX, car.z - focusZ);
+            if (
+              dNew >= 50 &&
+              dNew <= 195 &&
+              !isPedestrianOnlyPoint(car.x, car.z) &&
+              !isForbiddenVehicleSpawnPoint(car.x, car.z, 1.0)
+            ) {
+              break;
+            }
+          }
+        }
+        car.group.visible = Math.hypot(car.x - focusX, car.z - focusZ) < 265;
+      }
+    }
   }
 
   /** Dynamically tune active traffic density [0.45..1.35] off-screen with zero GC */
@@ -412,6 +510,7 @@ export class TrafficDirector {
     const hideDistSq = 165 * 165;
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
+      if ((car as any)._nightOnly) continue;
       if (car.exploded || car.onFire || car.controlled) {
         (car as any)._dormant = false;
         continue;
@@ -592,6 +691,7 @@ export class TrafficDirector {
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
       (car as any)._trafficIdx = i;
+      if ((car as any)._nightOnly) continue;
       if (car.exploded || car.onFire || car.controlled) {
         (car as any)._dormant = false;
         continue;
@@ -697,12 +797,34 @@ export class TrafficDirector {
       const rec = ((car as any)._recovery ?? ((car as any)._recovery = createRecoveryState())) as RecoveryState;
 
       const base =
+        car.type === 'garbage' ? 7.8 :
         car.type === 'truck' ? 8.6 :
         car.type === 'bus' ? 9.2 :
+        car.type === 'carabinieri' ? 12.2 :
         car.type === 'motorcycle' ? 14.2 :
         car.type === 'scooter' ? 11.8 :
         car.type === 'van' ? 9.8 :
         car.type === 'sports' ? 12.6 : 11.0;
+
+      // Nocturnal municipal waste collection periodic curbside stops (4.5–7.5 s every 22–38 s)
+      let isCollectingWaste = false;
+      if (car.type === 'garbage') {
+        car.forceSiren = true; // amber roof beacons continuously flashing during night shift
+        let stopT = ((car as any)._collectStopT ?? 0) as number;
+        if (stopT > 0) {
+          stopT = Math.max(0, stopT - stepDt);
+          (car as any)._collectStopT = stopT;
+          isCollectingWaste = true;
+        } else if (car.speedAbs > 1.2) {
+          let nextT = ((car as any)._collectTimer ?? 24) - stepDt;
+          if (nextT <= 0) {
+            (car as any)._collectStopT = 4.5 + this.rng() * 3.0;
+            nextT = 22 + this.rng() * 16;
+            isCollectingWaste = true;
+          }
+          (car as any)._collectTimer = nextT;
+        }
+      }
 
       // Query spatial-grid neighbors within ~44 m (O(1) per vehicle even with 350+ rush-hour cars)
       const nearby = this.queryNearby(car.x, car.z, this.nearbyBuf);
@@ -734,9 +856,10 @@ export class TrafficDirector {
         }
       }
       let pullOver = ((car as any).pullOver ?? 0) as number;
-      pullOver = yieldForSiren
-        ? Math.min(1, pullOver + stepDt * 3.2)
-        : Math.max(0, pullOver - stepDt * 1.45);
+      const pullTarget = yieldForSiren ? 1.0 : isCollectingWaste ? 0.55 : 0;
+      pullOver = pullOver < pullTarget
+        ? Math.min(pullTarget, pullOver + stepDt * (yieldForSiren ? 3.2 : 1.8))
+        : Math.max(pullTarget, pullOver - stepDt * 1.45);
       (car as any).pullOver = pullOver;
 
       const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
@@ -834,7 +957,7 @@ export class TrafficDirector {
           personality,
         });
 
-        const yieldingIntentional = yieldForSiren || decision.yieldingToPed;
+        const yieldingIntentional = yieldForSiren || isCollectingWaste || decision.yieldingToPed;
         const recovery = stepBotRecovery(
           rec,
           stepDt,
@@ -855,7 +978,7 @@ export class TrafficDirector {
           continue;
         }
 
-        const stuckHonk = !yieldForSiren && (leadGap < personality.minGap + 2.2 || decision.yieldingToPed);
+        const stuckHonk = !yieldForSiren && !isCollectingWaste && (leadGap < personality.minGap + 2.2 || decision.yieldingToPed);
         (car as any).stuckFor = stuckHonk ? ((car as any).stuckFor ?? 0) + stepDt : 0;
         if (focusDistSq < 72 * 72 && (car as any).stuckFor > 2.0 && (car as any).honkCooldown <= 0 && now - this.lastHonkGlobal > 2100) {
           this.sfx.honk(0.62);
@@ -864,9 +987,9 @@ export class TrafficDirector {
           (car as any).stuckFor = 0;
         }
 
-        let throttle = decision.throttle;
+        let throttle = isCollectingWaste ? (car.speed > 0.6 ? -0.65 : 0) : decision.throttle;
         let rawSteer = clamp(angleDiff(desiredHeading, car.heading) * 2.95, -1, 1);
-        if (recovery.reversing) {
+        if (!isCollectingWaste && recovery.reversing) {
           throttle = recovery.reverseThrottle;
           rawSteer = recovery.reverseSteer;
         }
@@ -875,8 +998,8 @@ export class TrafficDirector {
 
         const gy = visible && getGroundY ? getGroundY(car.x, car.z) : car.y;
         this._aiInput.throttle = throttle;
-        this._aiInput.steer = smoothSteer;
-        this._aiInput.handbrake = false;
+        this._aiInput.steer = isCollectingWaste && car.speedAbs < 0.8 ? 0 : smoothSteer;
+        this._aiInput.handbrake = isCollectingWaste && car.speedAbs <= 0.8;
         car.update(stepDt, this._aiInput, info, gy, slopeCb);
         continue;
       }
@@ -952,7 +1075,7 @@ export class TrafficDirector {
         personality,
       });
 
-      const yieldingIntentional = yieldForSiren || decision.yieldingToPed || (intBusy && intDist < 11.5);
+      const yieldingIntentional = yieldForSiren || isCollectingWaste || decision.yieldingToPed || (intBusy && intDist < 11.5);
       const recovery = stepBotRecovery(
         rec,
         stepDt,
@@ -976,7 +1099,7 @@ export class TrafficDirector {
       const laneX = route.axis === 'x' ? car.x : route.center + effLaneOffset;
       const laneZ = route.axis === 'z' ? car.z : route.center + effLaneOffset;
 
-      const stuckHonk = !yieldForSiren && (leadGap < personality.minGap + 2.2 || decision.yieldingToPed);
+      const stuckHonk = !yieldForSiren && !isCollectingWaste && (leadGap < personality.minGap + 2.2 || decision.yieldingToPed);
       (car as any).stuckFor = stuckHonk ? ((car as any).stuckFor ?? 0) + stepDt : 0;
       if (focusDistSq < 72 * 72 && (car as any).stuckFor > 2.0 && (car as any).honkCooldown <= 0 && now - this.lastHonkGlobal > 2100) {
         this.sfx.honk(0.62);
@@ -987,9 +1110,9 @@ export class TrafficDirector {
 
       const err = route.axis === 'x' ? laneZ - car.z : laneX - car.x;
       const steerSign = route.axis === 'x' ? route.dir : -route.dir;
-      let throttle = decision.throttle;
+      let throttle = isCollectingWaste ? (car.speed > 0.6 ? -0.65 : 0) : decision.throttle;
       let rawSteer = clamp(angleDiff(route.angle, car.heading) * 3.15 + err * 0.24 * steerSign, -1, 1);
-      if (recovery.reversing) {
+      if (!isCollectingWaste && recovery.reversing) {
         throttle = recovery.reverseThrottle;
         rawSteer = recovery.reverseSteer;
       }
@@ -998,8 +1121,8 @@ export class TrafficDirector {
 
       const gy = visible && getGroundY ? getGroundY(car.x, car.z) : car.y;
       this._aiInput.throttle = throttle;
-      this._aiInput.steer = smoothSteer;
-      this._aiInput.handbrake = false;
+      this._aiInput.steer = isCollectingWaste && car.speedAbs < 0.8 ? 0 : smoothSteer;
+      this._aiInput.handbrake = isCollectingWaste && car.speedAbs <= 0.8;
       car.update(stepDt, this._aiInput, info, gy, slopeCb);
 
       const jitter = Math.floor(this.rng() * 14);

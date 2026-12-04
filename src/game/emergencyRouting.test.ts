@@ -14,6 +14,7 @@ import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
 import { STADIO_PITCH_TELEPORT_POS } from '../world/stadio/stadioLayout';
 import type { OrientedAABB } from '../world/orientedFrame';
 import { angleDiff, clamp } from '../utils';
+import { WantedSystem } from './WantedSystem';
 
 test('planEmergencyRoute routes cleanly around an urban wall collider', () => {
   // Put a 24m wide building wall squarely across the straight line from (0, 0) to (0, 40)
@@ -246,3 +247,21 @@ test('sampleObstacleFeelers catches bumper-edge circles/walls and findNearestRoa
   assert.ok(Math.abs(safePt.x - 16) < 4.5, `Expected recovery point on paved road x≈16, got (${safePt.x}, ${safePt.z})`);
   assert.equal(isSegmentClear(safePt.x, safePt.z, safePt.x + 0.3, safePt.z, [bldg], 2.0), true);
 });
+
+test('WantedSystem scales law enforcement units for Polizia (1★) and Polizia + Carabinieri reinforcements (2★–6★)', () => {
+  const w = new WantedSystem();
+  assert.equal(w.targetPoliceCount, 0);
+  w.crime(1);
+  assert.equal(w.level, 1);
+  assert.equal(w.targetPoliceCount, 1);
+  w.crime(1);
+  assert.equal(w.level, 2);
+  assert.equal(w.targetPoliceCount, 2);
+  w.crime(1);
+  assert.equal(w.level, 3);
+  assert.equal(w.targetPoliceCount, 3);
+  w.crime(2);
+  assert.equal(w.level, 5);
+  assert.equal(w.targetPoliceCount, 4);
+});
+

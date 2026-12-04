@@ -25,7 +25,10 @@ export class WantedSystem {
 
   get targetPoliceCount(): number {
     if (this.level <= 0) return 0;
-    return 1 + Math.floor((this.level - 1) / 2); // 1,1,2,2,3,3
+    if (this.level === 1) return 1;      // 1★: 1 Polizia
+    if (this.level === 2) return 2;      // 2★: 1 Polizia + 1 Carabinieri
+    if (this.level <= 4) return 3;       // 3–4★: 2 Polizia + 1 Carabinieri (o 1+2)
+    return CONFIG.police.maxCars;        // 5–6★: 2 Polizia + 2 Carabinieri
   }
 
   update(dt: number) {

@@ -7,6 +7,7 @@ import {
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
 import {
+  GIARDINO_PROSERPINA_SOUTH_POLYGON,
   PIAZZA_MARTIRI_CENTER,
   getPiazzaMartiriMapGeometry,
 } from '../world/sectors/piazzaMartiriLayout';
@@ -53,6 +54,9 @@ import {
   PIAZZA_GALATEA_ROUNDABOUT,
   PIAZZA_GIOVANNI_XXIII_CENTER,
   PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_AMTS_BOARDING_ISLANDS,
+  STAZIONE_NE_PARKING_POLYGON,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
   TEATRO_CIMINIERE_DOME,
   VIALE_AFRICA_MEDIAN_SEGMENTS,
 } from '../world/monuments/vialeAfricaLayout';
@@ -117,8 +121,10 @@ export interface MinimapState {
   streetName: string;
   wantedLevel: number;
   police: { x: number; z: number }[];
+  carabinieri?: { x: number; z: number }[];
   officers?: { x: number; z: number }[];
   ambulances?: { x: number; z: number }[];
+  firetrucks?: { x: number; z: number }[];
   enemies?: { x: number; z: number; combat: boolean }[];
   objective: { x: number; z: number } | null;
 }
@@ -763,7 +769,10 @@ export class HUD {
       Number.isNaN(this.lastRadarX) ||
       Math.hypot(state.x - this.lastRadarX, state.z - this.lastRadarZ) > 15;
     if (!jumped && this.minimapFrame > 2 && this.minimapFrame % 3 !== 0) return;
-    const hasPulsing = state.wantedLevel > 0 || (state.ambulances !== undefined && state.ambulances.length > 0);
+    const hasPulsing =
+      state.wantedLevel > 0 ||
+      (state.ambulances !== undefined && state.ambulances.length > 0) ||
+      (state.firetrucks !== undefined && state.firetrucks.length > 0);
     if (
       !jumped &&
       !hasPulsing &&
@@ -990,10 +999,64 @@ export class HUD {
       }
       ctx.restore();
 
+      // Giardino di Proserpina triangular park + Fontana di Proserpina inside it
       ctx.fillStyle = '#2b6140';
       ctx.beginPath();
-      ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 20.5, 0, Math.PI * 2);
+      ctx.moveTo(GIARDINO_PROSERPINA_SOUTH_POLYGON[0][0], GIARDINO_PROSERPINA_SOUTH_POLYGON[0][1]);
+      for (let i = 1; i < GIARDINO_PROSERPINA_SOUTH_POLYGON.length; i++) {
+        ctx.lineTo(GIARDINO_PROSERPINA_SOUTH_POLYGON[i][0], GIARDINO_PROSERPINA_SOUTH_POLYGON[i][1]);
+      }
+      ctx.closePath();
       ctx.fill();
+
+      // Triangular traffic island at Via VI Aprile / Stazione junction
+      ctx.beginPath();
+      ctx.moveTo(STAZIONE_TRIANGULAR_ISLAND_POLYGON[0][0], STAZIONE_TRIANGULAR_ISLAND_POLYGON[0][1]);
+      for (let i = 1; i < STAZIONE_TRIANGULAR_ISLAND_POLYGON.length; i++) {
+        ctx.lineTo(STAZIONE_TRIANGULAR_ISLAND_POLYGON[i][0], STAZIONE_TRIANGULAR_ISLAND_POLYGON[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Stazione Centrale NE Car Parking Lot & AMTS boarding islands
+      ctx.fillStyle = 'rgba(66, 74, 86, 0.78)';
+      ctx.beginPath();
+      ctx.moveTo(STAZIONE_NE_PARKING_POLYGON[0][0], STAZIONE_NE_PARKING_POLYGON[0][1]);
+      for (let i = 1; i < STAZIONE_NE_PARKING_POLYGON.length; i++) {
+        ctx.lineTo(STAZIONE_NE_PARKING_POLYGON[i][0], STAZIONE_NE_PARKING_POLYGON[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.strokeStyle = '#9aa4b0';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      for (const isl of STAZIONE_AMTS_BOARDING_ISLANDS) {
+        ctx.beginPath();
+        ctx.moveTo(isl.start[0], isl.start[1]);
+        ctx.lineTo(isl.end[0], isl.end[1]);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Piazza Papa Giovanni XXIII North & South crescent gardens (with open E-W transit corridor)
+      const rcX = PIAZZA_GIOVANNI_XXIII_CENTER.x;
+      const rcZ = PIAZZA_GIOVANNI_XXIII_CENTER.z;
+      ctx.fillStyle = '#2b6140';
+      for (const isNorth of [true, false]) {
+        const r = 28.0;
+        const zCut = isNorth ? -583.0 : -563.0;
+        const dzCut = zCut - rcZ;
+        const halfX = Math.sqrt(Math.max(12, r * r - dzCut * dzCut));
+        const a0 = Math.atan2(dzCut, -halfX);
+        const a1 = Math.atan2(dzCut, halfX);
+        ctx.beginPath();
+        ctx.arc(rcX, rcZ, r, a0, a1, !isNorth);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       ctx.beginPath();
       ctx.ellipse(
         PIAZZA_GALATEA_ROUNDABOUT.cx,
@@ -1454,7 +1517,35 @@ export class HUD {
       }
     }
 
-    // Police cruisers & dismounted foot officers (red/blue pulsing dots <= 2 Hz when wanted)
+    // Emergency 115 Vigili del Fuoco fire engines (pulsing crimson/amber fire badge)
+    if (state.firetrucks && state.firetrucks.length > 0) {
+      const firePulse = Math.floor(performance.now() / 380) % 2 === 0;
+      for (let i = 0; i < state.firetrucks.length; i++) {
+        const f = state.firetrucks[i];
+        ctx.save();
+        ctx.translate(f.x, f.z);
+        ctx.rotate(-state.camYaw);
+        ctx.fillStyle = firePulse ? '#e6241f' : '#ff6a1a';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = firePulse ? '#ffd84d' : '#ffffff';
+        ctx.stroke();
+        // Crisp flame diamond inside 115 badge
+        ctx.fillStyle = '#fff3b0';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.6);
+        ctx.lineTo(2.0, 0.3);
+        ctx.lineTo(0, 2.5);
+        ctx.lineTo(-2.0, 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Polizia, Carabinieri (112) & dismounted foot officers (pulsing dots <= 2 Hz when wanted)
     if (state.wantedLevel > 0) {
       const pulse = Math.floor(performance.now() / 360) % 2 === 0;
       for (let i = 0; i < state.police.length; i++) {
@@ -1466,6 +1557,18 @@ export class HUD {
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
+      }
+      if (state.carabinieri && state.carabinieri.length > 0) {
+        for (let i = 0; i < state.carabinieri.length; i++) {
+          const cb = state.carabinieri[i];
+          ctx.fillStyle = pulse ? '#0f2447' : '#d61c34';
+          ctx.beginPath();
+          ctx.arc(cb.x, cb.z, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 1.35;
+          ctx.strokeStyle = pulse ? '#4da6ff' : '#ffffff';
+          ctx.stroke();
+        }
       }
       if (state.officers && state.officers.length > 0) {
         for (let i = 0; i < state.officers.length; i++) {

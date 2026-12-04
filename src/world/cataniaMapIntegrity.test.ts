@@ -74,6 +74,7 @@ import {
 } from './sectors/giardinoPaciniLayout';
 import {
   GIARDINETTO_NORD_Y,
+  GIARDINO_PROSERPINA_SOUTH_POLYGON,
   GIARDINO_PROSERPINA_Y,
   PASSEGGIATA_MARINA_SPAWN,
   PASSEGGIATA_MARINA_SPLINE,
@@ -176,7 +177,9 @@ import {
   PIAZZA_GIOVANNI_XXIII_POLYGON,
   PROSERPINA_FOUNTAIN_CENTER,
   STAZIONE_CENTRALE_POLYGON,
+  STAZIONE_NE_PARKING_POLYGON,
   STAZIONE_TERMINAL_SPEC,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
   TEATRO_CIMINIERE_DOME,
   VIALE_AFRICA_CROSSWALKS,
   VIALE_AFRICA_EAST_PINES,
@@ -1326,6 +1329,24 @@ test('1:1 Viale Africa, Stazione Catania Centrale, Piazza Papa Giovanni XXIII, M
   assert.equal(isPointInMonumentalRoadMask(1398.0, -1063.5), false, 'Viale Africa north of Zō must stay unmasked');
   assert.equal(isPointInMonumentalRoadMask(1559.0, -1425.5), false, 'Viale Africa north of Piazza Galatea must stay unmasked');
   assert.equal(vialeAfricaGroundHeight(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z), 0.48);
+  assert.equal(
+    pointInPolygon2D(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, GIARDINO_PROSERPINA_SOUTH_POLYGON),
+    true,
+    'Fontana di Proserpina must sit inside the SW triangular Giardino di Proserpina park',
+  );
+  assert.equal(
+    pointInPolygon2D(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, STAZIONE_CENTRALE_POLYGON),
+    false,
+    'Fontana di Proserpina must stay outside Stazione Centrale polygon',
+  );
+  for (const [px, pz] of [...STAZIONE_NE_PARKING_POLYGON, ...STAZIONE_TRIANGULAR_ISLAND_POLYGON]) {
+    assert.equal(isPointInSea(px, pz), false, `Station feature vertex (${px}, ${pz}) must remain inland`);
+    assert.equal(
+      pointInPolygon2D(px, pz, STAZIONE_CENTRALE_POLYGON),
+      false,
+      `Station feature vertex (${px}, ${pz}) must stay outside STAZIONE_CENTRALE_POLYGON`,
+    );
+  }
   assert.equal(vialeAfricaGroundHeight(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z), 0.16);
   assert.equal(vialeAfricaGroundHeight(METRO_GIOVANNI_XXIII_CENTER.x, METRO_GIOVANNI_XXIII_CENTER.z), 0.16);
   assert.equal(vialeAfricaGroundHeight(STAZIONE_TERMINAL_SPEC.cx, STAZIONE_TERMINAL_SPEC.cz), 0.18);

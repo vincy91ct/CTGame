@@ -150,9 +150,9 @@ describe('NFS Arcade Driving Physics Engine', () => {
     assert.ok(res.impactImpulse < 6, 'Expected reduced damage impulse on glancing scrape');
   });
 
-  it('enables category-tuned NOS and doubled+ durability on all 10 vehicle categories', () => {
+  it('enables category-tuned NOS and doubled+ durability on all 13 vehicle categories', () => {
     const types = Object.keys(VEHICLE_PROFILES) as VehicleType[];
-    assert.equal(types.length, 10);
+    assert.equal(types.length, 13);
 
     for (const type of types) {
       const profile = VEHICLE_PROFILES[type];
@@ -182,7 +182,7 @@ describe('NFS Arcade Driving Physics Engine', () => {
         grip: profile.grip,
         handbrakeGrip: profile.handbrakeGrip,
         isMoto: type === 'motorcycle' || type === 'scooter',
-        isHeavy: type === 'bus' || type === 'truck' || type === 'ambulance',
+        isHeavy: type === 'bus' || type === 'truck' || type === 'ambulance' || type === 'firetruck' || type === 'garbage',
       };
 
       const noNosState = createNfsDriveState(100);

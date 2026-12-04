@@ -14,6 +14,13 @@ import {
   PIAZZA_EUROPA_TELEPORTS,
 } from './lungomare/piazzaEuropaLayout';
 import { FONTANA_MALAVOGLIA_CENTER, TRENTO_CHIOSCO_WORLD } from './sectors/trentoVergaLayout';
+import {
+  CHIOSCO_STAZIONE_CENTER,
+  PIAZZA_GIOVANNI_XXIII_CENTER,
+  PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_NE_PARKING_POLYGON,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
+} from './monuments/vialeAfricaLayout';
 import { etneaLocalToWorld, CATANIA_Z } from './duomoEtneaLayout';
 
 interface OsmChunk {
@@ -41,6 +48,11 @@ describe('Catania initial vehicle spawn placement & exclusion rules', () => {
     assert.equal(isForbiddenVehicleSpawnPoint(PIAZZA_EUROPA_TELEPORTS.borghettoFloor.x, PIAZZA_EUROPA_TELEPORTS.borghettoFloor.z), true, 'Borghetto Europa pit must be forbidden');
     assert.equal(isForbiddenVehicleSpawnPoint(PIAZZA_MARTIRI_SPAWN.x, PIAZZA_MARTIRI_SPAWN.z), true, 'Piazza dei Martiri pedestrian park island must be forbidden');
     assert.equal(isForbiddenVehicleSpawnPoint(PASSEGGIATA_MARINA_SPAWN.x, PASSEGGIATA_MARINA_SPAWN.z), true, 'Passeggiata alla Marina pedestrian promenade must be forbidden');
+    assert.equal(isForbiddenVehicleSpawnPoint(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z), true, 'Fontana di Proserpina must be forbidden');
+    assert.equal(isForbiddenVehicleSpawnPoint(CHIOSCO_STAZIONE_CENTER.x, CHIOSCO_STAZIONE_CENTER.z), true, 'Chiosco International must be forbidden');
+    const triCx = (STAZIONE_TRIANGULAR_ISLAND_POLYGON[0][0] + STAZIONE_TRIANGULAR_ISLAND_POLYGON[1][0] + STAZIONE_TRIANGULAR_ISLAND_POLYGON[2][0]) / 3;
+    const triCz = (STAZIONE_TRIANGULAR_ISLAND_POLYGON[0][1] + STAZIONE_TRIANGULAR_ISLAND_POLYGON[1][1] + STAZIONE_TRIANGULAR_ISLAND_POLYGON[2][1]) / 3;
+    assert.equal(isForbiddenVehicleSpawnPoint(triCx, triCz), true, 'Stazione triangular traffic island must be forbidden');
   });
 
   it('covers all iconic Catania parking areas and busy road curbs with zero overlap', () => {
@@ -49,6 +61,7 @@ describe('Catania initial vehicle spawn placement & exclusion rules', () => {
       'Piazza Alcalà',
       'Piazza dei Martiri',
       'Via VI Aprile',
+      'Stazione Centrale',
       'Piazza Trento',
       'Parcheggio di Piazza Verga',
       'Parcheggio di Piazza Europa',
@@ -57,6 +70,22 @@ describe('Catania initial vehicle spawn placement & exclusion rules', () => {
       const count = CATANIA_PARKED_VEHICLES.filter((c) => c.zone.includes(z)).length;
       assert.ok(count >= 4, `Expected at least 4 parked vehicles in ${z}, got ${count}`);
     }
+
+    const amtsStationBuses = CATANIA_PARKED_VEHICLES.filter(
+      (c) => c.zone === 'Stazione Centrale · Terminal Bus AMTS' && c.type === 'bus',
+    );
+    assert.ok(amtsStationBuses.length >= 5, `Expected at least 5 usable AMTS buses on station-front lanes, got ${amtsStationBuses.length}`);
+    const roundaboutBuses = CATANIA_PARKED_VEHICLES.filter(
+      (c) =>
+        c.type === 'bus' &&
+        Math.hypot(c.x - PIAZZA_GIOVANNI_XXIII_CENTER.x, c.z - PIAZZA_GIOVANNI_XXIII_CENTER.z) < 30,
+    );
+    assert.equal(roundaboutBuses.length, 0, 'No buses should be parked inside Piazza Papa Giovanni XXIII roundabout');
+
+    const carabinieriSpawns = CATANIA_PARKED_VEHICLES.filter((c) => c.type === 'carabinieri');
+    assert.ok(carabinieriSpawns.length >= 2, `Expected at least 2 parked Carabinieri vehicles, got ${carabinieriSpawns.length}`);
+    const firetruckSpawns = CATANIA_PARKED_VEHICLES.filter((c) => c.type === 'firetruck');
+    assert.ok(firetruckSpawns.length >= 2, `Expected at least 2 parked Vigili del Fuoco 115 vehicles, got ${firetruckSpawns.length}`);
 
     for (let i = 0; i < CATANIA_PARKED_VEHICLES.length; i++) {
       const a = CATANIA_PARKED_VEHICLES[i];
@@ -137,7 +166,8 @@ describe('Catania initial vehicle spawn placement & exclusion rules', () => {
 
       const inDesignatedParkingLot =
         pointInPolygon2D(c.x, c.z, PIAZZA_CAVOUR_SOUTH_PARKING_POLYGON) ||
-        pointInPolygon2D(c.x, c.z, PIAZZA_BORSELLINO_POLYGON);
+        pointInPolygon2D(c.x, c.z, PIAZZA_BORSELLINO_POLYGON) ||
+        pointInPolygon2D(c.x, c.z, STAZIONE_NE_PARKING_POLYGON);
 
       assert.ok(
         inDesignatedParkingLot || minRoadClearance <= 2.5,

@@ -9,6 +9,12 @@ export default defineConfig(({ command }) => ({
     hmr: process.env.DISABLE_HMR !== 'true',
   },
   preview: { port: 4173, host: true },
+  worker: {
+    format: 'es',
+  },
+  optimizeDeps: {
+    exclude: ['procedural-animals'],
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2500,

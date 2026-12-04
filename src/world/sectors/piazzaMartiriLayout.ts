@@ -408,16 +408,18 @@ export const GIARDINO_PROSERPINA_SOUTH_POLYGON: readonly Point2D[] = [
 ];
 
 /**
- * Landscaped green garden apron directly framing Fontana del Ratto di Proserpina (`x=1098, z=-535`)
- * and supporting the signature blooming pink Chorisia speciosa tree in front of Stazione Centrale.
+ * Paved stone viewing terrace directly encircling Fontana del Ratto di Proserpina (`x=1052, z=-488`)
+ * inside the triangular Giardino di Proserpina park (keeping the Stazione AMTS bus lanes 100% open).
  */
 export const GIARDINO_PROSERPINA_FOUNTAIN_POLYGON: readonly Point2D[] = [
-  [1086.5, -533.5],
-  [1093.5, -521.5],
-  [1109.5, -520.5],
-  [1117.0, -528.5],
-  [1113.5, -541.5],
-  [1101.5, -543.5],
+  [1042.5, -488.0],
+  [1045.2, -481.2],
+  [1052.0, -478.5],
+  [1058.8, -481.2],
+  [1061.5, -488.0],
+  [1058.8, -494.8],
+  [1052.0, -497.5],
+  [1045.2, -494.8],
 ];
 
 /** Safe open stone pedestrian plaza spawn/teleport point facing the statue & Via Vittorio Emanuele II. */

@@ -1,5 +1,18 @@
 /** Tunable game parameters — Soft 3D GTA2 prototype */
-export type VehicleType = 'taxi' | 'sedan' | 'sports' | 'police' | 'ambulance' | 'bus' | 'van' | 'motorcycle' | 'scooter' | 'truck';
+export type VehicleType =
+  | 'taxi'
+  | 'sedan'
+  | 'sports'
+  | 'police'
+  | 'carabinieri'
+  | 'ambulance'
+  | 'firetruck'
+  | 'garbage'
+  | 'bus'
+  | 'van'
+  | 'motorcycle'
+  | 'scooter'
+  | 'truck';
 
 export interface VehicleProfile {
   mass: number;              // relative collision mass (1 = sedan, >3 = heavy truck/bus)
@@ -27,16 +40,19 @@ export interface VehicleProfile {
 
 /** per-vehicle physics — arcade-fast calibration for 1:1 real-scale Catania avenues (minimal off-road speed loss) */
 export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
-  taxi:       { mass: 1.0,  maxHealth: 220, fireThreshold: 54, maxSpeed: 48, reverseSpeed: 13, grassMaxSpeed: 44, accel: 37, grassAccelMul: 0.92, brakeForce: 72, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 34, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
-  sedan:      { mass: 1.0,  maxHealth: 220, fireThreshold: 54, maxSpeed: 50, reverseSpeed: 13, grassMaxSpeed: 46, accel: 38, grassAccelMul: 0.92, brakeForce: 74, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 35, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
-  sports:     { mass: 0.95, maxHealth: 210, fireThreshold: 52, maxSpeed: 64, reverseSpeed: 14, grassMaxSpeed: 59, accel: 48, grassAccelMul: 0.92, brakeForce: 84, handbrakeGrip: 1.25, grip: 9.6, steerMaxLow: 0.7, steerMaxHigh: 0.25, steerSpeedRef: 42, yawResponse: 3.9, drag: 0.28, grassDrag: 0.38, collisionRadius: 1.5, collisionOffset: 1.6, collisionRestitution: 0.3, driftLatThreshold: 4.6 },
-  police:     { mass: 1.15, maxHealth: 260, fireThreshold: 64, maxSpeed: 55, reverseSpeed: 14, grassMaxSpeed: 51, accel: 42, grassAccelMul: 0.93, brakeForce: 78, handbrakeGrip: 1.3, grip: 9.5, steerMaxLow: 0.62, steerMaxHigh: 0.23, steerSpeedRef: 38, yawResponse: 3.7, drag: 0.31, grassDrag: 0.40, collisionRadius: 1.55, collisionOffset: 1.6, collisionRestitution: 0.32, driftLatThreshold: 4.4 },
-  ambulance:  { mass: 1.85, maxHealth: 320, fireThreshold: 76, maxSpeed: 49, reverseSpeed: 12, grassMaxSpeed: 45, accel: 36, grassAccelMul: 0.92, brakeForce: 76, handbrakeGrip: 1.5, grip: 8.5, steerMaxLow: 0.58, steerMaxHigh: 0.21, steerSpeedRef: 34, yawResponse: 3.3, drag: 0.34, grassDrag: 0.44, collisionRadius: 1.85, collisionOffset: 1.8, collisionRestitution: 0.28, driftLatThreshold: 4.4 },
-  bus:        { mass: 3.2,  maxHealth: 380, fireThreshold: 90, maxSpeed: 38, reverseSpeed: 10, grassMaxSpeed: 35, accel: 24, grassAccelMul: 0.90, brakeForce: 62, handbrakeGrip: 1.7, grip: 7.2, steerMaxLow: 0.5, steerMaxHigh: 0.19, steerSpeedRef: 26, yawResponse: 2.8, drag: 0.39, grassDrag: 0.50, collisionRadius: 2.15, collisionOffset: 1.9, collisionRestitution: 0.26, driftLatThreshold: 4.6 },
-  truck:      { mass: 3.6,  maxHealth: 400, fireThreshold: 95, maxSpeed: 36, reverseSpeed: 9.5, grassMaxSpeed: 33, accel: 21, grassAccelMul: 0.90, brakeForce: 58, handbrakeGrip: 1.8, grip: 6.8, steerMaxLow: 0.46, steerMaxHigh: 0.17, steerSpeedRef: 25, yawResponse: 2.5, drag: 0.42, grassDrag: 0.54, collisionRadius: 2.2, collisionOffset: 2.05, collisionRestitution: 0.24, driftLatThreshold: 4.7 },
-  van:        { mass: 1.65, maxHealth: 270, fireThreshold: 65, maxSpeed: 44, reverseSpeed: 11.5, grassMaxSpeed: 40, accel: 32, grassAccelMul: 0.91, brakeForce: 68, handbrakeGrip: 1.45, grip: 7.9, steerMaxLow: 0.56, steerMaxHigh: 0.21, steerSpeedRef: 31, yawResponse: 3.1, drag: 0.37, grassDrag: 0.48, collisionRadius: 1.8, collisionOffset: 1.75, collisionRestitution: 0.3, driftLatThreshold: 4.3 },
-  motorcycle: { mass: 0.45, maxHealth: 165, fireThreshold: 40, maxSpeed: 62, reverseSpeed: 9, grassMaxSpeed: 58, accel: 46, grassAccelMul: 0.94, brakeForce: 88, handbrakeGrip: 0.9, grip: 5.2, steerMaxLow: 0.78, steerMaxHigh: 0.31, steerSpeedRef: 44, yawResponse: 4.4, drag: 0.28, grassDrag: 0.36, collisionRadius: 1.05, collisionOffset: 1.15, collisionRestitution: 0.34, driftLatThreshold: 3.2 },
-  scooter:    { mass: 0.36, maxHealth: 155, fireThreshold: 38, maxSpeed: 42, reverseSpeed: 7, grassMaxSpeed: 39, accel: 33, grassAccelMul: 0.94, brakeForce: 74, handbrakeGrip: 1.0, grip: 5.6, steerMaxLow: 0.84, steerMaxHigh: 0.35, steerSpeedRef: 32, yawResponse: 4.8, drag: 0.32, grassDrag: 0.42, collisionRadius: 0.92, collisionOffset: 0.95, collisionRestitution: 0.32, driftLatThreshold: 3.2 },
+  taxi:        { mass: 1.0,  maxHealth: 220, fireThreshold: 54, maxSpeed: 48, reverseSpeed: 13, grassMaxSpeed: 44, accel: 37, grassAccelMul: 0.92, brakeForce: 72, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 34, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
+  sedan:       { mass: 1.0,  maxHealth: 220, fireThreshold: 54, maxSpeed: 50, reverseSpeed: 13, grassMaxSpeed: 46, accel: 38, grassAccelMul: 0.92, brakeForce: 74, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 35, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
+  sports:      { mass: 0.95, maxHealth: 210, fireThreshold: 52, maxSpeed: 64, reverseSpeed: 14, grassMaxSpeed: 59, accel: 48, grassAccelMul: 0.92, brakeForce: 84, handbrakeGrip: 1.25, grip: 9.6, steerMaxLow: 0.7, steerMaxHigh: 0.25, steerSpeedRef: 42, yawResponse: 3.9, drag: 0.28, grassDrag: 0.38, collisionRadius: 1.25, collisionOffset: 1.32, collisionRestitution: 0.3, driftLatThreshold: 4.6 },
+  police:      { mass: 1.15, maxHealth: 260, fireThreshold: 64, maxSpeed: 55, reverseSpeed: 14, grassMaxSpeed: 51, accel: 42, grassAccelMul: 0.93, brakeForce: 78, handbrakeGrip: 1.3, grip: 9.5, steerMaxLow: 0.62, steerMaxHigh: 0.23, steerSpeedRef: 38, yawResponse: 3.7, drag: 0.31, grassDrag: 0.40, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.4 },
+  carabinieri: { mass: 1.18, maxHealth: 280, fireThreshold: 68, maxSpeed: 58, reverseSpeed: 14, grassMaxSpeed: 53, accel: 44, grassAccelMul: 0.93, brakeForce: 80, handbrakeGrip: 1.28, grip: 9.8, steerMaxLow: 0.64, steerMaxHigh: 0.24, steerSpeedRef: 39, yawResponse: 3.85, drag: 0.30, grassDrag: 0.39, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.5 },
+  ambulance:   { mass: 1.85, maxHealth: 320, fireThreshold: 76, maxSpeed: 49, reverseSpeed: 12, grassMaxSpeed: 45, accel: 36, grassAccelMul: 0.92, brakeForce: 76, handbrakeGrip: 1.5, grip: 8.5, steerMaxLow: 0.58, steerMaxHigh: 0.21, steerSpeedRef: 34, yawResponse: 3.3, drag: 0.34, grassDrag: 0.44, collisionRadius: 1.55, collisionOffset: 1.55, collisionRestitution: 0.28, driftLatThreshold: 4.4 },
+  firetruck:   { mass: 3.9,  maxHealth: 460, fireThreshold: 105, maxSpeed: 42, reverseSpeed: 10.5, grassMaxSpeed: 38, accel: 27, grassAccelMul: 0.91, brakeForce: 68, handbrakeGrip: 1.75, grip: 7.4, steerMaxLow: 0.50, steerMaxHigh: 0.19, steerSpeedRef: 28, yawResponse: 2.8, drag: 0.38, grassDrag: 0.49, collisionRadius: 1.85, collisionOffset: 1.85, collisionRestitution: 0.24, driftLatThreshold: 4.7 },
+  garbage:     { mass: 3.7,  maxHealth: 420, fireThreshold: 98, maxSpeed: 34, reverseSpeed: 9.0, grassMaxSpeed: 31, accel: 20, grassAccelMul: 0.90, brakeForce: 58, handbrakeGrip: 1.8, grip: 6.9, steerMaxLow: 0.48, steerMaxHigh: 0.18, steerSpeedRef: 25, yawResponse: 2.6, drag: 0.42, grassDrag: 0.54, collisionRadius: 1.85, collisionOffset: 1.85, collisionRestitution: 0.24, driftLatThreshold: 4.7 },
+  bus:         { mass: 3.2,  maxHealth: 380, fireThreshold: 90, maxSpeed: 38, reverseSpeed: 10, grassMaxSpeed: 35, accel: 24, grassAccelMul: 0.90, brakeForce: 62, handbrakeGrip: 1.7, grip: 7.2, steerMaxLow: 0.5, steerMaxHigh: 0.19, steerSpeedRef: 26, yawResponse: 2.8, drag: 0.39, grassDrag: 0.50, collisionRadius: 1.85, collisionOffset: 1.95, collisionRestitution: 0.26, driftLatThreshold: 4.6 },
+  truck:       { mass: 3.6,  maxHealth: 400, fireThreshold: 95, maxSpeed: 36, reverseSpeed: 9.5, grassMaxSpeed: 33, accel: 21, grassAccelMul: 0.90, brakeForce: 58, handbrakeGrip: 1.8, grip: 6.8, steerMaxLow: 0.46, steerMaxHigh: 0.17, steerSpeedRef: 25, yawResponse: 2.5, drag: 0.42, grassDrag: 0.54, collisionRadius: 1.85, collisionOffset: 1.85, collisionRestitution: 0.24, driftLatThreshold: 4.7 },
+  van:         { mass: 1.65, maxHealth: 270, fireThreshold: 65, maxSpeed: 44, reverseSpeed: 11.5, grassMaxSpeed: 40, accel: 32, grassAccelMul: 0.91, brakeForce: 68, handbrakeGrip: 1.45, grip: 7.9, steerMaxLow: 0.56, steerMaxHigh: 0.21, steerSpeedRef: 31, yawResponse: 3.1, drag: 0.37, grassDrag: 0.48, collisionRadius: 1.48, collisionOffset: 1.44, collisionRestitution: 0.3, driftLatThreshold: 4.3 },
+  motorcycle:  { mass: 0.45, maxHealth: 165, fireThreshold: 40, maxSpeed: 62, reverseSpeed: 9, grassMaxSpeed: 58, accel: 46, grassAccelMul: 0.94, brakeForce: 88, handbrakeGrip: 0.9, grip: 5.2, steerMaxLow: 0.78, steerMaxHigh: 0.31, steerSpeedRef: 44, yawResponse: 4.4, drag: 0.28, grassDrag: 0.36, collisionRadius: 0.78, collisionOffset: 0.85, collisionRestitution: 0.34, driftLatThreshold: 3.2 },
+  scooter:     { mass: 0.36, maxHealth: 155, fireThreshold: 38, maxSpeed: 42, reverseSpeed: 7, grassMaxSpeed: 39, accel: 33, grassAccelMul: 0.94, brakeForce: 74, handbrakeGrip: 1.0, grip: 5.6, steerMaxLow: 0.84, steerMaxHigh: 0.35, steerSpeedRef: 32, yawResponse: 4.8, drag: 0.32, grassDrag: 0.42, collisionRadius: 0.68, collisionOffset: 0.68, collisionRestitution: 0.32, driftLatThreshold: 3.2 },
 };
 
 export const CONFIG = {
@@ -68,9 +84,9 @@ export const CONFIG = {
     yawResponse: 3.4,
     drag: 0.32,
     grassDrag: 0.42,
-    wheelBase: 3.1,
-    collisionRadius: 1.55,
-    collisionOffset: 1.6,
+    wheelBase: 2.7,
+    collisionRadius: 1.28,
+    collisionOffset: 1.32,
     collisionRestitution: 0.32,
     impactShake: 0.4,
     driftLatThreshold: 4.2,
@@ -155,8 +171,8 @@ export const CONFIG = {
     pedHitCooldown: 1.8,  // min time between two pedestrian-hit crimes
   },
   police: {
-    maxCars: 3,
-    maxOfficers: 6,
+    maxCars: 4,
+    maxOfficers: 8,
     respawnDelay: 2.5,
     ramCooldown: 1.4,
     stuckRescueDelay: 3.2,
@@ -171,6 +187,12 @@ export const CONFIG = {
     paramedicsPerAmbulance: 2,
     treatDuration: 3.6,
     arriveDist: 6.8,
+  },
+  fireDept: {
+    maxTrucks: 2,
+    firefightersPerTruck: 2,
+    extinguishDuration: 5.4,
+    arriveDist: 10.5,
   },
   gangs: {
     names: ['Rossi', 'Giada', 'Azzurri'] as const,

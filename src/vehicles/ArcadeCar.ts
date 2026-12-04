@@ -41,6 +41,26 @@ const _armDir = new THREE.Vector3();
 
 const PARKED_KICKSTAND_LEAN = -0.11;
 
+/**
+ * Per-class 1:1 real-world metric visual scale factors applied to CarFactory rigs
+ * (1 Three.js unit = 1 meter, calibrated against the 1.76 m player & 1:1 Catania streets).
+ */
+export const VEHICLE_VISUAL_SCALE: Record<CarType, number> = {
+  sedan: 1.0,       // W 2.08 m, H 1.56 m, L 4.09 m
+  sports: 1.0,      // W 2.08 m, H 1.56 m, L 4.14 m
+  taxi: 1.0,        // W 2.08 m, H 1.80 m (with roof sign), L 4.09 m
+  police: 1.0,      // W 2.08 m, H 1.89 m (with lightbar), L 4.09 m
+  carabinieri: 1.0, // W 2.08 m, H 1.91 m (with lightbar), L 4.09 m
+  van: 1.0,         // W 2.11 m, H 2.19 m, L 4.40 m
+  ambulance: 1.0,   // W 2.23 m, H 2.75 m, L 5.13 m
+  bus: 1.05,        // W 2.60 m, H 2.44 m, L 7.75 m
+  truck: 0.98,      // W 2.57 m, H 3.27 m, L 7.70 m
+  firetruck: 0.98,  // W 2.48 m, H 3.57 m, L 7.96 m
+  garbage: 0.98,    // W 2.48 m, H 3.31 m, L 7.67 m
+  motorcycle: 0.82, // W 0.66 m, H 1.12 m, L 2.48 m (seated rider helmet top ~1.59 m)
+  scooter: 0.84,    // W 0.62 m, H 1.24 m, L 1.85 m (seated rider helmet top ~1.58 m)
+};
+
 function aimUnitArm(pivot: THREE.Group, from: THREE.Vector3, to: THREE.Vector3) {
   pivot.position.copy(from);
   _armDir.subVectors(to, from);
@@ -55,6 +75,7 @@ export class ArcadeCar {
   mesh: BuiltCar;
   group: THREE.Group;
   type: CarType;
+  readonly visualScale: number;
   private profile: VehicleProfile;
 
   x = 0;
@@ -109,6 +130,12 @@ export class ArcadeCar {
   burnTimer = 0;
   burnDuration = 0;
   fireIntensity = 0;
+  /** Residual smoldering timer after detonation so Vigili del Fuoco 115 can extinguish exploded wrecks */
+  smolderingTimer = 0;
+  /** True while a 115 fire engine is actively assigned to this burning/smoldering vehicle */
+  fireClaimed = false;
+  /** True once Vigili del Fuoco 115 has extinguished this fire/wreck */
+  fireExtinguished = false;
   driverFled = false;
   private bodyColor = new THREE.Color();
   private cabinColor = new THREE.Color();
@@ -157,7 +184,8 @@ export class ArcadeCar {
     this.x = x; this.z = z; this.heading = heading;
     this.mesh = buildCar(type);
     this.group = this.mesh.group;
-    this.group.scale.setScalar(1.2);
+    this.visualScale = VEHICLE_VISUAL_SCALE[type] ?? 1.0;
+    this.group.scale.setScalar(this.visualScale);
     this.group.position.set(x, 0, z);
     this.group.rotation.y = heading;
     this.bodyColor.copy(this.mesh.bodyMat.color);
@@ -233,8 +261,9 @@ export class ArcadeCar {
   wheelWorld(lx: number, lz: number): { x: number; z: number } {
     const fx = this.forwardX, fz = this.forwardZ;
     const sx = this.sideX, sz = this.sideZ;
-    this._wheelWorld.x = this.x + fx * lz + sx * lx;
-    this._wheelWorld.z = this.z + fz * lz + sz * lx;
+    const sc = this.visualScale;
+    this._wheelWorld.x = this.x + fx * (lz * sc) + sx * (lx * sc);
+    this._wheelWorld.z = this.z + fz * (lz * sc) + sz * (lx * sc);
     return this._wheelWorld;
   }
 
@@ -374,7 +403,13 @@ export class ArcadeCar {
         grip: p.grip,
         handbrakeGrip: p.handbrakeGrip,
         isMoto: this.type === 'motorcycle' || this.type === 'scooter',
-        isHeavy: this.type === 'bus' || this.type === 'truck' || this.type === 'van' || this.type === 'ambulance',
+        isHeavy:
+          this.type === 'bus' ||
+          this.type === 'truck' ||
+          this.type === 'van' ||
+          this.type === 'ambulance' ||
+          this.type === 'firetruck' ||
+          this.type === 'garbage',
       };
     }
     return this.nfsSpec;
@@ -415,6 +450,9 @@ export class ArcadeCar {
     this.burnTimer = 0;
     this.burnDuration = 0;
     this.fireIntensity = 0;
+    this.smolderingTimer = 0;
+    this.fireClaimed = false;
+    this.fireExtinguished = false;
     this.driverFled = false;
     this.suspPitch = 0;
     this.suspPitchVel = 0;
@@ -657,8 +695,14 @@ export class ArcadeCar {
 
     // 3D spring-damper chassis suspension (4/6-wheel vehicles)
     if (this.mesh.chassisGroup) {
-      const isHeavy = this.type === 'bus' || this.type === 'truck' || this.type === 'van' || this.type === 'ambulance';
-      const isSport = this.type === 'sports';
+      const isHeavy =
+        this.type === 'bus' ||
+        this.type === 'truck' ||
+        this.type === 'van' ||
+        this.type === 'ambulance' ||
+        this.type === 'firetruck' ||
+        this.type === 'garbage';
+      const isSport = this.type === 'sports' || this.type === 'carabinieri';
       const stiffness = isSport ? 52 : isHeavy ? 28 : 38;
       const damping = isSport ? 9.5 : isHeavy ? 5.8 : 7.4;
       const pitchGain = isSport ? 0.0020 : isHeavy ? 0.0038 : 0.0029;
@@ -784,15 +828,22 @@ export class ArcadeCar {
     const brakingVis = (input && (input.throttle < 0 || this.braking)) || this.braking;
     this.setTaillightState(brakingVis ? 'brake' : 'normal');
 
-    // emergency light bar flash (police red/blue or 118 ambulance double-strobe blue)
+    // emergency & municipal light bar flash
     if (this.mesh.lightBar) {
-      const active = this.controlled || this.forceSiren || (this.type === 'police' && Math.sin(this.time * 2.2) > 0);
-      if (this.type === 'ambulance') {
+      if (this.type === 'garbage') {
+        const active = this.controlled || this.forceSiren || this.aiDriven;
+        const sweep = Math.sin(this.time * 10);
+        const pulse = 0.45 + 0.55 * Math.abs(Math.sin(this.time * 14));
+        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && sweep > -0.15 ? 3.0 * pulse : 0.28;
+        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && sweep <= 0.15 ? 3.0 * pulse : 0.28;
+      } else if (this.type === 'ambulance' || this.type === 'carabinieri' || this.type === 'firetruck') {
+        const active = this.controlled || this.forceSiren || (this.type === 'carabinieri' && Math.sin(this.time * 2.2) > 0);
         const strobe = Math.sin(this.time * 22);
         const pulse = Math.sin(this.time * 44) > -0.25 ? 1 : 0.15;
-        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && strobe > 0 ? 3.4 * pulse : 0.22;
-        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && strobe <= 0 ? 3.4 * pulse : 0.22;
+        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && strobe > 0 ? 3.5 * pulse : 0.22;
+        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && strobe <= 0 ? 3.5 * pulse : 0.22;
       } else {
+        const active = this.controlled || this.forceSiren || (this.type === 'police' && Math.sin(this.time * 2.2) > 0);
         const phase = Math.sin(this.time * 16);
         (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 2.8 : 0.25;
         (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 2.8 : 0.25;
@@ -897,11 +948,12 @@ export class ArcadeCar {
   rearWheels(): Array<{ x: number; z: number }> {
     const fx = this.forwardX, fz = this.forwardZ;
     const sx = this.sideX, sz = this.sideZ;
+    const sc = this.visualScale;
     let idx = 0;
     for (const w of this.mesh.wheels) {
       if (!w.isFront && idx < this._rearWheels.length) {
-        this._rearWheels[idx].x = this.x + fx * w.lz + sx * w.lx;
-        this._rearWheels[idx].z = this.z + fz * w.lz + sz * w.lx;
+        this._rearWheels[idx].x = this.x + fx * (w.lz * sc) + sx * (w.lx * sc);
+        this._rearWheels[idx].z = this.z + fz * (w.lz * sc) + sz * (w.lx * sc);
         idx++;
       }
     }
@@ -1015,15 +1067,42 @@ export class ArcadeCar {
   ignite(duration?: number) {
     if (this.exploded || this.onFire) return;
     this.onFire = true;
+    this.fireExtinguished = false;
+    this.fireClaimed = false;
     this.burnDuration = duration ?? (CONFIG.combat.carBurnDuration * (0.85 + Math.random() * 0.3));
     this.burnTimer = this.burnDuration;
     this.fireIntensity = 0.35;
     this.kickSuspension(-0.06, 0.04, 0.03);
   }
 
-  /** Step active vehicle fire; returns true on the exact frame the vehicle detonates */
+  /** True when this vehicle is actively burning or smoldering post-explosion and awaits Vigili del Fuoco 115 */
+  get needsFireResponse(): boolean {
+    return (this.onFire || (this.exploded && this.smolderingTimer > 0)) && !this.fireExtinguished && !this.fireClaimed;
+  }
+
+  /** True when residual flames/smoke should still render on this vehicle */
+  get isSmoldering(): boolean {
+    return this.exploded && this.smolderingTimer > 0 && !this.fireExtinguished;
+  }
+
+  /** Step active vehicle fire or post-explosion smolder; returns true on the exact frame the vehicle detonates */
   stepFire(dt: number): boolean {
-    if (!this.onFire || this.exploded) return false;
+    if (this.exploded) {
+      if (this.smolderingTimer > 0 && !this.fireExtinguished) {
+        this.smolderingTimer = Math.max(0, this.smolderingTimer - dt);
+        const smolderFrac = clamp(this.smolderingTimer / 48, 0, 1);
+        const flicker = 0.72 + 0.28 * Math.sin(this.time * 18 + this.x);
+        this.ensureUniqueDamageMats();
+        this.mesh.bodyMat.emissive.copy(this.fireEmissive);
+        this.mesh.bodyMat.emissiveIntensity = smolderFrac > 0 ? (0.08 + smolderFrac * 0.26) * flicker : 0;
+        if (this.smolderingTimer <= 0) {
+          this.mesh.bodyMat.emissive.setHex(0x000000);
+          this.mesh.bodyMat.emissiveIntensity = 0;
+        }
+      }
+      return false;
+    }
+    if (!this.onFire) return false;
     this.burnTimer -= dt;
     const progress = clamp(1 - this.burnTimer / Math.max(0.1, this.burnDuration), 0, 1);
     this.fireIntensity = 0.35 + progress * 0.95;
@@ -1039,6 +1118,23 @@ export class ArcadeCar {
     return false;
   }
 
+  /** Extinguish active engine fire or post-explosion smolder (Vigili del Fuoco 115) */
+  extinguish() {
+    this.onFire = false;
+    this.fireIntensity = 0;
+    this.burnTimer = 0;
+    this.smolderingTimer = 0;
+    this.fireExtinguished = true;
+    this.fireClaimed = false;
+    if (this.hasUniqueDamageMats) {
+      this.mesh.bodyMat.emissive.setHex(0x000000);
+      this.mesh.bodyMat.emissiveIntensity = 0;
+    }
+    if (!this.exploded) {
+      this.health = Math.max(this.health, this.profile.fireThreshold + 24);
+    }
+  }
+
   /** explode — turns the car into a burnt-out wreck */
   explode() {
     if (this.exploded) return;
@@ -1047,9 +1143,11 @@ export class ArcadeCar {
     this.onFire = false;
     this.fireIntensity = 0;
     this.burnTimer = 0;
+    this.smolderingTimer = 48;
+    this.fireExtinguished = false;
     this.health = 0;
-    this.mesh.bodyMat.emissive.setHex(0x000000);
-    this.mesh.bodyMat.emissiveIntensity = 0;
+    this.mesh.bodyMat.emissive.copy(this.fireEmissive);
+    this.mesh.bodyMat.emissiveIntensity = 0.28;
     this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(0.32);
     this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(0.24);
     this.setTaillightState('off');
@@ -1072,7 +1170,7 @@ export class ArcadeCar {
   /** hood position for engine smoke (world-ish, local) */
   getHoodWorld(): { x: number; z: number } {
     const fx = this.forwardX, fz = this.forwardZ;
-    const nz = this.mesh.dims.noseZ * 0.9;
+    const nz = this.mesh.dims.noseZ * 0.9 * this.visualScale;
     this._hoodWorld.x = this.x + fx * nz;
     this._hoodWorld.z = this.z + fz * nz;
     return this._hoodWorld;
@@ -1099,10 +1197,20 @@ export class ArcadeCar {
       this.mesh.leanGroup.rotation.z = this.leanAngle;
     }
     if (this.mesh.lightBar) {
-      const active = this.forceSiren || (this.type === 'police' && Math.sin(this.time * 2.2) > 0);
-      const phase = Math.sin(this.time * (this.type === 'ambulance' ? 22 : 16));
-      (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 2.8 : 0.25;
-      (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 2.8 : 0.25;
+      if (this.type === 'garbage') {
+        const active = this.forceSiren || this.aiDriven;
+        const phase = Math.sin(this.time * 10);
+        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > -0.15 ? 2.8 : 0.25;
+        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0.15 ? 2.8 : 0.25;
+      } else {
+        const isBlueDual = this.type === 'ambulance' || this.type === 'carabinieri' || this.type === 'firetruck';
+        const active =
+          this.forceSiren ||
+          ((this.type === 'police' || this.type === 'carabinieri') && Math.sin(this.time * 2.2) > 0);
+        const phase = Math.sin(this.time * (isBlueDual ? 22 : 16));
+        (this.mesh.lightBar.left.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase > 0 ? 3.1 : 0.25;
+        (this.mesh.lightBar.right.material as THREE.MeshStandardMaterial).emissiveIntensity = active && phase <= 0 ? 3.1 : 0.25;
+      }
     }
   }
 

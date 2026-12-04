@@ -54,8 +54,9 @@ function poMat(key: string, fn: () => THREE.MeshStandardMaterial): THREE.MeshSta
 }
 
 export type OfficerRole = 'assault' | 'cover' | 'enforcer';
+export type LawEnforcementFaction = 'police' | 'carabinieri';
 
-/** Articulated Polizia di Stato foot officer — tactical roles (assault flanker, cover shooter, enforcer), pre-shot telegraph glow & tracers. */
+/** Articulated Polizia di Stato / Arma dei Carabinieri foot officer — tactical roles, pre-shot telegraph glow & tracers. */
 export class PoliceOfficer {
   group = new THREE.Group();
   x = 0;
@@ -65,6 +66,7 @@ export class PoliceOfficer {
   hp = 2.4;
   maxHp = 2.4;
   role: OfficerRole = 'assault';
+  faction: LawEnforcementFaction = 'police';
   alive = true;
   emsClaimed = false;
   emsAssessed = false;
@@ -112,22 +114,32 @@ export class PoliceOfficer {
   private telegraphMat: THREE.MeshBasicMaterial;
   private bloodPool: THREE.Mesh;
 
-  constructor(x: number, z: number, groundY: number, heading: number, rng: () => number, role?: OfficerRole) {
+  constructor(
+    x: number,
+    z: number,
+    groundY: number,
+    heading: number,
+    rng: () => number,
+    role?: OfficerRole,
+    faction: LawEnforcementFaction = 'police',
+  ) {
     this.x = x;
     this.z = z;
     this.baseGroundY = groundY;
     this.heading = heading;
     this.rng = rng;
+    this.faction = faction;
     const roll = rng();
     this.role = role ?? (roll < 0.38 ? 'cover' : roll < 0.74 ? 'assault' : 'enforcer');
+    const ccBonusHp = faction === 'carabinieri' ? 0.35 : 0;
     if (this.role === 'cover') {
-      this.hp = 2.2;
+      this.hp = 2.2 + ccBonusHp;
       this.speed = 4.4;
     } else if (this.role === 'enforcer') {
-      this.hp = 3.0;
+      this.hp = 3.0 + ccBonusHp;
       this.speed = 4.9;
     } else {
-      this.hp = 2.4;
+      this.hp = 2.4 + ccBonusHp;
       this.speed = 4.75;
     }
     this.maxHp = this.hp;
@@ -136,12 +148,27 @@ export class PoliceOfficer {
     this.coverPeekPhase = rng() * 2.4;
     this.aimBlend = 0.85;
 
-    // Polizia di Stato navy uniform (instance mat for hit-flash)
-    this.uniformMat = new THREE.MeshStandardMaterial({ color: 0x1a3052, roughness: 0.72, metalness: 0.08 });
-    const pantsMat = poMat('po_pants', () => new THREE.MeshStandardMaterial({ color: 0x16253d, roughness: 0.8 }));
-    const accentMat = poMat('po_accent', () => new THREE.MeshStandardMaterial({ color: 0x4ca6f5, roughness: 0.55 }));
+    const isCC = faction === 'carabinieri';
+    // Uniform materials: Polizia di Stato (navy + sky-blue) vs Arma dei Carabinieri (midnight black + crimson + white bandolier)
+    this.uniformMat = new THREE.MeshStandardMaterial({
+      color: isCC ? 0x111520 : 0x1a3052,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const pantsMat = poMat(isCC ? 'cc_pants' : 'po_pants', () => new THREE.MeshStandardMaterial({
+      color: isCC ? 0x0f1219 : 0x16253d,
+      roughness: 0.8,
+    }));
+    const accentMat = poMat(isCC ? 'cc_accent' : 'po_accent', () => new THREE.MeshStandardMaterial({
+      color: isCC ? 0xd21d2d : 0x4ca6f5,
+      roughness: 0.52,
+    }));
     const beltMat = poMat('po_belt', () => new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.45 }));
-    const goldMat = poMat('po_gold', () => new THREE.MeshStandardMaterial({ color: 0xe8be4a, roughness: 0.25, metalness: 0.85 }));
+    const goldMat = poMat(isCC ? 'cc_silver' : 'po_gold', () => new THREE.MeshStandardMaterial({
+      color: isCC ? 0xe4eaf2 : 0xe8be4a,
+      roughness: 0.25,
+      metalness: 0.85,
+    }));
     const skinMat = poMat('po_skin', () => new THREE.MeshStandardMaterial({ color: 0xdfad84, roughness: 0.56 }));
     const bootMat = poMat('po_boot', () => new THREE.MeshStandardMaterial({ color: 0x171a20, roughness: 0.65 }));
     const gunMat = poMat('po_gun', () => new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.35, metalness: 0.78 }));
@@ -169,16 +196,23 @@ export class PoliceOfficer {
     torso.castShadow = true;
     this.torsoPivot.add(torso);
 
-    // Sky-blue Polizia di Stato chest & shoulder tabs + gold badge
+    // Faction chest insignia (Polizia sky-blue chest band vs Carabinieri crimson trim + iconic white diagonal bandolier)
     const chestBand = new THREE.Mesh(poGeo('po_band', () => new RoundedBoxGeometry(0.60, 0.075, 0.36, 1, 0.02)), accentMat);
-    chestBand.position.y = 0.44;
+    chestBand.position.y = isCC ? 0.52 : 0.44;
     this.torsoPivot.add(chestBand);
+
+    if (isCC) {
+      const bandolier = new THREE.Mesh(poGeo('cc_bandolier', () => new RoundedBoxGeometry(0.085, 0.68, 0.365, 1, 0.02)), beltMat);
+      bandolier.position.set(0, 0.31, 0);
+      bandolier.rotation.z = 0.52;
+      this.torsoPivot.add(bandolier);
+    }
 
     const badge = new THREE.Mesh(poGeo('po_badge', () => new THREE.CylinderGeometry(0.045, 0.045, 0.02, 8).rotateX(Math.PI / 2)), goldMat);
     badge.position.set(0.14, 0.44, 0.18);
     this.torsoPivot.add(badge);
 
-    // Head + Polizia peaked cap
+    // Head + peaked cap
     this.headPivot.position.set(0, 0.7, 0.02);
     this.torsoPivot.add(this.headPivot);
 
@@ -190,6 +224,12 @@ export class PoliceOfficer {
     const capCrown = new THREE.Mesh(poGeo('po_cap', () => new THREE.CylinderGeometry(0.24, 0.20, 0.12, 12)), this.uniformMat);
     capCrown.position.set(0, 0.27, -0.01);
     this.headPivot.add(capCrown);
+
+    if (isCC) {
+      const capBand = new THREE.Mesh(poGeo('cc_cap_band', () => new THREE.CylinderGeometry(0.208, 0.206, 0.042, 12)), accentMat);
+      capBand.position.set(0, 0.225, -0.01);
+      this.headPivot.add(capBand);
+    }
 
     const capVisor = new THREE.Mesh(poGeo('po_visor', () => new RoundedBoxGeometry(0.26, 0.03, 0.18, 1, 0.01)), bootMat);
     capVisor.position.set(0, 0.21, 0.18);
@@ -758,6 +798,7 @@ const TUNING = {
 
 interface PoliceSlot {
   car: ArcadeCar;
+  faction: LawEnforcementFaction;
   light: THREE.PointLight;
   stuckT: number;
   ramCd: number;
@@ -800,6 +841,9 @@ export class PoliceAI {
   private rng = mulberry32(47);
   private onRam: (speed: number, car: ArcadeCar) => void;
   private targetCount = 0;
+  private wantedLevel = 0;
+  private carabinieriAnnounced = false;
+  onCarabinieriJoin: (() => void) | null = null;
   private respawnTimer = 0;
   private roleCounter = 0;
   private _spawnPos = { x: 0, z: 0 };
@@ -821,8 +865,7 @@ export class PoliceAI {
   attach(scene: THREE.Scene) {
     if (this.scene === scene) return;
     this.scene = scene;
-    // Single shared permanently-visible PointLight tracking the closest active police cruiser
-    // (cuts PointLight shader loop count & guarantees zero WebGL shader recompiles on spawn/despawn).
+    // Single shared permanently-visible PointLight tracking the closest active police/carabinieri cruiser
     const sharedLight = new THREE.PointLight(0x3a7bd5, 0, 22, 1.8);
     sharedLight.position.set(0, -100, 0);
     sharedLight.visible = true;
@@ -830,12 +873,14 @@ export class PoliceAI {
     this.sirenLight = sharedLight;
 
     for (let i = 0; i < CONFIG.police.maxCars; i++) {
-      const car = new ArcadeCar('police', 0, -420 - i * 12, 0);
+      // Slots 0, 2 = Polizia di Stato; slots 1, 3 = Arma dei Carabinieri (support from 2+ stars)
+      const faction: LawEnforcementFaction = i % 2 === 1 ? 'carabinieri' : 'police';
+      const car = new ArcadeCar(faction === 'carabinieri' ? 'carabinieri' : 'police', 0, -420 - i * 12, 0);
       car.group.visible = false;
       car.forceSiren = false;
       scene.add(car.group);
       const slot: PoliceSlot = {
-        car, light: sharedLight, stuckT: 0, ramCd: 0,
+        car, faction, light: sharedLight, stuckT: 0, ramCd: 0,
         role: 'chaser', mode: 'chase', modeT: 0, reverseSteer: 0.8,
         unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
         officers: [], dismountCd: 0, crewDeployed: false, abandonedT: 0,
@@ -848,13 +893,31 @@ export class PoliceAI {
     }
   }
 
-  setActiveCount(n: number) {
+  setActiveCount(n: number, wantedLevel = n) {
     if (!this.scene) return;
+    this.wantedLevel = wantedLevel;
+    if (wantedLevel < 2) {
+      this.carabinieriAnnounced = false;
+    }
     this.targetCount = Math.min(CONFIG.police.maxCars, Math.max(0, n));
 
     // prune any exploded cars from active list
     for (let i = this.active.length - 1; i >= 0; i--) {
       if (this.active[i].exploded) this.active.splice(i, 1);
+    }
+
+    // At 1 star or 0 stars, recall Carabinieri units (only Polizia responds at 1 star)
+    if (wantedLevel < 2) {
+      for (let i = this.active.length - 1; i >= 0; i--) {
+        const car = this.active[i];
+        const slot = this.slotByCar.get(car);
+        if (slot && slot.faction === 'carabinieri' && !car.controlled) {
+          this.active.splice(i, 1);
+          car.forceSiren = false;
+          car.group.visible = false;
+          slot.light.intensity = 0;
+        }
+      }
     }
 
     if (this.targetCount > this.active.length) {
@@ -975,8 +1038,27 @@ export class PoliceAI {
   }
 
   private activateSlot(): PoliceSlot | null {
-    const slot = this.slots.find((s) => !this.active.includes(s.car));
+    const idleSlots = this.slots.filter((s) => !this.active.includes(s.car) && !s.car.controlled);
+    if (idleSlots.length === 0) return null;
+
+    let slot: PoliceSlot | undefined;
+    if (this.wantedLevel < 2) {
+      // 1 star: Polizia di Stato only
+      slot = idleSlots.find((s) => s.faction === 'police');
+    } else {
+      // 2+ stars: guarantee Arma dei Carabinieri support joins alongside Polizia!
+      const activePolice = this.active.filter((c) => c.type === 'police').length;
+      const activeCarabinieri = this.active.filter((c) => c.type === 'carabinieri').length;
+      if (activeCarabinieri === 0) {
+        slot = idleSlots.find((s) => s.faction === 'carabinieri') ?? idleSlots[0];
+      } else if (activePolice <= activeCarabinieri) {
+        slot = idleSlots.find((s) => s.faction === 'police') ?? idleSlots[0];
+      } else {
+        slot = idleSlots.find((s) => s.faction === 'carabinieri') ?? idleSlots[0];
+      }
+    }
     if (!slot) return null;
+
     const spot = this.pickSpawnSpotSmart();
     const gy = this.city.getGroundHeight(spot.x, spot.z);
     slot.car.reset(spot.x, spot.z, spot.heading, gy);
@@ -1004,6 +1086,10 @@ export class PoliceAI {
     slot.lastProgressX = spot.x;
     slot.lastProgressZ = spot.z;
     slot.role = ROLES[this.roleCounter++ % ROLES.length];
+    if (slot.faction === 'carabinieri' && !this.carabinieriAnnounced) {
+      this.carabinieriAnnounced = true;
+      this.onCarabinieriJoin?.();
+    }
     return slot;
   }
 
@@ -1462,7 +1548,11 @@ export class PoliceAI {
           nearestActiveCar.z - nearestActiveCar.forwardZ * 0.2,
         );
         this.sirenLight.intensity = 6 + Math.abs(phase) * 5;
-        this.sirenLight.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+        if (nearestActiveCar.type === 'carabinieri') {
+          this.sirenLight.color.setHex(phase > 0 ? 0x2a86ff : 0x6ec3ff);
+        } else {
+          this.sirenLight.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+        }
       } else {
         this.sirenLight.intensity = 0;
       }
@@ -1524,7 +1614,7 @@ export class PoliceAI {
       const gy = getGroundY ? getGroundY(ox, oz) : this.city.getGroundHeight(ox, oz);
       const heading = Math.atan2(target.x - ox, target.z - oz);
       const role: OfficerRole = k === 0 ? 'assault' : (this.rng() < 0.6 ? 'cover' : 'enforcer');
-      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, role);
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, role, slot.faction);
       officer.cruiser = car;
       this.scene.add(officer.group);
       this.officers.push(officer);
@@ -1667,7 +1757,8 @@ export class PoliceAI {
       if (!clear) continue;
       const gy = getGroundY(ox, oz);
       const heading = Math.atan2(x - ox, z - oz);
-      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, roles[i]);
+      const faction: LawEnforcementFaction = this.wantedLevel >= 2 && i % 2 === 1 ? 'carabinieri' : 'police';
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, roles[i], faction);
       this.scene.add(officer.group);
       this.officers.push(officer);
       spawned++;
@@ -1675,8 +1766,14 @@ export class PoliceAI {
     return spawned;
   }
 
-  /** live police cars (used by HUD / smoke) */
+  /** live police + carabinieri cars (used by HUD / smoke / combat) */
   get live(): ArcadeCar[] { return this.active; }
+
+  /** live Polizia di Stato cruisers only */
+  get livePolizia(): ArcadeCar[] { return this.active.filter((c) => c.type === 'police'); }
+
+  /** live Arma dei Carabinieri Gazzelle only */
+  get liveCarabinieri(): ArcadeCar[] { return this.active.filter((c) => c.type === 'carabinieri'); }
 }
 
 const T_MIN = TUNING.spawnMin;

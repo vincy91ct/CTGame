@@ -43,12 +43,17 @@ import {
   SOUTHERN_PINES_RECT,
 } from '../world/benedettini/benedettiniLayout';
 import {
+  CHIOSCO_STAZIONE_CENTER,
   CIMINIERE_CHIMNEYS,
   CIMINIERE_HALLS,
   COASTAL_RAIL_MASTER_SPINE,
   PIAZZA_GALATEA_ROUNDABOUT,
   PIAZZA_GIOVANNI_XXIII_CENTER,
+  PROSERPINA_CHORISIA_POS,
   PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_AMTS_BOARDING_ISLANDS,
+  STAZIONE_NE_PARKING_POLYGON,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
   TEATRO_CIMINIERE_DOME,
   VIALE_AFRICA_MEDIAN_SEGMENTS,
   ZO_CULTURE_CENTER,
@@ -815,34 +820,92 @@ export function CataniaFullMapModal() {
       );
       ctx.fill();
 
-      // Giardino della Fontana di Proserpina (south triangular park + fountain forecourt lawn + Chorisia)
-      for (const proPark of [
-        FULLMAP_MARTIRI_GEO.giardinoProserpinaSouth,
-        FULLMAP_MARTIRI_GEO.giardinoProserpinaFountain,
-      ]) {
-        drawPoly(proPark);
-        ctx.fillStyle = '#255b3c';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
-        ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#e284ac';
-      ctx.beginPath();
-      ctx.arc(1111.2, -526.2, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Piazza Papa Giovanni XXIII central roundabout island + Fontana del Ratto di Proserpina
+      // Giardino della Fontana di Proserpina (triangular park + stone viewing terrace + fountain + Chorisia)
+      drawPoly(FULLMAP_MARTIRI_GEO.giardinoProserpinaSouth);
       ctx.fillStyle = '#255b3c';
-      ctx.beginPath();
-      ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 21.0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      drawPoly(FULLMAP_MARTIRI_GEO.giardinoProserpinaFountain);
+      ctx.fillStyle = '#5c5850';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(210, 200, 182, 0.48)';
+      ctx.lineWidth = Math.max(0.6, 0.9 / viewport.pxPerMeter);
+      ctx.stroke();
+
       ctx.fillStyle = '#287a96';
       ctx.beginPath();
       ctx.arc(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, PROSERPINA_FOUNTAIN_CENTER.outerRadius, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(224, 244, 252, 0.85)';
       ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      ctx.fillStyle = '#e284ac';
+      ctx.beginPath();
+      ctx.arc(PROSERPINA_CHORISIA_POS[0], PROSERPINA_CHORISIA_POS[1], 3.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Stazione Centrale NE Car Parking Lot
+      drawPoly(STAZIONE_NE_PARKING_POLYGON);
+      ctx.fillStyle = 'rgba(58, 66, 78, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(196, 210, 226, 0.42)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      // Station-Front AMTS Bus Terminal Boarding Islands
+      ctx.save();
+      ctx.strokeStyle = '#9aa4b0';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      for (const isl of STAZIONE_AMTS_BOARDING_ISLANDS) {
+        ctx.beginPath();
+        ctx.moveTo(isl.start[0], isl.start[1]);
+        ctx.lineTo(isl.end[0], isl.end[1]);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Compact triangular traffic island at Via VI Aprile / Stazione junction
+      drawPoly(STAZIONE_TRIANGULAR_ISLAND_POLYGON);
+      ctx.fillStyle = '#3a6b44';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 224, 232, 0.6)';
+      ctx.lineWidth = Math.max(0.6, 0.9 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      // Piazza Papa Giovanni XXIII North & South crescent gardens (leaving open E-W transit corridor)
+      const rcX = PIAZZA_GIOVANNI_XXIII_CENTER.x;
+      const rcZ = PIAZZA_GIOVANNI_XXIII_CENTER.z;
+      const drawRoundaboutCrescent = (isNorth: boolean) => {
+        const r = 28.5;
+        const zCut = isNorth ? -583.0 : -563.0;
+        const dzCut = zCut - rcZ;
+        const halfX = Math.sqrt(Math.max(12, r * r - dzCut * dzCut));
+        const a0 = Math.atan2(dzCut, -halfX);
+        const a1 = Math.atan2(dzCut, halfX);
+        ctx.beginPath();
+        ctx.arc(rcX, rcZ, r, a0, a1, !isNorth);
+        ctx.closePath();
+        ctx.fillStyle = '#255b3c';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(134, 210, 158, 0.42)';
+        ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+        ctx.stroke();
+      };
+      drawRoundaboutCrescent(true);
+      drawRoundaboutCrescent(false);
+
+      // Chiosco International landmark dot
+      ctx.fillStyle = '#d49a52';
+      ctx.beginPath();
+      ctx.arc(CHIOSCO_STAZIONE_CENTER.x, CHIOSCO_STAZIONE_CENTER.z, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f8e6cc';
+      ctx.lineWidth = Math.max(0.6, 0.9 / viewport.pxPerMeter);
       ctx.stroke();
 
       // Le Ciminiere 1:1 historic refinery halls, Teatro dark curved dome, Zō Jacaranda & 7 red-brick chimneys

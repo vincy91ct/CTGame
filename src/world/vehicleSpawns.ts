@@ -56,6 +56,14 @@ import {
   PIAZZA_VERGA_INNER_ROAD_MASK,
   TRENTO_FRAME,
 } from './sectors/trentoVergaLayout';
+import {
+  CHIOSCO_STAZIONE_CENTER,
+  PIAZZA_GIOVANNI_XXIII_CENTER,
+  PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_AMTS_BUS_LANES,
+  STAZIONE_TERMINAL_SPEC,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
+} from './monuments/vialeAfricaLayout';
 import { STESICORO_LAYOUT, stesicoroWorldToLocal } from './stesicoroLayout';
 
 export interface VehicleSpawnPoint {
@@ -172,7 +180,7 @@ export function isForbiddenVehicleSpawnPoint(
     if (pointInPolygonPadded(x, z, PIAZZA_VERGA_GARDEN_BEDS[i], margin)) return true;
   }
 
-  // 5. Monumental fountains (Fontana di Piazza Alcalà & Fontana dei Malavoglia)
+  // 5. Monumental fountains, station kiosks & Piazza Papa Giovanni XXIII landscaped islands
   if (
     Math.hypot(x - BORSELLINO_FOUNTAIN_CENTER[0], z - BORSELLINO_FOUNTAIN_CENTER[1]) <=
     8.5 + margin
@@ -184,6 +192,26 @@ export function isForbiddenVehicleSpawnPoint(
     14.0 + margin
   ) {
     return true;
+  }
+  if (
+    Math.hypot(x - PROSERPINA_FOUNTAIN_CENTER.x, z - PROSERPINA_FOUNTAIN_CENTER.z) <=
+    PROSERPINA_FOUNTAIN_CENTER.outerRadius + 0.6 + margin
+  ) {
+    return true;
+  }
+  if (pointInPolygonPadded(x, z, STAZIONE_TRIANGULAR_ISLAND_POLYGON, margin)) {
+    return true;
+  }
+  if (Math.hypot(x - CHIOSCO_STAZIONE_CENTER.x, z - CHIOSCO_STAZIONE_CENTER.z) <= 3.5 + margin) {
+    return true;
+  }
+  if (
+    Math.hypot(x - PIAZZA_GIOVANNI_XXIII_CENTER.x, z - PIAZZA_GIOVANNI_XXIII_CENTER.z) <=
+    30.2 + margin
+  ) {
+    if (z < -582.5 || z > -562.5 || Math.abs(z - -573.0) <= 2.2 + margin) {
+      return true;
+    }
   }
 
   return false;
@@ -300,6 +328,25 @@ function trentoLaneSpawn(
   };
 }
 
+/** Helper: place a usable vehicle cleanly inside a painted parking bay in Stazione Centrale NE Parking Lot. */
+function stazioneNeStallSpawn(
+  u: number,
+  v: number,
+  faceSe: boolean,
+  type: CarType,
+): VehicleSpawnPoint {
+  const pYaw = STAZIONE_TERMINAL_SPEC.yaw;
+  const c = Math.cos(pYaw);
+  const s = Math.sin(pYaw);
+  return {
+    x: Math.round((1151.0 + c * u + s * v) * 10) / 10,
+    z: Math.round((-553.0 - s * u + c * v) * 10) / 10,
+    heading: pYaw + (faceSe ? 0 : Math.PI),
+    type,
+    zone: 'Stazione Centrale · Parcheggio Nord-Est',
+  };
+}
+
 /**
  * Curated initial parked vehicles across Catania:
  * Strictly inside authentic parking lots or neatly along busy arterial curbs —
@@ -336,6 +383,77 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   curbSpawn(918.6, -352.5, 949.3, -390.9, 0.50, 3.0, false, 'taxi', 'Via VI Aprile · Passeggiata alla Marina'),
   curbSpawn(949.3, -390.9, 976.9, -428.9, 0.48, 3.0, false, 'bus', 'Via VI Aprile · Stazione Centrale'),
 
+  // ── 1C. Stazione Catania Centrale — Terminal Bus AMTS (solo corsie stazione) & Parcheggi Auto Utilizzabili ──
+  // 5 usable AMTS city buses positioned strictly on the 3 parallel AMTS station-front lanes facing Catania Centrale
+  curbSpawn(
+    STAZIONE_AMTS_BUS_LANES[0].start[0],
+    STAZIONE_AMTS_BUS_LANES[0].start[1],
+    STAZIONE_AMTS_BUS_LANES[0].end[0],
+    STAZIONE_AMTS_BUS_LANES[0].end[1],
+    0.22,
+    0,
+    false,
+    'bus',
+    'Stazione Centrale · Terminal Bus AMTS',
+  ),
+  curbSpawn(
+    STAZIONE_AMTS_BUS_LANES[0].start[0],
+    STAZIONE_AMTS_BUS_LANES[0].start[1],
+    STAZIONE_AMTS_BUS_LANES[0].end[0],
+    STAZIONE_AMTS_BUS_LANES[0].end[1],
+    0.74,
+    0,
+    false,
+    'bus',
+    'Stazione Centrale · Terminal Bus AMTS',
+  ),
+  curbSpawn(
+    STAZIONE_AMTS_BUS_LANES[1].start[0],
+    STAZIONE_AMTS_BUS_LANES[1].start[1],
+    STAZIONE_AMTS_BUS_LANES[1].end[0],
+    STAZIONE_AMTS_BUS_LANES[1].end[1],
+    0.22,
+    0,
+    false,
+    'bus',
+    'Stazione Centrale · Terminal Bus AMTS',
+  ),
+  curbSpawn(
+    STAZIONE_AMTS_BUS_LANES[1].start[0],
+    STAZIONE_AMTS_BUS_LANES[1].start[1],
+    STAZIONE_AMTS_BUS_LANES[1].end[0],
+    STAZIONE_AMTS_BUS_LANES[1].end[1],
+    0.74,
+    0,
+    false,
+    'bus',
+    'Stazione Centrale · Terminal Bus AMTS',
+  ),
+  curbSpawn(
+    STAZIONE_AMTS_BUS_LANES[2].start[0],
+    STAZIONE_AMTS_BUS_LANES[2].start[1],
+    STAZIONE_AMTS_BUS_LANES[2].end[0],
+    STAZIONE_AMTS_BUS_LANES[2].end[1],
+    0.48,
+    0,
+    false,
+    'bus',
+    'Stazione Centrale · Terminal Bus AMTS',
+  ),
+  // 7 usable parked vehicles inside the Stazione Centrale NE Car Parking Lot (between Chiosco International & NE wing)
+  stazioneNeStallSpawn(-9.45, -3.6, true, 'sedan'),
+  stazioneNeStallSpawn(-3.25, -3.6, true, 'taxi'),
+  stazioneNeStallSpawn(2.95, -3.6, true, 'sports'),
+  stazioneNeStallSpawn(9.15, -3.6, true, 'van'),
+  stazioneNeStallSpawn(-6.35, 3.1, false, 'scooter'),
+  stazioneNeStallSpawn(-0.15, 3.1, false, 'sedan'),
+  stazioneNeStallSpawn(6.05, 3.1, false, 'police'),
+  // 4 usable parked cars/taxis/vans along the SW Wing ("Bar della Stazione") & forecourt parking strip
+  curbSpawn(1070.0, -510.0, 1085.0, -501.0, 0.30, 0.0, false, 'van', 'Stazione Centrale · Parcheggio Sud-Ovest'),
+  curbSpawn(1070.0, -510.0, 1085.0, -501.0, 0.72, 0.0, false, 'sedan', 'Stazione Centrale · Parcheggio Sud-Ovest'),
+  curbSpawn(1091.5, -499.0, 1112.5, -512.8, 0.24, 0.0, false, 'taxi', 'Stazione Centrale · Parcheggio Sud-Ovest'),
+  curbSpawn(1091.5, -499.0, 1112.5, -512.8, 0.76, 0.0, false, 'sedan', 'Stazione Centrale · Parcheggio Sud-Ovest'),
+
   // ── 2. Parcheggio del Borgo (Piazza Cavour Sud painted diagonal stalls) ──
   // North row stalls (local z = -7.2, clear of divider island at z = -4.0)
   borgoStallSpawn(-3.5, -7.2, true, 'sedan'),
@@ -362,6 +480,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   curbSpawn(449.0, -1351.8, 453.9, -1296.0, 0.65, 2.2, false, 'motorcycle', 'Parcheggio di Piazza Verga'),
   // East parking curb (Via Orlando / Piazza Verga Est)
   curbSpawn(585.3, -1308.1, 574.9, -1377.0, 0.45, 2.2, false, 'van', 'Parcheggio di Piazza Verga'),
+  curbSpawn(585.3, -1308.1, 574.9, -1377.0, 0.72, 2.2, false, 'carabinieri', 'Parcheggio di Piazza Verga · Carabinieri'),
 
   // ── 5. Parcheggio di Piazza Europa (entry carriageway, ring bays & Viale Ruggero di Lauria) ──
   // Wide Parcheggio Europa south carriageway approach (strictly south of Borghetto pit & east of Parco Ovest)
@@ -379,6 +498,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   curbSpawn(-0.8, -589.5, 50.0, -593.4, 0.78, -3.0, true, 'taxi', 'Corso Sicilia'),
   curbSpawn(58.3, -594.1, 141.3, -600.7, 0.30, 3.0, false, 'van', 'Corso Sicilia'),
   curbSpawn(58.3, -594.1, 141.3, -600.7, 0.65, -3.0, true, 'scooter', 'Corso Sicilia'),
+  curbSpawn(58.3, -594.1, 141.3, -600.7, 0.88, 3.0, false, 'carabinieri', 'Corso Sicilia · Carabinieri'),
 
   // Via Vittorio Emanuele II Est (busy curb east of Piazza del Duomo, outside pedestrian zone)
   curbSpawn(85.3, -78.0, 137.2, -85.1, 0.40, 1.5, false, 'taxi', 'Via Vittorio Emanuele II'),
@@ -398,6 +518,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   corsoCurbSpawn(1040, 11.2, true, 'bus', 'Corso Italia'),
   corsoCurbSpawn(1165, -11.2, false, 'sports', 'Corso Italia'),
   corsoCurbSpawn(1440, 11.2, true, 'sedan', 'Corso Italia'),
+  corsoCurbSpawn(1475, 11.2, true, 'firetruck', 'Corso Italia · Vigili del Fuoco 115'),
   corsoCurbSpawn(1560, -11.2, false, 'motorcycle', 'Corso Italia'),
 
   // Via Etnea Alta (north of Piazza Cavour / Il Borgo, primary roadway curb)
@@ -409,8 +530,9 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   coastCurbSpawn(1210, 3.6, true, 'bus', 'Lungomare · Viale Artale Alagona'),
   coastCurbSpawn(1235, 3.6, false, 'sedan', 'Lungomare · Viale Artale Alagona'),
 
-  // Zona Porto (heavy freight trucks & port bus strictly on real Via Cristoforo Colombo & Via Domenico Tempio)
+  // Zona Porto (heavy freight trucks, Vigili del Fuoco 115 & port bus strictly on real Via Cristoforo Colombo & Via Domenico Tempio)
   curbSpawn(71.7, 195.0, 100.4, 231.2, 0.50, 2.4, false, 'bus', 'Zona Porto · Via Cristoforo Colombo'),
+  curbSpawn(71.7, 195.0, 100.4, 231.2, 0.82, -2.4, true, 'firetruck', 'Zona Porto · Vigili del Fuoco 115'),
   curbSpawn(309.2, 621.9, 301.4, 668.6, 0.40, 1.8, false, 'truck', 'Zona Porto · Via Cristoforo Colombo'),
   curbSpawn(309.2, 621.9, 301.4, 668.6, 0.80, -1.8, true, 'truck', 'Zona Porto · Via Cristoforo Colombo'),
 

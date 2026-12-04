@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../utils';
 import type { Point2D } from '../orientedFrame';
 import {
-  GIARDINO_PROSERPINA_FOUNTAIN_POLYGON,
   GIARDINO_PROSERPINA_SOUTH_POLYGON,
   GIARDINO_PROSERPINA_Y,
 } from '../sectors/piazzaMartiriLayout';
-import { PROSERPINA_FOUNTAIN_CENTER } from './vialeAfricaLayout';
+import {
+  PROSERPINA_CHORISIA_POS,
+  PROSERPINA_FOUNTAIN_CENTER,
+} from './vialeAfricaLayout';
 
 /**
  * Museum-grade 1:1 3D Rebuild of:
@@ -568,63 +570,175 @@ export function buildFontanaAndGiardinoProserpina(
   });
 
   // =========================================================================
-  // 1. LANDSCAPED FORECOURT LAWN DIRECTLY SURROUNDING FONTANA DI PROSERPINA
+  // 1. UNIFIED TRIANGULAR GIARDINO DI PROSERPINA PARK (SW OF PIAZZA GIOVANNI XXIII)
   // =========================================================================
+  const proX = PROSERPINA_FOUNTAIN_CENTER.x;
+  const proZ = PROSERPINA_FOUNTAIN_CENTER.z;
+  const fY = GIARDINO_PROSERPINA_Y;
+
   {
-    const fgSlab = new THREE.Mesh(
-      extrudeWorldPolygon(GIARDINO_PROSERPINA_FOUNTAIN_POLYGON, 0.17),
+    const park = new THREE.Group();
+    park.name = 'GiardinoDiProserpinaPark';
+
+    // Lush lawn + volcanic basalt border curb strictly inside the real triangular park
+    const slab = new THREE.Mesh(
+      extrudeWorldPolygon(GIARDINO_PROSERPINA_SOUTH_POLYGON, GIARDINO_PROSERPINA_Y),
       grassMat,
     );
-    fgSlab.receiveShadow = true;
-    root.add(fgSlab);
+    slab.receiveShadow = true;
+    park.add(slab);
 
-    for (let i = 0; i < GIARDINO_PROSERPINA_FOUNTAIN_POLYGON.length; i++) {
-      const a = GIARDINO_PROSERPINA_FOUNTAIN_POLYGON[i];
+    for (let i = 0; i < GIARDINO_PROSERPINA_SOUTH_POLYGON.length; i++) {
+      const a = GIARDINO_PROSERPINA_SOUTH_POLYGON[i];
       const b =
-        GIARDINO_PROSERPINA_FOUNTAIN_POLYGON[(i + 1) % GIARDINO_PROSERPINA_FOUNTAIN_POLYGON.length];
+        GIARDINO_PROSERPINA_SOUTH_POLYGON[(i + 1) % GIARDINO_PROSERPINA_SOUTH_POLYGON.length];
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
       const curb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, len + 0.18), basaltCurbMat);
-      curb.position.set((a[0] + b[0]) * 0.5, 0.16, (a[1] + b[1]) * 0.5);
+      curb.position.set((a[0] + b[0]) * 0.5, GIARDINO_PROSERPINA_Y + 0.04, (a[1] + b[1]) * 0.5);
       curb.rotation.y = Math.atan2(dx, dz);
       curb.receiveShadow = true;
-      root.add(curb);
+      park.add(curb);
     }
 
-    // Signature blooming pink Chorisia speciosa tree right behind the fountain facing Stazione Centrale
-    root.add(buildBloomingChorisiaTree(1111.2, 0.17, -526.2));
-    circles.push({ x: 1111.2, z: -526.2, r: 0.65 });
+    // Circular stone viewing esplanade directly encircling Fontana di Proserpina inside the park
+    const plazaRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(9.2, 9.4, 0.045, 32),
+      walkwayMat,
+    );
+    plazaRing.position.set(proX, GIARDINO_PROSERPINA_Y + 0.012, proZ);
+    plazaRing.receiveShadow = true;
+    park.add(plazaRing);
+
+    // Curved stone footpaths linking Via VI Aprile, the fountain esplanade, and Passeggiata alla Marina
+    const pathSegments: readonly [Point2D, Point2D][] = [
+      [[1014.5, -455.0], [1031.0, -472.0]],
+      [[1031.0, -472.0], [1044.0, -484.0]],
+      [[1052.0, -488.0], [1067.5, -497.5]],
+      [[1052.0, -488.0], [1061.5, -478.0]],
+    ];
+    for (const [a, b] of pathSegments) {
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.04, len + 1.0), walkwayMat);
+      seg.position.set((a[0] + b[0]) * 0.5, GIARDINO_PROSERPINA_Y + 0.015, (a[1] + b[1]) * 0.5);
+      seg.rotation.y = Math.atan2(dx, dz);
+      seg.receiveShadow = true;
+      park.add(seg);
+    }
+
+    // Signature blooming pink Chorisia speciosa right behind the fountain facing Stazione Centrale
+    park.add(buildBloomingChorisiaTree(PROSERPINA_CHORISIA_POS[0], GIARDINO_PROSERPINA_Y, PROSERPINA_CHORISIA_POS[1]));
+    circles.push({ x: PROSERPINA_CHORISIA_POS[0], z: PROSERPINA_CHORISIA_POS[1], r: 0.65 });
 
     // Companion Mediterranean fan palms framing the fountain garden
     const gardenPalms: readonly [number, number, number][] = [
-      [1093.8, -524.2, 0.95],
-      [1113.5, -534.5, 0.72],
+      [1041.0, -490.5, 0.96],
+      [1066.5, -490.5, 0.88],
+      [1030.0, -478.5, 0.92],
     ];
     for (const [px, pz, ps] of gardenPalms) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * ps, 0.27 * ps, 4.4 * ps, 8), palmBarkMat);
-      tr.position.set(px, 0.17 + 2.2 * ps, pz);
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * ps, 0.27 * ps, 4.6 * ps, 8), palmBarkMat);
+      tr.position.set(px, GIARDINO_PROSERPINA_Y + 2.3 * ps, pz);
       tr.castShadow = true;
-      root.add(tr);
+      park.add(tr);
       for (let f = 0; f < 7; f++) {
         const a = (f / 7) * Math.PI * 2;
         const fr = new THREE.Mesh(new THREE.ConeGeometry(0.42 * ps, 2.35 * ps, 5), palmFrondMat);
-        fr.position.set(px + Math.cos(a) * 0.98 * ps, 0.17 + 4.35 * ps, pz + Math.sin(a) * 0.98 * ps);
+        fr.position.set(
+          px + Math.cos(a) * 0.98 * ps,
+          GIARDINO_PROSERPINA_Y + 4.55 * ps,
+          pz + Math.sin(a) * 0.98 * ps,
+        );
         fr.rotation.z = -Math.cos(a) * 1.05;
         fr.rotation.x = Math.sin(a) * 1.05;
-        root.add(fr);
+        park.add(fr);
       }
       circles.push({ x: px, z: pz, r: 0.34 * ps });
     }
+
+    // Mature umbrella stone pines & tall plane trees matching real Google Maps aerial & Street View
+    // (strictly clear of the 7.4 m fountain basin at [1052, -488] and Chorisia at [1062, -495.5])
+    const pineSpecs: readonly [number, number, number][] = [
+      [1007.5, -451.0, 1.16],
+      [1019.5, -461.0, 1.2],
+      [1027.0, -469.5, 1.14],
+      [1036.5, -474.0, 1.18],
+      [1043.0, -473.5, 1.12],
+      [1065.5, -486.0, 1.16],
+      [1055.0, -498.5, 1.1],
+    ];
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const trunkInst = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.24, 0.38, 6.2, 8),
+      trunkMat,
+      pineSpecs.length,
+    );
+    const crownInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(3.3, 1),
+      foliageMat,
+      pineSpecs.length,
+    );
+    trunkInst.castShadow = crownInst.castShadow = true;
+    crownInst.receiveShadow = true;
+    const pinePalette = [0x356430, 0x3f7136, 0x2e592b, 0x45793a];
+    pineSpecs.forEach(([px, pz, ps], i) => {
+      dummy.position.set(px, GIARDINO_PROSERPINA_Y + 3.0 * ps, pz);
+      dummy.rotation.set(0, i * 1.3, 0);
+      dummy.scale.set(ps, ps, ps);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(px, GIARDINO_PROSERPINA_Y + 6.7 * ps, pz);
+      dummy.scale.set(1.42 * ps, 0.6 * ps, 1.42 * ps);
+      dummy.updateMatrix();
+      crownInst.setMatrixAt(i, dummy.matrix);
+      color.setHex(pinePalette[i % pinePalette.length]);
+      crownInst.setColorAt(i, color);
+      circles.push({ x: px, z: pz, r: 0.44 * ps });
+    });
+    trunkInst.instanceMatrix.needsUpdate = true;
+    crownInst.instanceMatrix.needsUpdate = true;
+    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+    trunkInst.computeBoundingSphere();
+    crownInst.computeBoundingSphere();
+    park.add(trunkInst, crownInst);
+
+    // Park benches facing Fontana di Proserpina and along the stone footpaths
+    const benchSpecs: readonly [number, number, number][] = [
+      [1027.0, -474.5, 0.62],
+      [1039.5, -481.5, 0.72],
+      [1044.5, -495.0, -0.35],
+      [1059.5, -482.5, 2.35],
+    ];
+    for (const [bx, bz, byaw] of benchSpecs) {
+      const b = new THREE.Group();
+      b.position.set(bx, GIARDINO_PROSERPINA_Y + 0.02, bz);
+      b.rotation.y = byaw;
+      for (const sx of [-0.78, 0.78]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 0.46), benchIronMat);
+        leg.position.set(sx, 0.22, 0);
+        b.add(leg);
+      }
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.06, 0.45), benchWoodMat);
+      seat.position.set(0, 0.45, 0);
+      b.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.4, 0.055), benchWoodMat);
+      back.position.set(0, 0.72, -0.2);
+      back.rotation.x = -0.18;
+      b.add(back);
+      park.add(b);
+    }
+
+    root.add(park);
   }
 
   // =========================================================================
   // 2. FONTANA DEL RATTO DI PROSERPINA (GIULIO MOSCHETTI, 1904)
   // =========================================================================
-  const proX = PROSERPINA_FOUNTAIN_CENTER.x;
-  const proZ = PROSERPINA_FOUNTAIN_CENTER.z;
-  const fY = 0.17;
-
   const fountain = new THREE.Group();
   fountain.name = 'FontanaDelRattoDiProserpina1904';
   fountain.position.set(proX, fY, proZ);
@@ -754,129 +868,6 @@ export function buildFontanaAndGiardinoProserpina(
   root.add(fountain);
   // Tight fountain basin collider matching outer curb (zero invisible walls on surrounding paths!)
   circles.push({ x: proX, z: proZ, r: 7.35 });
-
-  // =========================================================================
-  // 3. TRIANGULAR GIARDINO DI PROSERPINA SOUTH PARK (BETWEEN VIA VI APRILE & PASSEGGIATA)
-  // =========================================================================
-  {
-    const park = new THREE.Group();
-    park.name = 'GiardinoDiProserpinaSouthPark';
-
-    // Lush lawn + volcanic basalt border curb
-    const slab = new THREE.Mesh(
-      extrudeWorldPolygon(GIARDINO_PROSERPINA_SOUTH_POLYGON, GIARDINO_PROSERPINA_Y),
-      grassMat,
-    );
-    slab.receiveShadow = true;
-    park.add(slab);
-
-    for (let i = 0; i < GIARDINO_PROSERPINA_SOUTH_POLYGON.length; i++) {
-      const a = GIARDINO_PROSERPINA_SOUTH_POLYGON[i];
-      const b =
-        GIARDINO_PROSERPINA_SOUTH_POLYGON[(i + 1) % GIARDINO_PROSERPINA_SOUTH_POLYGON.length];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, len + 0.18), basaltCurbMat);
-      curb.position.set((a[0] + b[0]) * 0.5, GIARDINO_PROSERPINA_Y + 0.04, (a[1] + b[1]) * 0.5);
-      curb.rotation.y = Math.atan2(dx, dz);
-      curb.receiveShadow = true;
-      park.add(curb);
-    }
-
-    // Curved stone footpath cutting through the park connecting Via VI Aprile to Passeggiata alla Marina
-    const pathPts: readonly Point2D[] = [
-      [1018.0, -468.0],
-      [1032.0, -475.0],
-      [1046.0, -482.0],
-      [1058.0, -484.0],
-    ];
-    for (let i = 0; i < pathPts.length - 1; i++) {
-      const a = pathPts[i];
-      const b = pathPts[i + 1];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.04, len + 1.2), walkwayMat);
-      seg.position.set((a[0] + b[0]) * 0.5, GIARDINO_PROSERPINA_Y + 0.015, (a[1] + b[1]) * 0.5);
-      seg.rotation.y = Math.atan2(dx, dz);
-      seg.receiveShadow = true;
-      park.add(seg);
-    }
-
-    // Mature Mediterranean stone pines (Pinus pinea) inside the triangular south park
-    const pineSpecs: readonly [number, number, number][] = [
-      [1012.0, -456.0, 1.14],
-      [1026.0, -465.0, 1.18],
-      [1040.0, -488.0, 1.12],
-      [1056.0, -494.0, 1.16],
-      [1046.0, -478.0, 1.08],
-      [1064.0, -492.0, 1.06],
-    ];
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    const trunkInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.22, 0.35, 5.4, 8),
-      trunkMat,
-      pineSpecs.length,
-    );
-    const crownInst = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(3.1, 1),
-      foliageMat,
-      pineSpecs.length,
-    );
-    trunkInst.castShadow = crownInst.castShadow = true;
-    crownInst.receiveShadow = true;
-    const pinePalette = [0x356430, 0x3f7136, 0x2e592b, 0x45793a];
-    pineSpecs.forEach(([px, pz, ps], i) => {
-      dummy.position.set(px, GIARDINO_PROSERPINA_Y + 2.6 * ps, pz);
-      dummy.rotation.set(0, i * 1.3, 0);
-      dummy.scale.set(ps, ps, ps);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(px, GIARDINO_PROSERPINA_Y + 5.95 * ps, pz);
-      dummy.scale.set(1.42 * ps, 0.56 * ps, 1.42 * ps);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
-      color.setHex(pinePalette[i % pinePalette.length]);
-      crownInst.setColorAt(i, color);
-      circles.push({ x: px, z: pz, r: 0.44 * ps });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.computeBoundingSphere();
-    park.add(trunkInst, crownInst);
-
-    // Park benches along the stone footpath
-    const benchSpecs: readonly [number, number, number][] = [
-      [1027.5, -472.5, 0.45],
-      [1041.0, -479.0, 0.45],
-      [1054.5, -482.5, 0.25],
-    ];
-    for (const [bx, bz, byaw] of benchSpecs) {
-      const b = new THREE.Group();
-      b.position.set(bx, GIARDINO_PROSERPINA_Y + 0.02, bz);
-      b.rotation.y = byaw;
-      for (const sx of [-0.78, 0.78]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 0.46), benchIronMat);
-        leg.position.set(sx, 0.22, 0);
-        b.add(leg);
-      }
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.06, 0.45), benchWoodMat);
-      seat.position.set(0, 0.45, 0);
-      b.add(seat);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.4, 0.055), benchWoodMat);
-      back.position.set(0, 0.72, -0.2);
-      back.rotation.x = -0.18;
-      b.add(back);
-      park.add(b);
-    }
-
-    root.add(park);
-  }
 
   parent.add(root);
 

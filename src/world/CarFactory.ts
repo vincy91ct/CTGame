@@ -335,14 +335,15 @@ function getGlassMap(baseHex: string, pillars = 0): THREE.CanvasTexture {
   });
 }
 
-/** Lente rigata per fari anteriori o fanali posteriori */
-function getLightLensMap(kind: 'head' | 'tail' | 'red' | 'blue'): THREE.CanvasTexture {
+/** Lente rigata per fari anteriori, fanali posteriori e lampeggianti */
+function getLightLensMap(kind: 'head' | 'tail' | 'red' | 'blue' | 'amber'): THREE.CanvasTexture {
   return getCachedTexture(`light_lens_${kind}`, 256, 128, (ctx, w, h) => {
     const colors: Record<typeof kind, [string, string]> = {
       head: ['#fffbe6', '#ffd98a'],
       tail: ['#ff4d4d', '#b80000'],
       red: ['#ff5a4f', '#c71208'],
       blue: ['#5ca2ff', '#134eb8'],
+      amber: ['#ffe169', '#e87a00'],
     };
     const [c1, c2] = colors[kind];
 
@@ -428,6 +429,139 @@ function getPoliceStripeMap(): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('POLICE', w / 2, h / 2 + 2);
+  });
+}
+
+/** Striscia laterale Arma dei Carabinieri (rosso cremisi + bianco su blu notte) */
+function getCarabinieriStripeMap(): THREE.CanvasTexture {
+  return getCachedTexture('carabinieri_stripe', 512, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#0b182e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#d41b2c';
+    ctx.fillRect(0, 8, w, h - 16);
+    ctx.fillStyle = '#f7f9fc';
+    ctx.fillRect(0, 4, w, 4);
+    ctx.fillRect(0, h - 8, w, 4);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 31px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CARABINIERI · 112', w / 2, h / 2 + 1);
+  });
+}
+
+/** Fiancata APS Vigili del Fuoco 115 (rosso fuoco + banda bianca + serrande) */
+function getFireTruckSideMap(): THREE.CanvasTexture {
+  return getCachedTexture('firetruck_side_livery', 512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#cc1b1e';
+    ctx.fillRect(0, 0, w, h);
+
+    // Banda riflettente bianca centrale
+    ctx.fillStyle = '#f4f6f8';
+    ctx.fillRect(0, 26, w, 40);
+
+    // Scritta Vigili del Fuoco 115
+    ctx.fillStyle = '#b91216';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('VIGILI DEL FUOCO · 115', w / 2, 47);
+
+    // Tre vani serranda metallica in alluminio zigrinato
+    const bays = [
+      { x: 24, w: 142 },
+      { x: 184, w: 144 },
+      { x: 346, w: 142 },
+    ];
+    for (const bay of bays) {
+      ctx.fillStyle = '#b9c0c8';
+      ctx.fillRect(bay.x, 82, bay.w, 152);
+      ctx.strokeStyle = '#4c535c';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(bay.x, 82, bay.w, 152);
+      for (let y = 92; y < 228; y += 12) {
+        ctx.fillStyle = 'rgba(30,36,44,0.22)';
+        ctx.fillRect(bay.x + 4, y, bay.w - 8, 3);
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.fillRect(bay.x + 4, y + 3, bay.w - 8, 2);
+      }
+      // Maniglia chiusura serranda
+      ctx.fillStyle = '#252a30';
+      ctx.fillRect(bay.x + bay.w * 0.34, 212, bay.w * 0.32, 8);
+    }
+  });
+}
+
+/** Fiancata compattatore raccolta rifiuti Catania Ambiente */
+function getGarbageSideMap(): THREE.CanvasTexture {
+  return getCachedTexture('garbage_side_livery', 512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#2d7d4b';
+    ctx.fillRect(0, 0, w, h);
+
+    // Costole di rinforzo del cassone compattatore
+    for (let x = 28; x < w; x += 68) {
+      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      ctx.fillRect(x, 0, 8, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.09)';
+      ctx.fillRect(x + 8, 0, 4, h);
+    }
+
+    // Banda inferiore bianca + linea gialla riflettente
+    ctx.fillStyle = '#edf1f3';
+    ctx.fillRect(0, h - 78, w, 50);
+    ctx.fillStyle = '#f2b824';
+    ctx.fillRect(0, h - 24, w, 14);
+
+    // Scritta municipale raccolta rifiuti
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CATANIA AMBIENTE', w / 2, h * 0.34);
+
+    ctx.fillStyle = '#1d5a34';
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.fillText('RACCOLTA RIFIUTI · SERVIZIO NOTTURNO', w / 2, h - 52);
+  });
+}
+
+/** Pannello posteriore a strisce diagonali giallo/nero per compattatore rifiuti */
+function getGarbageRearHazardMap(): THREE.CanvasTexture {
+  return getCachedTexture('garbage_rear_hazard', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#245e3a';
+    ctx.fillRect(0, 0, w, h);
+
+    // Zona inferiore ad alta visibilità giallo/nero
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(12, h - 92, w - 24, 76);
+    ctx.clip();
+    ctx.fillStyle = '#f5c224';
+    ctx.fillRect(12, h - 92, w - 24, 76);
+    ctx.fillStyle = '#191b1f';
+    for (let x = -80; x < w + 80; x += 34) {
+      ctx.beginPath();
+      ctx.moveTo(x, h - 92);
+      ctx.lineTo(x + 17, h - 92);
+      ctx.lineTo(x - 12, h - 16);
+      ctx.lineTo(x - 29, h - 16);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = '#18201b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(12, h - 92, w - 24, 76);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ATTENZIONE', w / 2, 62);
+    ctx.fillStyle = '#f5c224';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText('SOSTE FREQUENTI', w / 2, 100);
   });
 }
 
@@ -1552,7 +1686,7 @@ function makeCockpitInterior(opts: {
 // VEHICLE BUILDERS
 // ============================================================================
 
-/** standard sedan-like chassis — taxi / sedan / sports / police */
+/** standard sedan-like chassis — taxi / sedan / sports / police / carabinieri */
 function buildSedanLike(type: CarType): BuiltCar {
   const group = new THREE.Group();
 
@@ -1561,6 +1695,7 @@ function buildSedanLike(type: CarType): BuiltCar {
     sedan: { body: 0x2b313a, cabinHex: '#2f3d4a', metalness: 0.38 },
     sports: { body: 0xe23232, cabinHex: '#1f232b', metalness: 0.45 },
     police: { body: 0xf4f6f8, cabinHex: '#24313d', metalness: 0.22 },
+    carabinieri: { body: 0x0c1930, cabinHex: '#1a2533', metalness: 0.34 },
   };
   const pal = palettes[type] ?? palettes.sedan;
 
@@ -1600,12 +1735,23 @@ function buildSedanLike(type: CarType): BuiltCar {
   cabin.castShadow = true;
   group.add(cabin);
 
+  let whiteRoof: THREE.Mesh | null = null;
+  if (type === 'carabinieri') {
+    const roofMat = cachedMat('carabinieri_white_roof', () => makeCarPaintMat(0xf4f7fb, { roughness: 0.26, metalness: 0.15 }));
+    whiteRoof = new THREE.Mesh(roundedBox(1.52, 0.12, 1.66, 2, 0.05), roofMat);
+    whiteRoof.position.set(0, 1.56, -0.22);
+    whiteRoof.castShadow = true;
+    group.add(whiteRoof);
+  }
+
   // side stripes (specifiche per tipo veicolo)
   let stripeMat: THREE.MeshStandardMaterial;
   if (type === 'taxi') {
     stripeMat = cachedMat('stripe_taxi', () => new THREE.MeshStandardMaterial({ map: getTaxiCheckerMap(), roughness: 0.4 }));
   } else if (type === 'police') {
     stripeMat = cachedMat('stripe_police', () => new THREE.MeshStandardMaterial({ map: getPoliceStripeMap(), roughness: 0.35, metalness: 0.15 }));
+  } else if (type === 'carabinieri') {
+    stripeMat = cachedMat('stripe_carabinieri', () => new THREE.MeshStandardMaterial({ map: getCarabinieriStripeMap(), roughness: 0.32, metalness: 0.18 }));
   } else if (type === 'sports') {
     stripeMat = cachedMat('stripe_sports', () => new THREE.MeshStandardMaterial({ map: getCarbonFiberMap(), roughness: 0.3, metalness: 0.35 }));
   } else {
@@ -1653,29 +1799,30 @@ function buildSedanLike(type: CarType): BuiltCar {
 
   let lightBar: BuiltCar['lightBar'] = null;
 
-  if (type === 'police') {
+  if (type === 'police' || type === 'carabinieri') {
     const barBase = new THREE.Mesh(
-      roundedBox(0.7, 0.22, 0.62, 1, 0.08),
+      roundedBox(type === 'carabinieri' ? 0.86 : 0.7, 0.2, 0.52, 1, 0.08),
       cachedMat('police_bar_base', () => new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.45, metalness: 0.4 }))
     );
-    barBase.position.set(0, 1.66, -0.15);
+    barBase.position.set(0, type === 'carabinieri' ? 1.69 : 1.66, -0.15);
     group.add(barBase);
 
     const redLens = getLightLensMap('red');
     const blueLens = getLightLensMap('blue');
     const lightGeo = roundedBox(0.32, 0.16, 0.34, 1, 0.04);
+    const leftIsBlue = type === 'carabinieri';
     const left = new THREE.Mesh(
       lightGeo,
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        map: redLens,
-        emissive: 0xff5240,
-        emissiveMap: redLens,
-        emissiveIntensity: 1.35,
+        map: leftIsBlue ? blueLens : redLens,
+        emissive: leftIsBlue ? 0x3fa8ff : 0xff5240,
+        emissiveMap: leftIsBlue ? blueLens : redLens,
+        emissiveIntensity: leftIsBlue ? 1.55 : 1.35,
         roughness: 0.16,
       })
     );
-    left.position.set(-0.17, 1.82, -0.15);
+    left.position.set(leftIsBlue ? -0.22 : -0.17, leftIsBlue ? 1.84 : 1.82, -0.15);
 
     const right = new THREE.Mesh(
       lightGeo,
@@ -1688,7 +1835,7 @@ function buildSedanLike(type: CarType): BuiltCar {
         roughness: 0.16,
       })
     );
-    right.position.set(0.17, 1.82, -0.15);
+    right.position.set(leftIsBlue ? 0.22 : 0.17, leftIsBlue ? 1.84 : 1.82, -0.15);
     group.add(left, right);
     lightBar = { left, right };
   }
@@ -1745,7 +1892,7 @@ function buildSedanLike(type: CarType): BuiltCar {
     pillarBotZ: 0.72,
     wheelR: 0.130,
     wheelTilt: -0.26,
-    sport: type === 'sports' || type === 'police',
+    sport: type === 'sports' || type === 'police' || type === 'carabinieri',
   });
   group.add(interior.interiorGroup);
 
@@ -1755,6 +1902,10 @@ function buildSedanLike(type: CarType): BuiltCar {
     { group: rl.group, spinner: rl.spinner, isFront: false, lx: -0.82, lz: -1.35 },
     { group: rr.group, spinner: rr.spinner, isFront: false, lx: 0.82, lz: -1.35 },
   ];
+
+  const exteriorHide: THREE.Object3D[] = [cabin];
+  if (sportsStripe) exteriorHide.push(sportsStripe);
+  if (whiteRoof) exteriorHide.push(whiteRoof);
 
   return {
     group,
@@ -1766,7 +1917,7 @@ function buildSedanLike(type: CarType): BuiltCar {
     name: type,
     cockpit: {
       seatLocal: { x: 0.34, y: 1.46, z: -0.14 },
-      exteriorHide: sportsStripe ? [cabin, sportsStripe] : [cabin],
+      exteriorHide,
       interiorGroup: interior.interiorGroup,
       steeringWheel: interior.steeringWheel,
       steerAxis: 'z',
@@ -2052,6 +2203,411 @@ function buildTruck(): BuiltCar {
       driverArms: interior.driverArms,
     },
     dims: { width: 2.48, length: 7.6, bodyR: 2.15, rearAxleZ: -2.7, noseZ: 3.75 },
+  };
+}
+
+/** Vigili del Fuoco 115 — Italian APS 6-wheel fire engine with roof ladder, water turret & blue LED strobes */
+function buildFireTruck(): BuiltCar {
+  const group = new THREE.Group();
+  const bodyMat = makeCarPaintMat(0xcc1a1d, { roughness: 0.3, metalness: 0.24 });
+  const cabinMat = makeGlassMat('#1c2733', 2);
+  const windshieldMat = cachedMat('firetruck_windshield', () => makeGlassMat('#1c2733', 0));
+  const chassisMat = cachedMat('truck_chassis_steel', () => new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: 0.72, metalness: 0.45 }));
+  const chromeMat = cachedMat('truck_chrome', () => new THREE.MeshStandardMaterial({ color: 0xd8dfe6, roughness: 0.2, metalness: 0.85 }));
+  const whiteMat = cachedMat('firetruck_white_trim', () => new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.34, metalness: 0.1 }));
+
+  // Steel frame & heavy white/chrome front bumper
+  const chassis = new THREE.Mesh(roundedBox(2.2, 0.44, 7.65, 1, 0.08), chassisMat);
+  chassis.position.set(0, 0.72, 0);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+  group.add(chassis);
+
+  const frontBumper = new THREE.Mesh(roundedBox(2.46, 0.36, 0.4, 1, 0.08), whiteMat);
+  frontBumper.position.set(0, 0.68, 3.76);
+  group.add(frontBumper);
+
+  // Cab lower apron
+  const cabLower = new THREE.Mesh(roundedBox(2.42, 0.94, 2.2, 2, 0.16), bodyMat);
+  cabLower.position.set(0, 1.36, 2.68);
+  cabLower.castShadow = true;
+  cabLower.receiveShadow = true;
+  group.add(cabLower);
+
+  // White front stripe & black radiator grille
+  const frontBand = new THREE.Mesh(roundedBox(2.44, 0.18, 0.08, 1, 0.02), whiteMat);
+  frontBand.position.set(0, 1.62, 3.78);
+  group.add(frontBand);
+  const grilleMat = cachedMat('truck_grille_mat', () => new THREE.MeshStandardMaterial({ map: getCarbonFiberMap(), roughness: 0.45, metalness: 0.5 }));
+  addRectLight(group, grilleMat, 0, 1.18, 3.80, 1.66, 0.48, 0.08);
+
+  // Cab upper shell & glass (hidden in 1st-person)
+  const cabUpper = new THREE.Mesh(roundedBox(2.4, 1.16, 2.15, 2, 0.16), bodyMat);
+  cabUpper.position.set(0, 2.34, 2.67);
+  cabUpper.castShadow = true;
+  cabUpper.receiveShadow = true;
+  group.add(cabUpper);
+
+  const windshield = addRectLight(group, windshieldMat, 0, 2.28, 3.75, 2.08, 0.68, 0.12);
+  const sideGlassL = addRectLight(group, cabinMat, -1.21, 2.28, 2.68, 0.08, 0.62, 1.48);
+  const sideGlassR = addRectLight(group, cabinMat, 1.21, 2.28, 2.68, 0.08, 0.62, 1.48);
+
+  // Dual-blue LED roof lightbar on forward cab roof
+  const barBase = new THREE.Mesh(
+    roundedBox(1.56, 0.14, 0.36, 1, 0.05),
+    cachedMat('police_bar_base', () => new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.45, metalness: 0.4 }))
+  );
+  barBase.position.set(0, 2.97, 3.15);
+  group.add(barBase);
+
+  const blueLens = getLightLensMap('blue');
+  const lightGeo = roundedBox(0.56, 0.16, 0.30, 1, 0.04);
+  const left = new THREE.Mesh(
+    lightGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: blueLens,
+      emissive: 0x3caeff,
+      emissiveMap: blueLens,
+      emissiveIntensity: 1.6,
+      roughness: 0.14,
+    })
+  );
+  left.position.set(-0.46, 3.09, 3.15);
+  const right = new THREE.Mesh(
+    lightGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: blueLens,
+      emissive: 0x3caeff,
+      emissiveMap: blueLens,
+      emissiveIntensity: 1.6,
+      roughness: 0.14,
+    })
+  );
+  right.position.set(0.46, 3.09, 3.15);
+  group.add(left, right);
+
+  // Rear apparatus body with aluminum roller-shutter bays & "VIGILI DEL FUOCO · 115" livery
+  const sideMat = cachedMat('firetruck_side_mat', () => new THREE.MeshStandardMaterial({
+    map: getFireTruckSideMap(),
+    bumpMap: getRibbedPanelBumpMap(),
+    bumpScale: 0.018,
+    roughness: 0.42,
+    metalness: 0.25,
+  }));
+  const topMat = cachedMat('firetruck_top_mat', () => new THREE.MeshStandardMaterial({ color: 0xc41a1d, roughness: 0.38, metalness: 0.2 }));
+  const rearMat = cachedMat('firetruck_rear_mat', () => new THREE.MeshStandardMaterial({ map: getTruckRearChevronMap(), roughness: 0.44 }));
+  const apparatus = new THREE.Mesh(
+    new THREE.BoxGeometry(2.48, 2.15, 5.18),
+    [sideMat, sideMat, topMat, chassisMat, topMat, rearMat]
+  );
+  apparatus.position.set(0, 2.02, -1.16);
+  apparatus.castShadow = true;
+  apparatus.receiveShadow = true;
+  group.add(apparatus);
+
+  // Roof-mounted aluminum extension ladder (side rails + rungs)
+  for (const lx of [-0.66, -0.18]) {
+    const rail = new THREE.Mesh(roundedBox(0.08, 0.14, 4.7, 1, 0.02), chromeMat);
+    rail.position.set(lx, 3.22, -1.12);
+    rail.castShadow = true;
+    group.add(rail);
+  }
+  const rungGeo = new THREE.BoxGeometry(0.48, 0.05, 0.06);
+  for (let rz = -3.2; rz <= 1.0; rz += 0.42) {
+    const rung = new THREE.Mesh(rungGeo, chromeMat);
+    rung.position.set(-0.42, 3.22, rz);
+    group.add(rung);
+  }
+
+  // Roof-mounted water monitor cannon turret (right side of apparatus roof)
+  const turretBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.36, 10), chromeMat);
+  turretBase.position.set(0.55, 3.26, 0.45);
+  group.add(turretBase);
+  const turretNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.10, 0.85, 8), chromeMat);
+  turretNozzle.rotation.x = Math.PI * 0.42;
+  turretNozzle.position.set(0.55, 3.48, 0.82);
+  group.add(turretNozzle);
+
+  // Rear chrome hose reel & side grab rails
+  const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12), chromeMat);
+  reel.rotation.z = Math.PI / 2;
+  reel.position.set(0, 1.55, -3.84);
+  group.add(reel);
+
+  // Headlights & taillights
+  const headMat = headlightMat();
+  for (const xx of [-0.92, 0.92]) addRectLight(group, headMat, xx, 0.96, 3.80, 0.44, 0.2, 0.14);
+  const taillightMats: THREE.MeshStandardMaterial[] = [];
+  for (const xx of [-0.96, 0.96]) {
+    const tlMat = taillightMat();
+    taillightMats.push(tlMat);
+    addRectLight(group, tlMat, xx, 0.80, -3.84, 0.44, 0.22, 0.14);
+  }
+
+  // 6 heavy wheels
+  const fl = makeWheel(-1.02, 2.62, 0.52, 0.46);
+  const fr = makeWheel(1.02, 2.62, 0.52, 0.46);
+  const ml = makeWheel(-1.02, -1.35, 0.52, 0.46);
+  const mr = makeWheel(1.02, -1.35, 0.52, 0.46);
+  const rl = makeWheel(-1.02, -2.7, 0.52, 0.46);
+  const rr = makeWheel(1.02, -2.7, 0.52, 0.46);
+  group.add(fl.group, fr.group, ml.group, mr.group, rl.group, rr.group);
+
+  const interior = makeCockpitInterior({
+    seatX: 0.50,
+    seatY: 2.40,
+    seatZ: 2.86,
+    dashY: 2.08,
+    dashZ: 3.48,
+    dashW: 2.18,
+    roofY: 2.88,
+    roofZ: 3.46,
+    pillarTopZ: 3.53,
+    pillarBotZ: 3.64,
+    wheelR: 0.185,
+    wheelTilt: -0.54,
+    heavy: true,
+  });
+  group.add(interior.interiorGroup);
+
+  const wheels = [
+    { group: fl.group, spinner: fl.spinner, isFront: true, lx: -1.02, lz: 2.62 },
+    { group: fr.group, spinner: fr.spinner, isFront: true, lx: 1.02, lz: 2.62 },
+    { group: ml.group, spinner: ml.spinner, isFront: false, lx: -1.02, lz: -1.35 },
+    { group: mr.group, spinner: mr.spinner, isFront: false, lx: 1.02, lz: -1.35 },
+    { group: rl.group, spinner: rl.spinner, isFront: false, lx: -1.02, lz: -2.7 },
+    { group: rr.group, spinner: rr.spinner, isFront: false, lx: 1.02, lz: -2.7 },
+  ];
+
+  return {
+    group,
+    wheels,
+    lightBar: { left, right },
+    taillightMats,
+    bodyMat,
+    cabinMat,
+    name: 'firetruck',
+    cockpit: {
+      seatLocal: { x: 0.50, y: 2.40, z: 2.86 },
+      exteriorHide: [cabUpper, windshield, sideGlassL, sideGlassR],
+      interiorGroup: interior.interiorGroup,
+      steeringWheel: interior.steeringWheel,
+      steerAxis: 'z',
+      speedNeedle: interior.speedNeedle,
+      rpmNeedle: interior.rpmNeedle,
+      shiftLights: interior.shiftLights,
+      driverArms: interior.driverArms,
+    },
+    dims: { width: 2.48, length: 7.65, bodyR: 2.18, rearAxleZ: -2.7, noseZ: 3.78 },
+  };
+}
+
+/** Catania Ambiente — nocturnal municipal waste compactor truck with amber beacons & rear hopper */
+function buildGarbageTruck(): BuiltCar {
+  const group = new THREE.Group();
+  const bodyMat = makeCarPaintMat(0xe8ecef, { roughness: 0.36, metalness: 0.16 });
+  const cabinMat = makeGlassMat('#1c2733', 2);
+  const windshieldMat = cachedMat('garbage_windshield', () => makeGlassMat('#1c2733', 0));
+  const chassisMat = cachedMat('truck_chassis_steel', () => new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: 0.72, metalness: 0.45 }));
+  const greenBodyMat = cachedMat('garbage_green_paint', () => new THREE.MeshStandardMaterial({ color: 0x2b7a48, roughness: 0.44, metalness: 0.14 }));
+  const steelMat = cachedMat('garbage_steel', () => new THREE.MeshStandardMaterial({ color: 0x4b535c, roughness: 0.52, metalness: 0.62 }));
+
+  // Steel chassis frame & dark municipal bumper
+  const chassis = new THREE.Mesh(roundedBox(2.15, 0.44, 7.55, 1, 0.08), chassisMat);
+  chassis.position.set(0, 0.72, 0);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+  group.add(chassis);
+
+  const frontBumper = new THREE.Mesh(roundedBox(2.42, 0.34, 0.38, 1, 0.08), chassisMat);
+  frontBumper.position.set(0, 0.68, 3.70);
+  group.add(frontBumper);
+
+  // White forward cab lower apron
+  const cabLower = new THREE.Mesh(roundedBox(2.38, 0.92, 2.02, 2, 0.16), bodyMat);
+  cabLower.position.set(0, 1.36, 2.70);
+  cabLower.castShadow = true;
+  cabLower.receiveShadow = true;
+  group.add(cabLower);
+
+  // Green municipal accent band & radiator grille
+  const cabStripe = new THREE.Mesh(roundedBox(2.41, 0.16, 2.04, 1, 0.03), greenBodyMat);
+  cabStripe.position.set(0, 1.66, 2.70);
+  group.add(cabStripe);
+  const grilleMat = cachedMat('truck_grille_mat', () => new THREE.MeshStandardMaterial({ map: getCarbonFiberMap(), roughness: 0.45, metalness: 0.5 }));
+  addRectLight(group, grilleMat, 0, 1.20, 3.73, 1.60, 0.48, 0.08);
+
+  // White cab upper shell & glass (hidden in 1st-person)
+  const cabUpper = new THREE.Mesh(roundedBox(2.36, 1.14, 1.98, 2, 0.16), bodyMat);
+  cabUpper.position.set(0, 2.32, 2.69);
+  cabUpper.castShadow = true;
+  cabUpper.receiveShadow = true;
+  group.add(cabUpper);
+
+  const windshield = addRectLight(group, windshieldMat, 0, 2.26, 3.70, 2.02, 0.66, 0.12);
+  const sideGlassL = addRectLight(group, cabinMat, -1.19, 2.26, 2.70, 0.08, 0.60, 1.34);
+  const sideGlassR = addRectLight(group, cabinMat, 1.19, 2.26, 2.70, 0.08, 0.60, 1.34);
+
+  // Twin rotating/flashing AMBER municipal roof beacons
+  const amberLens = getLightLensMap('amber');
+  const beaconPedGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.12, 10);
+  const beaconDomeGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.22, 12);
+  const leftPed = new THREE.Mesh(beaconPedGeo, chassisMat);
+  leftPed.position.set(-0.78, 2.94, 3.12);
+  const rightPed = new THREE.Mesh(beaconPedGeo, chassisMat);
+  rightPed.position.set(0.78, 2.94, 3.12);
+  group.add(leftPed, rightPed);
+
+  const left = new THREE.Mesh(
+    beaconDomeGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: amberLens,
+      emissive: 0xff9a00,
+      emissiveMap: amberLens,
+      emissiveIntensity: 1.5,
+      roughness: 0.18,
+    })
+  );
+  left.position.set(-0.78, 3.10, 3.12);
+  const right = new THREE.Mesh(
+    beaconDomeGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: amberLens,
+      emissive: 0xff9a00,
+      emissiveMap: amberLens,
+      emissiveIntensity: 1.5,
+      roughness: 0.18,
+    })
+  );
+  right.position.set(0.78, 3.10, 3.12);
+  group.add(left, right);
+
+  // Main green compactor body ("CATANIA AMBIENTE · RACCOLTA RIFIUTI")
+  const sideMat = cachedMat('garbage_side_mat', () => new THREE.MeshStandardMaterial({
+    map: getGarbageSideMap(),
+    bumpMap: getRibbedPanelBumpMap(),
+    bumpScale: 0.016,
+    roughness: 0.48,
+    metalness: 0.14,
+  }));
+  const rearHazardMat = cachedMat('garbage_rear_hazard_mat', () => new THREE.MeshStandardMaterial({
+    map: getGarbageRearHazardMap(),
+    roughness: 0.44,
+  }));
+  const compactorMain = new THREE.Mesh(
+    new THREE.BoxGeometry(2.44, 2.28, 3.85),
+    [sideMat, sideMat, greenBodyMat, chassisMat, greenBodyMat, greenBodyMat]
+  );
+  compactorMain.position.set(0, 2.12, -0.45);
+  compactorMain.castShadow = true;
+  compactorMain.receiveShadow = true;
+  group.add(compactorMain);
+
+  // Sloped rear compactor tailgate hopper + hazard panel + hydraulic bin-lifter arms + rear worker step
+  const hopperUpper = new THREE.Mesh(
+    new THREE.BoxGeometry(2.38, 1.82, 1.22),
+    [greenBodyMat, greenBodyMat, greenBodyMat, chassisMat, greenBodyMat, rearHazardMat]
+  );
+  hopperUpper.position.set(0, 2.02, -2.95);
+  hopperUpper.rotation.x = 0.24;
+  hopperUpper.castShadow = true;
+  hopperUpper.receiveShadow = true;
+  group.add(hopperUpper);
+
+  // Hydraulic bin-lifter arms & rear footboard
+  for (const sx of [-0.72, 0.72]) {
+    const lifterArm = new THREE.Mesh(roundedBox(0.14, 0.92, 0.22, 1, 0.03), steelMat);
+    lifterArm.position.set(sx, 1.15, -3.72);
+    lifterArm.rotation.x = -0.22;
+    group.add(lifterArm);
+  }
+  const lifterBar = new THREE.Mesh(roundedBox(1.62, 0.14, 0.18, 1, 0.03), steelMat);
+  lifterBar.position.set(0, 1.38, -3.78);
+  group.add(lifterBar);
+  const footBoard = new THREE.Mesh(roundedBox(2.26, 0.10, 0.44, 1, 0.02), steelMat);
+  footBoard.position.set(0, 0.56, -3.72);
+  group.add(footBoard);
+
+  // Rear roof amber marker lamp
+  const rearAmberMat = cachedMat('garbage_rear_amber_lamp', () => new THREE.MeshStandardMaterial({
+    color: 0xffc63a,
+    emissive: 0xff9500,
+    emissiveIntensity: 1.8,
+    roughness: 0.2,
+  }));
+  const rearBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.11, 0.18, 10), rearAmberMat);
+  rearBeacon.position.set(0, 3.30, -2.55);
+  group.add(rearBeacon);
+
+  // Headlights & taillights
+  const headMat = headlightMat();
+  for (const xx of [-0.90, 0.90]) addRectLight(group, headMat, xx, 0.94, 3.74, 0.42, 0.2, 0.14);
+  const taillightMats: THREE.MeshStandardMaterial[] = [];
+  for (const xx of [-0.95, 0.95]) {
+    const tlMat = taillightMat();
+    taillightMats.push(tlMat);
+    addRectLight(group, tlMat, xx, 0.80, -3.62, 0.42, 0.2, 0.14);
+  }
+
+  // 6 heavy wheels
+  const fl = makeWheel(-1.02, 2.60, 0.52, 0.46);
+  const fr = makeWheel(1.02, 2.60, 0.52, 0.46);
+  const ml = makeWheel(-1.02, -1.25, 0.52, 0.46);
+  const mr = makeWheel(1.02, -1.25, 0.52, 0.46);
+  const rl = makeWheel(-1.02, -2.55, 0.52, 0.46);
+  const rr = makeWheel(1.02, -2.55, 0.52, 0.46);
+  group.add(fl.group, fr.group, ml.group, mr.group, rl.group, rr.group);
+
+  const interior = makeCockpitInterior({
+    seatX: 0.50,
+    seatY: 2.38,
+    seatZ: 2.86,
+    dashY: 2.06,
+    dashZ: 3.45,
+    dashW: 2.14,
+    roofY: 2.86,
+    roofZ: 3.44,
+    pillarTopZ: 3.51,
+    pillarBotZ: 3.62,
+    wheelR: 0.185,
+    wheelTilt: -0.54,
+    heavy: true,
+  });
+  group.add(interior.interiorGroup);
+
+  const wheels = [
+    { group: fl.group, spinner: fl.spinner, isFront: true, lx: -1.02, lz: 2.60 },
+    { group: fr.group, spinner: fr.spinner, isFront: true, lx: 1.02, lz: 2.60 },
+    { group: ml.group, spinner: ml.spinner, isFront: false, lx: -1.02, lz: -1.25 },
+    { group: mr.group, spinner: mr.spinner, isFront: false, lx: 1.02, lz: -1.25 },
+    { group: rl.group, spinner: rl.spinner, isFront: false, lx: -1.02, lz: -2.55 },
+    { group: rr.group, spinner: rr.spinner, isFront: false, lx: 1.02, lz: -2.55 },
+  ];
+
+  return {
+    group,
+    wheels,
+    lightBar: { left, right },
+    taillightMats,
+    bodyMat,
+    cabinMat,
+    name: 'garbage',
+    cockpit: {
+      seatLocal: { x: 0.50, y: 2.38, z: 2.86 },
+      exteriorHide: [cabUpper, windshield, sideGlassL, sideGlassR],
+      interiorGroup: interior.interiorGroup,
+      steeringWheel: interior.steeringWheel,
+      steerAxis: 'z',
+      speedNeedle: interior.speedNeedle,
+      rpmNeedle: interior.rpmNeedle,
+      shiftLights: interior.shiftLights,
+      driverArms: interior.driverArms,
+    },
+    dims: { width: 2.46, length: 7.55, bodyR: 2.15, rearAxleZ: -2.55, noseZ: 3.72 },
   };
 }
 
@@ -3357,6 +3913,8 @@ export function buildCar(type: CarType): BuiltCar {
   const car =
     type === 'bus' ? buildBus()
     : type === 'truck' ? buildTruck()
+    : type === 'firetruck' ? buildFireTruck()
+    : type === 'garbage' ? buildGarbageTruck()
     : type === 'van' ? buildVan()
     : type === 'ambulance' ? buildAmbulance()
     : type === 'motorcycle' ? buildMotorcycle()
