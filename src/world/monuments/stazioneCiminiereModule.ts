@@ -6,6 +6,7 @@ import {
   StaticMeshBatcher,
   type MonumentMaterialPalette,
 } from './monumentsMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 import {
   CHIOSCO_STAZIONE_CENTER,
   CIMINIERE_ARENA_CENTER,
@@ -18,12 +19,20 @@ import {
   METRO_GIOVANNI_XXIII_POLYGON,
   PIAZZA_GIOVANNI_XXIII_CENTER,
   PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_AMTS_BOARDING_ISLANDS,
+  STAZIONE_AMTS_BUS_LANES,
   STAZIONE_CANOPY_SPINES,
+  STAZIONE_NE_PARKING_POLYGON,
   STAZIONE_TERMINAL_SPEC,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
   TEATRO_CIMINIERE_DOME,
   ZO_CULTURE_CENTER,
   type Pt2D,
 } from './vialeAfricaLayout';
+import {
+  buildFontanaAndGiardinoProserpina,
+  type ProserpinaFountainHandle,
+} from './fontanaProserpina';
 
 export interface StazioneCiminiereHandle {
   group: THREE.Group;
@@ -321,9 +330,48 @@ export function buildStazioneCiminiereModule(
     map: makeSignTexture('#c82828', '#ffffff', 'M  GIOVANNI XXIII', 'METROPOLITANA DI CATANIA · FCE', '#ffffff'),
     roughness: 0.35,
   });
+  const chioscoSignMat = new THREE.MeshStandardMaterial({
+    map: makeSignTexture('#133a5e', '#f2c14e', 'CHIOSCO INTERNATIONAL', 'SELTZ · BIBITE · CATANIA', '#ffffff'),
+    roughness: 0.42,
+  });
+  const barStazioneSignMat = new THREE.MeshStandardMaterial({
+    map: makeSignTexture('#1e3046', '#e8b94f', 'BAR DELLA STAZIONE', 'CAFFÈ · PASTICCERIA · RISTORO', '#ffffff'),
+    roughness: 0.44,
+  });
+  const amtsSignMat = new THREE.MeshStandardMaterial({
+    map: makeSignTexture('#174b8c', '#ffffff', 'AMTS CATANIA', 'TERMINAL BUS · STAZIONE', '#ffffff'),
+    roughness: 0.38,
+  });
+  const paintWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xeceee8,
+    roughness: 0.86,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const parkAsphaltMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3f47,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+  const dryGrassMat = new THREE.MeshStandardMaterial({
+    color: 0x878b56,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const yuccaLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x2f5e2c,
+    roughness: 0.78,
+    metalness: 0.03,
+  });
+  const awningStripeMat = new THREE.MeshStandardMaterial({
+    color: 0xb8382c,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
 
-  let proserpinaWater: THREE.Mesh | null = null;
-  const jetMeshes: THREE.Mesh[] = [];
+  let proserpinaHandle: ProserpinaFountainHandle | null = null;
 
   // =========================================================================
   // PART A: STAZIONE CATANIA CENTRALE (1:1 FABBRICATO VIAGGIATORI, CANOPIES & RAIL FAN)
@@ -345,63 +393,85 @@ export function buildStazioneCiminiereModule(
     const D = STAZIONE_TERMINAL_SPEC.depth; // 17.5 m
     const baseY = 0.18;
 
-    // Ground stone forecourt apron directly fronting the neoclassical facade (NW side, -Z local)
-    tBatch.addBox(mats.twoToneSquare, L + 16.0, 0.22, 16.0, 0, -0.02, -D * 0.5 - 6.8);
+    // Ground stone pedestrian apron directly fronting the neoclassical facade (keeps AMTS lanes flush!)
+    tBatch.addBox(mats.twoToneSquare, L + 12.0, 0.2, 7.6, 0, -0.02, -D * 0.5 - 3.6);
 
     // Rusticated volcanic lava-ashlar plinth + grand limestone entrance steps
-    tBatch.addBox(mats.lavaAshlar, L + 1.2, 2.0, D + 1.0, 0, baseY, 0);
-    tBatch.addBox(mats.warmMarble, 34.0, 0.34, 4.2, 0, baseY, -D * 0.5 - 2.3);
+    tBatch.addBox(mats.lavaAshlar, L + 1.2, 1.85, D + 0.8, 0, baseY, 0);
+    tBatch.addBox(mats.warmMarble, 32.0, 0.32, 3.6, 0, baseY, -D * 0.5 - 2.0);
 
-    // Main neoclassical ochre-yellow lateral wings (2 floors + roof cornice)
-    tBatch.addBox(mats.stationOchre, L, 10.6, D, 0, baseY + 2.0, 0, true);
-    tBatch.addBox(mats.syracuseLimestone, L + 0.8, 0.55, D + 0.8, 0, baseY + 7.1, 0);
-    tBatch.addBox(mats.syracuseLimestone, L + 1.2, 0.85, D + 1.2, 0, baseY + 12.5, 0);
-
-    // End corner pavilions (SW & NE slightly projecting neoclassical towers)
-    for (const sx of [-L * 0.5 + 9.5, L * 0.5 - 9.5]) {
-      tBatch.addBox(mats.stationOchre, 18.5, 12.0, D + 1.4, sx, baseY + 2.0, 0, true);
-      tBatch.addBox(mats.syracuseLimestone, 19.4, 0.8, D + 2.1, sx, baseY + 13.9, 0);
-      tBatch.addBox(mats.terracottaRoof, 18.6, 1.8, D + 1.2, sx, baseY + 14.7, 0);
+    // Single-story neoclassical arched colonnade connecting wings (SW Bar della Stazione & NE Arcade)
+    // Authentic stepped massing matching real Google aerial & Street View photos!
+    for (const wx of [-28.5, 28.5]) {
+      tBatch.addBox(mats.stationOchre, 26.5, 6.2, D - 1.2, wx, baseY + 1.85, 0.3, true);
+      tBatch.addBox(mats.syracuseLimestone, 27.2, 0.65, D - 0.5, wx, baseY + 7.95, 0.3);
+      tBatch.addBox(mats.terracottaRoof, 26.0, 1.45, D - 1.8, wx, baseY + 8.6, 0.3);
     }
 
-    // Terracotta hipped roof along the wings
-    tBatch.addBox(mats.terracottaRoof, L - 34.0, 1.9, D - 0.6, 0, baseY + 13.3, 0);
+    // "BAR DELLA STAZIONE" fascia sign & café awning on the SW arcade wing (matching aerial photo!)
+    tBatch.addBox(barStazioneSignMat, 11.5, 1.15, 0.24, -27.5, baseY + 7.05, -D * 0.5 + 0.15);
+    tBatch.addBox(awningStripeMat, 14.5, 0.22, 2.8, -27.5, baseY + 5.6, -D * 0.5 - 1.1);
 
-    // Monumental Central Pavilion with triangular classical pediment & station clock
-    tBatch.addBox(mats.stationOchre, 29.0, 14.4, D + 2.4, 0, baseY + 2.0, 0, true);
-    tBatch.addBox(mats.syracuseLimestone, 30.4, 1.0, D + 3.2, 0, baseY + 16.3, 0);
+    // End corner 2-story pavilions (SW pavilion matching Street View + NE matching pavilion)
+    for (const sx of [-L * 0.5 + 9.2, L * 0.5 - 9.2]) {
+      tBatch.addBox(mats.stationOchre, 18.8, 10.6, D + 1.0, sx, baseY + 1.85, 0, true);
+      tBatch.addBox(mats.syracuseLimestone, 19.6, 0.46, D + 1.6, sx, baseY + 7.2, 0);
+      tBatch.addBox(mats.syracuseLimestone, 19.8, 0.82, D + 1.8, sx, baseY + 12.35, 0);
+      // Flat parapet roof crown matching real Street View SW pavilion
+      tBatch.addBox(mats.darkBasalt, 17.6, 0.35, D - 0.6, sx, baseY + 13.15, 0);
+    }
+
+    // Monumental 2-story Central Pavilion with hipped terracotta roof, classical pediment & station clock
+    tBatch.addBox(mats.stationOchre, 31.0, 13.8, D + 2.4, 0, baseY + 1.85, 0, true);
+    tBatch.addBox(mats.syracuseLimestone, 32.0, 0.52, D + 3.0, 0, baseY + 7.6, 0);
+    tBatch.addBox(mats.syracuseLimestone, 32.4, 0.95, D + 3.2, 0, baseY + 15.6, 0);
+    tBatch.addBox(mats.terracottaRoof, 29.8, 2.1, D + 1.2, 0, baseY + 16.55, 0);
 
     const pedShape = new THREE.Shape();
     pedShape.moveTo(-13.2, 0);
     pedShape.lineTo(13.2, 0);
-    pedShape.lineTo(0, 4.2);
+    pedShape.lineTo(0, 3.8);
     pedShape.closePath();
-    const pedGeo = new THREE.ExtrudeGeometry(pedShape, { depth: 2.6, bevelEnabled: false });
-    tBatch.add(pedGeo, mats.syracuseLimestone, 0, baseY + 17.2, -D * 0.5 - 1.5);
+    const pedGeo = new THREE.ExtrudeGeometry(pedShape, { depth: 2.2, bevelEnabled: false });
+    tBatch.add(pedGeo, mats.syracuseLimestone, 0, baseY + 16.5, -D * 0.5 - 1.45);
 
     // Readable "CATANIA CENTRALE" fascia + station clock on NW facade
-    tBatch.addBox(mats.stazioneClockFascia, 21.0, 1.85, 0.34, 0, baseY + 13.5, -D * 0.5 - 1.35);
-    const clkGeo = new THREE.CylinderGeometry(1.38, 1.38, 0.28, 20);
-    tBatch.add(clkGeo, mats.portaGaribaldiClock, 0, baseY + 19.1, -D * 0.5 - 1.62, Math.PI / 2, 0, 0);
+    tBatch.addBox(mats.stazioneClockFascia, 21.5, 1.85, 0.34, 0, baseY + 13.2, -D * 0.5 - 1.35);
+    const clkGeo = new THREE.CylinderGeometry(1.34, 1.34, 0.28, 20);
+    tBatch.add(clkGeo, mats.portaGaribaldiClock, 0, baseY + 18.2, -D * 0.5 - 1.56, Math.PI / 2, 0, 0);
 
-    // 21 bays of neoclassical arched ground portals + upper pedimented windows on BOTH facades
-    for (let bx = -50; bx <= 50; bx += 5.0) {
+    // Arched ground-floor portals along all 3 sections + upper-floor windows on central & corner pavilions
+    for (let bx = -53.5; bx <= 53.6; bx += 4.3) {
+      const absX = Math.abs(bx);
+      const isCentral = absX <= 12.5;
+      const isCorner = absX >= 41.5;
+      const isWing = !isCentral && !isCorner;
       for (const side of [-1, 1]) {
-        const fz = side * (D * 0.5 + (Math.abs(bx) <= 13 ? 1.25 : 0.12));
-        // Ground-floor tall portal
-        tBatch.addBox(mats.warmWindowGlow, 2.35, 4.4, 0.34, bx, baseY + 2.0, fz);
-        tBatch.addBox(mats.syracuseLimestone, 2.95, 0.42, 0.48, bx, baseY + 6.45, fz);
-        // Upper-floor pedimented window
-        tBatch.addBox(mats.warmWindowGlow, 2.05, 3.3, 0.34, bx, baseY + 8.1, fz);
-        tBatch.addBox(mats.syracuseLimestone, 2.75, 0.38, 0.48, bx, baseY + 11.45, fz);
+        const fz =
+          side *
+          (D * 0.5 + (isCentral ? 1.25 : isCorner ? 0.55 : -0.45));
+        // Tall dark arched ground portal + semicircular arch transom + limestone lintel
+        tBatch.addBox(mats.warmWindowGlow, 2.25, 4.15, 0.3, bx, baseY + 1.85, fz);
+        const archGeo = new THREE.CylinderGeometry(1.12, 1.12, 0.3, 12, 1, false, 0, Math.PI);
+        tBatch.add(archGeo, mats.darkBasalt, bx, baseY + 6.0, fz, Math.PI / 2, 0, Math.PI / 2);
+        tBatch.addBox(mats.syracuseLimestone, 2.85, 0.34, 0.44, bx, baseY + 6.95, fz);
+
+        // Upper-floor windows on 2-story Central Pavilion and SW/NE corner pavilions
+        if (!isWing) {
+          const winH = isCentral ? 3.2 : 2.35;
+          const winW = isCentral ? 1.95 : 1.55;
+          const winY = isCentral ? baseY + 8.6 : baseY + 8.4;
+          tBatch.addBox(mats.warmWindowGlow, winW, winH, 0.3, bx, winY, fz);
+          tBatch.addBox(mats.syracuseLimestone, winW + 0.65, 0.34, 0.44, bx, winY + winH + 0.05, fz);
+        }
       }
     }
 
-    // Colonnaded wrought-iron & glass entrance portico awning facing Piazza Papa Giovanni XXIII
-    tBatch.addBox(mats.wroughtIron, 30.0, 0.46, 5.4, 0, baseY + 6.7, -D * 0.5 - 3.9);
-    tBatch.addBox(mats.architecturalGlass, 28.8, 0.16, 4.6, 0, baseY + 7.12, -D * 0.5 - 3.9);
+    // Colonnaded wrought-iron & glass entrance portico awning facing the AMTS bus bays
+    tBatch.addBox(mats.wroughtIron, 30.0, 0.44, 4.8, 0, baseY + 6.65, -D * 0.5 - 3.6);
+    tBatch.addBox(mats.architecturalGlass, 28.8, 0.16, 4.0, 0, baseY + 7.05, -D * 0.5 - 3.6);
     for (let cx = -13.0; cx <= 13.1; cx += 5.2) {
-      tBatch.addCyl(mats.wroughtIron, 0.2, 0.24, 6.7, cx, baseY, -D * 0.5 - 6.1, 10);
+      tBatch.addCyl(mats.wroughtIron, 0.18, 0.22, 6.65, cx, baseY, -D * 0.5 - 5.6, 10);
     }
 
     tBatch.flush(termGroup, isSoftwareGl, 'stazione-terminal');
@@ -564,7 +634,8 @@ export function buildStazioneCiminiereModule(
   }
 
   // =========================================================================
-  // PART B: PIAZZA PAPA GIOVANNI XXIII, PROSERPINA FOUNTAIN, METRO & CHIOSCO
+  // PART B: PIAZZA PAPA GIOVANNI XXIII, AMTS BUS HUB, PARKING LOTS,
+  //         CHIOSCO INTERNATIONAL, TRIANGULAR ISLAND, PROSERPINA & METRO
   // =========================================================================
   {
     const pGroup = new THREE.Group();
@@ -575,69 +646,285 @@ export function buildStazioneCiminiereModule(
     const rcX = PIAZZA_GIOVANNI_XXIII_CENTER.x;
     const rcZ = PIAZZA_GIOVANNI_XXIII_CENTER.z;
 
-    // Central Roundabout Island (leaves outer circular ring 100% open & drivable!)
-    pBatch.addCyl(mats.lavaAshlar, 22.8, 23.2, 0.24, rcX, 0.0, rcZ, 32);
-    pBatch.addCyl(mats.twoToneSquare, 22.1, 22.1, 0.06, rcX, 0.2, rcZ, 32);
-    // North & South green crescent gardens inside the roundabout (matching OSM 48772674 & 48772677)
-    pBatch.addBox(grassMat, 30.0, 0.22, 8.2, rcX, 0.16, rcZ - 14.5);
-    pBatch.addBox(grassMat, 30.0, 0.22, 8.2, rcX, 0.16, rcZ + 14.5);
-    pBatch.addBox(mats.syracuseLimestone, 30.8, 0.3, 0.45, rcX, 0.16, rcZ - 10.3);
-    pBatch.addBox(mats.syracuseLimestone, 30.8, 0.3, 0.45, rcX, 0.16, rcZ + 10.3);
-    // AMTS modern glass bus transit shelter inside the central bus island (zero clutter cars!)
-    pBatch.addBox(mats.wroughtIron, 16.0, 0.24, 3.2, rcX, 3.45, rcZ);
-    pBatch.addBox(mats.architecturalGlass, 15.4, 0.12, 2.8, rcX, 3.64, rcZ);
-    for (const bx of [-6.8, 0, 6.8]) {
-      pBatch.addCyl(mats.wroughtIron, 0.12, 0.14, 3.4, rcX + bx, 0.18, rcZ + 1.1, 8);
+    // 1. Piazza Papa Giovanni XXIII Roundabout: North & South Landscaped Crescent Gardens
+    //    separated by the real open E-W transit corridor (keeping the ring & corridor drivable!)
+    const buildCrescentPolygon = (isNorth: boolean): Pt2D[] => {
+      const r = 29.8;
+      const zCut = isNorth ? -583.2 : -562.8;
+      const dzCut = zCut - rcZ; // negative for north, positive for south
+      const halfSpanX = Math.sqrt(Math.max(16, r * r - dzCut * dzCut));
+      const pts: Pt2D[] = [];
+      const steps = 16;
+      const a0 = Math.atan2(dzCut, -halfSpanX);
+      const a1 = Math.atan2(dzCut, halfSpanX);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const a = isNorth
+          ? a0 + (a1 - a0) * t
+          : a1 + (a0 - a1) * t;
+        pts.push([rcX + Math.cos(a) * r, rcZ + Math.sin(a) * r]);
+      }
+      return pts;
+    };
+    for (const isNorth of [true, false]) {
+      const crescent = buildCrescentPolygon(isNorth);
+      pBatch.add(makeExtrudedFootprintGeo(crescent, 0.24), mats.lavaAshlar, 0, -0.02, 0);
+      pBatch.add(makeExtrudedFootprintGeo(crescent, 0.08), grassMat, 0, 0.22, 0);
+      // Crisp white Syracuse limestone retaining curb bordering the central transit lanes
+      const zEdge = isNorth ? -583.1 : -562.9;
+      pBatch.addBox(mats.syracuseLimestone, 54.0, 0.28, 0.46, rcX, 0.12, zEdge);
+    }
+    // Narrow central pedestrian median & twin glass-and-iron transit shelters inside the roundabout corridor
+    pBatch.addBox(mats.lavaAshlar, 46.0, 0.2, 2.5, rcX, 0.0, rcZ + 1.0);
+    pBatch.addBox(mats.twoToneSquare, 45.2, 0.06, 2.1, rcX, 0.18, rcZ + 1.0);
+    for (const sx of [-11.5, 11.5]) {
+      pBatch.addBox(mats.wroughtIron, 11.5, 0.2, 2.2, rcX + sx, 3.35, rcZ + 1.0);
+      pBatch.addBox(mats.architecturalGlass, 10.9, 0.1, 1.85, rcX + sx, 3.52, rcZ + 1.0);
+      for (const px of [-4.6, 0, 4.6]) {
+        pBatch.addCyl(mats.wroughtIron, 0.1, 0.12, 3.3, rcX + sx + px, 0.2, rcZ + 1.0, 8);
+      }
+    }
+    // Umbrella stone pines inside the North & South crescent islands (matching aerial photo!)
+    const roundaboutPines: readonly [number, number, number][] = [
+      [rcX - 18.0, rcZ - 19.5, 1.08],
+      [rcX + 16.5, rcZ - 20.5, 1.12],
+      [rcX - 17.0, rcZ + 19.5, 1.06],
+      [rcX + 6.5, rcZ + 22.0, 1.02],
+    ];
+    const stNatureCol = getActiveCityNatureCollector();
+    if (stNatureCol) {
+      roundaboutPines.forEach(([px, pz, ps], i) => {
+        stNatureCol.addTreeByHeight('pine', px, 0.26, pz, 9.6 * ps, i * 1.45, px + pz);
+        circles.push({ x: px, z: pz, r: 0.42 * ps });
+      });
+    } else {
+      for (const [px, pz, ps] of roundaboutPines) {
+        pBatch.addCyl(mats.palmBark, 0.24 * ps, 0.36 * ps, 5.2 * ps, px, 0.26, pz, 8, true);
+        const crGeo = new THREE.DodecahedronGeometry(3.1 * ps, 1);
+        crGeo.scale(1.38, 0.56, 1.38);
+        pBatch.add(crGeo, mats.foliageGreen, px, 0.26 + 5.7 * ps, pz, 0, px * 0.2, 0, true);
+        circles.push({ x: px, z: pz, r: 0.42 * ps });
+      }
     }
 
-    // --- Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) on station forecourt axis ---
+    // 2. Station-Front AMTS Bus Terminal (2 Raised Boarding Islands, 4 Shelters, Lane Stripes & Crosswalks)
+    {
+      for (const island of STAZIONE_AMTS_BOARDING_ISLANDS) {
+        const dx = island.end[0] - island.start[0];
+        const dz = island.end[1] - island.start[1];
+        const len = Math.hypot(dx, dz);
+        const mx = (island.start[0] + island.end[0]) * 0.5;
+        const mz = (island.start[1] + island.end[1]) * 0.5;
+        // BoxGeometry X axis runs along local +X, so yaw = atan2(-dz, dx) aligns X along (dx, dz)
+        const yaw = Math.atan2(-dz, dx);
+        const cosY = Math.cos(yaw);
+        const sinY = Math.sin(yaw);
+
+        // Raised basalt passenger boarding platform + yellow tactile safety border stripes
+        pBatch.addBox(mats.lavaAshlar, len, 0.18, island.width, mx, 0.0, mz, false, yaw);
+        pBatch.addBox(mats.basolatoPaving, len - 0.5, 0.04, island.width - 0.36, mx, 0.18, mz, false, yaw);
+        for (const side of [-1, 1]) {
+          const off = side * (island.width * 0.5 - 0.12);
+          const ox = mx + sinY * off;
+          const oz = mz + cosY * off;
+          pBatch.addBox(yellowTactileMat, len - 0.3, 0.025, 0.16, ox, 0.21, oz, false, yaw);
+        }
+
+        // Two sleek AMTS glass-and-steel bus shelters + blue route totem on each boarding island
+        for (const frac of [-0.26, 0.26]) {
+          const u = frac * len;
+          const sx = mx + cosY * u;
+          const sz = mz - sinY * u;
+          pBatch.addBox(mats.wroughtIron, 6.2, 0.16, 1.65, sx, 2.72, sz, true, yaw);
+          pBatch.addBox(mats.architecturalGlass, 5.8, 0.08, 1.35, sx, 2.86, sz, false, yaw);
+          pBatch.addBox(mats.architecturalGlass, 5.4, 2.05, 0.08, sx, 0.55, sz, false, yaw);
+          for (const px of [-2.6, 0, 2.6]) {
+            pBatch.addCyl(
+              mats.wroughtIron,
+              0.075,
+              0.085,
+              2.65,
+              sx + cosY * px,
+              0.18,
+              sz - sinY * px,
+              8,
+            );
+          }
+          // Passenger bench beneath each shelter
+          pBatch.addBox(mats.warmMarble, 3.6, 0.42, 0.48, sx, 0.2, sz, false, yaw);
+          // Blue AMTS bus-stop route sign totem
+          const tx = sx + cosY * 3.7;
+          const tz = sz - sinY * 3.7;
+          pBatch.addCyl(mats.wroughtIron, 0.055, 0.065, 3.1, tx, 0.18, tz, 6);
+          pBatch.addBox(amtsSignMat, 1.45, 0.68, 0.14, tx, 2.68, tz, false, yaw);
+          circles.push({ x: sx, z: sz, r: 0.72 });
+        }
+      }
+
+      // Crisp white painted lane-guide stripes along the 3 AMTS bus terminal lanes
+      for (const lane of STAZIONE_AMTS_BUS_LANES) {
+        const dx = lane.end[0] - lane.start[0];
+        const dz = lane.end[1] - lane.start[1];
+        const len = Math.hypot(dx, dz);
+        const mx = (lane.start[0] + lane.end[0]) * 0.5;
+        const mz = (lane.start[1] + lane.end[1]) * 0.5;
+        const yaw = Math.atan2(-dz, dx);
+        const cosY = Math.cos(yaw);
+        const sinY = Math.sin(yaw);
+        for (const side of [-1, 1]) {
+          const off = side * 2.15;
+          pBatch.addBox(
+            paintWhiteMat,
+            len - 3.0,
+            0.02,
+            0.14,
+            mx + sinY * off,
+            0.078,
+            mz + cosY * off,
+            false,
+            yaw,
+          );
+        }
+      }
+
+      // Two wide white zebra crosswalks linking the AMTS bus terminal to Catania Centrale entrance
+      const stationCrosswalks: readonly { x: number; z: number; yaw: number; span: number; width: number }[] = [
+        // SW forecourt zebra crossing across all 3 bus lanes (matching aerial photo!)
+        { x: 1083.5, z: -511.5, yaw: 0.565, span: 18.5, width: 3.6 },
+        // NE forecourt zebra crossing near Chiosco International / parking entrance
+        { x: 1126.5, z: -539.0, yaw: 0.565, span: 18.5, width: 3.6 },
+      ];
+      for (const cw of stationCrosswalks) {
+        const stripes = Math.max(6, Math.floor(cw.span / 1.05));
+        const cosY = Math.cos(cw.yaw);
+        const sinY = Math.sin(cw.yaw);
+        for (let i = 0; i < stripes; i++) {
+          const off = -((stripes - 1) * 0.5) * 1.02 + i * 1.02;
+          pBatch.addBox(
+            paintWhiteMat,
+            cw.width,
+            0.022,
+            0.52,
+            cw.x + sinY * off,
+            0.082,
+            cw.z + cosY * off,
+            false,
+            cw.yaw,
+          );
+        }
+      }
+    }
+
+    // 4. NE Station Car Parking Lot & SW Wing Parking Strip (Painted Stalls — 100% Usable Vehicles!)
+    {
+      pBatch.add(makeExtrudedFootprintGeo(STAZIONE_NE_PARKING_POLYGON, 0.08), parkAsphaltMat, 0, 0.0, 0);
+      // Angled white painted parking bay ticks across the NE parking lot (2 parallel rows facing each other)
+      const pYaw = STAZIONE_TERMINAL_SPEC.yaw;
+      const cosY = Math.cos(pYaw);
+      const sinY = Math.sin(pYaw);
+      const neOriginX = 1151.0;
+      const neOriginZ = -553.0;
+      for (const rowV of [-6.0, 5.5]) {
+        // Long white spine curb stripe
+        pBatch.addBox(
+          paintWhiteMat,
+          24.0,
+          0.022,
+          0.16,
+          neOriginX + sinY * rowV,
+          0.086,
+          neOriginZ + cosY * rowV,
+          false,
+          pYaw,
+        );
+        for (let u = -11.0; u <= 11.1; u += 3.1) {
+          const sx = neOriginX + cosY * u + sinY * (rowV + (rowV < 0 ? 2.4 : -2.4));
+          const sz = neOriginZ - sinY * u + cosY * (rowV + (rowV < 0 ? 2.4 : -2.4));
+          pBatch.addBox(paintWhiteMat, 0.14, 0.022, 4.8, sx, 0.086, sz, false, pYaw);
+        }
+      }
+
+      // SW Wing ("Bar della Stazione") roadside parking bay ticks facing the SW arcade
+      const swStart: Pt2D = [1089.5, -497.7];
+      const swEnd: Pt2D = [1114.5, -514.1];
+      const swDx = swEnd[0] - swStart[0];
+      const swDz = swEnd[1] - swStart[1];
+      const swYaw = Math.atan2(-swDz, swDx);
+      for (let i = 0; i <= 5; i++) {
+        const t = i / 5;
+        const bx = swStart[0] + swDx * t;
+        const bz = swStart[1] + swDz * t;
+        pBatch.addBox(paintWhiteMat, 0.14, 0.022, 3.6, bx, 0.084, bz, false, swYaw);
+      }
+    }
+
+    // 5. Triangular Traffic Island with Lava Curb, Yucca/Dwarf Palm Cluster & White Chevrons (Street View 1:1!)
+    {
+      pBatch.add(makeExtrudedFootprintGeo(STAZIONE_TRIANGULAR_ISLAND_POLYGON, 0.2), mats.lavaAshlar, 0, -0.02, 0);
+      pBatch.add(makeExtrudedFootprintGeo(STAZIONE_TRIANGULAR_ISLAND_POLYGON, 0.06), dryGrassMat, 0, 0.18, 0);
+      const ix = 1054.8;
+      const iz = -515.4;
+      // Lush spiky Mediterranean yucca / dwarf fan palm rosette cluster (matching Street View foreground!)
+      for (let b = 0; b < 14; b++) {
+        const a = (b / 14) * Math.PI * 2;
+        const tilt = 0.42 + (b % 3) * 0.22;
+        const bladeGeo = new THREE.ConeGeometry(0.18, 1.75 + (b % 2) * 0.35, 5);
+        pBatch.add(
+          bladeGeo,
+          yuccaLeafMat,
+          ix + Math.cos(a) * 0.55,
+          0.95,
+          iz + Math.sin(a) * 0.55,
+          Math.sin(a) * tilt,
+          a,
+          -Math.cos(a) * tilt,
+        );
+      }
+      // Tall slim timber/steel pole beside the yucca clump (visible in Street View!)
+      pBatch.addCyl(mats.wroughtIron, 0.06, 0.09, 6.2, ix + 1.2, 0.2, iz - 0.6, 8);
+      circles.push({ x: ix, z: iz, r: 1.5 });
+
+      // Crisp white painted chevron hatching ("zebrature di canalizzazione") on the SW approach tip
+      for (let k = 0; k < 5; k++) {
+        const cx = 1043.8 - k * 1.45;
+        const cz = -509.2 - k * 1.15;
+        pBatch.addBox(paintWhiteMat, 3.4 + k * 0.45, 0.022, 0.42, cx, 0.082, cz, false, 0.95);
+      }
+    }
+
+    // 6. Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) & Unified SW Giardino di Proserpina
     const proX = PROSERPINA_FOUNTAIN_CENTER.x;
     const proZ = PROSERPINA_FOUNTAIN_CENTER.z;
-    const fY = 0.16;
-    pBatch.addCyl(mats.lavaAshlar, 8.0, 8.4, 0.36, proX, fY, proZ, 28);
-    pBatch.addCyl(mats.syracuseLimestone, 7.2, 7.5, 0.72, proX, fY + 0.34, proZ, 28);
-    const rimGeo = new THREE.TorusGeometry(7.02, 0.3, 12, 32);
-    rimGeo.rotateX(Math.PI / 2);
-    pBatch.add(rimGeo, mats.warmMarble, proX, fY + 1.18, proZ);
-    // Dramatic volcanic basalt rockwork cliff pinnacle
-    const rockBase = new THREE.DodecahedronGeometry(2.85, 1);
-    rockBase.scale(1.12, 0.94, 1.12);
-    pBatch.add(rockBase, mats.lavaFlow1669, proX, fY + 2.0, proZ);
-    const rockMid = new THREE.DodecahedronGeometry(1.82, 1);
-    rockMid.scale(1.0, 1.18, 1.0);
-    pBatch.add(rockMid, mats.lavaFlow1669, proX, fY + 3.65, proZ);
-    // 4 Rearing Cavalli Marini (Sea Horses) bursting radially from the lava cliff
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const hx = proX + Math.cos(a) * 3.15;
-      const hz = proZ + Math.sin(a) * 3.15;
-      pBatch.addBox(mats.warmMarble, 0.76, 1.75, 1.65, hx, fY + 1.2, hz, false, -a);
-      pBatch.addCyl(
-        mats.warmMarble,
-        0.3,
-        0.4,
-        1.35,
-        hx + Math.cos(a) * 0.48,
-        fY + 2.48,
-        hz + Math.sin(a) * 0.48,
-        10,
-      );
+    proserpinaHandle = buildFontanaAndGiardinoProserpina(pGroup, circles);
+
+    // 7. Chiosco International (NW Head of NE Car Park — matching aerial photo!)
+    {
+      const chX = CHIOSCO_STAZIONE_CENTER.x;
+      const chZ = CHIOSCO_STAZIONE_CENTER.z;
+      pBatch.addCyl(mats.twoToneSquare, 4.4, 4.6, 0.18, chX, 0.0, chZ, 12);
+      pBatch.addCyl(mats.lavaAshlar, 2.55, 2.75, 1.0, chX, 0.18, chZ, 8);
+      pBatch.addCyl(mats.architecturalGlass, 2.35, 2.35, 1.9, chX, 1.18, chZ, 8);
+      pBatch.addCyl(mats.wroughtIron, 3.05, 2.55, 0.46, chX, 3.05, chZ, 8);
+      pBatch.add(new THREE.ConeGeometry(2.95, 1.55, 8), mats.copperPatina, chX, 4.25, chZ);
+      pBatch.addBox(chioscoSignMat, 4.4, 0.85, 0.2, chX, 3.45, chZ + 2.55, false, -0.35);
+      // Companion kiosk shade tree & outdoor tables
+      if (stNatureCol) {
+        stNatureCol.addTreeByHeight('broadleaf', chX - 4.4, 0.12, chZ + 2.2, 7.2, 0.5, chX + chZ);
+      } else {
+        pBatch.addCyl(mats.palmBark, 0.2, 0.3, 3.8, chX - 4.4, 0.12, chZ + 2.2, 8, true);
+        const tCrown = new THREE.DodecahedronGeometry(2.5, 1);
+        tCrown.scale(1.2, 0.72, 1.2);
+        pBatch.add(tCrown, mats.foliageGreen, chX - 4.4, 4.6, chZ + 2.2, 0, 0.5, 0, true);
+      }
+      for (const [ox, oz] of [[3.2, 2.4], [1.4, 3.6]]) {
+        pBatch.addCyl(mats.wroughtIron, 0.05, 0.1, 0.76, chX + ox, 0.18, chZ + oz, 8);
+        pBatch.addCyl(mats.warmMarble, 0.44, 0.44, 0.05, chX + ox, 0.94, chZ + oz, 10);
+      }
+      circles.push({ x: chX, z: chZ, r: 3.1 });
+      circles.push({ x: chX - 4.4, z: chZ + 2.2, r: 0.45 });
     }
-    // Crowning Sculptural Group of Pluto & Proserpina
-    pBatch.addCyl(mats.warmMarble, 0.58, 0.76, 2.45, proX - 0.28, fY + 4.55, proZ, 12);
-    pBatch.addCyl(mats.warmMarble, 0.44, 0.55, 2.15, proX + 0.36, fY + 5.1, proZ + 0.14, 12);
-    circles.push({ x: proX, z: proZ, r: 7.8 });
 
-    // --- Chiosco della Stazione (OSM way 57708193) ---
-    const chX = CHIOSCO_STAZIONE_CENTER.x;
-    const chZ = CHIOSCO_STAZIONE_CENTER.z;
-    pBatch.addCyl(mats.lavaAshlar, 2.45, 2.65, 0.95, chX, 0.16, chZ, 8);
-    pBatch.addCyl(mats.architecturalGlass, 2.25, 2.25, 1.85, chX, 1.1, chZ, 8);
-    pBatch.addCyl(mats.wroughtIron, 2.85, 2.45, 0.42, chX, 2.95, chZ, 8);
-    pBatch.add(new THREE.ConeGeometry(2.75, 1.45, 8), mats.copperPatina, chX, 4.08, chZ);
-    circles.push({ x: chX, z: chZ, r: 2.7 });
-
-    // --- Metro Catania Giovanni XXIII (North Landscaped Plaza + Undulating Wave Canopy) ---
+    // 8. Metro Catania Giovanni XXIII (North Landscaped Plaza + Undulating Wave Canopy)
     pBatch.add(makeExtrudedFootprintGeo(METRO_GIOVANNI_XXIII_POLYGON, 0.22), mats.twoToneSquare, 0, -0.04, 0);
     const metGroup = new THREE.Group();
     metGroup.name = 'metro-giovanni-xxiii';
@@ -677,33 +964,15 @@ export function buildStazioneCiminiereModule(
 
     pBatch.flush(pGroup, isSoftwareGl, 'piazza-giovanni-xxiii-static');
 
-    // Animated shimmering turquoise water disc & radial spray arcs in Fontana del Ratto di Proserpina
-    const wGeo = new THREE.CylinderGeometry(6.78, 6.78, 0.12, 28);
-    proserpinaWater = new THREE.Mesh(wGeo, mats.fountainWater);
-    proserpinaWater.position.set(proX, fY + 1.12, proZ);
-    proserpinaWater.name = 'proserpina-fountain-water';
-    pGroup.add(proserpinaWater);
-
-    const jetGeo = new THREE.ConeGeometry(0.32, 2.2, 8);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const jet = new THREE.Mesh(jetGeo, mats.fountainWater);
-      jet.position.set(proX + Math.cos(a) * 3.8, fY + 2.0, proZ + Math.sin(a) * 3.8);
-      jet.rotation.z = -Math.cos(a) * 0.32;
-      jet.rotation.x = Math.sin(a) * 0.32;
-      pGroup.add(jet);
-      jetMeshes.push(jet);
-    }
-
-    // Palms & historic lamps around Piazza Papa Giovanni XXIII & Metro Giovanni XXIII
+    // Palms & historic lamps around Piazza Papa Giovanni XXIII, Giardino di Proserpina & Metro
     addInstancedPalms(
       pGroup,
       [
-        [rcX - 14, 0.28, rcZ - 14.5, 1.15],
-        [rcX, 0.28, rcZ - 15.0, 1.2],
-        [rcX + 14, 0.28, rcZ - 14.5, 1.12],
-        [rcX - 13, 0.28, rcZ + 14.5, 1.1],
-        [rcX + 13, 0.28, rcZ + 14.5, 1.16],
+        [rcX - 9, 0.28, rcZ - 21.5, 1.15],
+        [rcX + 3, 0.28, rcZ - 23.0, 1.2],
+        [rcX + 12, 0.28, rcZ - 16.5, 1.1],
+        [rcX - 7, 0.28, rcZ + 22.0, 1.12],
+        [rcX + 14, 0.28, rcZ + 14.0, 1.08],
         [1055.0, 0.16, -639.0, 1.08],
         [1108.0, 0.16, -636.0, 1.05],
       ],
@@ -714,10 +983,12 @@ export function buildStazioneCiminiereModule(
     addInstancedPlazaLamps(
       pGroup,
       [
-        [proX - 12, 0.16, proZ - 6],
-        [proX + 12, 0.16, proZ - 6],
-        [proX - 10, 0.16, proZ + 10],
-        [proX + 12, 0.16, proZ + 10],
+        [proX - 10.5, 0.22, proZ - 5.5],
+        [proX + 10.5, 0.22, proZ - 6.0],
+        [proX - 8.5, 0.22, proZ + 8.5],
+        [proX + 9.5, 0.22, proZ + 7.5],
+        [rcX - 20.0, 0.22, rcZ + 1.0],
+        [rcX + 20.0, 0.22, rcZ + 1.0],
         [1070.0, 0.16, -622.0],
         [1102.0, 0.16, -624.0],
       ],
@@ -959,18 +1230,25 @@ export function buildStazioneCiminiereModule(
     // 8. Blooming Purple Jacaranda Tree right in front of Zō Centro Culture Contemporanee (as in aerial image!)
     {
       const [jx, jz] = ZO_CULTURE_CENTER.jacarandaPos;
-      cBatch.addCyl(mats.palmBark, 0.28, 0.44, 4.2, jx, cY, jz, 10, true);
-      const puffs: [number, number, number, number, boolean][] = [
-        [0, 5.8, 0, 3.5, false],
-        [-2.2, 5.1, 1.4, 2.5, true],
-        [2.3, 5.3, -1.2, 2.6, false],
-        [0.4, 6.9, 1.1, 2.3, true],
-        [-1.4, 6.2, -1.8, 2.2, true],
-      ];
-      for (const [ox, oy, oz, rad, light] of puffs) {
-        const bGeo = new THREE.IcosahedronGeometry(rad, 1);
-        bGeo.scale(1.15, 0.72, 1.15);
-        cBatch.add(bGeo, light ? jacarandaLightMat : jacarandaBloomMat, jx + ox, cY + oy, jz + oz, 0, ox, 0, true);
+      const natureCollector = getActiveCityNatureCollector();
+      if (natureCollector) {
+        natureCollector.addTreeByHeight('broadleaf', jx, cY, jz, 8.6, 0.9, 91, 0xb88cf2);
+        natureCollector.add({ key: 'flower_petal', x: jx + 1.2, y: cY + 0.02, z: jz - 0.9, yaw: 0.5, scale: 1.25, tintHex: 0xc292ff });
+        natureCollector.add({ key: 'flower_petal', x: jx - 1.1, y: cY + 0.02, z: jz + 1.1, yaw: 2.3, scale: 1.15, tintHex: 0xb686f5 });
+      } else {
+        cBatch.addCyl(mats.palmBark, 0.28, 0.44, 4.2, jx, cY, jz, 10, true);
+        const puffs: [number, number, number, number, boolean][] = [
+          [0, 5.8, 0, 3.5, false],
+          [-2.2, 5.1, 1.4, 2.5, true],
+          [2.3, 5.3, -1.2, 2.6, false],
+          [0.4, 6.9, 1.1, 2.3, true],
+          [-1.4, 6.2, -1.8, 2.2, true],
+        ];
+        for (const [ox, oy, oz, rad, light] of puffs) {
+          const bGeo = new THREE.IcosahedronGeometry(rad, 1);
+          bGeo.scale(1.15, 0.72, 1.15);
+          cBatch.add(bGeo, light ? jacarandaLightMat : jacarandaBloomMat, jx + ox, cY + oy, jz + oz, 0, ox, 0, true);
+        }
       }
       circles.push({ x: jx, z: jz, r: 0.7 });
     }
@@ -1012,14 +1290,8 @@ export function buildStazioneCiminiereModule(
   }
 
   const update = (_dt: number, elapsed: number) => {
-    if (proserpinaWater) {
-      proserpinaWater.rotation.y = elapsed * 0.14;
-      const mat = proserpinaWater.material as THREE.MeshStandardMaterial;
-      mat.opacity = 0.84 + Math.sin(elapsed * 2.1) * 0.05;
-    }
-    for (let i = 0; i < jetMeshes.length; i++) {
-      const s = 0.92 + Math.sin(elapsed * 4.2 + i * 1.57) * 0.1;
-      jetMeshes[i].scale.set(1, s, 1);
+    if (proserpinaHandle) {
+      proserpinaHandle.update(elapsed);
     }
   };
 

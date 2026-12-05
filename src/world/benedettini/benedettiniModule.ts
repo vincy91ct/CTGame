@@ -16,6 +16,7 @@ import {
   addStoneBench,
   buildBenedettiniMonastery,
 } from './benedettiniInteriorsBuilder';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * PIAZZA DANTE ALIGHIERI, CHIESA DI SAN NICOLÒ L'ARENA, MONASTERO DEI
@@ -138,6 +139,19 @@ function addGiantFicusGrove(
   addBox(parent, M.lawnGrass, w - 0.9, 0.12, d - 0.9, cx, baseY + 0.34, cz, false);
 
   const countZ = Math.max(2, Math.round(d / 10.5));
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    for (let i = 0; i < countZ; i++) {
+      const tz = minZ + 5.2 + (i / Math.max(1, countZ - 1)) * Math.max(1, d - 10.4);
+      const tx = cx + (i % 2 === 0 ? -1.4 : 1.4);
+      collector.addTreeByHeight('twisted', tx, baseY + 0.44, tz, 11.4 + (i % 2) * 1.2, i * 1.45, i + tx * 0.1, 0xcfe8c4);
+      collector.add({ key: 'fern', x: tx + 1.5, y: baseY + 0.44, z: tz + 1.1, yaw: i * 1.1, scale: 1.05 });
+      collector.add({ key: i % 2 === 0 ? 'bush_flowers' : 'bush', x: tx - 1.4, y: baseY + 0.44, z: tz - 1.2, yaw: i * 1.9, scale: 0.95 });
+      circles.push({ x: tx, z: tz, r: 1.25 });
+    }
+    return;
+  }
+
   const puffGeo = dodecaGeo(1.0, 1);
   for (let i = 0; i < countZ; i++) {
     const tz = minZ + 5.2 + (i / Math.max(1, countZ - 1)) * Math.max(1, d - 10.4);

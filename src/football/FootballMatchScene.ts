@@ -21,6 +21,7 @@ interface PlayerRig3D {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   shadow: THREE.Mesh;
+  bloodPool: THREE.Mesh;
 }
 
 const _camLocalPos = new THREE.Vector3();
@@ -214,9 +215,18 @@ export class FootballMatchScene {
     const gloveGeo = new THREE.BoxGeometry(0.10, 0.12, 0.10);
     const shadowGeo = new THREE.PlaneGeometry(1.15, 1.15);
     shadowGeo.rotateX(-Math.PI / 2);
+    const bloodGeo = new THREE.CircleGeometry(0.62, 14);
+    bloodGeo.rotateX(-Math.PI / 2);
+    const bloodMat = new THREE.MeshStandardMaterial({
+      color: 0x620f15,
+      roughness: 0.78,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
 
     this.disposables.push(
-      torsoGeo, shortsGeo, headGeo, hairGeo, upperLegGeo, sockGeo, bootGeo, armGeo, gloveGeo, shadowGeo,
+      torsoGeo, shortsGeo, headGeo, hairGeo, upperLegGeo, sockGeo, bootGeo, armGeo, gloveGeo, shadowGeo, bloodGeo, bloodMat,
     );
 
     const skinTones = [0xe8be9e, 0xd9a57c, 0xf2ccb0, 0xc68e66];
@@ -339,6 +349,11 @@ export class FootballMatchScene {
       shadow.position.y = 0.02;
       pRoot.add(shadow);
 
+      const bloodPool = new THREE.Mesh(bloodGeo, bloodMat);
+      bloodPool.position.set(0, 0.032, 0.35);
+      bloodPool.visible = false;
+      pRoot.add(bloodPool);
+
       this.root.add(pRoot);
       this.playerRigs.set(p.id, {
         root: pRoot,
@@ -348,6 +363,7 @@ export class FootballMatchScene {
         leftArm,
         rightArm,
         shadow,
+        bloodPool,
       });
     }
 
@@ -491,15 +507,62 @@ export class FootballMatchScene {
       const rig = this.playerRigs.get(p.id);
       if (!rig) continue;
 
+      if (p.lifeState === 'loaded') {
+        rig.root.visible = false;
+        continue;
+      }
+      rig.root.visible = true;
+
+      if (p.carryLocalPos) {
+        // Carried horizontally between two 118 paramedics toward the ambulance rear doors
+        rig.root.position.set(p.carryLocalPos.x, p.carryLocalPos.y, p.carryLocalPos.z);
+        rig.root.rotation.y = p.carryLocalPos.facing;
+        rig.bodyTilt.position.y = 0.22;
+        rig.bodyTilt.rotation.x = 1.54;
+        rig.bodyTilt.rotation.z = 0;
+        rig.leftLeg.rotation.x = 0.12;
+        rig.rightLeg.rotation.x = -0.08;
+        rig.leftArm.rotation.x = -0.35;
+        rig.rightArm.rotation.x = -0.25;
+        rig.shadow.visible = false;
+        rig.bloodPool.visible = false;
+        continue;
+      }
+
+      rig.shadow.visible = true;
       rig.root.position.set(p.x, PITCH_WORLD_Y, p.z);
       rig.root.rotation.y = p.facing;
 
+      if (p.lifeState === 'dead' || p.lifeState === 'injured') {
+        const fp = clamp(p.fallProgress ?? 1, 0, 1);
+        rig.bodyTilt.position.y = 0.22 * fp;
+        rig.bodyTilt.rotation.x = 1.48 * fp;
+        rig.bodyTilt.rotation.z = (p.fallRoll ?? 0.25) * fp;
+        rig.leftLeg.rotation.x = 0.26 * fp;
+        rig.rightLeg.rotation.x = -0.18 * fp;
+        rig.leftArm.rotation.x = -0.75 * fp;
+        rig.rightArm.rotation.x = -0.55 * fp;
+        rig.bloodPool.visible = true;
+        rig.bloodPool.scale.setScalar(p.lifeState === 'dead' ? 1.0 : 0.65);
+        continue;
+      }
+
+      rig.bloodPool.visible = false;
       const speed = Math.hypot(p.vx, p.vz);
       const runAmp = clamp(speed / 9.0, 0, 1.15);
       const stride = Math.sin(p.stridePhase);
 
-      // Slide tackle / goalkeeper dive / normal running stride
-      if (p.tackleTimer > 0) {
+      // Slide tackle / goalkeeper dive / panic flee / normal running stride
+      if (p.lifeState === 'fleeing') {
+        const bounce = Math.abs(Math.cos(p.stridePhase)) * 0.08 * runAmp;
+        rig.bodyTilt.position.y = bounce;
+        rig.bodyTilt.rotation.x = 0.2 * runAmp;
+        rig.bodyTilt.rotation.z = 0;
+        rig.leftLeg.rotation.x = stride * 0.85 * runAmp;
+        rig.rightLeg.rotation.x = -stride * 0.85 * runAmp;
+        rig.leftArm.rotation.x = -1.25 + stride * 0.55 * runAmp;
+        rig.rightArm.rotation.x = -1.25 - stride * 0.55 * runAmp;
+      } else if (p.tackleTimer > 0) {
         rig.bodyTilt.position.y = -0.36;
         rig.bodyTilt.rotation.x = -0.95;
         rig.bodyTilt.rotation.z = 0;

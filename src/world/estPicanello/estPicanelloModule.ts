@@ -1,22 +1,21 @@
-import type * as THREE from 'three';
-import { buildRoadNetworkGroup } from '../roadRibbonBuilder';
-import {
-  EST_PICANELLO_JUNCTIONS,
-  EST_PICANELLO_POLYLINES,
-} from './estPicanelloLayout';
+import * as THREE from 'three';
+import type { CircleCollider } from '../City';
+import { buildCirconvallazioneMedianStrip } from '../circonvallazioneShared';
+import { ULISSE_MEDIAN_POSTS } from './estPicanelloLayout';
 
 /**
- * Builds the modular Eastern Catania, Stazione Centrale, San Berillo, Picanello,
- * Guardia & Ognina/Rotolo inland road network group via `buildRoadNetworkGroup`.
+ * Modular 1:1 3D builder for Eastern Circonvallazione (Viale Ulisse -> Rotatoria Ognina).
+ * Emits OSM-verified planted medians, coastal umbrella pines, and twin-arm LED streetlamps
+ * with zero legacy road-ribbon overlap and zero invisible walls.
  */
-export function buildEstPicanelloModule(isSoftwareGl = false): THREE.Group {
-  const group = buildRoadNetworkGroup({
-    name: 'est-picanello-road-network',
-    polylines: EST_PICANELLO_POLYLINES,
-    junctions: EST_PICANELLO_JUNCTIONS,
-    isSoftwareGl,
-  });
+export function buildEstPicanelloModule(
+  circles: CircleCollider[] = [],
+  isSoftwareGl = false,
+): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'est-picanello-1to1-district';
 
-  // TODO(details-pass): Add district architectural buildings, streetlamps, trees, and props.
-  return group;
+  buildCirconvallazioneMedianStrip(root, circles, ULISSE_MEDIAN_POSTS, isSoftwareGl);
+
+  return root;
 }

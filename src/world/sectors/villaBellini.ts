@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
 import { pointInPolygon2D } from '../orientedFrame';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 import {
   VILLA_BELLINI_FRAME,
   VILLA_BELLINI_LAYOUT,
@@ -1006,18 +1007,24 @@ export function buildVillaBelliniLandmark(
   root.add(buildSicilianKiosk(PIAZZA_ROMA_KIOSKS.linos.x, PIAZZA_ROMA_KIOSKS.linos.z, sidewalkY, 2.3, warmStoneMat, ironMat, copperMat, glassKioskMat));
   circles.push({ x: PIAZZA_ROMA_KIOSKS.linos.x, z: PIAZZA_ROMA_KIOSKS.linos.z, r: 2.5 });
 
-  // Piazza Roma Ficus macrophylla trees (umbrella canopies + thick trunks)
-  for (const f of ficusCanopyPositions) {
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, 4.6, 8), trunkMat);
-    tr.position.set(f.x, sidewalkY + 2.3, f.z);
-    tr.castShadow = true;
-    root.add(tr);
+  // Piazza Roma Ficus macrophylla trees (monumental Twisted Tree GLB)
+  const natureCol = getActiveCityNatureCollector();
+  for (let fi = 0; fi < ficusCanopyPositions.length; fi++) {
+    const f = ficusCanopyPositions[fi];
+    if (natureCol) {
+      natureCol.addTreeByHeight('twisted', f.x, sidewalkY + 0.34, f.z, 11.2 + (fi % 2) * 1.4, fi * 1.57 + 0.4, fi + 11);
+    } else {
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, 4.6, 8), trunkMat);
+      tr.position.set(f.x, sidewalkY + 2.3, f.z);
+      tr.castShadow = true;
+      root.add(tr);
 
-    const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(f.r, 1), pineCanopyMat);
-    canopy.scale.set(1.15, 0.56, 1.15);
-    canopy.position.set(f.x, sidewalkY + 5.8, f.z);
-    canopy.castShadow = true;
-    root.add(canopy);
+      const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(f.r, 1), pineCanopyMat);
+      canopy.scale.set(1.15, 0.56, 1.15);
+      canopy.position.set(f.x, sidewalkY + 5.8, f.z);
+      canopy.castShadow = true;
+      root.add(canopy);
+    }
     circles.push({ x: f.x, z: f.z, r: 1.0 });
   }
 
@@ -1138,64 +1145,94 @@ export function buildVillaBelliniLandmark(
   }
 
   if (palms.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.44, 1, 7), trunkMat, palms.length);
-    const crownInst = new THREE.InstancedMesh(new THREE.ConeGeometry(3.4, 2.2, 7), palmCanopyMat, palms.length);
-    for (let i = 0; i < palms.length; i++) {
-      const p = palms[i];
-      dummy.position.set(p.x, p.y + p.h * 0.5, p.z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.set(1, p.h, 1);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      for (let i = 0; i < palms.length; i++) {
+        const p = palms[i];
+        natureCol.addTreeByHeight('palm', p.x, p.y, p.z, p.h + 1.6, rng() * Math.PI * 2, i * 2.13 + p.z);
+      }
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.44, 1, 7), trunkMat, palms.length);
+      const crownInst = new THREE.InstancedMesh(new THREE.ConeGeometry(3.4, 2.2, 7), palmCanopyMat, palms.length);
+      for (let i = 0; i < palms.length; i++) {
+        const p = palms[i];
+        dummy.position.set(p.x, p.y + p.h * 0.5, p.z);
+        dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+        dummy.scale.set(1, p.h, 1);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(p.x, p.y + p.h + 0.3, p.z);
-      dummy.scale.set(1.0 + (p.h - 8) * 0.05, 1.0, 1.0 + (p.h - 8) * 0.05);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(p.x, p.y + p.h + 0.3, p.z);
+        dummy.scale.set(1.0 + (p.h - 8) * 0.05, 1.0, 1.0 + (p.h - 8) * 0.05);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
+      }
+      trunkInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.instanceMatrix.needsUpdate = true;
+      crownInst.computeBoundingSphere();
+      root.add(trunkInst, crownInst);
     }
-    trunkInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.instanceMatrix.needsUpdate = true;
-    crownInst.computeBoundingSphere();
-    root.add(trunkInst, crownInst);
   }
 
   if (pines.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.48, 1, 7), trunkMat, pines.length);
-    const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(3.8, 1), pineCanopyMat, pines.length);
-    for (let i = 0; i < pines.length; i++) {
-      const p = pines[i];
-      dummy.position.set(p.x, p.y + p.h * 0.45, p.z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.set(1, p.h * 0.9, 1);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      for (let i = 0; i < pines.length; i++) {
+        const p = pines[i];
+        const fam = i % 5 === 0 ? 'twisted' : i % 3 === 0 ? 'broadleaf' : 'pine';
+        natureCol.addTreeByHeight(fam, p.x, p.y, p.z, p.h * 0.92, rng() * Math.PI * 2, i * 1.73 + p.x);
+      }
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.48, 1, 7), trunkMat, pines.length);
+      const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(3.8, 1), pineCanopyMat, pines.length);
+      for (let i = 0; i < pines.length; i++) {
+        const p = pines[i];
+        dummy.position.set(p.x, p.y + p.h * 0.45, p.z);
+        dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+        dummy.scale.set(1, p.h * 0.9, 1);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(p.x, p.y + p.h * 0.95, p.z);
-      dummy.scale.set(1.15, 0.52, 1.15);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(p.x, p.y + p.h * 0.95, p.z);
+        dummy.scale.set(1.15, 0.52, 1.15);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
+      }
+      trunkInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.instanceMatrix.needsUpdate = true;
+      crownInst.computeBoundingSphere();
+      root.add(trunkInst, crownInst);
     }
-    trunkInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.instanceMatrix.needsUpdate = true;
-    crownInst.computeBoundingSphere();
-    root.add(trunkInst, crownInst);
   }
 
   if (cypresses.length > 0) {
-    const cInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.35, 1, 7), cypressMat, cypresses.length);
-    for (let i = 0; i < cypresses.length; i++) {
-      const c = cypresses[i];
-      dummy.position.set(c.x, c.y + c.h * 0.52, c.z);
-      dummy.rotation.set(0, rng() * Math.PI, 0);
-      dummy.scale.set(1, c.h, 1);
-      dummy.updateMatrix();
-      cInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      for (let i = 0; i < cypresses.length; i++) {
+        const c = cypresses[i];
+        natureCol.add({
+          key: 'pine_2',
+          x: c.x,
+          y: c.y,
+          z: c.z,
+          yaw: rng() * Math.PI * 2,
+          scale: Math.max(0.65, (c.h * 0.95) / 7.6),
+          tintHex: 0xd0e8cc,
+        });
+      }
+    } else {
+      const cInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.35, 1, 7), cypressMat, cypresses.length);
+      for (let i = 0; i < cypresses.length; i++) {
+        const c = cypresses[i];
+        dummy.position.set(c.x, c.y + c.h * 0.52, c.z);
+        dummy.rotation.set(0, rng() * Math.PI, 0);
+        dummy.scale.set(1, c.h, 1);
+        dummy.updateMatrix();
+        cInst.setMatrixAt(i, dummy.matrix);
+      }
+      cInst.instanceMatrix.needsUpdate = true;
+      cInst.computeBoundingSphere();
+      root.add(cInst);
     }
-    cInst.instanceMatrix.needsUpdate = true;
-    cInst.computeBoundingSphere();
-    root.add(cInst);
   }
 
   // ── 12. Liberty Lamp Posts & Benches along Real Park Avenues & Piazza Roma ──

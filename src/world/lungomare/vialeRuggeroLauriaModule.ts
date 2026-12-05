@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
 import { coastXAtZ } from '../cataniaCoastline';
+import { polygonToCollider } from '../orientedFrame';
 import {
   LIDO_COCOA_POLYGON,
   LIDO_COCOA_POOL,
@@ -21,6 +22,7 @@ import {
   samplePolylineAtArcLength,
 } from './lungomareLayout';
 import type { LungomareMaterials } from './materials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 function extrudeWorldPoly(
   pts: readonly (readonly [number, number])[],
@@ -514,7 +516,8 @@ export function buildVialeRuggeroLauriaModule(
     }
 
     circles.push({ x: 2200.0, z: -2045.8, r: 4.8 });
-    colliders.push({ minX: 2188, maxX: 2212, minZ: -2053, maxZ: -2040 });
+    const veleCol = polygonToCollider(MONUMENTO_VELE_FOOTPRINT, 0.8);
+    if (veleCol) colliders.push(veleCol);
   }
 
   // 3. LIDO BIKINI / COCOA BEACH TERRACE & POOL
@@ -592,17 +595,30 @@ export function buildVialeRuggeroLauriaModule(
       cx /= parterre.length;
       cz /= parterre.length;
 
+      const natureCollector = getActiveCityNatureCollector();
       for (let t = 0; t < 2; t++) {
         const tx = cx + (t === 0 ? -3.0 : 3.2) * (idx % 2 === 0 ? 1 : -0.7);
         const tz = cz + (t === 0 ? -2.2 : 2.6);
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.38, 5.2, 7), mats.pineTrunk);
-        trunk.position.set(tx, pn.plazaY + 2.8, tz);
-        trunk.castShadow = cast;
-        group.add(trunk);
-        const crown = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 2.5, 1.75, 10), mats.pineCrown);
-        crown.position.set(tx, pn.plazaY + 5.85, tz);
-        crown.castShadow = cast;
-        group.add(crown);
+        if (natureCollector) {
+          natureCollector.addTreeByHeight('pine', tx, pn.plazaY + 0.34, tz, 9.4 + ((idx + t) % 3) * 0.85, idx * 1.3 + t * 2.1, idx * 7 + t);
+          natureCollector.add({
+            key: (idx + t) % 2 === 0 ? 'bush_flowers' : 'bush',
+            x: tx + (t === 0 ? 1.8 : -1.8),
+            y: pn.plazaY + 0.34,
+            z: tz + 1.1,
+            yaw: idx + t,
+            scale: 0.88,
+          });
+        } else {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.38, 5.2, 7), mats.pineTrunk);
+          trunk.position.set(tx, pn.plazaY + 2.8, tz);
+          trunk.castShadow = cast;
+          group.add(trunk);
+          const crown = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 2.5, 1.75, 10), mats.pineCrown);
+          crown.position.set(tx, pn.plazaY + 5.85, tz);
+          crown.castShadow = cast;
+          group.add(crown);
+        }
       }
     });
 

@@ -17,6 +17,8 @@ export interface CitySchedule {
   pedestrianScale: number;
   /** True when Stadio Angelo Massimino hosts live scheduled AI matches (daytime & evening) */
   stadiumMatchActive: boolean;
+  /** True during Catania's nocturnal municipal waste collection shift (22:00–05:30) */
+  wasteCollectionActive: boolean;
 }
 
 interface ScheduleKeyframe {
@@ -79,6 +81,7 @@ export function evaluateCitySchedule(localHourDecimal: number): CitySchedule {
   else phase = 'late_evening';
 
   const stadiumMatchActive = hour >= 8.5 && hour < 22.9;
+  const wasteCollectionActive = hour >= 22.0 || hour < 5.5;
 
   return {
     hour,
@@ -86,5 +89,6 @@ export function evaluateCitySchedule(localHourDecimal: number): CitySchedule {
     trafficScale,
     pedestrianScale,
     stadiumMatchActive,
+    wasteCollectionActive,
   };
 }

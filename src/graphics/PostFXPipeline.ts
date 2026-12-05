@@ -62,6 +62,10 @@ export class PostFXPipeline {
   private activeComposer = false;
   private currentPreset: PostFXPreset = 'alto';
   private currentMsaaSamples = 0;
+  private currentNeedGtao = false;
+  private currentNeedBloom = false;
+  private currentNeedSmaa = false;
+  private currentAoQuality: PostFXAoQuality = 'off';
   private nightWeight = 0;
   private lastWidth = 1;
   private lastHeight = 1;
@@ -110,11 +114,15 @@ export class PostFXPipeline {
     this.lastHeight = Math.max(1, Math.floor(size.y > 0 ? size.y : fallbackH));
     this.lastPixelRatio = Math.max(0.25, renderer.getPixelRatio());
 
-    this.buildComposer(0);
     this.applyPreset('alto');
   }
 
-  private buildComposer(msaaSamples: number): void {
+  private buildComposer(
+    msaaSamples: number,
+    needGtao: boolean,
+    needBloom: boolean,
+    needSmaa: boolean,
+  ): void {
     const w = this.lastWidth;
     const h = this.lastHeight;
     const halfW = Math.max(1, Math.floor(w / 2));
@@ -124,6 +132,9 @@ export class PostFXPipeline {
 
     const safeSamples = msaaSamples > 0 ? Math.min(this.maxHardwareSamples, msaaSamples) : 0;
     this.currentMsaaSamples = safeSamples;
+    this.currentNeedGtao = needGtao;
+    this.currentNeedBloom = needBloom;
+    this.currentNeedSmaa = needSmaa;
 
     this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
       type: THREE.HalfFloatType,
@@ -135,71 +146,77 @@ export class PostFXPipeline {
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
 
-    // 2. Half-res GTAO calibrated for Sicilian limestone & baroque architecture
-    this.gtaoPass = new GTAOPass(this.scene, this.camera, halfW, halfH);
-    this.gtaoPass.updateGtaoMaterial({
-      radius: 0.95,
-      distanceExponent: 2.0,
-      thickness: 0.72,
-      distanceFallOff: 1.15,
-      scale: 1.0,
-      samples: 10,
-    });
-    this.gtaoPass.blendIntensity = 0.92;
+    // 2. Half-res GTAO (allocated ONLY when AO is enabled to save VRAM and FBOs)
+    if (needGtao) {
+      this.gtaoPass = new GTAOPass(this.scene, this.camera, halfW, halfH);
+      this.gtaoPass.updateGtaoMaterial({
+        radius: 0.95,
+        distanceExponent: 2.0,
+        thickness: 0.72,
+        distanceFallOff: 1.15,
+        scale: 1.0,
+        samples: 10,
+      });
+      this.gtaoPass.blendIntensity = 0.92;
 
-    const origGtaoRender = this.gtaoPass.render.bind(this.gtaoPass);
-    this.gtaoPass.render = (
-      passRenderer: THREE.WebGLRenderer,
-      writeBuffer: THREE.WebGLRenderTarget,
-      readBuffer: THREE.WebGLRenderTarget,
-      deltaTime: number,
-      maskActive: boolean,
-    ) => {
-      if (this.gtaoCacheDirty || this.scene.children.length !== this.cachedSceneChildCount) {
-        this.rebuildTaggedGtaoCache();
-      }
-
-      const hidden = this.gtaoHiddenScratch;
-      hidden.length = 0;
-
-      for (const obj of this.excludedFromGtao) {
-        if (obj.visible) {
-          obj.visible = false;
-          hidden.push(obj);
+      const origGtaoRender = this.gtaoPass.render.bind(this.gtaoPass);
+      this.gtaoPass.render = (
+        passRenderer: THREE.WebGLRenderer,
+        writeBuffer: THREE.WebGLRenderTarget,
+        readBuffer: THREE.WebGLRenderTarget,
+        deltaTime: number,
+        maskActive: boolean,
+      ) => {
+        if (this.gtaoCacheDirty || this.scene.children.length !== this.cachedSceneChildCount) {
+          this.rebuildTaggedGtaoCache();
         }
-      }
 
-      // Iterate ONLY pre-cached excluded nodes instead of traversing the entire city scene graph every frame
-      for (let i = 0; i < this.cachedTaggedGtaoExclusions.length; i++) {
-        const obj = this.cachedTaggedGtaoExclusions[i];
-        if (obj.visible) {
-          obj.visible = false;
-          hidden.push(obj);
-        }
-      }
-
-      try {
-        origGtaoRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
-      } finally {
-        for (let i = 0; i < hidden.length; i++) {
-          hidden[i].visible = true;
-        }
+        const hidden = this.gtaoHiddenScratch;
         hidden.length = 0;
-      }
-    };
-    this.composer.addPass(this.gtaoPass);
+
+        for (const obj of this.excludedFromGtao) {
+          if (obj.visible) {
+            obj.visible = false;
+            hidden.push(obj);
+          }
+        }
+
+        // Iterate ONLY pre-cached excluded nodes instead of traversing the entire city scene graph every frame
+        for (let i = 0; i < this.cachedTaggedGtaoExclusions.length; i++) {
+          const obj = this.cachedTaggedGtaoExclusions[i];
+          if (obj.visible) {
+            obj.visible = false;
+            hidden.push(obj);
+          }
+        }
+
+        try {
+          origGtaoRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
+        } finally {
+          for (let i = 0; i < hidden.length; i++) {
+            hidden[i].visible = true;
+          }
+          hidden.length = 0;
+        }
+      };
+      this.composer.addPass(this.gtaoPass);
+    }
 
     // 3. Selective HDR bloom at half resolution (4x less fill-rate)
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.24, 0.45, 1.42);
-    this.composer.addPass(this.bloomPass);
+    if (needBloom) {
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.24, 0.45, 1.42);
+      this.composer.addPass(this.bloomPass);
+    }
 
-    // 4. Tone mapping + linear-to-sRGB output
+    // 4. Tone mapping + linear-to-sRGB output (always present when composer is active)
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
 
-    // 5. Post-tone-map SMAA edge anti-aliasing (used when SMAA is selected or when GTAO requires non-MSAA target)
-    this.smaaPass = new SMAAPass();
-    this.composer.addPass(this.smaaPass);
+    // 5. Post-tone-map SMAA edge anti-aliasing (allocated only when SMAA is active)
+    if (needSmaa) {
+      this.smaaPass = new SMAAPass();
+      this.composer.addPass(this.smaaPass);
+    }
 
     this.setSize(w, h, this.lastPixelRatio);
   }
@@ -238,11 +255,9 @@ export class PostFXPipeline {
   applyPreset(preset: PostFXPreset, overrides?: PostFXOverrides): void {
     this.currentPreset = preset;
 
-    if (this.isSoftwareGl || !this.composer || !this.gtaoPass || !this.bloomPass || !this.smaaPass) {
+    if (this.isSoftwareGl) {
       this.activeComposer = false;
-      if (this.gtaoPass) this.gtaoPass.enabled = false;
-      if (this.bloomPass) this.bloomPass.enabled = false;
-      if (this.smaaPass) this.smaaPass.enabled = false;
+      this.disposeComposerOnly();
       return;
     }
 
@@ -277,29 +292,43 @@ export class PostFXPipeline {
       !aoOn && bloomOn && (aaMode === 'msaa2' || aaMode === 'msaa4')
         ? Math.min(this.maxHardwareSamples, aaMode === 'msaa4' ? 4 : 2)
         : 0;
+    const smaaOn = needsSmaaPass || (bloomOn && aaMode !== 'off' && desiredFboMsaa === 0);
 
     // If neither GTAO, Bloom, nor SMAA is required, render directly to the hardware backbuffer!
-    if (!aoOn && !bloomOn && !needsSmaaPass) {
+    if (!aoOn && !bloomOn && !smaaOn) {
       this.activeComposer = false;
-      this.gtaoPass.enabled = false;
-      this.bloomPass.enabled = false;
-      this.smaaPass.enabled = false;
+      this.currentNeedGtao = false;
+      this.currentNeedBloom = false;
+      this.currentNeedSmaa = false;
+      this.currentAoQuality = 'off';
+      this.disposeComposerOnly();
       return;
     }
 
-    // Rebuild composer render target only if hardware MSAA sample count changed
-    if (desiredFboMsaa !== this.currentMsaaSamples) {
-      this.buildComposer(desiredFboMsaa);
+    this.currentAoQuality = aoQuality;
+
+    const passesChanged =
+      !this.composer ||
+      desiredFboMsaa !== this.currentMsaaSamples ||
+      aoOn !== Boolean(this.gtaoPass) ||
+      bloomOn !== Boolean(this.bloomPass) ||
+      smaaOn !== Boolean(this.smaaPass);
+
+    if (passesChanged) {
+      this.buildComposer(desiredFboMsaa, aoOn, bloomOn, smaaOn);
     }
 
-    if (!this.gtaoPass || !this.bloomPass || !this.smaaPass) return;
-
     this.activeComposer = true;
-    this.gtaoPass.updateGtaoMaterial({ samples: aoQuality === 'high' ? 12 : 6 });
-    this.gtaoPass.enabled = aoOn;
-    this.bloomPass.enabled = bloomOn;
-    // If WebGL2 MSAA FBO is active and GTAO is off, skip redundant SMAA pass!
-    this.smaaPass.enabled = needsSmaaPass || (aaMode !== 'off' && desiredFboMsaa === 0);
+    if (this.gtaoPass) {
+      this.gtaoPass.updateGtaoMaterial({ samples: aoQuality === 'high' ? 12 : 6 });
+      this.gtaoPass.enabled = true;
+    }
+    if (this.bloomPass) {
+      this.bloomPass.enabled = true;
+    }
+    if (this.smaaPass) {
+      this.smaaPass.enabled = true;
+    }
 
     this.syncNightWeights();
   }
@@ -316,13 +345,13 @@ export class PostFXPipeline {
     this.lastHeight = Math.max(1, Math.floor(height));
     this.lastPixelRatio = Math.max(0.25, pixelRatio);
 
-    if (!this.composer || !this.gtaoPass || !this.bloomPass) return;
+    if (!this.composer) return;
     this.composer.setPixelRatio(this.lastPixelRatio);
     this.composer.setSize(this.lastWidth, this.lastHeight);
     const halfW = Math.max(1, Math.floor(this.lastWidth / 2));
     const halfH = Math.max(1, Math.floor(this.lastHeight / 2));
-    this.gtaoPass.setSize(halfW, halfH);
-    this.bloomPass.setSize(halfW, halfH);
+    this.gtaoPass?.setSize(halfW, halfH);
+    this.bloomPass?.setSize(halfW, halfH);
   }
 
   /** Render the current frame via EffectComposer or direct renderer bypass. */
@@ -362,10 +391,37 @@ export class PostFXPipeline {
     this.composerTarget = null;
   }
 
+  /** Rebuilds the EffectComposer and render targets after a WebGL context restore. */
+  onContextRestored(): void {
+    if (this.disposed || this.isSoftwareGl || !this.activeComposer) return;
+    const msaaSamples = this.currentMsaaSamples;
+    const needGtao = this.currentNeedGtao || Boolean(this.gtaoPass);
+    const needBloom = this.currentNeedBloom || Boolean(this.bloomPass);
+    const needSmaa = this.currentNeedSmaa || Boolean(this.smaaPass);
+    this.disposeComposerOnly();
+    this.buildComposer(msaaSamples, needGtao, needBloom, needSmaa);
+    if (this.gtaoPass) {
+      this.gtaoPass.updateGtaoMaterial({ samples: this.currentAoQuality === 'high' ? 12 : 6 });
+      this.gtaoPass.enabled = true;
+    }
+    if (this.bloomPass) {
+      this.bloomPass.enabled = true;
+    }
+    if (this.smaaPass) {
+      this.smaaPass.enabled = true;
+    }
+    this.setSize(this.lastWidth, this.lastHeight, this.lastPixelRatio);
+    this.syncNightWeights();
+  }
+
   /** Dispose all render targets, passes, and composer resources. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.activeComposer = false;
+    this.currentNeedGtao = false;
+    this.currentNeedBloom = false;
+    this.currentNeedSmaa = false;
 
     this.disposeComposerOnly();
     this.excludedFromGtao.clear();
@@ -374,14 +430,17 @@ export class PostFXPipeline {
   }
 
   private syncNightWeights(): void {
-    if (!this.gtaoPass || !this.bloomPass) return;
-    this.gtaoPass.blendIntensity = THREE.MathUtils.lerp(0.95, 0.58, this.nightWeight);
-    if (this.currentPreset === 'ultra') {
-      this.bloomPass.strength = THREE.MathUtils.lerp(0.24, 0.38, this.nightWeight);
-    } else if (this.currentPreset === 'alto') {
-      this.bloomPass.strength = THREE.MathUtils.lerp(0.20, 0.34, this.nightWeight);
-    } else {
-      this.bloomPass.strength = THREE.MathUtils.lerp(0.18, 0.30, this.nightWeight);
+    if (this.gtaoPass) {
+      this.gtaoPass.blendIntensity = THREE.MathUtils.lerp(0.95, 0.58, this.nightWeight);
+    }
+    if (this.bloomPass) {
+      if (this.currentPreset === 'ultra') {
+        this.bloomPass.strength = THREE.MathUtils.lerp(0.24, 0.38, this.nightWeight);
+      } else if (this.currentPreset === 'alto') {
+        this.bloomPass.strength = THREE.MathUtils.lerp(0.20, 0.34, this.nightWeight);
+      } else {
+        this.bloomPass.strength = THREE.MathUtils.lerp(0.18, 0.30, this.nightWeight);
+      }
     }
   }
 }

@@ -6,6 +6,11 @@ import {
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
+import {
+  GIARDINO_PROSERPINA_SOUTH_POLYGON,
+  PIAZZA_MARTIRI_CENTER,
+  getPiazzaMartiriMapGeometry,
+} from '../world/sectors/piazzaMartiriLayout';
 import { LANDMARK_BY_ID, STESICORO_WORLD_ANCHOR } from '../world/cataniaMasks';
 import {
   CATANIA_STANDALONE_STRUCTURES,
@@ -49,6 +54,9 @@ import {
   PIAZZA_GALATEA_ROUNDABOUT,
   PIAZZA_GIOVANNI_XXIII_CENTER,
   PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_AMTS_BOARDING_ISLANDS,
+  STAZIONE_NE_PARKING_POLYGON,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
   TEATRO_CIMINIERE_DOME,
   VIALE_AFRICA_MEDIAN_SEGMENTS,
 } from '../world/monuments/vialeAfricaLayout';
@@ -113,8 +121,10 @@ export interface MinimapState {
   streetName: string;
   wantedLevel: number;
   police: { x: number; z: number }[];
+  carabinieri?: { x: number; z: number }[];
   officers?: { x: number; z: number }[];
   ambulances?: { x: number; z: number }[];
+  firetrucks?: { x: number; z: number }[];
   enemies?: { x: number; z: number; combat: boolean }[];
   objective: { x: number; z: number } | null;
 }
@@ -183,7 +193,8 @@ const MINIMAP_STRUCTURE_SHAPES: readonly RadarStructureShape[] = CATANIA_STANDAL
     (s) =>
       s.id !== 'villa_bellini' &&
       s.id !== 'giardino_pacini' &&
-      s.id !== 'piazza_borsellino',
+      s.id !== 'piazza_borsellino' &&
+      s.id !== 'piazza_martiri',
   )
   .map((spec) => ({
     spec,
@@ -212,6 +223,7 @@ const MINIMAP_ROMA_PT = latLonToWorld(CATANIA_GEO_ANCHORS.roma.lat, CATANIA_GEO_
 const MINIMAP_BORGO_PT = latLonToWorld(CATANIA_GEO_ANCHORS.borgo.lat, CATANIA_GEO_ANCHORS.borgo.lon);
 const MINIMAP_GIOENI_PT = latLonToWorld(CATANIA_GEO_ANCHORS.tondoGioeni.lat, CATANIA_GEO_ANCHORS.tondoGioeni.lon);
 const MINIMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
+const MINIMAP_MARTIRI_GEO = getPiazzaMartiriMapGeometry();
 // Exact 1:1 WGS84 coordinates for Corso Italia & Lungomare squares/waterfront
 const MINIMAP_CORSO_LABEL_PTS = [
   { pt: TRENTO_CENTER, text: 'P. Trento', color: '#ffe3a8' },
@@ -234,6 +246,7 @@ export class HUD {
   private weaponAmmoEl: HTMLDivElement;
   private armorEl: HTMLDivElement;
   private promptEl: HTMLDivElement;
+  private vehiclePromptEl: HTMLDivElement;
   private speedoEl: HTMLDivElement;
   private crosshairEl: HTMLDivElement;
   private carHealthEl: HTMLDivElement;
@@ -278,6 +291,7 @@ export class HUD {
   private lastRecoil = -1;
   private lastArmor = -1;
   private lastPrompt: string | null | undefined = undefined;
+  private lastVehiclePrompt: string | null | undefined = undefined;
   private lastSpeed = -1;
   private lastSpeedShow: boolean | null = null;
   private lastCarHealth = -1;
@@ -289,6 +303,8 @@ export class HUD {
   private lastCrossTarget: boolean | null = null;
   private restartHandler: (() => void) | null = null;
   private minimapClickHandler: (() => void) | null = null;
+  private minimapResizeObserver: ResizeObserver | null = null;
+  private lastMinimapOpenAt = 0;
   private readonly onResize = () => this.syncMinimapRingRadius();
 
   constructor(container: HTMLElement) {
@@ -321,6 +337,7 @@ export class HUD {
               </span>
             </div>
           </div>
+          <div id="vehiclePrompt" class="prompt vehicle-prompt"></div>
         </div>
       </div>
 
@@ -335,11 +352,6 @@ export class HUD {
       <div id="minimapWrap" class="minimap-wrap">
         <div class="minimap-legend">
           <div id="minimapStreet" class="minimap-street">Piazza del Duomo</div>
-          <div class="minimap-keys">
-            <span class="minimap-key"><i class="minimap-swatch main"></i>Corso</span>
-            <span class="minimap-key"><i class="minimap-swatch road"></i>Via</span>
-            <span class="minimap-key"><i class="minimap-swatch park"></i>Parco</span>
-          </div>
         </div>
         <button
           type="button"
@@ -387,6 +399,7 @@ export class HUD {
     this.weaponAmmoEl = this.root.querySelector('#ammo')!;
     this.armorEl = this.root.querySelector('#armor')!;
     this.promptEl = this.root.querySelector('#prompt')!;
+    this.vehiclePromptEl = this.root.querySelector('#vehiclePrompt')!;
     this.speedoEl = this.root.querySelector('#speedo')!;
     this.carHealthEl = this.root.querySelector('#carHealth')!;
     this.carHealthFill = this.root.querySelector('#carHealthFill')!;
@@ -397,6 +410,10 @@ export class HUD {
     this.minimapRingEl = this.root.querySelector('#minimapRing')!;
     this.syncMinimapRingRadius();
     window.addEventListener('resize', this.onResize, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.minimapResizeObserver = new ResizeObserver(() => this.syncMinimapRingRadius());
+      this.minimapResizeObserver.observe(this.minimapRingEl);
+    }
     this.crosshairEl = this.root.querySelector('#crosshair')!;
     this.ammoReserveEl = this.root.querySelector('#ammoReserve');
     this.reloadPill = this.root.querySelector('#reload')!;
@@ -418,9 +435,40 @@ export class HUD {
       this.lastWantedGlow = 0;
     }
 
-    // Clicking the circular minimap opens the full-screen Catania map without triggering weapon fire or pointer lock
+    // Tapping or clicking the circular minimap opens the full-screen Catania map immediately without firing or rotating camera
+    let mapTouchDownX = 0;
+    let mapTouchDownY = 0;
+    let mapTouchPid: number | null = null;
+    const triggerMinimapOpen = () => {
+      const now = performance.now();
+      if (now - this.lastMinimapOpenAt < 320) return;
+      this.lastMinimapOpenAt = now;
+      this.minimapRingEl.blur();
+      this.minimapClickHandler?.();
+    };
     this.minimapRingEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      if (e.pointerType === 'touch') {
+        e.preventDefault();
+        mapTouchPid = e.pointerId;
+        mapTouchDownX = e.clientX;
+        mapTouchDownY = e.clientY;
+        this.minimapRingEl.classList.add('pressed');
+      }
+    });
+    this.minimapRingEl.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch' || e.pointerId !== mapTouchPid) return;
+      e.stopPropagation();
+      e.preventDefault();
+      mapTouchPid = null;
+      this.minimapRingEl.classList.remove('pressed');
+      if (Math.hypot(e.clientX - mapTouchDownX, e.clientY - mapTouchDownY) < 22) {
+        triggerMinimapOpen();
+      }
+    });
+    this.minimapRingEl.addEventListener('pointercancel', () => {
+      mapTouchPid = null;
+      this.minimapRingEl.classList.remove('pressed');
     });
     this.minimapRingEl.addEventListener('mousedown', (e) => {
       e.stopPropagation();
@@ -428,8 +476,7 @@ export class HUD {
     this.minimapRingEl.addEventListener('click', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      this.minimapRingEl.blur();
-      this.minimapClickHandler?.();
+      triggerMinimapOpen();
     });
 
     const restartBtn = this.root.querySelector<HTMLButtonElement>('#gameOverRestartBtn');
@@ -458,6 +505,8 @@ export class HUD {
 
   dispose() {
     window.removeEventListener('resize', this.onResize);
+    this.minimapResizeObserver?.disconnect();
+    this.minimapResizeObserver = null;
     if (this.cashPopTimer) {
       clearTimeout(this.cashPopTimer);
       this.cashPopTimer = null;
@@ -630,6 +679,13 @@ export class HUD {
     else this.promptEl.classList.remove('show');
   }
 
+  setVehiclePrompt(html: string | null) {
+    if (html === this.lastVehiclePrompt) return;
+    this.lastVehiclePrompt = html;
+    if (html) { this.vehiclePromptEl.innerHTML = html; this.vehiclePromptEl.classList.add('show'); }
+    else this.vehiclePromptEl.classList.remove('show');
+  }
+
   setHint(_text: string) {
     // Persistent bottom-left controls bar intentionally removed
   }
@@ -719,7 +775,10 @@ export class HUD {
       Number.isNaN(this.lastRadarX) ||
       Math.hypot(state.x - this.lastRadarX, state.z - this.lastRadarZ) > 15;
     if (!jumped && this.minimapFrame > 2 && this.minimapFrame % 3 !== 0) return;
-    const hasPulsing = state.wantedLevel > 0 || (state.ambulances !== undefined && state.ambulances.length > 0);
+    const hasPulsing =
+      state.wantedLevel > 0 ||
+      (state.ambulances !== undefined && state.ambulances.length > 0) ||
+      (state.firetrucks !== undefined && state.firetrucks.length > 0);
     if (
       !jumped &&
       !hasPulsing &&
@@ -946,10 +1005,64 @@ export class HUD {
       }
       ctx.restore();
 
+      // Giardino di Proserpina triangular park + Fontana di Proserpina inside it
       ctx.fillStyle = '#2b6140';
       ctx.beginPath();
-      ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 20.5, 0, Math.PI * 2);
+      ctx.moveTo(GIARDINO_PROSERPINA_SOUTH_POLYGON[0][0], GIARDINO_PROSERPINA_SOUTH_POLYGON[0][1]);
+      for (let i = 1; i < GIARDINO_PROSERPINA_SOUTH_POLYGON.length; i++) {
+        ctx.lineTo(GIARDINO_PROSERPINA_SOUTH_POLYGON[i][0], GIARDINO_PROSERPINA_SOUTH_POLYGON[i][1]);
+      }
+      ctx.closePath();
       ctx.fill();
+
+      // Triangular traffic island at Via VI Aprile / Stazione junction
+      ctx.beginPath();
+      ctx.moveTo(STAZIONE_TRIANGULAR_ISLAND_POLYGON[0][0], STAZIONE_TRIANGULAR_ISLAND_POLYGON[0][1]);
+      for (let i = 1; i < STAZIONE_TRIANGULAR_ISLAND_POLYGON.length; i++) {
+        ctx.lineTo(STAZIONE_TRIANGULAR_ISLAND_POLYGON[i][0], STAZIONE_TRIANGULAR_ISLAND_POLYGON[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Stazione Centrale NE Car Parking Lot & AMTS boarding islands
+      ctx.fillStyle = 'rgba(66, 74, 86, 0.78)';
+      ctx.beginPath();
+      ctx.moveTo(STAZIONE_NE_PARKING_POLYGON[0][0], STAZIONE_NE_PARKING_POLYGON[0][1]);
+      for (let i = 1; i < STAZIONE_NE_PARKING_POLYGON.length; i++) {
+        ctx.lineTo(STAZIONE_NE_PARKING_POLYGON[i][0], STAZIONE_NE_PARKING_POLYGON[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.strokeStyle = '#9aa4b0';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      for (const isl of STAZIONE_AMTS_BOARDING_ISLANDS) {
+        ctx.beginPath();
+        ctx.moveTo(isl.start[0], isl.start[1]);
+        ctx.lineTo(isl.end[0], isl.end[1]);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Piazza Papa Giovanni XXIII North & South crescent gardens (with open E-W transit corridor)
+      const rcX = PIAZZA_GIOVANNI_XXIII_CENTER.x;
+      const rcZ = PIAZZA_GIOVANNI_XXIII_CENTER.z;
+      ctx.fillStyle = '#2b6140';
+      for (const isNorth of [true, false]) {
+        const r = 28.0;
+        const zCut = isNorth ? -583.0 : -563.0;
+        const dzCut = zCut - rcZ;
+        const halfX = Math.sqrt(Math.max(12, r * r - dzCut * dzCut));
+        const a0 = Math.atan2(dzCut, -halfX);
+        const a1 = Math.atan2(dzCut, halfX);
+        ctx.beginPath();
+        ctx.arc(rcX, rcZ, r, a0, a1, !isNorth);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       ctx.beginPath();
       ctx.ellipse(
         PIAZZA_GALATEA_ROUNDABOUT.cx,
@@ -1171,8 +1284,95 @@ export class HUD {
       ctx.stroke();
     }
 
-    // Curved Archi della Marina Viaduct drawn ABOVE Via Pardo, Giardino Pacini & Via Ionica
-    if (Math.hypot(MINIMAP_PACINI_GEO.piazzettaCenter[0] - state.x, MINIMAP_PACINI_GEO.piazzettaCenter[1] - state.z) < visRadiusM + 140) {
+    // Real 1:1 Piazza dei Martiri della Libertà (oval park, twin lawns, central stone plaza & Statua di Sant'Agata)
+    if (Math.hypot(PIAZZA_MARTIRI_CENTER.x - state.x, PIAZZA_MARTIRI_CENTER.z - state.z) < visRadiusM + 140) {
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.outerPolygon);
+      ctx.fillStyle = '#4e4c45';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 206, 180, 0.48)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      for (const lawn of [MINIMAP_MARTIRI_GEO.northLawn, MINIMAP_MARTIRI_GEO.southLawn]) {
+        drawRadarPoly(lawn);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(132, 206, 152, 0.48)';
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.centralPlaza);
+      ctx.fillStyle = '#737067';
+      ctx.fill();
+
+      ctx.fillStyle = '#7d7a70';
+      ctx.beginPath();
+      ctx.arc(
+        MINIMAP_MARTIRI_GEO.terraceCenter[0],
+        MINIMAP_MARTIRI_GEO.terraceCenter[1],
+        MINIMAP_MARTIRI_GEO.terraceRadius,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(MINIMAP_MARTIRI_GEO.statuePos[0], MINIMAP_MARTIRI_GEO.statuePos[1], 3.0, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.giardinettoNord);
+      ctx.fillStyle = '#2b6140';
+      ctx.fill();
+    }
+
+    // Passeggiata alla Marina continuous pedestrian promenade & Giardino di Proserpina
+    if (Math.hypot(920 - state.x, -280 - state.z) < visRadiusM + 360) {
+      drawRadarPoly(MINIMAP_MARTIRI_GEO.passeggiataPolygon);
+      ctx.fillStyle = '#62666b';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(232, 224, 204, 0.58)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      for (const proPark of [
+        MINIMAP_MARTIRI_GEO.giardinoProserpinaSouth,
+        MINIMAP_MARTIRI_GEO.giardinoProserpinaFountain,
+      ]) {
+        drawRadarPoly(proPark);
+        ctx.fillStyle = '#2b6140';
+        ctx.fill();
+      }
+    }
+
+    // Ground-level FS Coastal Railway behind Piazza dei Martiri & Via VI Aprile -> Stazione Centrale
+    if (Math.hypot(910 - state.x, -210 - state.z) < visRadiusM + 480) {
+      const coastalRailPts = MINIMAP_PACINI_GEO.coastalRailwayPoints;
+      if (coastalRailPts.length >= 2) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(120, 132, 146, 0.72)';
+        ctx.lineWidth = 8.5;
+        ctx.beginPath();
+        ctx.moveTo(coastalRailPts[0][0], coastalRailPts[0][1]);
+        for (let i = 1; i < coastalRailPts.length; i++) {
+          ctx.lineTo(coastalRailPts[i][0], coastalRailPts[i][1]);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(218, 228, 240, 0.82)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
+    // Curved Archi della Marina Viaduct drawn ABOVE Via Pardo, Giardino Pacini & Via Dusmet (ends at Piazza S. Francesco di Paola)
+    if (Math.hypot(365 - state.x, 72 - state.z) < visRadiusM + 460) {
       const archiPts = MINIMAP_PACINI_GEO.archiPoints;
       ctx.save();
       ctx.lineCap = 'round';
@@ -1252,6 +1452,7 @@ export class HUD {
     tryDrawUprightLabel(MINIMAP_GIOENI_PT.x, MINIMAP_GIOENI_PT.z, 'Tondo Gioeni', '#ffe3a8');
     tryDrawUprightLabel(MINIMAP_PACINI_GEO.piazzettaCenter[0], MINIMAP_PACINI_GEO.piazzettaCenter[1], 'Giardino Pacini', '#9be3b4');
     tryDrawUprightLabel(MINIMAP_PACINI_GEO.fountainCenter[0], MINIMAP_PACINI_GEO.fountainCenter[1], 'P. Borsellino', '#ffe3a8');
+    tryDrawUprightLabel(PIAZZA_MARTIRI_CENTER.x, PIAZZA_MARTIRI_CENTER.z, 'P. Martiri', '#ffe3a8');
 
     // Major 1:1 Iconic Landmarks
     for (let li = 0; li < MINIMAP_LANDMARK_IDS.length; li++) {
@@ -1322,7 +1523,35 @@ export class HUD {
       }
     }
 
-    // Police cruisers & dismounted foot officers (red/blue pulsing dots <= 2 Hz when wanted)
+    // Emergency 115 Vigili del Fuoco fire engines (pulsing crimson/amber fire badge)
+    if (state.firetrucks && state.firetrucks.length > 0) {
+      const firePulse = Math.floor(performance.now() / 380) % 2 === 0;
+      for (let i = 0; i < state.firetrucks.length; i++) {
+        const f = state.firetrucks[i];
+        ctx.save();
+        ctx.translate(f.x, f.z);
+        ctx.rotate(-state.camYaw);
+        ctx.fillStyle = firePulse ? '#e6241f' : '#ff6a1a';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = firePulse ? '#ffd84d' : '#ffffff';
+        ctx.stroke();
+        // Crisp flame diamond inside 115 badge
+        ctx.fillStyle = '#fff3b0';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.6);
+        ctx.lineTo(2.0, 0.3);
+        ctx.lineTo(0, 2.5);
+        ctx.lineTo(-2.0, 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Polizia, Carabinieri (112) & dismounted foot officers (pulsing dots <= 2 Hz when wanted)
     if (state.wantedLevel > 0) {
       const pulse = Math.floor(performance.now() / 360) % 2 === 0;
       for (let i = 0; i < state.police.length; i++) {
@@ -1334,6 +1563,18 @@ export class HUD {
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
+      }
+      if (state.carabinieri && state.carabinieri.length > 0) {
+        for (let i = 0; i < state.carabinieri.length; i++) {
+          const cb = state.carabinieri[i];
+          ctx.fillStyle = pulse ? '#0f2447' : '#d61c34';
+          ctx.beginPath();
+          ctx.arc(cb.x, cb.z, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 1.35;
+          ctx.strokeStyle = pulse ? '#4da6ff' : '#ffffff';
+          ctx.stroke();
+        }
       }
       if (state.officers && state.officers.length > 0) {
         for (let i = 0; i < state.officers.length; i++) {

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../utils';
+import { getActiveCityNatureCollector, pickNatureVariant } from '../natureGlbLoader';
 import {
   makeOBB,
-  obbToAABB,
+  obbToCollider,
   pointInPolygon2D,
   polygonCentroid2D,
   scalePolygonAboutCenter,
@@ -12,8 +13,10 @@ import {
 import {
   AMENANO_CANAL_POINTS,
   ARCHI_MARINA_SPLINE_POINTS,
+  ARCHI_TRANSITION_RAMP_POINTS,
   BORSELLINO_FOUNTAIN_CENTER,
   CHIOSCO_DUSMET_POS,
+  COASTAL_RAILWAY_SPLINE_POINTS,
   GIARDINO_PACINI_BASE_Y,
   GIARDINO_PACINI_LAYOUT,
   GIARDINO_PACINI_POLYGON,
@@ -63,6 +66,12 @@ interface PaciniMats {
   flowerRed: THREE.MeshStandardMaterial;
   flowerPink: THREE.MeshStandardMaterial;
   flowerGold: THREE.MeshStandardMaterial;
+  ballast: THREE.MeshStandardMaterial;
+  railSteel: THREE.MeshStandardMaterial;
+  sleeper: THREE.MeshStandardMaterial;
+  galvSteel: THREE.MeshStandardMaterial;
+  acousticGlass: THREE.MeshStandardMaterial;
+  wireDark: THREE.MeshStandardMaterial;
 }
 
 function makeProceduralTex(
@@ -234,6 +243,56 @@ function createPaciniMaterials(): PaciniMats {
     flowerRed: new THREE.MeshStandardMaterial({ color: 0xc93545, roughness: 0.78 }),
     flowerPink: new THREE.MeshStandardMaterial({ color: 0xd95f8c, roughness: 0.78 }),
     flowerGold: new THREE.MeshStandardMaterial({ color: 0xe6a82e, roughness: 0.78 }),
+    ballast: new THREE.MeshStandardMaterial({
+      map: makeProceduralTex(
+        256,
+        (ctx, s) => {
+          ctx.fillStyle = '#5a5855';
+          ctx.fillRect(0, 0, s, s);
+          const rng = mulberry32(4327);
+          for (let i = 0; i < 4200; i++) {
+            const x = rng() * s;
+            const y = rng() * s;
+            const v = 64 + Math.floor(rng() * 58);
+            ctx.fillStyle = `rgb(${v + 4},${v + 2},${v})`;
+            ctx.fillRect(x, y, 2.5, 2.5);
+          }
+        },
+        0.35,
+        0.35,
+      ),
+      roughness: 0.96,
+      metalness: 0.02,
+    }),
+    railSteel: new THREE.MeshStandardMaterial({
+      color: 0x454a52,
+      roughness: 0.36,
+      metalness: 0.82,
+    }),
+    sleeper: new THREE.MeshStandardMaterial({
+      color: 0x7c7870,
+      roughness: 0.9,
+      metalness: 0.04,
+    }),
+    galvSteel: new THREE.MeshStandardMaterial({
+      color: 0x8e969e,
+      roughness: 0.38,
+      metalness: 0.74,
+    }),
+    acousticGlass: new THREE.MeshStandardMaterial({
+      color: 0xcde0ea,
+      roughness: 0.22,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    wireDark: new THREE.MeshStandardMaterial({
+      color: 0x2a2d32,
+      roughness: 0.45,
+      metalness: 0.75,
+    }),
   };
 }
 
@@ -385,7 +444,7 @@ function addFenceSpan(
   }
 
   parent.add(seg);
-  colliders.push(obbToAABB(makeOBB(cx, cz, 0.28, len * 0.5, ang)));
+  colliders.push(obbToCollider(makeOBB(cx, cz, 0.28, len * 0.5, ang)));
 }
 
 function addFlowerAiuola(
@@ -405,36 +464,60 @@ function addFlowerAiuola(
   addMesh(g, new THREE.BoxGeometry(w, 0.22, d), M.lava, 0, 0.11, 0, false, true);
   addMesh(g, new THREE.BoxGeometry(w - 0.4, 0.26, d - 0.4), M.grass, 0, 0.14, 0, false, true);
 
-  const shrubGeo = new THREE.DodecahedronGeometry(0.52, 1);
-  const flowerMats = [M.flowerRed, M.flowerPink, M.flowerGold];
+  const natureCol = getActiveCityNatureCollector();
   const count = Math.max(3, Math.min(8, Math.floor((w * d) / 14)));
-  for (let i = 0; i < count; i++) {
-    const sx = (rng() - 0.5) * Math.max(0.6, w - 1.5);
-    const sz = (rng() - 0.5) * Math.max(0.6, d - 1.5);
-    const sc = 0.7 + rng() * 0.45;
-    const bush = addMesh(
-      g,
-      shrubGeo,
-      rng() > 0.35 ? M.foliageBright : M.foliageDeep,
-      sx,
-      0.44 * sc,
-      sz,
-      true,
-      true,
-    );
-    bush.scale.set(sc * 1.12, sc * 0.76, sc * 1.12);
-    if (rng() > 0.4) {
-      const bloom = addMesh(
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+
+  if (natureCol) {
+    for (let i = 0; i < count; i++) {
+      const sx = (rng() - 0.5) * Math.max(0.6, w - 1.4);
+      const sz = (rng() - 0.5) * Math.max(0.6, d - 1.4);
+      const wx = cx + sx * cosY + sz * sinY;
+      const wz = cz - sx * sinY + sz * cosY;
+      const sc = 0.72 + rng() * 0.42;
+      const r = rng();
+      if (r < 0.36) {
+        natureCol.add({ key: 'bush_flowers', x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 0.85 });
+      } else if (r < 0.62) {
+        natureCol.add({ key: pickNatureVariant('flower_group', i + cx), x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 1.15 });
+      } else if (r < 0.82) {
+        natureCol.add({ key: 'fern', x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 0.9 });
+      } else {
+        natureCol.add({ key: 'bush', x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 0.8 });
+      }
+    }
+  } else {
+    const shrubGeo = new THREE.DodecahedronGeometry(0.52, 1);
+    const flowerMats = [M.flowerRed, M.flowerPink, M.flowerGold];
+    for (let i = 0; i < count; i++) {
+      const sx = (rng() - 0.5) * Math.max(0.6, w - 1.5);
+      const sz = (rng() - 0.5) * Math.max(0.6, d - 1.5);
+      const sc = 0.7 + rng() * 0.45;
+      const bush = addMesh(
         g,
         shrubGeo,
-        flowerMats[Math.floor(rng() * flowerMats.length)],
-        sx + (rng() - 0.5) * 0.3,
-        0.66 * sc,
-        sz + (rng() - 0.5) * 0.3,
-        false,
-        false,
+        rng() > 0.35 ? M.foliageBright : M.foliageDeep,
+        sx,
+        0.44 * sc,
+        sz,
+        true,
+        true,
       );
-      bloom.scale.setScalar(0.3 * sc);
+      bush.scale.set(sc * 1.12, sc * 0.76, sc * 1.12);
+      if (rng() > 0.4) {
+        const bloom = addMesh(
+          g,
+          shrubGeo,
+          flowerMats[Math.floor(rng() * flowerMats.length)],
+          sx + (rng() - 0.5) * 0.3,
+          0.66 * sc,
+          sz + (rng() - 0.5) * 0.3,
+          false,
+          false,
+        );
+        bloom.scale.setScalar(0.3 * sc);
+      }
     }
   }
   parent.add(g);
@@ -553,12 +636,12 @@ function buildCurvedArchiDellaMarina(
   const curvePts = ARCHI_MARINA_SPLINE_POINTS.map(([x, z]) => new THREE.Vector3(x, baseY, z));
   const curve = new THREE.CatmullRomCurve3(curvePts, false, 'centripetal', 0.4);
   const totalLen = curve.getLength();
-  const bayCount = Math.max(12, Math.round(totalLen / 10.6));
+  const refBayW = 14.8;
+  const bayCount = Math.max(18, Math.round(totalLen / refBayW));
   const pierCount = bayCount + 1;
-  const pierW = 2.35;
+  const pierW = 2.4;
 
   const pierPositions: THREE.Vector3[] = [];
-  const pierYaws: number[] = [];
 
   const plinthGeo = new THREE.BoxGeometry(pierW + 0.36, 0.92, depth + 0.36);
   const pierGeo = new THREE.BoxGeometry(pierW, springH + 0.25, depth);
@@ -568,10 +651,8 @@ function buildCurvedArchiDellaMarina(
     const u = i / bayCount;
     const pt = curve.getPointAt(u);
     const tan = curve.getTangentAt(u);
-    // Align pier local +X along tangent (tan.x, tan.z) -> rotation.y = atan2(-tan.z, tan.x)
     const yaw = Math.atan2(-tan.z, tan.x);
     pierPositions.push(pt);
-    pierYaws.push(yaw);
 
     const pGroup = new THREE.Group();
     pGroup.position.set(pt.x, baseY, pt.z);
@@ -581,23 +662,21 @@ function buildCurvedArchiDellaMarina(
     addMesh(pGroup, impostGeo, M.lime, 0, springH + 0.08, 0);
     parent.add(pGroup);
 
-    colliders.push(obbToAABB(makeOBB(pt.x, pt.z, pierW * 0.5 + 0.14, depth * 0.5 + 0.14, yaw)));
+    colliders.push(obbToCollider(makeOBB(pt.x, pt.z, pierW * 0.5 + 0.14, depth * 0.5 + 0.14, yaw)));
   }
 
-  // Semicircular red-brick vaulted arch bays & upper railway deck connecting adjacent piers
-  const archR = 3.85;
-  const spandrelTopY = springH + archR + 0.95; // ~9.6 m
-  const spandrelH = spandrelTopY - springH;
-  const keystoneGeo = new THREE.BoxGeometry(0.46, 0.74, depth + 0.24);
-
-  // Build canonical 10.6m arch bay geometry once and scale X gently per chord length
-  const refBayW = 10.6;
+  // Elliptical red-brick vaulted arch bays & upper dual-track railway deck connecting adjacent piers
   const refHalfW = refBayW * 0.5;
-  const refArchR = refHalfW - pierW * 0.5;
+  const refArchRx = refHalfW - pierW * 0.5;
+  const archRise = 4.25;
+  const spandrelTopY = springH + archRise + 0.95; // ~10.0 m
+  const spandrelH = spandrelTopY - springH;
+  const keystoneGeo = new THREE.BoxGeometry(0.48, 0.78, depth + 0.24);
+
   const spandrelShape = new THREE.Shape();
   spandrelShape.moveTo(-refHalfW, 0);
-  spandrelShape.lineTo(-refArchR, 0);
-  spandrelShape.absarc(0, 0, refArchR, Math.PI, 0, true);
+  spandrelShape.lineTo(-refArchRx, 0);
+  spandrelShape.absellipse(0, 0, refArchRx, archRise, Math.PI, 0, true, 0);
   spandrelShape.lineTo(refHalfW, 0);
   spandrelShape.lineTo(refHalfW, spandrelH);
   spandrelShape.lineTo(-refHalfW, spandrelH);
@@ -630,10 +709,10 @@ function buildCurvedArchiDellaMarina(
     sp.receiveShadow = true;
     bay.add(sp);
 
-    addMesh(bay, keystoneGeo, M.lime, 0, springH + refArchR + 0.28, 0);
+    addMesh(bay, keystoneGeo, M.lime, 0, springH + archRise + 0.24, 0);
 
     // Cornice, parapets, ballast & steel railway rails
-    const deckLen = chord + 0.25;
+    const deckLen = chord + 0.28;
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.36, depth + 0.52), M.lime, 0, spandrelTopY + 0.18, 0);
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.85, 0.32), M.lava, 0, spandrelTopY + 0.78, -depth * 0.5 - 0.08);
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.85, 0.32), M.lava, 0, spandrelTopY + 0.78, depth * 0.5 + 0.08);
@@ -642,6 +721,276 @@ function buildCurvedArchiDellaMarina(
     addMesh(bay, new THREE.BoxGeometry(deckLen, 0.12, 0.1), M.iron, 0, spandrelTopY + 0.56, 0.72, false, false);
 
     parent.add(bay);
+  }
+
+  // Terminal masonry abutment & descending volcanic-stone ramp at Piazza San Francesco di Paola
+  // bringing the elevated Archi della Marina rail deck smoothly down to ground-level coastal tracks.
+  const rampCurve = new THREE.CatmullRomCurve3(
+    ARCHI_TRANSITION_RAMP_POINTS.map(([x, z]) => new THREE.Vector3(x, baseY, z)),
+    false,
+    'centripetal',
+    0.4,
+  );
+  const rampSteps = 10;
+  const startDeckY = baseY + spandrelTopY + 0.36;
+  const endDeckY = 0.28;
+  for (let i = 0; i < rampSteps; i++) {
+    const u0 = i / rampSteps;
+    const u1 = (i + 1) / rampSteps;
+    const p0 = rampCurve.getPointAt(u0);
+    const p1 = rampCurve.getPointAt(u1);
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.2) continue;
+    const yaw = Math.atan2(-dz, dx);
+    const mx = (p0.x + p1.x) * 0.5;
+    const mz = (p0.z + p1.z) * 0.5;
+    const topY = THREE.MathUtils.lerp(startDeckY, endDeckY, (u0 + u1) * 0.5);
+    const wallH = Math.max(0.45, topY - 0.02);
+    const rampW = THREE.MathUtils.lerp(depth + 0.5, 5.4, (u0 + u1) * 0.5);
+
+    const seg = new THREE.Group();
+    seg.position.set(mx, 0, mz);
+    seg.rotation.y = yaw;
+
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, wallH, rampW), M.lava, 0, wallH * 0.5, 0);
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.28, 0.22, rampW + 0.32), M.lime, 0, topY + 0.04, 0);
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, 0.14, rampW - 0.3), M.ballast, 0, topY + 0.18, 0, false, true);
+    // Descending steel rail pair
+    const pitch = Math.atan2(
+      THREE.MathUtils.lerp(startDeckY, endDeckY, u1) - THREE.MathUtils.lerp(startDeckY, endDeckY, u0),
+      segLen,
+    );
+    for (const rz of [-0.72, 0.72]) {
+      const rail = addMesh(seg, new THREE.BoxGeometry(segLen + 0.28, 0.11, 0.09), M.railSteel, 0, topY + 0.28, rz, false, false);
+      rail.rotation.z = pitch;
+    }
+    if (i < 6) {
+      // Parapet shoulders tapering down on upper half of the abutment ramp
+      const paraH = THREE.MathUtils.lerp(0.82, 0.35, i / 5);
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, paraH, 0.3), M.lava, 0, topY + 0.14 + paraH * 0.5, -rampW * 0.5 + 0.12);
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.25, paraH, 0.3), M.lava, 0, topY + 0.14 + paraH * 0.5, rampW * 0.5 - 0.12);
+    }
+    parent.add(seg);
+
+    // Tight collider only on the elevated solid abutment body (clear of Via Dusmet & Piazza S. Francesco di Paola)
+    if (wallH > 1.0) {
+      colliders.push(obbToCollider(makeOBB(mx, mz, segLen * 0.5, rampW * 0.48, yaw)));
+    }
+  }
+}
+
+/**
+ * Ground-level 3-track FS coastal railway corridor continuing from the Archi della Marina
+ * terminal ramp behind Piazza dei Martiri della Libertà and Via VI Aprile into Stazione Centrale.
+ * Includes crushed volcanic ballast, 3 parallel steel tracks with instanced concrete sleepers,
+ * western lava-stone retaining wall + translucent frosted-glass acoustic barrier panels, and
+ * galvanized steel FS catenary portals with overhead contact & messenger wires.
+ */
+function buildCoastalGroundRailway(
+  parent: THREE.Object3D,
+  M: PaciniMats,
+  colliders: OrientedAABB[],
+): void {
+  const railCurve = new THREE.CatmullRomCurve3(
+    COASTAL_RAILWAY_SPLINE_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    false,
+    'centripetal',
+    0.4,
+  );
+  const totalLen = railCurve.getLength();
+  const segCount = Math.max(40, Math.round(totalLen / 10));
+  const trackOffsets = [-3.5, 0.0, 3.5]; // 3 parallel FS tracks
+  const corridorW = 11.8;
+  const wallOffsetW = -corridorW * 0.5 - 0.25; // Strictly on western (Via VI Aprile) edge of tracks
+
+  // Pre-sample centerline points & frames (tangent = forward, left = west toward Via VI Aprile)
+  const pts: THREE.Vector3[] = [];
+  const tans: THREE.Vector3[] = [];
+  const lefts: THREE.Vector3[] = [];
+  for (let i = 0; i <= segCount; i++) {
+    const u = i / segCount;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    // Moving NE (+x, -z): left (west/inland toward Piazza dei Martiri & Via VI Aprile) = (tan.z, 0, -tan.x)
+    const left = new THREE.Vector3(tan.z, 0, -tan.x).normalize();
+    pts.push(pt);
+    tans.push(tan);
+    lefts.push(left);
+  }
+
+  // 1. Continuous crushed volcanic ballast bed, 6 steel rails, and western lava-stone retaining wall
+  for (let i = 0; i < segCount; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.2) continue;
+    const mx = (a.x + b.x) * 0.5;
+    const mz = (a.z + b.z) * 0.5;
+    const yaw = Math.atan2(-dz, dx);
+
+    const seg = new THREE.Group();
+    seg.position.set(mx, 0, mz);
+    seg.rotation.y = yaw;
+
+    // Sloped volcanic ballast bed
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.35, 0.26, corridorW), M.ballast, 0, 0.13, 0, false, true);
+    // Low eastern coastal shoulder curb
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.35, 0.38, 0.42), M.lava, 0, 0.19, corridorW * 0.5 + 0.1, false, true);
+
+    // 3 parallel tracks (6 crisp steel rail ribbons)
+    for (const tz of trackOffsets) {
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.1, 0.085), M.railSteel, 0, 0.34, tz - 0.72, false, false);
+      addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.1, 0.085), M.railSteel, 0, 0.34, tz + 0.72, false, false);
+    }
+
+    // Western road-facing lava-stone retaining wall + concrete coping (matching Street View `image_e0b710a0.png`)
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.96, 0.42), M.lava, 0, 0.48, wallOffsetW, true, true);
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.34, 0.12, 0.5), M.lime, 0, 1.0, wallOffsetW, false, true);
+    // Top galvanized rail along acoustic glass wall
+    addMesh(seg, new THREE.BoxGeometry(segLen + 0.32, 0.08, 0.09), M.galvSteel, 0, 3.02, wallOffsetW, false, false);
+
+    parent.add(seg);
+
+    // Tight OBB collider strictly along the western retaining wall (keeps Via VI Aprile 100% wide open!)
+    const leftDir = lefts[i].clone().add(lefts[i + 1]).normalize();
+    const wx = mx + leftDir.x * (-wallOffsetW);
+    const wz = mz + leftDir.z * (-wallOffsetW);
+    colliders.push(obbToCollider(makeOBB(wx, wz, segLen * 0.5, 0.28, yaw)));
+  }
+
+  // 2. Instanced concrete sleepers across all 3 tracks
+  const sleeperSpacing = 1.25;
+  const sleeperSteps = Math.floor(totalLen / sleeperSpacing);
+  const sleeperGeo = new THREE.BoxGeometry(0.24, 0.08, 2.28);
+  const sleeperInst = new THREE.InstancedMesh(sleeperGeo, M.sleeper, sleeperSteps * trackOffsets.length);
+  sleeperInst.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  let si = 0;
+  for (let i = 0; i < sleeperSteps; i++) {
+    const u = (i + 0.5) / sleeperSteps;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-tan.z, tan.x);
+    for (const tz of trackOffsets) {
+      dummy.position.set(pt.x + right.x * tz, 0.27, pt.z + right.z * tz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sleeperInst.setMatrixAt(si++, dummy.matrix);
+    }
+  }
+  sleeperInst.instanceMatrix.needsUpdate = true;
+  sleeperInst.computeBoundingSphere();
+  parent.add(sleeperInst);
+
+  // 3. Instanced galvanized steel H-posts & translucent frosted-glass acoustic barrier panels
+  const panelSpan = 4.2;
+  const panelCount = Math.max(12, Math.floor(totalLen / panelSpan));
+  const postGeo = new THREE.BoxGeometry(0.12, 2.1, 0.14);
+  const glassGeo = new THREE.BoxGeometry(panelSpan - 0.16, 1.92, 0.045);
+  const postInst = new THREE.InstancedMesh(postGeo, M.galvSteel, panelCount + 1);
+  const glassInst = new THREE.InstancedMesh(glassGeo, M.acousticGlass, panelCount);
+  postInst.castShadow = true;
+
+  for (let i = 0; i <= panelCount; i++) {
+    const u = i / panelCount;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-tan.z, tan.x);
+    dummy.position.set(pt.x + right.x * wallOffsetW, 2.02, pt.z + right.z * wallOffsetW);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    postInst.setMatrixAt(i, dummy.matrix);
+  }
+  for (let i = 0; i < panelCount; i++) {
+    const u0 = i / panelCount;
+    const u1 = (i + 1) / panelCount;
+    const p0 = railCurve.getPointAt(u0);
+    const p1 = railCurve.getPointAt(u1);
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const segLen = Math.hypot(dx, dz);
+    const tan = new THREE.Vector3(dx, 0, dz).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-dz, dx);
+    dummy.position.set(
+      (p0.x + p1.x) * 0.5 + right.x * wallOffsetW,
+      2.02,
+      (p0.z + p1.z) * 0.5 + right.z * wallOffsetW,
+    );
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(Math.max(0.2, (segLen - 0.14) / (panelSpan - 0.16)), 1, 1);
+    dummy.updateMatrix();
+    glassInst.setMatrixAt(i, dummy.matrix);
+  }
+  postInst.instanceMatrix.needsUpdate = true;
+  glassInst.instanceMatrix.needsUpdate = true;
+  postInst.computeBoundingSphere();
+  glassInst.computeBoundingSphere();
+  parent.add(postInst, glassInst);
+
+  // 4. Galvanized FS Catenary Portals (masts + cross-beams + overhead contact & messenger wires)
+  const portalSpacing = 34.0;
+  const portalCount = Math.max(8, Math.floor(totalLen / portalSpacing));
+  const mastH = 7.45;
+  const portalHalfSpan = corridorW * 0.5 + 0.35;
+  const mastGeo = new THREE.BoxGeometry(0.22, mastH, 0.22);
+  const crossBeamGeo = new THREE.BoxGeometry(0.18, 0.22, portalHalfSpan * 2 + 0.4);
+  const mastInst = new THREE.InstancedMesh(mastGeo, M.galvSteel, (portalCount + 1) * 2);
+  const beamInst = new THREE.InstancedMesh(crossBeamGeo, M.galvSteel, portalCount + 1);
+  mastInst.castShadow = true;
+
+  const portalCenters: { pt: THREE.Vector3; right: THREE.Vector3 }[] = [];
+  let mi = 0;
+  for (let i = 0; i <= portalCount; i++) {
+    const u = i / portalCount;
+    const pt = railCurve.getPointAt(u);
+    const tan = railCurve.getTangentAt(u).setY(0).normalize();
+    const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const yaw = Math.atan2(-tan.z, tan.x);
+    portalCenters.push({ pt, right });
+
+    for (const side of [-portalHalfSpan, portalHalfSpan]) {
+      dummy.position.set(pt.x + right.x * side, mastH * 0.5, pt.z + right.z * side);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mastInst.setMatrixAt(mi++, dummy.matrix);
+    }
+
+    dummy.position.set(pt.x, mastH - 0.32, pt.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    beamInst.setMatrixAt(i, dummy.matrix);
+  }
+  mastInst.instanceMatrix.needsUpdate = true;
+  beamInst.instanceMatrix.needsUpdate = true;
+  mastInst.computeBoundingSphere();
+  beamInst.computeBoundingSphere();
+  parent.add(mastInst, beamInst);
+
+  // Continuous overhead contact wires (y = 5.75m) & messenger wires (y = 6.75m) over all 3 tracks
+  for (let i = 0; i < portalCenters.length - 1; i++) {
+    const p0 = portalCenters[i];
+    const p1 = portalCenters[i + 1];
+    for (const tz of trackOffsets) {
+      const ax = p0.pt.x + p0.right.x * tz;
+      const az = p0.pt.z + p0.right.z * tz;
+      const bx = p1.pt.x + p1.right.x * tz;
+      const bz = p1.pt.z + p1.right.z * tz;
+      const span = Math.hypot(bx - ax, bz - az);
+      if (span < 0.5) continue;
+      addOrientedSegment(parent, new THREE.BoxGeometry(0.045, 0.045, span), M.wireDark, ax, az, bx, bz, 5.75, false, false);
+      addOrientedSegment(parent, new THREE.BoxGeometry(0.035, 0.035, span), M.wireDark, ax, az, bx, bz, 6.72, false, false);
+    }
   }
 }
 
@@ -656,111 +1005,135 @@ function addInstancedGroves(
 ) {
   const dummy = new THREE.Object3D();
 
+  const natureCol = getActiveCityNatureCollector();
+
   if (ficusSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.38, 3.6, 8), M.trunk, ficusSpots.length);
-    const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.65, 1), M.foliageDeep, ficusSpots.length);
-    const subCrownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.95, 1), M.foliageBright, ficusSpots.length);
-    trunkInst.castShadow = crownInst.castShadow = subCrownInst.castShadow = true;
-    crownInst.receiveShadow = subCrownInst.receiveShadow = true;
-    ficusSpots.forEach(([x, z, s], i) => {
-      dummy.position.set(x, baseY + 1.8 * s, z);
-      dummy.rotation.set(0, i * 1.1, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      ficusSpots.forEach(([x, z, s], i) => {
+        const fam = i % 3 === 0 ? 'twisted' : 'broadleaf';
+        natureCol.addTreeByHeight(fam, x, baseY, z, (fam === 'twisted' ? 9.4 : 7.6) * s, i * 1.1, i * 3.1 + x);
+        circles.push({ x, z, r: 0.55 * s });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.38, 3.6, 8), M.trunk, ficusSpots.length);
+      const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.65, 1), M.foliageDeep, ficusSpots.length);
+      const subCrownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.95, 1), M.foliageBright, ficusSpots.length);
+      trunkInst.castShadow = crownInst.castShadow = subCrownInst.castShadow = true;
+      crownInst.receiveShadow = subCrownInst.receiveShadow = true;
+      ficusSpots.forEach(([x, z, s], i) => {
+        dummy.position.set(x, baseY + 1.8 * s, z);
+        dummy.rotation.set(0, i * 1.1, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, baseY + 4.4 * s, z);
-      dummy.scale.set(1.25 * s, 0.74 * s, 1.25 * s);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, baseY + 4.4 * s, z);
+        dummy.scale.set(1.25 * s, 0.74 * s, 1.25 * s);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x + 0.7 * s, baseY + 5.1 * s, z - 0.5 * s);
-      dummy.scale.set(1.05 * s, 0.68 * s, 1.05 * s);
-      dummy.updateMatrix();
-      subCrownInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x + 0.7 * s, baseY + 5.1 * s, z - 0.5 * s);
+        dummy.scale.set(1.05 * s, 0.68 * s, 1.05 * s);
+        dummy.updateMatrix();
+        subCrownInst.setMatrixAt(i, dummy.matrix);
 
-      circles.push({ x, z, r: 0.55 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    subCrownInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.computeBoundingSphere();
-    subCrownInst.computeBoundingSphere();
-    parent.add(trunkInst, crownInst, subCrownInst);
+        circles.push({ x, z, r: 0.55 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      subCrownInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.computeBoundingSphere();
+      subCrownInst.computeBoundingSphere();
+      parent.add(trunkInst, crownInst, subCrownInst);
+    }
   }
 
   if (palmSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 8), M.trunk, palmSpots.length);
-    const heartInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.46, 1), M.trunk, palmSpots.length);
-    const frondGeo = new THREE.BoxGeometry(0.34, 0.05, 2.75);
-    frondGeo.translate(0, 0, 1.32);
-    const frondInst = new THREE.InstancedMesh(frondGeo, M.foliagePalm, palmSpots.length * 14);
-    trunkInst.castShadow = frondInst.castShadow = true;
-    let fi = 0;
-    palmSpots.forEach(([x, z, s], i) => {
-      dummy.position.set(x, baseY + 3.1 * s, z);
-      dummy.rotation.set(0, i * 0.7, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, baseY + 6.2 * s, z);
-      dummy.scale.set(s, 0.85 * s, s);
-      dummy.updateMatrix();
-      heartInst.setMatrixAt(i, dummy.matrix);
-
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2 + i * 0.35;
-        dummy.position.set(x, baseY + 6.18 * s, z);
-        dummy.rotation.set(0.32, a, 0);
-        dummy.scale.set(s, s, s * 1.05);
+    if (natureCol) {
+      palmSpots.forEach(([x, z, s], i) => {
+        natureCol.addTreeByHeight('palm', x, baseY, z, 8.6 * s, i * 1.35 + 0.4, i * 2.71 + x);
+        circles.push({ x, z, r: 0.48 * s });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 8), M.trunk, palmSpots.length);
+      const heartInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.46, 1), M.trunk, palmSpots.length);
+      const frondGeo = new THREE.BoxGeometry(0.34, 0.05, 2.75);
+      frondGeo.translate(0, 0, 1.32);
+      const frondInst = new THREE.InstancedMesh(frondGeo, M.foliagePalm, palmSpots.length * 14);
+      trunkInst.castShadow = frondInst.castShadow = true;
+      let fi = 0;
+      palmSpots.forEach(([x, z, s], i) => {
+        dummy.position.set(x, baseY + 3.1 * s, z);
+        dummy.rotation.set(0, i * 0.7, 0);
+        dummy.scale.set(s, s, s);
         dummy.updateMatrix();
-        frondInst.setMatrixAt(fi++, dummy.matrix);
-      }
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + i * 0.35 + 0.3;
-        dummy.position.set(x, baseY + 6.38 * s, z);
-        dummy.rotation.set(-0.28, a, 0);
-        dummy.scale.set(s * 0.88, s, s * 0.84);
-        dummy.updateMatrix();
-        frondInst.setMatrixAt(fi++, dummy.matrix);
-      }
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      circles.push({ x, z, r: 0.48 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    heartInst.instanceMatrix.needsUpdate = true;
-    frondInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    heartInst.computeBoundingSphere();
-    frondInst.computeBoundingSphere();
-    parent.add(trunkInst, heartInst, frondInst);
+        dummy.position.set(x, baseY + 6.2 * s, z);
+        dummy.scale.set(s, 0.85 * s, s);
+        dummy.updateMatrix();
+        heartInst.setMatrixAt(i, dummy.matrix);
+
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + i * 0.35;
+          dummy.position.set(x, baseY + 6.18 * s, z);
+          dummy.rotation.set(0.32, a, 0);
+          dummy.scale.set(s, s, s * 1.05);
+          dummy.updateMatrix();
+          frondInst.setMatrixAt(fi++, dummy.matrix);
+        }
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + i * 0.35 + 0.3;
+          dummy.position.set(x, baseY + 6.38 * s, z);
+          dummy.rotation.set(-0.28, a, 0);
+          dummy.scale.set(s * 0.88, s, s * 0.84);
+          dummy.updateMatrix();
+          frondInst.setMatrixAt(fi++, dummy.matrix);
+        }
+
+        circles.push({ x, z, r: 0.48 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      heartInst.instanceMatrix.needsUpdate = true;
+      frondInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      heartInst.computeBoundingSphere();
+      frondInst.computeBoundingSphere();
+      parent.add(trunkInst, heartInst, frondInst);
+    }
   }
 
   if (cypressSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.22, 2.2, 6), M.trunk, cypressSpots.length);
-    const coneInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.05, 6.8, 8), M.foliageDeep, cypressSpots.length);
-    coneInst.castShadow = true;
-    cypressSpots.forEach(([x, z, s], i) => {
-      dummy.position.set(x, baseY + 1.1 * s, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      cypressSpots.forEach(([x, z, s], i) => {
+        natureCol.addTreeByHeight('pine', x, baseY, z, 8.2 * s, i * 1.4, i * 2.3 + z, 0xd4ebd0);
+        circles.push({ x, z, r: 0.36 * s });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.22, 2.2, 6), M.trunk, cypressSpots.length);
+      const coneInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.05, 6.8, 8), M.foliageDeep, cypressSpots.length);
+      coneInst.castShadow = true;
+      cypressSpots.forEach(([x, z, s], i) => {
+        dummy.position.set(x, baseY + 1.1 * s, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, baseY + 4.9 * s, z);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      coneInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, baseY + 4.9 * s, z);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        coneInst.setMatrixAt(i, dummy.matrix);
 
-      circles.push({ x, z, r: 0.36 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    coneInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    coneInst.computeBoundingSphere();
-    parent.add(trunkInst, coneInst);
+        circles.push({ x, z, r: 0.36 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      coneInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      coneInst.computeBoundingSphere();
+      parent.add(trunkInst, coneInst);
+    }
   }
 }
 
@@ -873,7 +1246,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
             pk.baseY + 0.22,
           );
         }
-        colliders.push(obbToAABB(makeOBB((a[0] + ax1) * 0.5, (a[1] + az1) * 0.5, 1.75, bridgeStartLen * 0.5, ang)));
+        colliders.push(obbToCollider(makeOBB((a[0] + ax1) * 0.5, (a[1] + az1) * 0.5, 1.75, bridgeStartLen * 0.5, ang)));
       }
     } else {
       for (const sgn of [-1, 1]) {
@@ -888,7 +1261,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
           pk.baseY + 0.22,
         );
       }
-      colliders.push(obbToAABB(makeOBB((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, 1.75, segLen * 0.5, ang)));
+      colliders.push(obbToCollider(makeOBB((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, 1.75, segLen * 0.5, ang)));
     }
   }
 
@@ -1017,9 +1390,10 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
   }
 
   // ============================================================================
-  // PART 2: CURVED ARCHI DELLA MARINA VIADUCT (WSW -> ENE along coast/park)
+  // PART 2: CURVED ARCHI DELLA MARINA VIADUCT + GROUND-LEVEL COASTAL RAILWAY
   // ============================================================================
   buildCurvedArchiDellaMarina(root, M, colliders);
+  buildCoastalGroundRailway(root, M, colliders);
 
   // ============================================================================
   // PART 3: PIAZZA PAOLO BORSELLINO / PIAZZA ALCALÀ (Exact Trapezoid East of Ionica)
@@ -1062,7 +1436,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
       shelter.position.set(sx, pa.baseY + 0.03, sz);
       shelter.rotation.y = sYaw;
       root.add(shelter);
-      colliders.push(obbToAABB(makeOBB(sx + 0.75, sz, 0.42, 3.8, sYaw)));
+      colliders.push(obbToCollider(makeOBB(sx + 0.75, sz, 0.42, 3.8, sYaw)));
     }
   }
 
@@ -1087,7 +1461,7 @@ export function buildGiardinoPaciniAndAlcalaEnsemble(
     false,
   );
   root.add(stele);
-  colliders.push(obbToAABB(makeOBB(steleX, steleZ, 1.3, 0.6, -0.35)));
+  colliders.push(obbToCollider(makeOBB(steleX, steleZ, 1.3, 0.6, -0.35)));
 
   // Raised Lava-Stone Palm Planters, Benches & 5-Globe Lamps inside Piazza Paolo Borsellino
   const borsellinoPlanters: readonly [number, number][] = [

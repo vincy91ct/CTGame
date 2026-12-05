@@ -9,8 +9,7 @@ import { PEOPLE_ASSETS } from './people';
 import { MONUMENT_ASSETS } from './monuments';
 import { STREET_ASSETS } from './streets';
 import { BUILDING_ASSETS } from './buildings';
-import { TREE_ASSETS } from './trees';
-import { PLANT_ASSETS } from './plants';
+import { NATURE_ASSETS } from './nature';
 import { LAMP_ASSETS } from './lamps';
 
 export type { AssetBuildOptions, AssetBuildResult, AssetCategory, AssetDescriptor };
@@ -19,8 +18,7 @@ export { PEOPLE_ASSETS } from './people';
 export { MONUMENT_ASSETS } from './monuments';
 export { STREET_ASSETS } from './streets';
 export { BUILDING_ASSETS } from './buildings';
-export { TREE_ASSETS } from './trees';
-export { PLANT_ASSETS } from './plants';
+export { NATURE_ASSETS, TREE_ASSETS, PLANT_ASSETS } from './nature';
 export { LAMP_ASSETS } from './lamps';
 
 export const ASSET_CATEGORIES: readonly AssetCategory[] = [
@@ -29,8 +27,7 @@ export const ASSET_CATEGORIES: readonly AssetCategory[] = [
   'monuments',
   'streets',
   'buildings',
-  'trees',
-  'plants',
+  'nature',
   'lamps',
 ] as const;
 
@@ -40,8 +37,7 @@ export const ASSETS_BY_CATEGORY: Readonly<Record<AssetCategory, readonly AssetDe
   monuments: MONUMENT_ASSETS,
   streets: STREET_ASSETS,
   buildings: BUILDING_ASSETS,
-  trees: TREE_ASSETS,
-  plants: PLANT_ASSETS,
+  nature: NATURE_ASSETS,
   lamps: LAMP_ASSETS,
 };
 
@@ -51,8 +47,7 @@ export const ALL_CATANIA_ASSETS: readonly AssetDescriptor[] = [
   ...MONUMENT_ASSETS,
   ...STREET_ASSETS,
   ...BUILDING_ASSETS,
-  ...TREE_ASSETS,
-  ...PLANT_ASSETS,
+  ...NATURE_ASSETS,
   ...LAMP_ASSETS,
 ];
 
@@ -86,8 +81,7 @@ export function getAssetCatalogSummary(): Record<AssetCategory, number> {
     monuments: MONUMENT_ASSETS.length,
     streets: STREET_ASSETS.length,
     buildings: BUILDING_ASSETS.length,
-    trees: TREE_ASSETS.length,
-    plants: PLANT_ASSETS.length,
+    nature: NATURE_ASSETS.length,
     lamps: LAMP_ASSETS.length,
   };
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
-import { makeOBB, obbToAABB, type Point2D } from '../orientedFrame';
+import { makeOBB, obbToCollider, type Point2D } from '../orientedFrame';
 import type { LungomareMaterials } from './materials';
 import {
   DEPOSITO_OFFICINE_POLYGON,
@@ -163,8 +163,8 @@ export function buildDepositoLocomotiveModule(
     group.add(sawtoothGroup);
 
     // Solid OBB-backed colliders for main hall & SW annex
-    colliders.push(obbToAABB(makeOBB(1743.5, -1550.5, 32.0, 29.0, -0.59)));
-    colliders.push(obbToAABB(makeOBB(1693.0, -1553.0, 14.0, 10.0, -0.59)));
+    colliders.push(obbToCollider(makeOBB(1743.5, -1550.5, 32.0, 29.0, -0.59)));
+    colliders.push(obbToCollider(makeOBB(1693.0, -1553.0, 14.0, 10.0, -0.59)));
   }
 
   // ── 3. DEPOSITO LOCOMOTIVE ROTONDA (14-BAY ROUNDHOUSE + STEEL TURNTABLE) ───
@@ -301,7 +301,7 @@ export function buildDepositoLocomotiveModule(
 
       // Solid collider along each roundhouse bay footprint
       colliders.push(
-        obbToAABB(makeOBB(cx + cosA * midR, cz + sinA * midR, bayDepth * 0.48, bayArcInnerW * 0.52, -aMid)),
+        obbToCollider(makeOBB(cx + cosA * midR, cz + sinA * midR, bayDepth * 0.48, bayArcInnerW * 0.52, -aMid)),
       );
 
       // Radial track spur leading from pit edge (r = 12.8) into bay portal (r = 24.8)

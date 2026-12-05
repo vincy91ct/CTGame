@@ -90,9 +90,11 @@ describe('HardwareProbe classifier', () => {
     assert.equal(profile.tier, 'high');
     assert.equal(profile.recommendedPreset, 'alto');
     assert.equal(profile.recommendation.aaMode, 'msaa4');
+    assert.equal(profile.recommendation.aoQuality, 'off');
     assert.equal(profile.recommendation.shadowQuality, 'medium');
     assert.equal(profile.recommendation.bloom, true);
     assert.equal(profile.recommendation.foliageWind, true);
+    assert.equal(profile.recommendation.adaptiveFps, true);
   });
 
   it('classifies flagship GPU (RTX 4090 / Apple M3 Max) as ultra tier with full WebGL2 visual features', () => {
@@ -111,9 +113,76 @@ describe('HardwareProbe classifier', () => {
     assert.equal(profile.tier, 'ultra');
     assert.equal(profile.recommendedPreset, 'ultra');
     assert.equal(profile.recommendation.shadowQuality, 'ultra');
-    assert.equal(profile.recommendation.aoQuality, 'high');
+    assert.equal(profile.recommendation.aoQuality, 'low');
     assert.equal(profile.recommendation.reflectionsQuality, 'dynamic');
+    assert.equal(profile.recommendation.adaptiveFps, true);
     assert.ok(profile.recommendation.drawDistance >= 480);
+  });
+
+  it('caps mobile resolutionScale <= 1.0 and drawDistance conservatively across tiers', () => {
+    const mobileLow = classifyHardwareCapabilities({
+      rendererName: 'Adreno (TM) 530',
+      vendorName: 'Qualcomm',
+      webgl2: true,
+      maxTextureSize: 4096,
+      maxSamples: 0,
+      hardwareConcurrency: 4,
+      deviceMemoryGb: 4,
+      devicePixelRatio: 3,
+      gpuBenchMs: 50,
+      isMobile: true,
+    });
+    assert.equal(mobileLow.tier, 'low');
+    assert.equal(mobileLow.recommendation.resolutionScale, 0.75);
+    assert.ok(mobileLow.recommendation.drawDistance <= 220);
+
+    const mobileMedium = classifyHardwareCapabilities({
+      rendererName: 'Adreno (TM) 640',
+      vendorName: 'Qualcomm',
+      webgl2: true,
+      maxTextureSize: 8192,
+      maxSamples: 4,
+      hardwareConcurrency: 8,
+      deviceMemoryGb: 4,
+      devicePixelRatio: 3,
+      gpuBenchMs: 12,
+      isMobile: true,
+    });
+    assert.equal(mobileMedium.tier, 'medium');
+    assert.equal(mobileMedium.recommendation.resolutionScale, 0.9);
+    assert.ok(mobileMedium.recommendation.drawDistance <= 300);
+
+    const mobileHigh = classifyHardwareCapabilities({
+      rendererName: 'Apple M3',
+      vendorName: 'Apple Inc.',
+      webgl2: true,
+      maxTextureSize: 16384,
+      maxSamples: 4,
+      hardwareConcurrency: 8,
+      deviceMemoryGb: 8,
+      devicePixelRatio: 3,
+      gpuBenchMs: 4.0,
+      isMobile: true,
+    });
+    assert.equal(mobileHigh.tier, 'high');
+    assert.equal(mobileHigh.recommendation.resolutionScale, 1.0);
+    assert.ok(mobileHigh.recommendation.drawDistance <= 360);
+
+    const mobileUltra = classifyHardwareCapabilities({
+      rendererName: 'Apple M3 Max',
+      vendorName: 'Apple Inc.',
+      webgl2: true,
+      maxTextureSize: 16384,
+      maxSamples: 4,
+      hardwareConcurrency: 16,
+      deviceMemoryGb: 16,
+      devicePixelRatio: 3,
+      gpuBenchMs: 2.0,
+      isMobile: true,
+    });
+    assert.equal(mobileUltra.tier, 'ultra');
+    assert.equal(mobileUltra.recommendation.resolutionScale, 1.0);
+    assert.ok(mobileUltra.recommendation.drawDistance <= 360);
   });
 });
 
@@ -148,5 +217,58 @@ describe('AdaptiveQualityController hysteresis', () => {
     // Disabling immediately returns to 1.0
     ctrl.setEnabled(false);
     assert.equal(ctrl.scaleMultiplier, 1.0);
+  });
+
+  it('progresses through stages 0 -> 1 -> 2 -> 3 with feature trims and recovers back to stage 0', () => {
+    const ctrl = new AdaptiveQualityController();
+    assert.equal(ctrl.stage, 0);
+    assert.equal(ctrl.scaleMultiplier, 1.0);
+    assert.equal(ctrl.drawDistanceOffset, 0);
+    assert.equal(ctrl.disableFoliageWind, false);
+    assert.equal(ctrl.disableBloom, false);
+    assert.equal(ctrl.shadowDowngradeSteps, 0);
+
+    ctrl.setEnabled(true);
+
+    const observedStages: number[] = [];
+    for (let i = 0; i < 400 && ctrl.stage < 3; i++) {
+      if (ctrl.sample(1 / 25)) {
+        observedStages.push(ctrl.stage);
+        if (ctrl.stage === 1) {
+          assert.equal(ctrl.scaleMultiplier, 0.88);
+          assert.equal(ctrl.drawDistanceOffset, 0);
+          assert.equal(ctrl.disableFoliageWind, false);
+          assert.equal(ctrl.disableBloom, false);
+          assert.equal(ctrl.shadowDowngradeSteps, 0);
+        } else if (ctrl.stage === 2) {
+          assert.equal(ctrl.scaleMultiplier, 0.78);
+          assert.equal(ctrl.drawDistanceOffset, -60);
+          assert.equal(ctrl.disableFoliageWind, true);
+          assert.equal(ctrl.disableBloom, false);
+          assert.equal(ctrl.shadowDowngradeSteps, 0);
+        } else if (ctrl.stage === 3) {
+          assert.equal(ctrl.scaleMultiplier, 0.68);
+          assert.equal(ctrl.drawDistanceOffset, -120);
+          assert.equal(ctrl.disableFoliageWind, true);
+          assert.equal(ctrl.disableBloom, true);
+          assert.equal(ctrl.shadowDowngradeSteps, 1);
+        }
+      }
+    }
+    assert.deepEqual(observedStages, [1, 2, 3]);
+
+    const recoveryStages: number[] = [];
+    for (let i = 0; i < 1200 && ctrl.stage > 0; i++) {
+      if (ctrl.sample(1 / 60)) {
+        recoveryStages.push(ctrl.stage);
+      }
+    }
+    assert.deepEqual(recoveryStages, [2, 1, 0]);
+    assert.equal(ctrl.stage, 0);
+    assert.equal(ctrl.scaleMultiplier, 1.0);
+    assert.equal(ctrl.drawDistanceOffset, 0);
+    assert.equal(ctrl.disableFoliageWind, false);
+    assert.equal(ctrl.disableBloom, false);
+    assert.equal(ctrl.shadowDowngradeSteps, 0);
   });
 });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from './City';
 import { clamp, mulberry32 } from '../utils';
 import { CATANIA_Z, VIA_ETNEA_HALF_W, etneaWorldToLocal } from './duomoEtneaLayout';
+import { getActiveCityNatureCollector } from './natureGlbLoader';
 
 export const SANGIULIANO_Z = CATANIA_Z.quattroCanti; // -480.0
 export const SANGIULIANO_HALF_W = 3.5;
@@ -374,6 +375,12 @@ function addSangiulianoTree(
   foliageMats: THREE.Material[]
 ): void {
   const rng = mulberry32(seed);
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const tints = [0xc97b8c, 0xd992a6, 0xbfd8a8, 0xd48496];
+    collector.addTreeByHeight('broadleaf', x, y, z, 4.3 + rng() * 0.9, rng() * Math.PI * 2, seed, tints[seed % tints.length]);
+    return;
+  }
   const t = new THREE.Group();
   const trunkH = 1.65 + rng() * 0.45;
 
@@ -434,7 +441,7 @@ function addHistoricSangiulianoLamp(
   // Cast-iron fluted pedestal & tapered column
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 0.62, 10), ironMat);
   plinth.position.y = 0.31;
-  plinth.castShadow = true;
+  plinth.castShadow = false;
   l.add(plinth);
 
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.12, 3.65, 10), ironMat);
@@ -741,7 +748,7 @@ export function buildSalitaSangiuliano(
         );
         curb.position.set(xm, curbH * 0.5, SANGIULIANO_Z + side * (SANGIULIANO_HALF_W + 0.16));
         curb.receiveShadow = true;
-        curb.castShadow = true;
+        curb.castShadow = false;
         group.add(curb);
       }
 
@@ -768,7 +775,7 @@ export function buildSalitaSangiuliano(
         );
         stepMesh.position.set(sx, stepBase + stepH * 0.5, zStair);
         stepMesh.receiveShadow = true;
-        stepMesh.castShadow = true;
+        stepMesh.castShadow = false;
         group.add(stepMesh);
 
         // Pale limestone front nosing edge (makes every single step crisp & readable like real photos!)
@@ -806,7 +813,7 @@ export function buildSalitaSangiuliano(
           lavaCurbMat
         );
         planterWall.position.set(bxm, boxBot + boxH * 0.5, zPlanter);
-        planterWall.castShadow = true;
+        planterWall.castShadow = false;
         planterWall.receiveShadow = true;
         group.add(planterWall);
 
@@ -825,15 +832,31 @@ export function buildSalitaSangiuliano(
         soil.position.set(bxm, boxTop + 0.02, zPlanter);
         group.add(soil);
 
-        // Low clipped Mediterranean evergreen hedge along the planter bed
-        const hedge = new THREE.Mesh(
-          new THREE.BoxGeometry(bw - 0.45, 0.48, planterW - 0.34),
-          hedgeMat
-        );
-        hedge.position.set(bxm, boxTop + 0.26, zPlanter);
-        hedge.castShadow = true;
-        hedge.receiveShadow = true;
-        group.add(hedge);
+        // Low Mediterranean flowering shrubs along the planter bed
+        const planterCollector = getActiveCityNatureCollector();
+        if (planterCollector) {
+          const shrubCount = Math.max(2, Math.round(bw / 2.2));
+          for (let sh = 0; sh < shrubCount; sh++) {
+            const sx = bx0 + 0.6 + ((sh + 0.5) / shrubCount) * Math.max(0.5, bw - 1.2);
+            planterCollector.add({
+              key: (i + sh) % 2 === 0 ? 'bush_flowers' : 'bush',
+              x: sx,
+              y: boxTop + 0.04,
+              z: zPlanter,
+              yaw: (i * 1.7 + sh * 2.1) % (Math.PI * 2),
+              scale: 0.62,
+            });
+          }
+        } else {
+          const hedge = new THREE.Mesh(
+            new THREE.BoxGeometry(bw - 0.45, 0.48, planterW - 0.34),
+            hedgeMat
+          );
+          hedge.position.set(bxm, boxTop + 0.26, zPlanter);
+          hedge.castShadow = false;
+          hedge.receiveShadow = true;
+          group.add(hedge);
+        }
 
         // Signature reddish-purple Prunus / flowering oleander tree rising from each terrace
         addSangiulianoTree(
@@ -946,7 +969,7 @@ export function buildSalitaSangiuliano(
           lavaCurbMat
         );
         bollard.position.set(bx, by + 0.39, bz);
-        bollard.castShadow = true;
+        bollard.castShadow = false;
         group.add(bollard);
         circles.push({ x: bx, z: bz, r: 0.22 });
       }

@@ -154,6 +154,7 @@ export function classifyHardwareCapabilities(input: HardwareCapabilitiesInput): 
     isSoftware,
     maxSamples,
     dpr,
+    isMobile,
   });
 
   const recommendedPreset: RecommendedPreset =
@@ -195,14 +196,14 @@ export function classifyHardwareCapabilities(input: HardwareCapabilitiesInput): 
 
 function buildRecommendationForTier(
   tier: HardwareTier,
-  opts: { isSoftware: boolean; maxSamples: number; dpr: number },
+  opts: { isSoftware: boolean; maxSamples: number; dpr: number; isMobile: boolean },
 ): AutoGraphicsRecommendation {
   if (tier === 'low') {
     return {
-      resolutionScale: opts.isSoftware ? 0.75 : 0.85,
+      resolutionScale: opts.isSoftware || opts.isMobile ? 0.75 : 0.85,
       aaMode: opts.isSoftware ? 'off' : opts.maxSamples >= 2 ? 'msaa2' : 'off',
       shadowQuality: opts.isSoftware ? 'off' : 'low',
-      drawDistance: opts.isSoftware ? 220 : 280,
+      drawDistance: opts.isSoftware || opts.isMobile ? 220 : 280,
       aoQuality: 'off',
       bloom: false,
       reflectionsQuality: 'off',
@@ -213,10 +214,10 @@ function buildRecommendationForTier(
   }
   if (tier === 'medium') {
     return {
-      resolutionScale: 1.0,
+      resolutionScale: opts.isMobile ? 0.9 : 1.0,
       aaMode: opts.maxSamples >= 2 ? 'msaa2' : 'smaa',
       shadowQuality: 'medium',
-      drawDistance: 360,
+      drawDistance: opts.isMobile ? 300 : 360,
       aoQuality: 'off',
       bloom: true,
       reflectionsQuality: 'static',
@@ -227,30 +228,34 @@ function buildRecommendationForTier(
   }
   if (tier === 'high') {
     return {
-      resolutionScale: Math.min(1.5, Math.max(1.0, Math.round(opts.dpr * 4) / 4)),
-      aaMode: opts.maxSamples >= 4 ? 'msaa4' : 'smaa',
+      resolutionScale: opts.isMobile
+        ? 1.0
+        : Math.min(1.25, Math.max(1.0, Math.round(opts.dpr * 4) / 4)),
+      aaMode: opts.maxSamples >= 4 ? 'msaa4' : opts.maxSamples >= 2 ? 'msaa2' : 'smaa',
       shadowQuality: 'medium',
-      drawDistance: 460,
-      aoQuality: 'low',
+      drawDistance: opts.isMobile ? 360 : 460,
+      aoQuality: 'off',
       bloom: true,
       reflectionsQuality: 'dynamic',
       foliageWind: true,
       populationScale: 1.0,
-      adaptiveFps: false,
+      adaptiveFps: true,
     };
   }
   // ultra
   return {
-    resolutionScale: Math.min(2.0, Math.max(1.25, Math.round(opts.dpr * 4) / 4)),
+    resolutionScale: opts.isMobile
+      ? 1.0
+      : Math.min(1.5, Math.max(1.0, Math.round(opts.dpr * 4) / 4)),
     aaMode: 'smaa',
     shadowQuality: 'ultra',
-    drawDistance: 560,
-    aoQuality: 'high',
+    drawDistance: opts.isMobile ? 360 : 560,
+    aoQuality: 'low',
     bloom: true,
     reflectionsQuality: 'dynamic',
     foliageWind: true,
     populationScale: 1.25,
-    adaptiveFps: false,
+    adaptiveFps: true,
   };
 }
 
@@ -415,7 +420,7 @@ export function runPreBootHardwareProbe(forceRefresh = false): HardwareProfile {
     maxTextureSize,
     maxSamples,
     hardwareConcurrency: nav?.hardwareConcurrency ?? 4,
-    deviceMemoryGb: nav?.deviceMemory ?? 8,
+    deviceMemoryGb: nav?.deviceMemory ?? (isMobile ? 4 : 8),
     devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
     gpuBenchMs,
     isMobile,

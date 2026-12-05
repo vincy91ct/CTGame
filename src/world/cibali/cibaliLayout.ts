@@ -182,11 +182,11 @@ export const CIBALI_CAMERA_PRESETS: readonly CibaliCameraPreset[] = [
   },
 ] as const;
 
-/** Parked vehicles outside building/sports footprints (open street/plaza shoulders only). */
+/** Parked vehicles outside building/sports/pedestrian footprints (Via Maratona roadway curbs). */
 export const CIBALI_PARKED_VEHICLES: readonly CibaliParkedVehicle[] = [
-  { x: r1(SPEDINI_SPEC.x - 4), z: r1(SPEDINI_SPEC.z - 18), heading: 0.27, type: 'bus' },
-  { x: r1(SPEDINI_SPEC.x + 8), z: r1(SPEDINI_SPEC.z + 18), heading: 0.27, type: 'taxi' },
-  { x: r1(METRO_CIBALI_PT[0] + 4), z: r1(METRO_CIBALI_PT[1] + 6), heading: 0, type: 'scooter' },
+  { x: -1446.6, z: -1344.3, heading: 1.766, type: 'bus' },
+  { x: -1501.6, z: -1332.7, heading: 1.788, type: 'taxi' },
+  { x: -1487.7, z: -1339.5, heading: -1.354, type: 'scooter' },
 ];
 
 /** Lively pedestrian loops strolling Piazza Spedini promenade & Via Cifali. */

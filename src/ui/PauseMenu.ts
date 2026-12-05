@@ -16,6 +16,13 @@ import type {
   EnvTimePreset,
   EnvWeatherPreset,
 } from '../world/CataniaEnvironmentData';
+import type { ControllerFamily, GamepadFrame } from '../game/GamepadManager';
+import {
+  cycleIndex,
+  getGamepadGlyphs,
+  stepFocusIndex,
+  stepSliderValue,
+} from './gamepadMenuNav';
 
 type Tab = 'game' | 'env' | 'audio' | 'graphics' | 'system';
 
@@ -59,6 +66,11 @@ const TOUCH_LABELS: Record<GameSettings['touchControls'], string> = {
   off: 'Off',
 };
 
+const TOUCH_STEER_LABELS: Record<GameSettings['touchSteerMode'], string> = {
+  buttons: 'Pulsanti',
+  stick: 'Stick',
+};
+
 export interface PauseRunStats {
   cash: number;
   wanted: number;
@@ -90,7 +102,15 @@ export class PauseMenu {
   private statsCashEl: HTMLElement;
   private statsWantedEl: HTMLElement;
   private statsCameraEl: HTMLElement;
+  private gpBarEl: HTMLDivElement;
   private resetArmed = false;
+  private gpZone: 'rail' | 'panel' = 'rail';
+  private gpRailIdx = 0;
+  private gpPanelIdx = 0;
+  private gpActive = false;
+  private gpConnected = false;
+  private gpFamily: ControllerFamily = 'generic';
+  private gpFocusEl: HTMLElement | null = null;
 
   constructor(container: HTMLElement, settings: GameSettings, callbacks: PauseMenuCallbacks) {
     this.settings = { ...settings };
@@ -169,12 +189,14 @@ export class PauseMenu {
             </button>
           </header>
           <div class="pause-panel" role="tabpanel"></div>
+          <div class="pause-gp-bar" aria-live="off"></div>
         </section>
       </div>
     `;
     container.appendChild(this.root);
 
     this.panel = this.root.querySelector('.pause-panel')!;
+    this.gpBarEl = this.root.querySelector('.pause-gp-bar')!;
     this.statsCashEl = this.root.querySelector('[data-stat="cash"]')!;
     this.statsWantedEl = this.root.querySelector('[data-stat="wanted"]')!;
     this.statsCameraEl = this.root.querySelector('[data-stat="camera"]')!;
@@ -194,6 +216,12 @@ export class PauseMenu {
     this.root.addEventListener('keydown', (e) => this.onKeydown(e));
     this.root.addEventListener('input', (e) => this.onInput(e));
     this.root.addEventListener('change', (e) => this.onChangeEvent(e));
+    this.root.addEventListener('pointermove', () => {
+      if (this.gpActive) {
+        this.gpActive = false;
+        this.clearGamepadFocus();
+      }
+    });
 
     // Focus trap inside pause dialog
     this.root.addEventListener('keydown', (e) => {
@@ -253,8 +281,10 @@ export class PauseMenu {
   /** jump directly to a specific tab (e.g. 'graphics' from the start screen) */
   openTab(tab: Tab) {
     this.tab = tab;
+    this.gpPanelIdx = 0;
     this.renderTabs();
     this.renderPanel();
+    if (this.gpActive) this.syncGamepadFocus(false);
   }
 
   /** sync both the fullscreen switch and the quick-action button in the sidebar */
@@ -278,17 +308,249 @@ export class PauseMenu {
     this.syncFullscreenSwitch(this.settings.fullscreen);
     this.renderStats();
     this.renderPanel();
+    this.gpZone = 'rail';
+    this.gpRailIdx = 0;
+    this.gpPanelIdx = 0;
+    if (this.gpConnected) {
+      this.gpActive = true;
+      this.syncGamepadFocus(false);
+    } else {
+      this.gpActive = false;
+      this.clearGamepadFocus();
+    }
     const primary = this.root.querySelector<HTMLButtonElement>('.pause-btn.primary');
     primary?.focus();
   }
 
   hide() {
     this.root.classList.remove('show');
+    this.clearGamepadFocus();
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
   get visible() {
     return this.root.classList.contains('show');
+  }
+
+  /** Process gamepad menu navigation while pause menu is visible */
+  handleGamepad(frame: GamepadFrame) {
+    if (frame.connected !== this.gpConnected || frame.family !== this.gpFamily) {
+      this.gpConnected = frame.connected;
+      this.gpFamily = frame.family;
+      this.renderGamepadBar();
+      if (!frame.connected) {
+        this.gpActive = false;
+        this.clearGamepadFocus();
+      } else if (this.visible && !this.gpActive) {
+        this.gpActive = true;
+        this.syncGamepadFocus(false);
+      }
+    }
+
+    if (!this.visible || !frame.connected) return;
+
+    // LB / RB switches active settings tab immediately
+    if (frame.lbPressed || frame.rbPressed) {
+      const curTabIdx = TABS.findIndex((t) => t.id === this.tab);
+      const nextTabIdx = cycleIndex(curTabIdx < 0 ? 0 : curTabIdx, frame.rbPressed ? 1 : -1, TABS.length);
+      this.tab = TABS[nextTabIdx].id;
+      this.callbacks.beep?.();
+      this.gpPanelIdx = 0;
+      this.renderTabs();
+      this.renderPanel();
+      const panelItems = this.getPanelItems();
+      this.gpZone = panelItems.length > 0 ? 'panel' : 'rail';
+      if (this.gpZone === 'rail') {
+        this.focusActiveTabInRail();
+      }
+      this.gpActive = true;
+      this.syncGamepadFocus(true);
+      return;
+    }
+
+    // D-Pad / Left Stick Vertical navigation
+    if (frame.navY !== 0) {
+      this.gpActive = true;
+      if (this.gpZone === 'rail') {
+        const items = this.getRailItems();
+        this.gpRailIdx = stepFocusIndex(this.gpRailIdx, frame.navY, items.length, true);
+      } else {
+        const items = this.getPanelItems();
+        if (items.length === 0) {
+          this.gpZone = 'rail';
+        } else {
+          this.gpPanelIdx = stepFocusIndex(this.gpPanelIdx, frame.navY, items.length, true);
+        }
+      }
+      this.callbacks.beep?.();
+      this.syncGamepadFocus(true);
+    }
+
+    // D-Pad / Left Stick Horizontal navigation (zone transfer, sliders, segmented controls)
+    if (frame.navX !== 0) {
+      this.gpActive = true;
+      if (this.gpZone === 'rail') {
+        if (frame.navX > 0) {
+          const panelItems = this.getPanelItems();
+          if (panelItems.length > 0) {
+            this.gpZone = 'panel';
+            this.gpPanelIdx = Math.max(0, Math.min(panelItems.length - 1, this.gpPanelIdx));
+            this.callbacks.beep?.();
+            this.syncGamepadFocus(true);
+          }
+        }
+      } else {
+        const target = this.getCurrentFocusTarget();
+        if (target instanceof HTMLInputElement && target.type === 'range') {
+          const min = parseFloat(target.min);
+          const max = parseFloat(target.max);
+          const step = parseFloat(target.step) || 0.05;
+          const cur = parseFloat(target.value);
+          const next = stepSliderValue(cur, frame.navX, min, max, step);
+          if (next !== cur) {
+            target.value = String(next);
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+            this.callbacks.beep?.();
+          }
+          this.syncGamepadFocus(false);
+        } else if (target?.dataset.segGroup) {
+          this.stepSegmentedGroup(target, frame.navX);
+        } else if (frame.navX < 0) {
+          this.gpZone = 'rail';
+          this.focusActiveTabInRail();
+          this.callbacks.beep?.();
+          this.syncGamepadFocus(true);
+        }
+      }
+    }
+
+    // Confirm (A / Cross)
+    if (frame.confirmPressed) {
+      this.gpActive = true;
+      const target = this.getCurrentFocusTarget();
+      if (!target) {
+        this.syncGamepadFocus(false);
+        return;
+      }
+      if (target.dataset.segGroup) {
+        this.stepSegmentedGroup(target, 1);
+      } else if (target instanceof HTMLInputElement && target.type === 'range') {
+        const min = parseFloat(target.min);
+        const max = parseFloat(target.max);
+        const step = parseFloat(target.step) || 0.05;
+        const cur = parseFloat(target.value);
+        const next = stepSliderValue(cur, 1, min, max, step);
+        if (next !== cur) {
+          target.value = String(next);
+          target.dispatchEvent(new Event('input', { bubbles: true }));
+          this.callbacks.beep?.();
+        }
+      } else if (target instanceof HTMLButtonElement) {
+        const wasTabBtn = Boolean(target.dataset.tab);
+        target.click();
+        if (wasTabBtn) {
+          const panelItems = this.getPanelItems();
+          if (panelItems.length > 0) {
+            this.gpZone = 'panel';
+            this.gpPanelIdx = 0;
+            this.syncGamepadFocus(true);
+          }
+        } else if (this.visible) {
+          this.syncGamepadFocus(false);
+        }
+      }
+    }
+  }
+
+  private getRailItems(): HTMLElement[] {
+    const rail = this.root.querySelector('.pause-rail');
+    if (!rail) return [];
+    return [...rail.querySelectorAll<HTMLElement>('button')].filter(
+      (el) => !el.hasAttribute('disabled') && el.offsetParent !== null,
+    );
+  }
+
+  private getPanelItems(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const nodes = this.panel.querySelectorAll<HTMLElement>(
+      '.pause-hw-banner button, [data-seg-group], input[type="range"], button.switch, .pause-row button[data-action]',
+    );
+    nodes.forEach((el) => {
+      if (!el.hasAttribute('disabled')) out.push(el);
+    });
+    return out;
+  }
+
+  private focusActiveTabInRail() {
+    const railItems = this.getRailItems();
+    const tabIdx = railItems.findIndex((el) => el.dataset.tab === this.tab);
+    if (tabIdx >= 0) this.gpRailIdx = tabIdx;
+  }
+
+  private getCurrentFocusTarget(): HTMLElement | null {
+    if (this.gpZone === 'rail') {
+      const items = this.getRailItems();
+      if (items.length === 0) return null;
+      this.gpRailIdx = Math.max(0, Math.min(items.length - 1, this.gpRailIdx));
+      return items[this.gpRailIdx];
+    }
+    const items = this.getPanelItems();
+    if (items.length === 0) {
+      this.gpZone = 'rail';
+      return this.getCurrentFocusTarget();
+    }
+    this.gpPanelIdx = Math.max(0, Math.min(items.length - 1, this.gpPanelIdx));
+    return items[this.gpPanelIdx];
+  }
+
+  private clearGamepadFocus() {
+    if (this.gpFocusEl) {
+      this.gpFocusEl.classList.remove('gp-focus');
+      this.gpFocusEl = null;
+    }
+    this.root.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus'));
+  }
+
+  private syncGamepadFocus(scrollIntoView: boolean) {
+    this.clearGamepadFocus();
+    if (!this.gpActive || !this.visible) return;
+    const target = this.getCurrentFocusTarget();
+    if (!target) return;
+    const highlightEl =
+      target instanceof HTMLInputElement && target.type === 'range'
+        ? target.closest<HTMLElement>('.pause-row') ?? target
+        : target.dataset.segGroup
+          ? target.closest<HTMLElement>('.pause-row') ?? target
+          : target;
+    highlightEl.classList.add('gp-focus');
+    this.gpFocusEl = highlightEl;
+    if (scrollIntoView) {
+      highlightEl.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    }
+  }
+
+  private stepSegmentedGroup(group: HTMLElement, delta: -1 | 1) {
+    const btns = [...group.querySelectorAll<HTMLButtonElement>('[data-seg]')];
+    if (btns.length === 0) return;
+    const curIdx = btns.findIndex((b) => b.classList.contains('active'));
+    const nextIdx = stepFocusIndex(curIdx < 0 ? 0 : curIdx, delta, btns.length, true);
+    btns[nextIdx]?.click();
+  }
+
+  private renderGamepadBar() {
+    if (!this.gpConnected) {
+      this.gpBarEl.classList.remove('show');
+      this.gpBarEl.innerHTML = '';
+      return;
+    }
+    const g = getGamepadGlyphs(this.gpFamily);
+    this.gpBarEl.classList.add('show');
+    this.gpBarEl.innerHTML = `
+      <span><kbd>D-Pad / Stick</kbd> Naviga</span>
+      <span><kbd>${g.confirm}</kbd> Conferma</span>
+      <span><kbd>${g.lb}</kbd><kbd>${g.rb}</kbd> Schede</span>
+      <span><kbd>${g.back}</kbd> Riprendi</span>
+    `;
   }
 
   // ————— internals —————
@@ -312,6 +574,7 @@ export class PauseMenu {
         | 'reflectionsQuality'
         | 'cameraMode'
         | 'touchControls'
+        | 'touchSteerMode'
         | 'envTimePreset'
         | 'envWeatherPreset'
         | 'envSeaPreset'
@@ -350,6 +613,7 @@ export class PauseMenu {
         this.callbacks.onChange({ ...this.settings });
         return;
       } else if (key === 'touchControls') this.settings.touchControls = val as GameSettings['touchControls'];
+      else if (key === 'touchSteerMode') this.settings.touchSteerMode = val as GameSettings['touchSteerMode'];
       else if (key === 'cameraMode') {
         this.settings.cameraMode = val as GameSettings['cameraMode'];
         this.runStats.cameraMode = this.settings.cameraMode;
@@ -574,10 +838,20 @@ export class PauseMenu {
         ${this.sliderHtml('mouseSensitivity', 'Sensibilità visuale', 0.4, 2.0, 0.05, 'Velocità di rotazione con mouse, touch o stick destro')}
         <div class="pause-row">
           <div class="pause-row-head">
-            <div class="pause-row-label">Controlli touch<span class="pause-row-hint">Joystick e pedali su smartphone e tablet</span></div>
+            <div class="pause-row-label">Controlli touch<span class="pause-row-hint">Joystick, pedali guida e comandi FIFA su smartphone e tablet</span></div>
             <div class="seg-group" data-seg-group="touchControls" role="radiogroup" aria-label="Controlli touch">
               ${(['auto', 'on', 'off'] as const)
                 .map((m) => `<button type="button" class="seg-btn ${s.touchControls === m ? 'active' : ''}" data-seg="${m}" role="radio" aria-checked="${s.touchControls === m}">${TOUCH_LABELS[m]}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>
+        <div class="pause-row">
+          <div class="pause-row-head">
+            <div class="pause-row-label">Sterzo guida touch<span class="pause-row-hint">Scegli tra frecce Sinistra/Destra o stick analogico alla guida</span></div>
+            <div class="seg-group" data-seg-group="touchSteerMode" role="radiogroup" aria-label="Sterzo guida touch">
+              ${(['buttons', 'stick'] as const)
+                .map((m) => `<button type="button" class="seg-btn ${s.touchSteerMode === m ? 'active' : ''}" data-seg="${m}" role="radio" aria-checked="${s.touchSteerMode === m}">${TOUCH_STEER_LABELS[m]}</button>`)
                 .join('')}
             </div>
           </div>
@@ -812,6 +1086,18 @@ export class PauseMenu {
           <div><dt>Mappa a tutto schermo</dt><dd>Select / View / Share</dd></div>
           <div><dt>Visuale 1ª / 3ª persona</dt><dd>R3</dd></div>
           <div><dt>Pausa</dt><dd>Start / Options</dd></div>
+          <div><dt>Menu &amp; Impostazioni</dt><dd>D-Pad/Stick · A Conferma · B Indietro · LB/RB Schede</dd></div>
+          <div><dt>Mappa (Gamepad)</dt><dd>Stick Muovi · RT/LT Zoom · LB/RB Categorie · X Lista</dd></div>
+        </dl>
+        <div class="pause-cheat-title">Controlli Touch</div>
+        <dl class="pause-cheat">
+          <div><dt>Mappa completa</dt><dd>Tocca la minimappa in alto a SX</dd></div>
+          <div><dt>Guida — Sterzo</dt><dd>Frecce SX/DX o Stick (Impostazioni)</dd></div>
+          <div><dt>Guida — Gas / Nitro</dt><dd>Pedale Gas + tasto Nitro (NOS)</dd></div>
+          <div><dt>Guida — Freno / Drift / Scendi</dt><dd>Pedale Freno, Drift e Scendi separati</dd></div>
+          <div><dt>FIFA — Movimento</dt><dd>Stick analogico sinistro</dd></div>
+          <div><dt>FIFA — Tira / Scivolata</dt><dd>Tieni premuto per caricare, rilascia</dd></div>
+          <div><dt>FIFA — Passa / Lancio / Scatto</dt><dd>Tasti rapidi a destra</dd></div>
         </dl>
       `;
     }
@@ -823,6 +1109,9 @@ export class PauseMenu {
     });
     if (this.tab === 'env') {
       this.paintEnvSummary();
+    }
+    if (this.gpActive && this.gpZone === 'panel') {
+      this.syncGamepadFocus(false);
     }
   }
 
@@ -854,6 +1143,7 @@ export class PauseMenu {
       | 'reflectionsQuality'
       | 'cameraMode'
       | 'touchControls'
+      | 'touchSteerMode'
       | 'envTimePreset'
       | 'envWeatherPreset'
       | 'envSeaPreset';

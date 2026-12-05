@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Game } from './game/Game';
@@ -9,8 +9,12 @@ import { NfsDrivingHud } from './vehicles/NfsDrivingHud';
 import { resetDrivingHudSnapshot } from './vehicles/drivingHudStore';
 import { Fifa98Hud } from './football/Fifa98Hud';
 import { resetFootballHudSnapshot } from './football/footballHudStore';
-import { CataniaFullMapModal } from './fps/CataniaFullMapModal';
-import { resetCataniaMapStore } from './fps/cataniaMapStore';
+import { getCataniaMapSnapshot, resetCataniaMapStore, subscribeCataniaMap } from './fps/cataniaMapStore';
+
+const CataniaFullMapModal = lazy(() =>
+  import('./fps/CataniaFullMapModal').then((m) => ({ default: m.CataniaFullMapModal })),
+);
+const selectCataniaMapOpen = () => getCataniaMapSnapshot().open;
 import { StartScreenOverlay, type BootPhase } from './fps/StartScreenOverlay';
 import { runPreBootHardwareProbe, type HardwareProfile } from './graphics/HardwareProbe';
 import {
@@ -144,6 +148,7 @@ function FpsWorldBridge({
       onGameError('Contesto WebGL perso dal browser. Premi Riprova per riavviare.');
     };
     const onContextRestored = () => {
+      gameRef.current?.onWebGLContextRestored?.();
       onContextRecovered();
       invalidate();
     };
@@ -252,6 +257,7 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
   const [bootError, setBootError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState<number>(0);
   const gameRef = useRef<Game | null>(null);
+  const isMapOpen = useSyncExternalStore(subscribeCataniaMap, selectCataniaMapOpen);
 
   // Phase 0 (Pre-Boot): run hardware probe BEFORE mounting WebGL Canvas or loading the 3D Catania map
   useEffect(() => {
@@ -363,7 +369,11 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
       {bootPhase === 'playing' && <FpsHudOverlay />}
       {bootPhase === 'playing' && <NfsDrivingHud />}
       {bootPhase === 'playing' && <Fifa98Hud />}
-      <CataniaFullMapModal />
+      {isMapOpen && (
+        <Suspense fallback={null}>
+          <CataniaFullMapModal />
+        </Suspense>
+      )}
       <StartScreenOverlay
         phase={bootPhase}
         errorMessage={bootError}

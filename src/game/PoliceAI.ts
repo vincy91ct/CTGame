@@ -6,7 +6,20 @@ import { mulberry32, clamp, angleDiff, damp, lerp } from '../utils';
 import { CONFIG } from '../config';
 import type { NpcShotEvent } from '../people/GangMember';
 import type { OrientedAABB } from '../world/orientedFrame';
-import { circleIntersectsColliderList, getColliderGrid } from '../world/colliderGrid';
+import { circleIntersectsColliderList, getColliderGrid, type SpatialCircle } from '../world/colliderGrid';
+import { isPointInSea } from '../world/cataniaCoastline';
+import {
+  STADIO_VEHICLE_PORTALS,
+  computeVehicleAvoidance,
+  findNearestRoadClearPoint,
+  isInsideStadioBowl,
+  isSegmentClear,
+  pickBestStadioPortal,
+  planEmergencyRoute,
+  sampleObstacleFeelers,
+  type ObstacleVehicleLike,
+  type RouteWaypoint,
+} from './emergencyRouting';
 
 export interface PoliceTarget {
   x: number;
@@ -41,8 +54,9 @@ function poMat(key: string, fn: () => THREE.MeshStandardMaterial): THREE.MeshSta
 }
 
 export type OfficerRole = 'assault' | 'cover' | 'enforcer';
+export type LawEnforcementFaction = 'police' | 'carabinieri';
 
-/** Articulated Polizia di Stato foot officer — tactical roles (assault flanker, cover shooter, enforcer), pre-shot telegraph glow & tracers. */
+/** Articulated Polizia di Stato / Arma dei Carabinieri foot officer — tactical roles, pre-shot telegraph glow & tracers. */
 export class PoliceOfficer {
   group = new THREE.Group();
   x = 0;
@@ -52,6 +66,7 @@ export class PoliceOfficer {
   hp = 2.4;
   maxHp = 2.4;
   role: OfficerRole = 'assault';
+  faction: LawEnforcementFaction = 'police';
   alive = true;
   emsClaimed = false;
   emsAssessed = false;
@@ -99,22 +114,32 @@ export class PoliceOfficer {
   private telegraphMat: THREE.MeshBasicMaterial;
   private bloodPool: THREE.Mesh;
 
-  constructor(x: number, z: number, groundY: number, heading: number, rng: () => number, role?: OfficerRole) {
+  constructor(
+    x: number,
+    z: number,
+    groundY: number,
+    heading: number,
+    rng: () => number,
+    role?: OfficerRole,
+    faction: LawEnforcementFaction = 'police',
+  ) {
     this.x = x;
     this.z = z;
     this.baseGroundY = groundY;
     this.heading = heading;
     this.rng = rng;
+    this.faction = faction;
     const roll = rng();
     this.role = role ?? (roll < 0.38 ? 'cover' : roll < 0.74 ? 'assault' : 'enforcer');
+    const ccBonusHp = faction === 'carabinieri' ? 0.35 : 0;
     if (this.role === 'cover') {
-      this.hp = 2.2;
+      this.hp = 2.2 + ccBonusHp;
       this.speed = 4.4;
     } else if (this.role === 'enforcer') {
-      this.hp = 3.0;
+      this.hp = 3.0 + ccBonusHp;
       this.speed = 4.9;
     } else {
-      this.hp = 2.4;
+      this.hp = 2.4 + ccBonusHp;
       this.speed = 4.75;
     }
     this.maxHp = this.hp;
@@ -123,12 +148,27 @@ export class PoliceOfficer {
     this.coverPeekPhase = rng() * 2.4;
     this.aimBlend = 0.85;
 
-    // Polizia di Stato navy uniform (instance mat for hit-flash)
-    this.uniformMat = new THREE.MeshStandardMaterial({ color: 0x1a3052, roughness: 0.72, metalness: 0.08 });
-    const pantsMat = poMat('po_pants', () => new THREE.MeshStandardMaterial({ color: 0x16253d, roughness: 0.8 }));
-    const accentMat = poMat('po_accent', () => new THREE.MeshStandardMaterial({ color: 0x4ca6f5, roughness: 0.55 }));
+    const isCC = faction === 'carabinieri';
+    // Uniform materials: Polizia di Stato (navy + sky-blue) vs Arma dei Carabinieri (midnight black + crimson + white bandolier)
+    this.uniformMat = new THREE.MeshStandardMaterial({
+      color: isCC ? 0x111520 : 0x1a3052,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const pantsMat = poMat(isCC ? 'cc_pants' : 'po_pants', () => new THREE.MeshStandardMaterial({
+      color: isCC ? 0x0f1219 : 0x16253d,
+      roughness: 0.8,
+    }));
+    const accentMat = poMat(isCC ? 'cc_accent' : 'po_accent', () => new THREE.MeshStandardMaterial({
+      color: isCC ? 0xd21d2d : 0x4ca6f5,
+      roughness: 0.52,
+    }));
     const beltMat = poMat('po_belt', () => new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.45 }));
-    const goldMat = poMat('po_gold', () => new THREE.MeshStandardMaterial({ color: 0xe8be4a, roughness: 0.25, metalness: 0.85 }));
+    const goldMat = poMat(isCC ? 'cc_silver' : 'po_gold', () => new THREE.MeshStandardMaterial({
+      color: isCC ? 0xe4eaf2 : 0xe8be4a,
+      roughness: 0.25,
+      metalness: 0.85,
+    }));
     const skinMat = poMat('po_skin', () => new THREE.MeshStandardMaterial({ color: 0xdfad84, roughness: 0.56 }));
     const bootMat = poMat('po_boot', () => new THREE.MeshStandardMaterial({ color: 0x171a20, roughness: 0.65 }));
     const gunMat = poMat('po_gun', () => new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.35, metalness: 0.78 }));
@@ -156,16 +196,23 @@ export class PoliceOfficer {
     torso.castShadow = true;
     this.torsoPivot.add(torso);
 
-    // Sky-blue Polizia di Stato chest & shoulder tabs + gold badge
+    // Faction chest insignia (Polizia sky-blue chest band vs Carabinieri crimson trim + iconic white diagonal bandolier)
     const chestBand = new THREE.Mesh(poGeo('po_band', () => new RoundedBoxGeometry(0.60, 0.075, 0.36, 1, 0.02)), accentMat);
-    chestBand.position.y = 0.44;
+    chestBand.position.y = isCC ? 0.52 : 0.44;
     this.torsoPivot.add(chestBand);
+
+    if (isCC) {
+      const bandolier = new THREE.Mesh(poGeo('cc_bandolier', () => new RoundedBoxGeometry(0.085, 0.68, 0.365, 1, 0.02)), beltMat);
+      bandolier.position.set(0, 0.31, 0);
+      bandolier.rotation.z = 0.52;
+      this.torsoPivot.add(bandolier);
+    }
 
     const badge = new THREE.Mesh(poGeo('po_badge', () => new THREE.CylinderGeometry(0.045, 0.045, 0.02, 8).rotateX(Math.PI / 2)), goldMat);
     badge.position.set(0.14, 0.44, 0.18);
     this.torsoPivot.add(badge);
 
-    // Head + Polizia peaked cap
+    // Head + peaked cap
     this.headPivot.position.set(0, 0.7, 0.02);
     this.torsoPivot.add(this.headPivot);
 
@@ -177,6 +224,12 @@ export class PoliceOfficer {
     const capCrown = new THREE.Mesh(poGeo('po_cap', () => new THREE.CylinderGeometry(0.24, 0.20, 0.12, 12)), this.uniformMat);
     capCrown.position.set(0, 0.27, -0.01);
     this.headPivot.add(capCrown);
+
+    if (isCC) {
+      const capBand = new THREE.Mesh(poGeo('cc_cap_band', () => new THREE.CylinderGeometry(0.208, 0.206, 0.042, 12)), accentMat);
+      capBand.position.set(0, 0.225, -0.01);
+      this.headPivot.add(capBand);
+    }
 
     const capVisor = new THREE.Mesh(poGeo('po_visor', () => new RoundedBoxGeometry(0.26, 0.03, 0.18, 1, 0.01)), bootMat);
     capVisor.position.set(0, 0.21, 0.18);
@@ -284,11 +337,50 @@ export class PoliceOfficer {
     return this._pos3;
   }
 
+  setPos(x: number, z: number, groundY = this.baseGroundY) {
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = groundY;
+    this.group.position.set(x, groundY, z);
+  }
+
   get isDead(): boolean { return !this.alive; }
   get isInjured(): boolean { return false; }
 
+  private beingCarried = false;
+  private loaded = false;
+
+  get isLoaded(): boolean { return this.loaded; }
+
   get needsMedicalAttention(): boolean {
-    return !this.alive && !this.emsAssessed;
+    return !this.alive && !this.emsAssessed && !this.beingCarried && !this.loaded;
+  }
+
+  /** Positioned horizontally between two 118 paramedics while being carried to the ambulance. */
+  setCarryPosition(x: number, y: number, z: number, heading: number) {
+    if (this.alive || this.loaded) return;
+    this.beingCarried = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = y;
+    this.heading = heading;
+    this.group.rotation.y = heading;
+    this.group.rotation.x = 1.54;
+    this.group.rotation.z = 0;
+    this.group.position.set(x, y + 0.72, z);
+  }
+
+  /** Hide fallen officer once loaded into the rear of a 118 ambulance. */
+  finishLoadedByParamedic() {
+    this.loaded = true;
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.emsAssessed = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.group.visible = false;
   }
 
   hit(vx: number, vz: number, dmg = 1): 'flinch' | 'dead' {
@@ -379,6 +471,7 @@ export class PoliceOfficer {
     getGroundY: (x: number, z: number) => number,
     hooks?: PoliceCombatHooks,
   ): boolean {
+    if (this.loaded || this.beingCarried) return false;
     this.time += dt;
     this.baseGroundY = getGroundY(this.x, this.z);
 
@@ -712,12 +805,14 @@ const TUNING = {
 
 interface PoliceSlot {
   car: ArcadeCar;
+  faction: LawEnforcementFaction;
   light: THREE.PointLight;
   stuckT: number;
   ramCd: number;
   role: Role;
   mode: Mode;
   modeT: number;
+  reverseSteer: number;
   unstickTries: number;
   freeT: number;
   farT: number;
@@ -726,6 +821,14 @@ interface PoliceSlot {
   dismountCd: number;
   crewDeployed: boolean;
   abandonedT: number;
+  waypoints: RouteWaypoint[];
+  wpIdx: number;
+  replanCd: number;
+  lastPlanGoalX: number;
+  lastPlanGoalZ: number;
+  progressT: number;
+  lastProgressX: number;
+  lastProgressZ: number;
 }
 
 /**
@@ -745,6 +848,9 @@ export class PoliceAI {
   private rng = mulberry32(47);
   private onRam: (speed: number, car: ArcadeCar) => void;
   private targetCount = 0;
+  private wantedLevel = 0;
+  private carabinieriAnnounced = false;
+  onCarabinieriJoin: (() => void) | null = null;
   private respawnTimer = 0;
   private roleCounter = 0;
   private _spawnPos = { x: 0, z: 0 };
@@ -766,8 +872,7 @@ export class PoliceAI {
   attach(scene: THREE.Scene) {
     if (this.scene === scene) return;
     this.scene = scene;
-    // Single shared permanently-visible PointLight tracking the closest active police cruiser
-    // (cuts PointLight shader loop count & guarantees zero WebGL shader recompiles on spawn/despawn).
+    // Single shared permanently-visible PointLight tracking the closest active police/carabinieri cruiser
     const sharedLight = new THREE.PointLight(0x3a7bd5, 0, 22, 1.8);
     sharedLight.position.set(0, -100, 0);
     sharedLight.visible = true;
@@ -775,28 +880,51 @@ export class PoliceAI {
     this.sirenLight = sharedLight;
 
     for (let i = 0; i < CONFIG.police.maxCars; i++) {
-      const car = new ArcadeCar('police', 0, -420 - i * 12, 0);
+      // Slots 0, 2 = Polizia di Stato; slots 1, 3 = Arma dei Carabinieri (support from 2+ stars)
+      const faction: LawEnforcementFaction = i % 2 === 1 ? 'carabinieri' : 'police';
+      const car = new ArcadeCar(faction === 'carabinieri' ? 'carabinieri' : 'police', 0, -420 - i * 12, 0);
       car.group.visible = false;
       car.forceSiren = false;
       scene.add(car.group);
       const slot: PoliceSlot = {
-        car, light: sharedLight, stuckT: 0, ramCd: 0,
-        role: 'chaser', mode: 'chase', modeT: 0,
+        car, faction, light: sharedLight, stuckT: 0, ramCd: 0,
+        role: 'chaser', mode: 'chase', modeT: 0, reverseSteer: 0.8,
         unstickTries: 0, freeT: 0, farT: 0, retreatT: 0,
         officers: [], dismountCd: 0, crewDeployed: false, abandonedT: 0,
+        waypoints: [], wpIdx: 0, replanCd: 0,
+        lastPlanGoalX: 0, lastPlanGoalZ: 0,
+        progressT: 0, lastProgressX: 0, lastProgressZ: -420 - i * 12,
       };
       this.slots.push(slot);
       this.slotByCar.set(car, slot);
     }
   }
 
-  setActiveCount(n: number) {
+  setActiveCount(n: number, wantedLevel = n) {
     if (!this.scene) return;
+    this.wantedLevel = wantedLevel;
+    if (wantedLevel < 2) {
+      this.carabinieriAnnounced = false;
+    }
     this.targetCount = Math.min(CONFIG.police.maxCars, Math.max(0, n));
 
     // prune any exploded cars from active list
     for (let i = this.active.length - 1; i >= 0; i--) {
       if (this.active[i].exploded) this.active.splice(i, 1);
+    }
+
+    // At 1 star or 0 stars, recall Carabinieri units (only Polizia responds at 1 star)
+    if (wantedLevel < 2) {
+      for (let i = this.active.length - 1; i >= 0; i--) {
+        const car = this.active[i];
+        const slot = this.slotByCar.get(car);
+        if (slot && slot.faction === 'carabinieri' && !car.controlled) {
+          this.active.splice(i, 1);
+          car.forceSiren = false;
+          car.group.visible = false;
+          slot.light.intensity = 0;
+        }
+      }
     }
 
     if (this.targetCount > this.active.length) {
@@ -870,29 +998,74 @@ export class PoliceAI {
    */
   private pickSpawnSpotSmart(exclude?: ArcadeCar): { x: number; z: number; heading: number } {
     const t = this.lastTarget;
+    // If target is inside Stadio Angelo Massimino, spawn cruisers outside the North/South tunnel portals facing in!
+    if (t && isInsideStadioBowl(t.x, t.z)) {
+      const side = (this.roleCounter % 2 === 0) ? 'north' : 'south';
+      const portal = STADIO_VEHICLE_PORTALS[side];
+      const awayX = portal.outerApproach.x - portal.innerExit.x;
+      const awayZ = portal.outerApproach.z - portal.innerExit.z;
+      const len = Math.hypot(awayX, awayZ) || 1;
+      const sx = clamp(portal.outerApproach.x + (awayX / len) * 18, this.city.bounds.xMin + 12, this.city.bounds.xMax - 12);
+      const sz = clamp(portal.outerApproach.z + (awayZ / len) * 18, this.city.bounds.zMin + 12, this.city.bounds.zMax - 12);
+      const heading = Math.atan2(portal.tunnelOuter.x - sx, portal.tunnelOuter.z - sz);
+      return { x: sx, z: sz, heading };
+    }
+
     let best = this.pickSpawnSpot();
+    const safeBest = findNearestRoadClearPoint(
+      best.x,
+      best.z,
+      this.city.colliders,
+      2.3,
+      this.city.onRoad,
+      this.city.circles,
+      28,
+    );
+    best = { x: safeBest.x, z: safeBest.z, heading: best.heading };
     if (!t) return best;
 
     const ideal = (T_MIN + T_MAX) * 0.5;
     let bestScore = Infinity;
-    for (let i = 0; i < TUNING.spawnTries; i++) {
-      const s = i === 0 ? best : this.pickSpawnSpot();
-      const d = Math.hypot(s.x - t.x, s.z - t.z);
+    for (let i = 0; i < TUNING.spawnTries + 4; i++) {
+      const raw = i === 0 ? best : this.pickSpawnSpot();
+      if (isPointInSea(raw.x, raw.z, -5)) continue;
+      if (circleIntersectsColliderList(raw.x, raw.z, 2.3, this.city.colliders)) continue;
+      const d = Math.hypot(raw.x - t.x, raw.z - t.z);
       let score = Math.abs(d - ideal);
       if (d < TUNING.spawnMin || d > TUNING.spawnMax) score += 200;
+      if (!this.city.onRoad(raw.x, raw.z)) score += 90;
       for (const o of this.active) {
         if (o === exclude) continue;
-        if (Math.hypot(s.x - o.x, s.z - o.z) < TUNING.spawnMinFromOthers) score += 150;
+        if (Math.hypot(raw.x - o.x, raw.z - o.z) < TUNING.spawnMinFromOthers) score += 150;
       }
-      if (score < bestScore) { bestScore = score; best = s; }
+      if (score < bestScore) { bestScore = score; best = raw; }
       if (score < 30) break; // abbastanza buono
     }
     return best;
   }
 
   private activateSlot(): PoliceSlot | null {
-    const slot = this.slots.find((s) => !this.active.includes(s.car));
+    const idleSlots = this.slots.filter((s) => !this.active.includes(s.car) && !s.car.controlled);
+    if (idleSlots.length === 0) return null;
+
+    let slot: PoliceSlot | undefined;
+    if (this.wantedLevel < 2) {
+      // 1 star: Polizia di Stato only
+      slot = idleSlots.find((s) => s.faction === 'police');
+    } else {
+      // 2+ stars: guarantee Arma dei Carabinieri support joins alongside Polizia!
+      const activePolice = this.active.filter((c) => c.type === 'police').length;
+      const activeCarabinieri = this.active.filter((c) => c.type === 'carabinieri').length;
+      if (activeCarabinieri === 0) {
+        slot = idleSlots.find((s) => s.faction === 'carabinieri') ?? idleSlots[0];
+      } else if (activePolice <= activeCarabinieri) {
+        slot = idleSlots.find((s) => s.faction === 'police') ?? idleSlots[0];
+      } else {
+        slot = idleSlots.find((s) => s.faction === 'carabinieri') ?? idleSlots[0];
+      }
+    }
     if (!slot) return null;
+
     const spot = this.pickSpawnSpotSmart();
     const gy = this.city.getGroundHeight(spot.x, spot.z);
     slot.car.reset(spot.x, spot.z, spot.heading, gy);
@@ -904,6 +1077,7 @@ export class PoliceAI {
     slot.ramCd = 0;
     slot.mode = 'chase';
     slot.modeT = 0;
+    slot.reverseSteer = 0.8;
     slot.unstickTries = 0;
     slot.freeT = 0;
     slot.farT = 0;
@@ -912,7 +1086,17 @@ export class PoliceAI {
     slot.abandonedT = 0;
     slot.dismountCd = 0;
     slot.officers.length = 0;
+    slot.waypoints.length = 0;
+    slot.wpIdx = 0;
+    slot.replanCd = 0;
+    slot.progressT = 0;
+    slot.lastProgressX = spot.x;
+    slot.lastProgressZ = spot.z;
     slot.role = ROLES[this.roleCounter++ % ROLES.length];
+    if (slot.faction === 'carabinieri' && !this.carabinieriAnnounced) {
+      this.carabinieriAnnounced = true;
+      this.onCarabinieriJoin?.();
+    }
     return slot;
   }
 
@@ -982,9 +1166,10 @@ export class PoliceAI {
   update(
     dt: number,
     target: PoliceTarget,
-    info: { onRoad: (x: number, z: number) => boolean; colliders: any[]; bounds: any },
+    info: { onRoad: (x: number, z: number) => boolean; colliders: any[]; circles?: readonly SpatialCircle[]; bounds: any },
     getGroundY?: (x: number, z: number) => number,
     hooks?: PoliceCombatHooks,
+    otherVehicles: readonly ObstacleVehicleLike[] = [],
   ) {
     if (!this.scene) return;
 
@@ -1061,17 +1246,23 @@ export class PoliceAI {
         continue;
       }
 
-      // Determine whether this cruiser has arrived within tactical dismount zone
+      // Determine whether this cruiser has arrived within tactical dismount zone (only if NOT separated by a solid building wall!)
+      const carInBowl = isInsideStadioBowl(car.x, car.z);
+      const targetInBowl = isInsideStadioBowl(target.x, target.z);
       const targetSlowOrFoot = !!target.onFoot || (target.speed ?? 0) < 9.5;
       const canSpawnMore = this.officers.length < CONFIG.police.maxOfficers;
+      const clearDismountSight =
+        carInBowl === targetInBowl &&
+        dist < CONFIG.police.dismountDist + 8 &&
+        isSegmentClear(car.x, car.z, target.x, target.z, info.colliders, 0.75);
       const inApproachBrakeZone =
         canSpawnMore &&
         slot.dismountCd <= 0 &&
         target.alive !== false &&
         targetSlowOrFoot &&
-        dist < CONFIG.police.dismountDist + 8;
+        clearDismountSight;
 
-      // --- volante troppo lontana: riportala nella zona d'azione ---
+      // --- volante troppo lontana: riportala nella zona d'azione su una strada sicura ---
       slot.farT = dist > TUNING.farDistance ? slot.farT + dt : 0;
       if (slot.farT > TUNING.farTime) {
         const spot = this.pickSpawnSpotSmart(car);
@@ -1079,21 +1270,53 @@ export class PoliceAI {
         slot.farT = 0;
         slot.stuckT = 0;
         slot.mode = 'chase';
+        slot.waypoints.length = 0;
+        slot.replanCd = 0;
       }
 
-      // --- stallo: prima retromarcia, poi teleport di soccorso (skip while intentionally braking to dismount) ---
+      // --- controllo progresso spaziale & stallo: retromarcia intelligente verso lato aperto, poi replan stradale ---
+      slot.progressT += dt;
+      let progressStalled = false;
+      if (slot.progressT >= 1.4) {
+        const moved = Math.hypot(car.x - slot.lastProgressX, car.z - slot.lastProgressZ);
+        slot.lastProgressX = car.x;
+        slot.lastProgressZ = car.z;
+        slot.progressT = 0;
+        if (moved < 1.6 && !inApproachBrakeZone && slot.mode === 'chase') {
+          progressStalled = true;
+        } else if (moved > 4.5) {
+          slot.unstickTries = 0;
+        }
+      }
+
       slot.stuckT = !inApproachBrakeZone && speed < 1.1 && slot.mode === 'chase'
         ? slot.stuckT + dt
         : (speed < 1.1 && !inApproachBrakeZone ? slot.stuckT : 0);
-      if (!inApproachBrakeZone && slot.mode === 'chase' && slot.stuckT > TUNING.stuckTrigger) {
+
+      const feelLook = clamp(10 + speed * 0.45, 10, 22);
+      const feelers = sampleObstacleFeelers(
+        car.x,
+        car.z,
+        car.heading,
+        feelLook,
+        info.colliders,
+        info.circles ?? this.city.circles,
+        1.15,
+      );
+
+      if (!inApproachBrakeZone && slot.mode === 'chase' && (slot.stuckT > TUNING.stuckTrigger || progressStalled)) {
         if (slot.unstickTries >= TUNING.maxUnstickTries || slot.stuckT > CONFIG.police.stuckRescueDelay) {
-          const spot = this.spawnPointNear(target, car, 30);
+          const spot = this.spawnPointNear(target, car, 34, info);
           this.teleport(car, spot.x, spot.z, target, getGroundY);
           slot.unstickTries = 0;
+          slot.waypoints.length = 0;
+          slot.replanCd = 0;
         } else {
           slot.mode = 'reverse';
-          slot.modeT = TUNING.reverseTime;
+          slot.modeT = TUNING.reverseTime + 0.25;
+          slot.reverseSteer = feelers.bestReverseSteer;
           slot.unstickTries++;
+          slot.replanCd = 0;
         }
         slot.stuckT = 0;
       }
@@ -1114,7 +1337,7 @@ export class PoliceAI {
         // Brake hard and angle slightly sideways for tactical cover while approaching stop distance
         const angToTarget = Math.atan2(dx, dz);
         const approachErr = angleDiff(angToTarget, car.heading);
-        const brakeSteer = dist < 17 ? clamp(approachErr * 1.1 + (slot.role === 'flankR' ? -0.35 : 0.35), -1, 1) : clamp(approachErr * 1.8, -1, 1);
+        const brakeSteer = dist < 17 ? clamp(-approachErr * 1.1 + (slot.role === 'flankR' ? -0.35 : 0.35), -1, 1) : clamp(-approachErr * 1.8, -1, 1);
         car.update(
           dt,
           { throttle: speed > 3.2 ? -1 : (dist > CONFIG.police.dismountDist ? 0.35 : 0), steer: brakeSteer, handbrake: speed > 4.2 },
@@ -1125,8 +1348,8 @@ export class PoliceAI {
         continue;
       }
 
-      // If boxed-in near the target while chasing, dismount immediately instead of struggling
-      if (canSpawnMore && slot.dismountCd <= 0 && slot.stuckT > 1.0 && dist < 34) {
+      // If boxed-in near the target with direct line of sight, dismount immediately instead of struggling
+      if (canSpawnMore && slot.dismountCd <= 0 && slot.stuckT > 1.0 && dist < 34 && clearDismountSight) {
         const spawned = this.dismountFromCruiser(slot, target, info.colliders, getGroundY);
         if (spawned > 0) hooks?.onDismount?.(spawned);
         slot.dismountCd = 5.0;
@@ -1135,16 +1358,80 @@ export class PoliceAI {
         continue;
       }
 
-      // --- obiettivo in base al ruolo ---
+      // --- Full-city road-first A* navigation around buildings, fountains, trees & Stadio Massimino portals ---
+      slot.replanCd = Math.max(0, slot.replanCd - dt);
+      const cityCircles = info.circles ?? this.city.circles;
       this.computeGoal(slot, car, target, dist, speed);
-      const gx = this._goal.x - car.x;
-      const gz = this._goal.z - car.z;
+
+      const directSightClear =
+        carInBowl === targetInBowl &&
+        dist < 30 &&
+        isSegmentClear(car.x, car.z, this._goal.x, this._goal.z, info.colliders, 2.05, cityCircles);
+
+      let navGoalX = this._goal.x;
+      let navGoalZ = this._goal.z;
+      let inStadiumPortal = false;
+      let followingRoute = false;
+
+      if (directSightClear) {
+        // Same street / open plaza / stadium pitch with 100% clear sightline -> tactical direct pursuit & PIT flanking
+        slot.waypoints.length = 0;
+        slot.wpIdx = 0;
+      } else {
+        followingRoute = true;
+        // Route to target (or flanking intercept if interceptor is far on open road) using real streets
+        const routeGoalX = target.x;
+        const routeGoalZ = target.z;
+        const goalShifted = Math.hypot(routeGoalX - slot.lastPlanGoalX, routeGoalZ - slot.lastPlanGoalZ);
+        const curWp = slot.waypoints[Math.min(slot.wpIdx, slot.waypoints.length - 1)];
+        const wpBlocked =
+          !!curWp &&
+          !curWp.isPortal &&
+          !isSegmentClear(car.x, car.z, curWp.x, curWp.z, info.colliders, 1.65, cityCircles);
+
+        if (
+          slot.waypoints.length === 0 ||
+          (slot.replanCd <= 0 && (goalShifted > 13 || wpBlocked || slot.wpIdx >= slot.waypoints.length))
+        ) {
+          slot.waypoints = planEmergencyRoute(car.x, car.z, routeGoalX, routeGoalZ, {
+            colliders: info.colliders,
+            circles: cityCircles,
+            onRoad: info.onRoad,
+            clearance: 2.15,
+            allowStadiumPortals: true,
+          });
+          slot.wpIdx = 0;
+          slot.lastPlanGoalX = routeGoalX;
+          slot.lastPlanGoalZ = routeGoalZ;
+          slot.replanCd = 1.6;
+        }
+
+        while (slot.wpIdx < slot.waypoints.length - 1) {
+          const wp = slot.waypoints[slot.wpIdx];
+          const reachR = wp.isPortal ? 5.2 : 8.2;
+          if (Math.hypot(wp.x - car.x, wp.z - car.z) <= reachR) {
+            slot.wpIdx++;
+          } else {
+            break;
+          }
+        }
+
+        const wp = slot.waypoints[Math.min(slot.wpIdx, slot.waypoints.length - 1)];
+        if (wp) {
+          navGoalX = wp.x;
+          navGoalZ = wp.z;
+          inStadiumPortal = !!wp.isPortal;
+        }
+      }
+
+      const gx = navGoalX - car.x;
+      const gz = navGoalZ - car.z;
       const gd = Math.hypot(gx, gz) || 1;
       let vx = gx / gd;
       let vz = gz / gd;
 
       // --- separazione dalle altre volanti ---
-      const closeFactor = dist < 8 ? 0.5 : 1; // vicino al giocatore conta meno
+      const closeFactor = dist < 8 || inStadiumPortal ? 0.3 : (followingRoute ? 0.65 : 1);
       for (let j = 0; j < this.active.length; j++) {
         if (j === i) continue;
         const o = this.active[j];
@@ -1161,32 +1448,22 @@ export class PoliceAI {
       const angTo = Math.atan2(vx, vz);
       let err = angleDiff(angTo, car.heading);
 
-      // --- 5-ray building collider avoidance feelers + road preference ---
-      const h = car.heading;
-      const lookDist = clamp(10 + speed * 0.45, 10, 22);
-      const colGrid = getColliderGrid(info.colliders);
-      const hitF = colGrid.raycastXZ(car.x, car.z, Math.sin(h), Math.cos(h), lookDist);
-      const hitL1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.44), Math.cos(h + 0.44), lookDist);
-      const hitR1 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.44), Math.cos(h - 0.44), lookDist);
-      const hitL2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h + 0.90), Math.cos(h + 0.90), lookDist * 0.85);
-      const hitR2 = colGrid.raycastXZ(car.x, car.z, Math.sin(h - 0.90), Math.cos(h - 0.90), lookDist * 0.85);
-
-      const clrF = hitF ?? lookDist;
-      const clrL = (hitL1 ?? lookDist) * 0.65 + (hitL2 ?? lookDist * 0.85) * 0.35;
-      const clrR = (hitR1 ?? lookDist) * 0.65 + (hitR2 ?? lookDist * 0.85) * 0.35;
+      // --- 7-ray bumper-width building + circle + coastline avoidance feelers ---
       let obstacleSlow = false;
-
-      if (hitF !== null && clrF < lookDist * 0.92) {
-        const urgency = 1 - clrF / lookDist;
-        if (clrL > clrR + 1.2) err += (0.85 + urgency * 0.95);
-        else if (clrR > clrL + 1.2) err -= (0.85 + urgency * 0.95);
-        else err += (slot.role === 'flankR' ? -1.1 : 1.1);
-        if (clrF < 7.5 && speed > 10) obstacleSlow = true;
-        if (clrF < 4.5 && clrL < 6.0 && clrR < 6.0 && slot.mode === 'chase') {
+      if (feelers.hitFront) {
+        const urgency = 1 - feelers.clrF / feelLook;
+        if (feelers.clrL > feelers.clrR + 0.9) err += (0.75 + urgency * 1.05);
+        else if (feelers.clrR > feelers.clrL + 0.9) err -= (0.75 + urgency * 1.05);
+        else err += (slot.role === 'flankR' ? -1.05 : 1.05);
+        if (feelers.clrF < 8.5 && speed > 9) obstacleSlow = true;
+        if (feelers.boxedIn && slot.mode === 'chase') {
           slot.mode = 'reverse';
-          slot.modeT = TUNING.reverseTime;
+          slot.modeT = TUNING.reverseTime + 0.2;
+          slot.reverseSteer = feelers.bestReverseSteer;
+          slot.replanCd = 0;
         }
-      } else if (info.onRoad(car.x, car.z)) {
+      } else if (!inStadiumPortal && !carInBowl && !followingRoute && info.onRoad(car.x, car.z)) {
+        const h = car.heading;
         const L = TUNING.feelerLen;
         const fOk = info.onRoad(car.x + Math.sin(h) * L, car.z + Math.cos(h) * L);
         if (!fOk) {
@@ -1201,25 +1478,55 @@ export class PoliceAI {
         }
       }
 
+      // Avoid slamming into parked cars, ambulances & civilian traffic
+      if (otherVehicles.length > 0 && dist > 8) {
+        const va = computeVehicleAvoidance(car.x, car.z, car.heading, speed, otherVehicles, car);
+        err += va.steerBias * 0.72;
+        if (va.speedCapFactor < 0.5 && speed > 8.5) obstacleSlow = true;
+        if (va.blockedAhead && speed < 2.0 && slot.mode === 'chase') {
+          slot.mode = 'reverse';
+          slot.modeT = 0.9;
+          slot.reverseSteer = va.steerBias >= 0 ? 0.8 : -0.8;
+          slot.replanCd = 0;
+        }
+      }
+
+      // Predictive upcoming corner slowdown along A* street waypoints so cruisers carve crisp city turns instead of overshooting into facades
+      let routeCornerCap = 26;
+      if (followingRoute && slot.wpIdx + 1 < slot.waypoints.length) {
+        const curWp = slot.waypoints[slot.wpIdx];
+        const nextWp = slot.waypoints[slot.wpIdx + 1];
+        const dCur = Math.hypot(curWp.x - car.x, curWp.z - car.z);
+        if (dCur < 22) {
+          const seg1Yaw = Math.atan2(curWp.x - car.x, curWp.z - car.z);
+          const seg2Yaw = Math.atan2(nextWp.x - curWp.x, nextWp.z - curWp.z);
+          const bend = Math.abs(angleDiff(seg2Yaw, seg1Yaw));
+          if (bend > 0.55) {
+            routeCornerCap = Math.min(routeCornerCap, clamp(17.5 - bend * 6.5, 8.0, 15.5));
+          }
+        }
+      }
+
       const absErr = Math.abs(err);
-      let steer = clamp(err * TUNING.steerGain, -1, 1);
-      let throttle = 1;
+      // Correct ArcadeCar steering polarity: heading -= steer * turnRate * dt
+      let steer = clamp(-err * TUNING.steerGain, -1, 1);
+      let throttle = inStadiumPortal ? (speed > 11.5 ? 0.15 : 0.74) : 1;
       let handbrake = false;
 
       if (slot.mode === 'reverse') {
-        // retromarcia con sterzo invertito: il muso gira verso l'obiettivo
         slot.modeT -= dt;
-        throttle = -1;
-        steer = -steer;
-        if (slot.modeT <= 0) slot.mode = 'chase';
+        throttle = -0.9;
+        steer = slot.reverseSteer;
+        if (slot.modeT <= 0) {
+          slot.mode = 'chase';
+          slot.replanCd = 0;
+        }
       } else {
-        if (obstacleSlow) throttle = 0.25;
-        // curva stretta ad alta velocità: alza il piede / derapa
-        if (speed > TUNING.cornerSpeed && absErr > 0.9) throttle = Math.min(throttle, 0.35);
-        if (speed > TUNING.driftSpeed && absErr > 1.1 && dist > 10) handbrake = true;
-        // obiettivo dietro e vicino: non sfrecciare via, rallenta per girarsi
-        if (absErr > 2.2 && dist < 25 && speed > 8) throttle = Math.min(throttle, 0.2);
-        // dopo lo speronamento, accelera meno finché non si è defilata
+        if (obstacleSlow) throttle = Math.min(throttle, speed > 9 ? -0.35 : 0.22);
+        if (speed > routeCornerCap) throttle = Math.min(throttle, speed > routeCornerCap + 3 ? -0.45 : 0.12);
+        if (speed > TUNING.cornerSpeed && absErr > 0.85) throttle = Math.min(throttle, 0.25);
+        if (speed > TUNING.driftSpeed && absErr > 1.15 && dist > 12 && !inStadiumPortal && !followingRoute) handbrake = true;
+        if (absErr > 1.85 && speed > 7.5) throttle = Math.min(throttle, 0.15);
         if (slot.retreatT > 0) throttle = Math.min(throttle, 0.7);
       }
 
@@ -1248,7 +1555,11 @@ export class PoliceAI {
           nearestActiveCar.z - nearestActiveCar.forwardZ * 0.2,
         );
         this.sirenLight.intensity = 6 + Math.abs(phase) * 5;
-        this.sirenLight.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+        if (nearestActiveCar.type === 'carabinieri') {
+          this.sirenLight.color.setHex(phase > 0 ? 0x2a86ff : 0x6ec3ff);
+        } else {
+          this.sirenLight.color.setHex(phase > 0 ? 0x3a7bd5 : 0xff3b30);
+        }
       } else {
         this.sirenLight.intensity = 0;
       }
@@ -1310,7 +1621,7 @@ export class PoliceAI {
       const gy = getGroundY ? getGroundY(ox, oz) : this.city.getGroundHeight(ox, oz);
       const heading = Math.atan2(target.x - ox, target.z - oz);
       const role: OfficerRole = k === 0 ? 'assault' : (this.rng() < 0.6 ? 'cover' : 'enforcer');
-      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, role);
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, role, slot.faction);
       officer.cruiser = car;
       this.scene.add(officer.group);
       this.officers.push(officer);
@@ -1389,11 +1700,34 @@ export class PoliceAI {
     car.group.rotation.y = car.heading;
   }
 
-  private spawnPointNear(target: PoliceTarget, car: ArcadeCar, dist = 30): { x: number; z: number } {
+  private spawnPointNear(
+    target: PoliceTarget,
+    car: ArcadeCar,
+    dist = 30,
+    info?: { onRoad: (x: number, z: number) => boolean; colliders: any[]; circles?: readonly SpatialCircle[] },
+  ): { x: number; z: number } {
+    if (isInsideStadioBowl(target.x, target.z)) {
+      const side = pickBestStadioPortal(car.x, car.z, target.x, target.z, true);
+      const portal = STADIO_VEHICLE_PORTALS[side];
+      this._spawnPos.x = portal.outerApproach.x;
+      this._spawnPos.z = portal.outerApproach.z;
+      return this._spawnPos;
+    }
     const dirX = car.x - target.x, dirZ = car.z - target.z;
     const d = Math.hypot(dirX, dirZ) || 1;
-    this._spawnPos.x = clamp(target.x + (dirX / d) * dist, this.city.bounds.xMin + 8, this.city.bounds.xMax - 8);
-    this._spawnPos.z = clamp(target.z + (dirZ / d) * dist, this.city.bounds.zMin + 8, this.city.bounds.zMax - 8);
+    const rawX = clamp(target.x + (dirX / d) * dist, this.city.bounds.xMin + 12, this.city.bounds.xMax - 12);
+    const rawZ = clamp(target.z + (dirZ / d) * dist, this.city.bounds.zMin + 12, this.city.bounds.zMax - 12);
+    const clear = findNearestRoadClearPoint(
+      rawX,
+      rawZ,
+      info?.colliders ?? this.city.colliders,
+      2.35,
+      info?.onRoad ?? this.city.onRoad,
+      info?.circles ?? this.city.circles,
+      36,
+    );
+    this._spawnPos.x = clamp(clear.x, this.city.bounds.xMin + 12, this.city.bounds.xMax - 12);
+    this._spawnPos.z = clamp(clear.z, this.city.bounds.zMin + 12, this.city.bounds.zMax - 12);
     return this._spawnPos;
   }
 
@@ -1430,7 +1764,8 @@ export class PoliceAI {
       if (!clear) continue;
       const gy = getGroundY(ox, oz);
       const heading = Math.atan2(x - ox, z - oz);
-      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, roles[i]);
+      const faction: LawEnforcementFaction = this.wantedLevel >= 2 && i % 2 === 1 ? 'carabinieri' : 'police';
+      const officer = new PoliceOfficer(ox, oz, gy, heading, this.rng, roles[i], faction);
       this.scene.add(officer.group);
       this.officers.push(officer);
       spawned++;
@@ -1438,8 +1773,14 @@ export class PoliceAI {
     return spawned;
   }
 
-  /** live police cars (used by HUD / smoke) */
+  /** live police + carabinieri cars (used by HUD / smoke / combat) */
   get live(): ArcadeCar[] { return this.active; }
+
+  /** live Polizia di Stato cruisers only */
+  get livePolizia(): ArcadeCar[] { return this.active.filter((c) => c.type === 'police'); }
+
+  /** live Arma dei Carabinieri Gazzelle only */
+  get liveCarabinieri(): ArcadeCar[] { return this.active.filter((c) => c.type === 'carabinieri'); }
 }
 
 const T_MIN = TUNING.spawnMin;

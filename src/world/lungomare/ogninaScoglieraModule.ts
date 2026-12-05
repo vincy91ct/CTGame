@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { mulberry32 } from '../../utils';
 import { coastXAtZ } from '../cataniaCoastline';
+import { createOrientedFrame, transformLocalCollider } from '../orientedFrame';
 import {
   LUNGOMARE_METRICS,
   LUNGOMARE_STATIONS,
@@ -10,6 +11,7 @@ import {
   samplePolylineAtArcLength,
 } from './lungomareLayout';
 import type { LungomareMaterials } from './materials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 interface OgninaBoat {
   x: number;
@@ -86,18 +88,31 @@ export function buildOgninaScoglieraModule(
     rLawn.position.set(pm.x, 0.43, pm.z);
     group.add(rLawn);
 
+    const natureCollector = getActiveCityNatureCollector();
     for (let pi = 0; pi < 5; pi++) {
       const ang = (pi / 5) * Math.PI * 2;
       const px = pm.x + Math.cos(ang) * 4.4;
       const pz = pm.z + Math.sin(ang) * 4.4;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 7), mats.pineTrunk);
-      trunk.position.set(px, 3.5, pz);
-      trunk.castShadow = cast;
-      group.add(trunk);
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), mats.pineCrown);
-      crown.scale.set(1.25, 0.62, 1.25);
-      crown.position.set(px, 6.8, pz);
-      group.add(crown);
+      if (natureCollector) {
+        natureCollector.addTreeByHeight('pine', px, 0.48, pz, 9.2 + (pi % 2) * 0.9, ang, pi + 3);
+        natureCollector.add({
+          key: pi % 2 === 0 ? 'bush_flowers' : 'flower_group_1',
+          x: pm.x + Math.cos(ang + 0.35) * 2.6,
+          y: 0.48,
+          z: pm.z + Math.sin(ang + 0.35) * 2.6,
+          yaw: ang,
+          scale: 0.9,
+        });
+      } else {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 7), mats.pineTrunk);
+        trunk.position.set(px, 3.5, pz);
+        trunk.castShadow = cast;
+        group.add(trunk);
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), mats.pineCrown);
+        crown.scale.set(1.25, 0.62, 1.25);
+        crown.position.set(px, 6.8, pz);
+        group.add(crown);
+      }
     }
     circles.push({ x: pm.x, z: pm.z, r: pm.r + 0.4 });
   }
@@ -165,7 +180,9 @@ export function buildOgninaScoglieraModule(
     chGrp.add(archV);
 
     group.add(chGrp);
-    colliders.push({ minX: san.x - 13, maxX: san.x + 13, minZ: san.z - 12, maxZ: san.z + 15 });
+    const sanFrame = createOrientedFrame(san.x, san.z, san.yaw);
+    colliders.push(transformLocalCollider({ minX: -10.8, maxX: 10.8, minZ: -8.6, maxZ: 8.6 }, sanFrame));
+    colliders.push(transformLocalCollider({ minX: 3.8, maxX: 9.2, minZ: 8.7, maxZ: 14.1 }, sanFrame));
 
     // Torre di Lognina (medieval cylindrical volcanic-stone watchtower right east of Santuario)
     const tl = OGNINA_SPECS.torreLognina;
@@ -212,7 +229,7 @@ export function buildOgninaScoglieraModule(
     cCanopy.castShadow = cast;
     csGroup.add(cCanopy);
     group.add(csGroup);
-    colliders.push({ minX: cs.x - 2.6, maxX: cs.x + 2.6, minZ: cs.z - 2.6, maxZ: cs.z + 2.6 });
+    circles.push({ x: cs.x, z: cs.z, r: 2.55 });
   }
 
   // 3. PORTICCIOLO DI OGNINA — Curved stone quay, basalt breakwater, lighthouse beacon & floating jetties
@@ -323,11 +340,14 @@ export function buildOgninaScoglieraModule(
   if (hullsInst.instanceColor) hullsInst.instanceColor.needsUpdate = true;
   group.add(hullsInst, cabinsInst);
 
-  // 5. SCOGLIERA LAVICA NORD — Dramatic volcanic sea cliffs & lookouts (z = -3135..-3415)
+  // 5. SCOGLIERA LAVICA NORD — Continuous volcanic sea cliffs, wooden solariums & lookouts (z = -3135..-4420)
   {
     const lookoutPts: [number, number][] = [
       [coastXAtZ(-3220) - 1.5, -3220],
       [coastXAtZ(-3355) - 1.5, -3355],
+      [coastXAtZ(-3620) - 1.5, -3620],
+      [coastXAtZ(-3950) - 1.5, -3950],
+      [coastXAtZ(-4280) - 1.5, -4280],
     ];
     for (const [lx, lz] of lookoutPts) {
       const balcony = new THREE.Mesh(
@@ -346,17 +366,35 @@ export function buildOgninaScoglieraModule(
       group.add(deck);
     }
 
-    const cliffCount = 38;
-    const cliffGeo = new THREE.DodecahedronGeometry(4.4, 1);
+    // Summer wooden solarium piers cantilevered along Scogliera Nord basalt coves
+    for (const sz of [-3280, -3520, -3780, -4080, -4340]) {
+      const sx = coastXAtZ(sz) - 3.0;
+      const solGrp = new THREE.Group();
+      solGrp.position.set(sx, 0.95, sz);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.24, 24.0), mats.woodDeck);
+      deck.receiveShadow = true;
+      solGrp.add(deck);
+      for (const px of [-6.0, 6.0]) {
+        for (const pz of [-9.5, 0, 9.5]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 2.8, 6), mats.woodDark);
+          post.position.set(px, -1.4, pz);
+          solGrp.add(post);
+        }
+      }
+      group.add(solGrp);
+    }
+
+    const cliffCount = 128;
+    const cliffGeo = new THREE.DodecahedronGeometry(4.6, 1);
     const cliffInst = new THREE.InstancedMesh(cliffGeo, mats.lavaDark, cliffCount);
     cliffInst.frustumCulled = false;
     for (let i = 0; i < cliffCount; i++) {
-      const cz = -3150 - (i / cliffCount) * 265 + (rng() - 0.5) * 6;
-      const cx = coastXAtZ(cz) + 5.0 + rng() * 24.0;
-      pos.set(cx, -1.0 + rng() * 1.15, cz);
+      const cz = -3145 - (i / cliffCount) * 1290 + (rng() - 0.5) * 8;
+      const cx = coastXAtZ(cz) + 3.0 + rng() * 26.0;
+      pos.set(cx, -1.05 + rng() * 1.25, cz);
       eul.set(rng() * 0.5, rng() * Math.PI * 2, rng() * 0.5);
       quat.setFromEuler(eul);
-      scl.set(1.0 + rng() * 1.55, 0.4 + rng() * 0.65, 1.0 + rng() * 1.55);
+      scl.set(1.0 + rng() * 1.65, 0.42 + rng() * 0.72, 1.0 + rng() * 1.65);
       m4.compose(pos, quat, scl);
       cliffInst.setMatrixAt(i, m4);
     }

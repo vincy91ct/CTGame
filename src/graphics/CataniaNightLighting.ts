@@ -18,6 +18,7 @@ import {
 } from '../world/cataniaRegistry';
 import { pointInPolygon2D } from '../world/orientedFrame';
 import { GIARDINO_PACINI_POLYGON } from '../world/sectors/giardinoPaciniLayout';
+import { PIAZZA_MARTIRI_STATUE_POS } from '../world/sectors/piazzaMartiriLayout';
 import {
   isInViaSantEuplioRoadway,
   VILLA_BELLINI_MONUMENTS,
@@ -167,6 +168,16 @@ export const CATANIA_MONUMENT_FLOODLIGHTS: readonly MonumentFloodlightSpec[] = [
     distance: 74,
   },
   structFlood('porta_garibaldi', 'porta_garibaldi', 0, 0, 10.5, 64, 76, 0xffcf84),
+  {
+    id: 'statua_sant_agata_martiri',
+    name: "Statua di Sant'Agata · Piazza dei Martiri",
+    x: PIAZZA_MARTIRI_STATUE_POS[0],
+    y: 12.5,
+    z: PIAZZA_MARTIRI_STATUE_POS[1],
+    color: 0xffd592,
+    intensity: 62,
+    distance: 78,
+  },
   { id: 'stazione_centrale', name: 'Stazione Catania Centrale', x: 1132.0, y: 14.5, z: -518.0, color: 0xffe0b0, intensity: 68, distance: 92 },
   { id: 'proserpina_fountain', name: 'Fontana del Ratto di Proserpina', x: 1098.0, y: 10.5, z: -535.0, color: 0xffe8be, intensity: 58, distance: 74 },
   { id: 'metro_giovanni_xxiii', name: 'Metro Giovanni XXIII', x: 1084.5, y: 9.5, z: -632.0, color: 0xfff0d4, intensity: 48, distance: 66 },
@@ -293,6 +304,8 @@ export class CataniaNightLighting {
   private lastScanX = Number.NaN;
   private lastScanZ = Number.NaN;
   private lastTargetUrban = 0.85;
+  private maxActiveLamps = LAMP_POOL_COUNT;
+  private maxActiveMonuments = MONUMENT_POOL_COUNT;
 
   constructor(streetlamps: readonly StreetlampAnchor[]) {
     this.group.name = 'catania-night-lighting-rig';
@@ -331,6 +344,12 @@ export class CataniaNightLighting {
 
   get urbanFactor(): number {
     return this.curUrbanFactor;
+  }
+
+  /** Caps active streetlamp and monument lights without changing `.visible` (zero shader recompiles). */
+  setLightBudget(maxLamps: number, maxMonuments: number): void {
+    this.maxActiveLamps = Math.round(clamp(maxLamps, 0, LAMP_POOL_COUNT));
+    this.maxActiveMonuments = Math.round(clamp(maxMonuments, 0, MONUMENT_POOL_COUNT));
   }
 
   /**
@@ -494,6 +513,12 @@ export class CataniaNightLighting {
     const lightAlpha = immediate ? 1 : damp(7.0, Math.min(Math.max(dt, 0), 0.1));
     for (let i = 0; i < LAMP_POOL_COUNT; i++) {
       const slot = this.lampSlots[i];
+      if (i >= this.maxActiveLamps) {
+        slot.anchor = null;
+        slot.targetIntensity = 0;
+        slot.light.intensity = 0;
+        continue;
+      }
       const targetLamp = i < this.pickedLamps.length && activeNight > 0.02 ? this.pickedLamps[i] : null;
 
       if (targetLamp) {
@@ -525,6 +550,12 @@ export class CataniaNightLighting {
     // 5. Update pooled monument architectural floodlights (NEVER toggle .visible!)
     for (let i = 0; i < MONUMENT_POOL_COUNT; i++) {
       const slot = this.monumentSlots[i];
+      if (i >= this.maxActiveMonuments) {
+        slot.spec = null;
+        slot.targetIntensity = 0;
+        slot.light.intensity = 0;
+        continue;
+      }
       const hit = i < this.pickedMonumentCount && activeNight > 0.02 ? this.pickedMonuments[i] : null;
 
       if (hit) {

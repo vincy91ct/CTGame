@@ -3,6 +3,7 @@ import type { AABB, CircleCollider } from '../City';
 import { STRUCTURE_BY_ID } from '../cataniaRegistry';
 import { mountStandaloneStructure } from '../standaloneMount';
 import { createStadioMaterials, type StadioMaterials } from './stadioMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * Modular architectural and sports blocks for the Stadio Angelo Massimino
@@ -229,7 +230,19 @@ function addModularTree(
   z: number,
   scale: number,
   mats: CibaliModuleMaterials,
+  spec?: { readonly x: number; readonly z: number; readonly yaw: number },
+  family: 'pine' | 'broadleaf' = 'broadleaf',
 ): void {
+  const collector = getActiveCityNatureCollector();
+  if (collector && spec) {
+    const cos = Math.cos(spec.yaw);
+    const sin = Math.sin(spec.yaw);
+    const wx = spec.x + x * cos + z * sin;
+    const wz = spec.z - x * sin + z * cos;
+    const desiredH = (family === 'pine' ? 9.2 : 7.4) * scale;
+    collector.addTreeByHeight(family, wx, 0.1, wz, desiredH, (wx * 0.13 + wz * 0.17) % (Math.PI * 2), Math.round(wx + wz));
+    return;
+  }
   addBox(parent, 0.45 * scale, 2.8 * scale, 0.45 * scale, x, 1.4 * scale, z, mats.stadio.treeTrunk);
   const crown = new THREE.Mesh(
     new THREE.SphereGeometry(2.3 * scale, 7, 6),
@@ -271,7 +284,7 @@ function buildPiazzaSpediniModule(
   const specObj = spec;
   const inner = new THREE.Group();
   for (const lz of [-36, -12, 12, 36]) {
-    addModularTree(inner, -15.0, lz, 1.05, mats);
+    addModularTree(inner, -15.0, lz, 1.05, mats, specObj, 'pine');
     addBox(inner, 0.5, 0.9, 0.5, 16.0, 0.65, lz, mats.stadio.concrete1937, false, true);
   }
   mountStandaloneStructure(g, inner, specObj, { yBase: 0 });
@@ -754,7 +767,7 @@ function buildScuolaSuperioreModule(
     [12, 6],
     [0, 16],
   ]) {
-    addModularTree(inner, tx, tz, 1.0, mats);
+    addModularTree(inner, tx, tz, 1.0, mats, spec, 'broadleaf');
   }
 
   mountStandaloneStructure(g, inner, spec, {

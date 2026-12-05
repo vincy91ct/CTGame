@@ -25,7 +25,7 @@ import { isPointInSea, signedCoastDistance } from '../world/cataniaCoastline';
 import { CORSO_PLAZAS, corsoPoint } from '../world/corsoItaliaLayout';
 import { CIBALI_PEDESTRIAN_LOOPS } from '../world/cibali/cibaliLayout';
 import { LANDMARK_BY_ID } from '../world/cataniaMasks';
-import { STRUCTURE_BY_ID, specLocalToWorld } from '../world/cataniaRegistry';
+import { STRUCTURE_BY_ID, specLocalToWorld, worldToSpecLocal } from '../world/cataniaRegistry';
 import {
   rayIntersectColliderXZ,
   resolveCircleAgainstCollider,
@@ -42,18 +42,24 @@ import {
 import { CataniaAtmosphere } from '../world/CataniaAtmosphere';
 import { IonianSea } from '../world/IonianSea';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
+import { getGlbTaillightMaterial, preloadVehicleGlbs } from '../world/vehicleGlbLoader';
 import { publishDrivingHudSnapshot, resetDrivingHudSnapshot } from '../vehicles/drivingHudStore';
 import { STADIO_PITCH_TELEPORT_POS } from '../world/stadio/stadioLayout';
 import { OPPONENT_TEAMS, pickRandomOpponent } from '../football/footballTeams';
 import {
   PITCH_HALF_X,
   PITCH_HALF_Z,
+  PITCH_WORLD_Y,
   createFootballMatch,
+  damageAmbientFootballPlayer,
   getMatchDisplayMinute,
   isPointInsideMassiminoStadium,
+  reviveAmbientFootballPlayer,
   stepFootballMatch,
+  stepSuspendedFootballMatch,
   type FootballInput,
   type FootballMatchState,
+  type FootballPlayer,
 } from '../football/footballEngine';
 import { FootballMatchScene } from '../football/FootballMatchScene';
 import {
@@ -72,19 +78,31 @@ import { Sfx } from './Audio';
 import { Fire } from '../fx/Fire';
 import { Scorch } from '../fx/Scorch';
 import { evaluateCitySchedule } from '../world/citySchedule';
-import { TrafficDirector, isPedestrianOnlyPoint } from '../traffic/TrafficDirector';
+import {
+  TrafficDirector,
+  isPedestrianOnlyPoint,
+  type TrafficPedestrianLike,
+} from '../traffic/TrafficDirector';
 import {
   Pedestrian,
+  type PedestrianCorpseRef,
+  type PedestrianEmsRef,
   type PedestrianStepContext,
   type PedestrianVehicleThreat,
 } from '../people/Pedestrian';
-import { Animal } from '../people/Animal';
+import { Animal, type AnimalSpecies } from '../people/Animal';
 import { BirdFlock } from '../people/Birds';
+import {
+  disposeProceduralAnimalPool,
+  setFaunaBuildFocus,
+} from '../people/proceduralAnimalPool';
 import { GangMember, type GangCombatContext, type GangId, type NpcShotEvent } from '../people/GangMember';
 import { Combat } from './Combat';
 import { WantedSystem } from './WantedSystem';
 import { PoliceAI, type PoliceCombatHooks, type PoliceOfficer, type PoliceTarget } from './PoliceAI';
 import { Emergency118, type EmergencyCasualty } from './Emergency118';
+import { Emergency115 } from './Emergency115';
+import type { ObstacleVehicleLike } from './emergencyRouting';
 import { Pickups } from './Pickups';
 import { Sparks } from '../fx/Sparks';
 import { ObjectiveArrow } from '../fx/ObjectiveArrow';
@@ -98,6 +116,7 @@ import {
   saveSettings,
   syncLegacyGraphicsFlags,
   type GameSettings,
+  type ShadowQualityMode,
 } from './Settings';
 import { PauseMenu } from '../ui/PauseMenu';
 import { GamepadManager, createEmptyGamepadFrame, type GamepadFrame } from './GamepadManager';
@@ -223,6 +242,10 @@ export class Game {
   private wanted = new WantedSystem();
   private police!: PoliceAI;
   private emergency!: Emergency118;
+  private fireDept!: Emergency115;
+  private _fireScanBuf: ArcadeCar[] = [];
+  private _lastWasteActive = false;
+  private _wasteShiftInit = false;
   private emsSirenOn = false;
   private sparks = new Sparks();
   private arrow = new ObjectiveArrow();
@@ -302,7 +325,17 @@ export class Game {
   private lastScheduleTrafficScale = -1;
   private lastSchedulePedScale = 1.0;
   private _pedThreatBuf: PedestrianVehicleThreat[] = [];
-  private _pedStepCtx: PedestrianStepContext = { colliders: [], vehicles: this._pedThreatBuf };
+  private _pedCorpsesBuf: PedestrianCorpseRef[] = [];
+  private _pedEmsBuf: PedestrianEmsRef[] = [];
+  private _obstacleVehBuf: ObstacleVehicleLike[] = [];
+  private _trafficPedsBuf: TrafficPedestrianLike[] = [];
+  private _pedStepCtx: PedestrianStepContext = {
+    colliders: [],
+    vehicles: this._pedThreatBuf,
+    corpses: this._pedCorpsesBuf,
+    emsResponders: this._pedEmsBuf,
+  };
+  private _footballCasualties = new Map<number, EmergencyCasualty>();
   // ————— Isolated FIFA '98 Stadio Angelo Massimino match state —————
   private footballMatch: FootballMatchState | null = null;
   private footballScene: FootballMatchScene | null = null;
@@ -351,6 +384,7 @@ export class Game {
   private _colOut = { x: 0, z: 0, hit: false };
   private _pedActive: Pedestrian[] = [];
   private _aniActive: Animal[] = [];
+  private _nearbyColCars: ArcadeCar[] = [];
   private _emergCarsBuf: ArcadeCar[] = [];
   private _casualtiesBuf: EmergencyCasualty[] = [];
   private _minimapEnemiesBuf: { x: number; z: number; combat: boolean }[] = [];
@@ -493,7 +527,7 @@ export class Game {
     this.hud = new HUD(container);
     this.hud.setGameOverRestartHandler(() => this.locationRestart());
     this.hud.setMinimapClickHandler(() => {
-      if (!this.gameOver) this.setFullMapOpen(true, false);
+      if (!this.gameOver && !this.footballMatch) this.setFullMapOpen(true, false);
     });
     this.hud.setCash(CONFIG.cash);
     this.hud.setWanted(0);
@@ -625,7 +659,7 @@ export class Game {
       spawnPoliceSquad: () => {
         this.wanted.crime(2);
         this.hud.setWanted(this.wanted.level);
-        this.police.setActiveCount(this.wanted.targetPoliceCount);
+        this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
         const count = this.police.spawnTacticalSquadNear(
           this.player.x,
           this.player.z,
@@ -652,12 +686,17 @@ export class Game {
       }
       this.hud.setHint(this.currentLocationHint());
     });
-    this.touch = new TouchControls(container, this.settings.touchControls, () => {
-      if (!this.input.isMousePriorityActive()) {
-        this.activeInput = 'touch';
-      }
-      this.sfx.ensure();
-    });
+    this.touch = new TouchControls(
+      container,
+      this.settings.touchControls,
+      () => {
+        if (!this.input.isMousePriorityActive()) {
+          this.activeInput = 'touch';
+        }
+        this.sfx.ensure();
+      },
+      this.settings.touchSteerMode,
+    );
     if (this.touch.enabled) {
       this.activeInput = 'touch';
     }
@@ -918,7 +957,7 @@ export class Game {
       }
     }
 
-    // animals — dogs and cats in Piazza del Duomo, Giardino Pacini, Piazza Alcalà, historic plazas & parks
+    // animals — procedural urban fauna across Catania: Piazze, Parchi, Vicoli & Lungomare
     const dog0 = etPt(-14, -22);
     const cat0 = etPt(12, -26);
     const centerDog = new Animal('dog', dog0.x, dog0.z, mulberry32(9), this.city.getGroundHeight(dog0.x, dog0.z));
@@ -926,37 +965,90 @@ export class Game {
     this.animals.push(centerDog, centerCat);
     this.scene.add(centerDog.group);
     this.scene.add(centerCat.group);
-    const animalSpots: Array<{ species: 'dog' | 'cat'; x: number; z: number }> = [
+    const animalSpots: Array<{ species: AnimalSpecies; variant?: string; x: number; z: number }> = [
+      // Piazze del Centro (Piazza del Duomo, Università, Stesicoro, Teatro Massimo)
+      { species: 'pigeon', variant: 'rock', ...etPt(-4.5, -18) },
+      { species: 'pigeon', variant: 'white', ...etPt(-1.5, -21) },
+      { species: 'pigeon', variant: 'checkered', ...etPt(3.8, -19.5) },
+      { species: 'pigeon', variant: 'rock', ...etPt(6.5, -23.5) },
+      { species: 'crow', variant: 'carrion', ...etPt(-9.0, -30) },
       { species: 'dog', ...etPt(-9.5, uniZ + 2) },
       { species: 'cat', ...etPt(9.5, uniZ - 4) },
+      { species: 'pigeon', variant: 'rock', ...etPt(-8.0, uniZ - 9) },
+      { species: 'pigeon', variant: 'white', ...etPt(7.8, uniZ + 11) },
       { species: 'cat', ...stesicoroLocalToWorld(14, STESICORO_Z - 8) },
       { species: 'dog', ...stesicoroLocalToWorld(28, STESICORO_Z + 12) },
+      { species: 'pigeon', variant: 'rock', ...stesicoroLocalToWorld(18, STESICORO_Z + 5) },
+      { species: 'pigeon', variant: 'checkered', ...stesicoroLocalToWorld(23, STESICORO_Z - 3) },
+      { species: 'dog', x: tmLm.x, z: tmLm.z + 22 },
+      { species: 'pigeon', variant: 'rock', x: tmLm.x + 8, z: tmLm.z + 21 },
+
+      // Parchi (Villa Bellini & Giardino Pacini / Piazza Alcalà)
       { species: 'dog', ...villaLocalToWorld(14, 18) },
       { species: 'cat', ...villaLocalToWorld(-28, -28) },
       { species: 'dog', ...villaLocalToWorld(-24, -184) },
-      { species: 'cat', ...etPt(-10.6, 8.5) },
+      { species: 'pigeon', variant: 'white', ...villaLocalToWorld(-14, -26) },
+      { species: 'crow', variant: 'hooded', ...villaLocalToWorld(-74, 40) },
+      { species: 'crow', variant: 'carrion', ...villaLocalToWorld(-16, -64) },
       { species: 'dog', ...paciniLocalToWorld(6.5, -18.0) },
       { species: 'cat', ...paciniLocalToWorld(14.5, -24.0) },
       { species: 'dog', ...paciniLocalToWorld(-6.0, 22.0) },
-      { species: 'dog', x: tmLm.x, z: tmLm.z + 22 },
+      { species: 'pigeon', variant: 'rock', ...paciniLocalToWorld(1.5, 11.0) },
+      { species: 'crow', variant: 'carrion', ...paciniLocalToWorld(10.0, -8.0) },
+
+      // Vicoli del Centro Storico (Pescheria, Via Garibaldi, Civita, Via Sangiuliano, Via Vittorio Emanuele)
+      { species: 'cat', ...etPt(-10.6, 8.5) },
+      { species: 'rat', variant: 'wild', ...etPt(-12.5, 11.0) },
+      { species: 'rat', variant: 'dark', ...etPt(-9.0, 14.5) },
+      { species: 'cat', ...etPt(-22.0, 1.2) },
+      { species: 'rat', variant: 'dark', ...etPt(24.0, 18.8) },
+      { species: 'rat', variant: 'agouti', ...etPt(-17.5, 18.6) },
+      { species: 'rat', variant: 'wild', ...etPt(-26.0, SANGIULIANO_Z + 0.3) },
+      { species: 'cat', ...etPt(32.0, SANGIULIANO_Z - 0.1) },
+      { species: 'cat', ...etPt(-28.0, -60.5) },
+      { species: 'rat', variant: 'dark', ...etPt(54.0, -60.5) },
+
+      // Lungomare & Corso Italia
       { species: 'dog', x: europaPt.x, z: europaPt.z + 18 },
+      { species: 'pigeon', variant: 'rock', x: europaPt.x - 10, z: europaPt.z + 15 },
+      { species: 'dog', ...corsoPoint(460, 8.6) },
+      { species: 'cat', ...corsoPoint(1320, -8.6) },
+      { species: 'dog', x: 1938, z: -1952 },
+      { species: 'crow', variant: 'carrion', x: 1966, z: -1961 },
+      { species: 'pigeon', variant: 'rock', x: 2204, z: -2056 },
+      { species: 'crow', variant: 'hooded', x: 2566, z: -2410 },
+      { species: 'dog', x: 2385, z: -3003 },
     ];
     for (let i = 0; i < animalSpots.length; i++) {
       const sp = animalSpots[i];
       if (!isSpotClear(sp.x, sp.z, 0.8)) continue;
-      const ani = new Animal(sp.species, sp.x, sp.z, mulberry32(i * 311 + 7), this.city.getGroundHeight(sp.x, sp.z));
+      const ani = new Animal(
+        sp.species,
+        sp.x,
+        sp.z,
+        mulberry32(i * 311 + 7),
+        this.city.getGroundHeight(sp.x, sp.z),
+        sp.variant ? { variant: sp.variant } : undefined
+      );
       const r = this.resolvePointVsObstacles(ani.x, ani.z, 0.5, false);
       if (r.hit) ani.setPos(r.x, r.z, this.city.getGroundHeight(r.x, r.z));
       this.animals.push(ani);
       this.scene.add(ani.group);
     }
-    // birds — over the historic center and the parks
-    const b1 = etPt(-40, -140);
-    const b2 = etPt(60, -60);
-    const b3 = etPt(0, 60);
-    this.birds.push(new BirdFlock(b1.x, b1.z, mulberry32(3)));
-    this.birds.push(new BirdFlock(b2.x, b2.z, mulberry32(11)));
-    this.birds.push(new BirdFlock(b3.x, b3.z, mulberry32(31)));
+    // birds — circling flocks of pigeons and crows over Catania historic center, parks & Lungomare
+    const skyDuomo = etPt(-12, -32);
+    const skyEtnea = etPt(-40, -140);
+    const skyVilla = villaLocalToWorld(-28, -40);
+    const skyTeatro = etPt(60, -60);
+    const skyPorto = etPt(0, 60);
+    this.birds.push(
+      new BirdFlock(skyDuomo.x, skyDuomo.z, mulberry32(3), { species: 'pigeon', count: 5, height: 16, radius: 24 }),
+      new BirdFlock(skyEtnea.x, skyEtnea.z, mulberry32(11), { species: 'pigeon', count: 5, height: 18, radius: 26 }),
+      new BirdFlock(skyVilla.x, skyVilla.z, mulberry32(19), { species: 'crow', count: 4, height: 21, radius: 30 }),
+      new BirdFlock(skyTeatro.x, skyTeatro.z, mulberry32(23), { species: 'pigeon', count: 5, height: 17, radius: 24 }),
+      new BirdFlock(skyPorto.x, skyPorto.z, mulberry32(31), { species: 'crow', count: 4, height: 18, radius: 26 }),
+      new BirdFlock(europaPt.x, europaPt.z + 10, mulberry32(43), { species: 'crow', count: 4, height: 20, radius: 30 })
+    );
     for (const f of this.birds) this.scene.add(f.group);
 
     // ————— Step 4: combat, wanted, gangs, police, pickups —————
@@ -968,22 +1060,39 @@ export class Game {
     this.player.setGunVisible(true);
 
     this.police = new PoliceAI(this.city, (speed, car) => this.onRam(speed, car));
+    this.police.onCarabinieriJoin = () => {
+      this.hud.showToast('RINFORZI ARMA DEI CARABINIERI (112) IN ARRIVO!');
+    };
     this.police.attach(this.scene);
 
-    // Pronto Soccorso 118 — autonomous ambulances & paramedics (permitted in Duomo & lower Via Etnea)
+    // Pronto Soccorso 118 — autonomous ambulances & paramedics (permitted in Duomo, lower Via Etnea & Stadio Massimino pitch)
     this.emergency = new Emergency118(this.city, {
       onDispatched: () => {
         this.hud.showToast('118 IN ARRIVO · SOCCORSI ATTIVATI');
       },
       onRevived: () => {
         this.sfx.reviveChime();
-        this.hud.showToast('118: FERITO SOCCORSO');
+        this.hud.showToast('118: FERITO RIANIMATO SUL POSTO');
       },
-      onAssessedFatal: () => {
-        this.hud.showToast('118: DECESSO CONSTATATO');
+      onBodyLoaded: () => {
+        this.hud.showToast('118: SALMA CARICATA IN AMBULANZA');
       },
     });
     this.emergency.attach(this.scene);
+
+    // Vigili del Fuoco 115 — autonomous fire engines responding to burning or exploded vehicles
+    this.fireDept = new Emergency115(this.city, {
+      onDispatched: () => {
+        this.hud.showToast('VIGILI DEL FUOCO 115 IN ARRIVO!');
+      },
+      onExtinguished: () => {
+        this.hud.showToast('115: INCENDIO DOMATO!');
+      },
+      onSteamPuff: (x, y, z) => {
+        this.smoke.emit(x, y, z, { up: 2.5, scale: 1.05, life: [0.55, 1.05] });
+      },
+    });
+    this.fireDept.attach(this.scene);
 
     // Reusable zero-GC combat hooks for gang members & dismounted police officers
     this._gangCtx = {
@@ -1054,6 +1163,10 @@ export class Game {
     this.csmManager.setupMaterial(getTaillightMaterial('normal'));
     this.csmManager.setupMaterial(getTaillightMaterial('brake'));
     this.csmManager.setupMaterial(getTaillightMaterial('off'));
+    this.csmManager.setupMaterial(getGlbTaillightMaterial('normal'));
+    this.csmManager.setupMaterial(getGlbTaillightMaterial('brake'));
+    this.csmManager.setupMaterial(getGlbTaillightMaterial('off'));
+    preloadVehicleGlbs();
     const pRider = getSharedRiderMaterials(true);
     const aRider = getSharedRiderMaterials(false);
     this.csmManager.setupMaterial(pRider.jacketMat);
@@ -1075,6 +1188,7 @@ export class Game {
         this.sparks.group,
         this.fire.group,
         this.arrow.group,
+        ...(this.city.natureGroup ? [this.city.natureGroup] : []),
       ],
     });
 
@@ -1218,13 +1332,20 @@ export class Game {
     if (this.disposed) return;
     const clampedDt = Math.min(Math.max(realDt, 0.001), 0.05);
     if (!this.paused && !this.waitingForStart && !this.isSoftwareGl && this.adaptiveQuality.sample(realDt)) {
-      const pr = computeEffectivePixelRatio(this.settings, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
-      this.renderer.setPixelRatio(pr);
-      this.postFX.setSize(window.innerWidth, window.innerHeight, pr);
+      this.applyEffectiveQualityFromAdaptive();
     }
     this.deferExternalRender = true;
     this.runFrame(clampedDt);
     this.deferExternalRender = false;
+  }
+
+  /** Rebuilds GPU render targets, shadow cascades, IBL, and live settings after a WebGL context restore. */
+  onWebGLContextRestored(): void {
+    if (this.disposed) return;
+    this.csmManager?.onContextRestored?.(this.scene);
+    this.postFX?.onContextRestored?.();
+    this.atmosphereManager?.setIblEnabled(!this.isSoftwareGl && this.settings.reflectionsQuality !== 'off', this.scene);
+    this.applySettings();
   }
 
   /** Execute single PostFX render pass from React Three Fiber useFrame (priority 3, after WeaponViewmodel sync) */
@@ -1273,12 +1394,19 @@ export class Game {
     this.gamepad.dispose();
     this.touch.dispose();
     this.hud.dispose();
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('in-vehicle');
+    }
     this.sfx.updateStadiumCrowd(false);
     this.sfx.dispose();
     this.cleanupAmbientFootballMatch();
     this.cleanupFootballMatchScene();
+    for (let i = 0; i < this.animals.length; i++) this.animals[i].dispose();
+    for (let i = 0; i < this.birds.length; i++) this.birds[i].dispose();
+    disposeProceduralAnimalPool();
     this.city.streamer?.dispose();
     clearActiveOsmStreamer(this.city.streamer);
+    this.city.dispose?.();
     this.postFX?.dispose();
     this.csmManager?.dispose();
     this.atmosphereManager?.dispose();
@@ -1394,7 +1522,8 @@ export class Game {
       this.cars.length +
       (this.traffic ? this.traffic.cars.length : 0) +
       (this.police ? this.police.live.length : 0) +
-      (this.emergency ? this.emergency.activeCars.length : 0);
+      (this.emergency ? this.emergency.activeCars.length : 0) +
+      (this.fireDept ? this.fireDept.activeCars.length : 0);
     if (total === this.lastKnownCarTotal) return;
     this.lastKnownCarTotal = total;
     for (let i = 0; i < this.cars.length; i++) {
@@ -1426,6 +1555,16 @@ export class Game {
       const ambs = this.emergency.activeCars;
       for (let i = 0; i < ambs.length; i++) {
         const c = ambs[i];
+        if (!this.knownSceneCars.has(c)) {
+          this.knownSceneCars.add(c);
+          this.csmManager.applyToObject(c.group);
+        }
+      }
+    }
+    if (this.fireDept) {
+      const fts = this.fireDept.activeCars;
+      for (let i = 0; i < fts.length; i++) {
+        const c = fts[i];
         if (!this.knownSceneCars.has(c)) {
           this.knownSceneCars.add(c);
           this.csmManager.applyToObject(c.group);
@@ -1514,6 +1653,39 @@ export class Game {
     this.pauseMenu?.setSettings({ ...this.settings });
   }
 
+  /** Applies adaptive dynamic resolution & secondary quality overrides without mutating user settings. */
+  private applyEffectiveQualityFromAdaptive(): void {
+    const s = this.settings;
+    const pr = computeEffectivePixelRatio(s, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
+    this.renderer.setPixelRatio(pr);
+    this.postFX.setSize(window.innerWidth, window.innerHeight, pr);
+
+    const effectiveDrawDistance = Math.max(180, s.drawDistance + this.adaptiveQuality.drawDistanceOffset);
+    if (this.city.setDrawDistance) {
+      this.city.setDrawDistance(effectiveDrawDistance);
+    } else {
+      this.city.streamer?.setDrawDistance(effectiveDrawDistance);
+    }
+
+    const effectiveWind = !this.isSoftwareGl && s.foliageWind && !this.adaptiveQuality.disableFoliageWind;
+    setFoliageWindEnabled(effectiveWind);
+
+    const effectiveBloom = s.bloom && !this.adaptiveQuality.disableBloom;
+    this.postFX.applyPreset(s.graphicsPreset, {
+      aoQuality: s.aoQuality,
+      bloom: effectiveBloom,
+      aaMode: s.aaMode,
+    });
+
+    let effectiveShadowQuality: ShadowQualityMode = s.shadowQuality;
+    if (this.adaptiveQuality.shadowDowngradeSteps > 0) {
+      if (effectiveShadowQuality === 'ultra') effectiveShadowQuality = 'medium';
+      else if (effectiveShadowQuality === 'medium') effectiveShadowQuality = 'low';
+      else effectiveShadowQuality = 'off';
+    }
+    this.csmManager.setShadowQuality(effectiveShadowQuality, this.scene);
+  }
+
   /** push settings → live engine effects (volumes, granular WebGL2 graphics, shadows, worker draw distance, HUD) */
   private applySettings() {
     const s = this.settings;
@@ -1529,9 +1701,17 @@ export class Game {
         this.rig.resetVehicleLook(this.held.heading);
       }
       this.held.setCockpitView(s.cameraMode === 'first');
+      this.publishDrivingHud(true);
     }
 
-    this.csmManager.setShadowQuality(s.shadowQuality, this.scene);
+    this.adaptiveQuality.setEnabled(!this.isSoftwareGl && s.adaptiveFps);
+    const isMobileHost =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    this.csmManager.setMediumShadowMapSize(
+      isMobileHost || this.hardwareProfile.tier === 'low' || window.innerWidth <= 1920 ? 1024 : 1536,
+      this.scene,
+    );
+    this.applyEffectiveQualityFromAdaptive();
     this.city.streamer?.getAllMaterials().forEach((m) => this.csmManager.setupMaterial(m));
     this.csmManager.setupMaterial(getTaillightMaterial('normal'));
     this.csmManager.setupMaterial(getTaillightMaterial('brake'));
@@ -1543,20 +1723,14 @@ export class Game {
     this.csmManager.setupMaterial(aRider.jacketMat);
     this.csmManager.setupMaterial(aRider.helmetMat);
     this.ionianSea.setQuality(s.graphicsPreset);
-    this.postFX.applyPreset(s.graphicsPreset, {
-      aoQuality: s.aoQuality,
-      bloom: s.bloom,
-      aaMode: s.aaMode,
-    });
     this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && s.reflectionsQuality !== 'off', this.scene);
-    setFoliageWindEnabled(!this.isSoftwareGl && s.foliageWind);
-    this.city.streamer?.setDrawDistance(s.drawDistance);
-    this.adaptiveQuality.setEnabled(!this.isSoftwareGl && s.adaptiveFps);
-
-    const pr = computeEffectivePixelRatio(s, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
-    const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setPixelRatio(pr);
-    this.postFX.setSize(w, h, pr);
+    const lowPower =
+      this.isSoftwareGl ||
+      isMobileHost ||
+      this.hardwareProfile.tier === 'low' ||
+      s.graphicsPreset === 'performance';
+    this.nightLighting.setLightBudget(lowPower ? 2 : 4, lowPower ? 1 : 3);
+    this.city.streamer?.setLowPowerMode(lowPower);
 
     if (s.cameraMode !== 'top') {
       this.arrow.group.visible = false;
@@ -1576,6 +1750,7 @@ export class Game {
     this.pauseMenu?.syncFullscreenSwitch(isFs);
 
     this.touch?.setMode(s.touchControls);
+    this.touch?.setSteerMode(s.touchSteerMode);
     if (this.touch?.enabled) {
       if (this.isLocked()) this.unlockPointer();
       if (this.activeInput === 'keyboard' && !this.input.isMousePriorityActive()) {
@@ -1935,9 +2110,11 @@ export class Game {
       camYaw: this.rig.yaw,
       streetName: dest,
       wantedLevel: this.wanted.level,
-      police: this.police.live.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+      police: this.police.livePolizia.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+      carabinieri: this.police.liveCarabinieri.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
       officers: this.police.officers.filter((o) => o.alive).map((o) => ({ x: o.x, z: o.z })),
       ambulances: this.emergency.activeCars.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
+      firetrucks: this.fireDept.activeCars.filter((c) => !c.exploded).map((c) => ({ x: c.x, z: c.z })),
       enemies: [],
       objective: null,
     });
@@ -2147,6 +2324,13 @@ export class Game {
       const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, p.x, p.z, gy, gy + 1.62, figR * 0.9, minT, bestT);
       if (t !== null && t < bestT) { bestT = t; hostile = false; }
     }
+    for (let i = 0; i < this.animals.length; i++) {
+      const a = this.animals[i];
+      if (!a.alive || !a.group.visible) continue;
+      const gy = a.pos3.y;
+      const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, a.x, a.z, gy - 0.05, gy + a.hitHeight, a.hitRadius, minT, bestT);
+      if (t !== null && t < bestT) { bestT = t; hostile = false; }
+    }
     for (let i = 0; i < this.police.live.length; i++) {
       const c = this.police.live[i];
       if (c.exploded) continue;
@@ -2156,14 +2340,15 @@ export class Game {
     const scanAimCarList = (list: ArcadeCar[]) => {
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        if (c.exploded || !c.group.visible) continue;
+        if (!c.group.visible) continue;
         const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, c.x, c.z, c.y, c.y + 2.1, Math.max(CONFIG.combat.carHitR, c.bodyRadius), minT, bestT);
-        if (t !== null && t < bestT) { bestT = t; hostile = c.onFire; }
+        if (t !== null && t < bestT) { bestT = t; hostile = !c.exploded && c.onFire; }
       }
     };
     scanAimCarList(this.traffic.cars);
     scanAimCarList(this.cars);
     scanAimCarList(this.emergency.activeCars);
+    scanAimCarList(this.fireDept.activeCars);
     getColliderGrid(this.city.colliders).forEachAlongRayXZ(
       ro.x,
       ro.z,
@@ -2173,6 +2358,19 @@ export class Game {
       bestT,
       (col) => {
         const t = this.rayColliderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, col, minT, bestT);
+        if (t !== null && t < bestT) { bestT = t; hostile = false; }
+      },
+    );
+    getCircleGrid(this.city.circles).forEachAlongRayXZ(
+      ro.x,
+      ro.z,
+      rd.x,
+      rd.z,
+      minT,
+      bestT,
+      (cir) => {
+        const cy = this.city.getGroundHeight(cir.x, cir.z);
+        const t = this.rayCylinderT(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, cir.x, cir.z, cy - 0.1, cy + 4.4, cir.r, minT, bestT);
         if (t !== null && t < bestT) { bestT = t; hostile = false; }
       },
     );
@@ -2207,7 +2405,7 @@ export class Game {
     const pushCars = (list: ArcadeCar[]) => {
       for (let i = 0; i < list.length; i++) {
         const car = list[i];
-        if (car === this.held) continue;
+        if (car === this.held || !car.group.visible || (car as any)._dormant) continue;
         const dx = car.x - px, dz = car.z - pz;
         if (dx * dx + dz * dz > carRangeSq) continue;
         const cc = car.collisionCircles;
@@ -2218,6 +2416,7 @@ export class Game {
     pushCars(this.traffic.cars);
     pushCars(this.police.live);
     pushCars(this.emergency.activeCars);
+    pushCars(this.fireDept.activeCars);
     return out;
   }
 
@@ -2236,6 +2435,7 @@ export class Game {
     scan(this.cars);
     scan(this.traffic.cars);
     scan(this.emergency.activeCars);
+    scan(this.fireDept.activeCars);
     return best;
   }
 
@@ -2260,9 +2460,13 @@ export class Game {
           }
           this.held = car;
           this.canBoardVehicle = false;
+          if (typeof document !== 'undefined') {
+            document.body.classList.add('in-vehicle');
+          }
           car.enter();
           car.justExitedAt = -10;
           car.setCockpitView(this.settings.cameraMode === 'first');
+          this.publishDrivingHud(true);
           this.rig.resetVehicleLook(car.heading);
           this.input.drainLook();
           this.player.group.visible = false;
@@ -2273,20 +2477,28 @@ export class Game {
           } else if (this.isLocked()) {
             this.unlockPointer();
           }
-          // crime: entering a car — worse if the car is a police cruiser or 118 ambulance
+          // crime: entering a car — worse if the car is Polizia, Carabinieri 112, 118 ambulance, or 115 fire engine
           if (car.type === 'police') {
             this.wanted.crime(2);
             this.hud.showToast('FURTO AUTO DELLA POLIZIA · +2 STELLE');
+            this.sfx.beep();
+          } else if (car.type === 'carabinieri') {
+            this.wanted.crime(2);
+            this.hud.showToast('FURTO GAZZELLA CARABINIERI · +2 STELLE');
             this.sfx.beep();
           } else if (car.type === 'ambulance') {
             this.wanted.crime(2);
             this.hud.showToast('FURTO AMBULANZA 118 · +2 STELLE');
             this.sfx.beep();
+          } else if (car.type === 'firetruck') {
+            this.wanted.crime(2);
+            this.hud.showToast('FURTO MEZZO VIGILI DEL FUOCO 115 · +2 STELLE');
+            this.sfx.beep();
           } else {
             this.wanted.crime(1);
           }
           this.hud.setWanted(this.wanted.level);
-          this.police.setActiveCount(this.wanted.targetPoliceCount);
+          this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
           if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
           this.sirenLevel = this.wanted.level;
           return;
@@ -2297,15 +2509,25 @@ export class Game {
           taxi: 'TAXI',
           sedan: 'BERLINA',
           sports: 'SPORTIVA',
+          gtr: 'NISSAN GT-R',
+          lambo: 'LAMBORGHINI AVENTADOR',
           police: 'AUTO DELLA POLIZIA',
+          carabinieri: 'GAZZELLA CARABINIERI 112',
           ambulance: 'AMBULANZA 118',
+          firetruck: 'AUTOPOMPA VIGILI DEL FUOCO 115',
+          garbage: 'COMPATTATORE RIFIUTI',
           bus: 'AUTOBUS',
           truck: 'CAMION',
           van: 'FURGONE',
           motorcycle: 'MOTO',
-          scooter: 'SCOOTER',
+          scooter: 'VESPA',
         };
-        const label = vehicleLabels[car.type] ?? car.type.toUpperCase();
+        const label =
+          car.type === 'sedan' && car.glbModelKey === 'bmw'
+            ? 'BMW CABRIO'
+            : car.type === 'sedan' && car.glbModelKey === 'chevrolet'
+              ? 'CHEVROLET'
+              : (vehicleLabels[car.type] ?? car.type.toUpperCase());
         if (this.touch.visible) {
           this.hud.setPrompt(`TOCCA SALI · ${label}`);
         } else {
@@ -2322,7 +2544,7 @@ export class Game {
           ? 'SCENDI IN CAMPO · PARTITA CATANIA FC'
           : 'GIOCA PARTITA · CATANIA FC (3 MIN)';
         if (this.touch.visible) {
-          this.hud.setPrompt(`TOCCA AZIONE · ${liveLabel}`);
+          this.hud.setPrompt(`TOCCA SALI · ${liveLabel}`);
         } else {
           const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
           this.hud.setPrompt(`<span class="key">${badge}</span> ${liveLabel}`);
@@ -2330,13 +2552,15 @@ export class Game {
       } else {
         this.hud.setPrompt(null);
       }
+      this.hud.setVehiclePrompt(null);
     } else {
       this.canBoardVehicle = false;
+      this.hud.setPrompt(null);
       if (this.touch.visible) {
-        this.hud.setPrompt(null);
+        this.hud.setVehiclePrompt(null);
       } else {
         const badge = this.activeInput === 'gamepad' ? 'Y' : 'E';
-        this.hud.setPrompt(`<span class="key">${badge}</span> SCENDI DAL VEICOLO`);
+        this.hud.setVehiclePrompt(`<span class="key">${badge}</span> ESCI DAL VEICOLO`);
       }
       if (wantInteract) {
         const car = this.held;
@@ -2346,6 +2570,9 @@ export class Game {
         const rawX = car.x + fx * fwdOffset + car.sideX * sideOffset;
         const rawZ = car.z + fz * fwdOffset + car.sideZ * sideOffset;
         this.held = null;
+        if (typeof document !== 'undefined') {
+          document.body.classList.remove('in-vehicle');
+        }
         car.exit();
         const safe = this.resolvePointVsObstacles(rawX, rawZ, CONFIG.player.radius, true);
         const px = safe.x, pz = safe.z;
@@ -2356,6 +2583,7 @@ export class Game {
         this.hud.setSpeed(0, false);
         this.hud.setCarHealth(1, false);
         this.hud.setPrompt(null);
+        this.hud.setVehiclePrompt(null);
         this.sfx.updateVehicleDriveAudio(false);
         resetDrivingHudSnapshot();
         this.driftBankFlash = 0;
@@ -2515,6 +2743,7 @@ export class Game {
         this.input.down('ShiftLeft') ||
         this.input.down('ShiftRight') ||
         this.gpFrame.sprint ||
+        this.touchFrame.boost ||
         this.touchFrame.sprint;
       car.update(
         dt,
@@ -2533,32 +2762,10 @@ export class Game {
         this.hud.setCash(this.cash, this.comboMult);
       }
 
-      // collide player vehicle against parked cars & active 118 ambulances with mass-weighted physics
-      let hitOtherVehicle = false;
-      for (let i = 0; i < this.cars.length; i++) {
-        const other = this.cars[i];
-        if (other === car || other.exploded) continue;
-        if (this.traffic.resolvePair(other, car, 1.05)) {
-          hitOtherVehicle = true;
-          this.sfx.impact(0.7);
-          this.rig.addShake(0.32);
-          this.rumble(110, 0.35, 0.55);
-        }
-      }
-      const activeAmbs = this.emergency.activeCars;
-      for (let i = 0; i < activeAmbs.length; i++) {
-        const other = activeAmbs[i];
-        if (other === car || other.exploded) continue;
-        if (this.traffic.resolvePair(other, car, 0.9)) {
-          hitOtherVehicle = true;
-          this.sfx.impact(0.7);
-          this.rig.addShake(0.32);
-          this.rumble(110, 0.35, 0.55);
-        }
-      }
-
       // NFS Near-Miss NOS recharge when blasting past traffic without hitting them
-      if (!hitOtherVehicle && this.nearMissCooldown <= 0 && car.speedAbs > 17.5) {
+      // (All vehicle-vs-vehicle collisions including player vs traffic/parked/police/118/115/wrecks
+      // are resolved in TrafficDirector's unified spatial-hashed pass below.)
+      if (car.impactImpulse < 1.5 && this.nearMissCooldown <= 0 && car.speedAbs > 17.5) {
         for (let i = 0; i < this.traffic.cars.length; i++) {
           const tc = this.traffic.cars[i];
           if (tc === car || tc.exploded) continue;
@@ -2594,7 +2801,13 @@ export class Game {
 
       // Procedural NFS vehicle engine, turbo, tire screech & NOS audio (strictly while driving)
       const isMoto = car.type === 'motorcycle' || car.type === 'scooter';
-      const isHeavy = car.type === 'bus' || car.type === 'truck' || car.type === 'van' || car.type === 'ambulance';
+      const isHeavy =
+        car.type === 'bus' ||
+        car.type === 'truck' ||
+        car.type === 'van' ||
+        car.type === 'ambulance' ||
+        car.type === 'firetruck' ||
+        car.type === 'garbage';
       this.sfx.updateVehicleDriveAudio(true, {
         rpmNorm: car.nfs.rpmNorm,
         throttle: this._carInput.throttle,
@@ -2662,10 +2875,13 @@ export class Game {
     }
     this.touch.setContext({
       inVehicle: !!this.held,
+      inFootballMatch: false,
       canBoard: this.canBoardVehicle,
       cameraMode: this.settings.cameraMode,
       paused: this.paused,
       gameOver: this.gameOver,
+      nosRatio: this.held ? this.held.nfs.nos / 100 : 0,
+      nosActive: this.held ? this.held.nfs.nosActive : false,
     });
 
     // ————— Step 4 & FPS systems —————
@@ -2718,31 +2934,106 @@ export class Game {
       });
     }
     this.updateWanted(dt);
-    this.police.update(dt, this.policeTarget(), this._worldInfo, this.city.getGroundHeight, this._policeHooks);
-    this.updatePickupsAndArrow(dt);
 
     const focusX = this.held ? this.held.x : this.player.x;
     const focusZ = this.held ? this.held.z : this.player.z;
 
-    // Gather casualties (injured/dead pedestrians, dead enemies, fallen officers) & tick Pronto Soccorso 118
+    // Gather nearby obstacle vehicles (zero-GC) so 118 ambulances & police cruisers avoid slamming into cars
+    const obsVehs = this._obstacleVehBuf;
+    obsVehs.length = 0;
+    const obsRangeSq = 155 * 155;
+    if (this.held && !this.held.exploded) obsVehs.push(this.held);
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c === this.held || c.exploded) continue;
+      const dx = c.x - focusX, dz = c.z - focusZ;
+      if (dx * dx + dz * dz < obsRangeSq) obsVehs.push(c);
+    }
+    const tCarsPre = this.traffic.cars;
+    for (let i = 0; i < tCarsPre.length; i++) {
+      const c = tCarsPre[i];
+      if (c.exploded || (c as any)._dormant) continue;
+      const dx = c.x - focusX, dz = c.z - focusZ;
+      if (dx * dx + dz * dz < obsRangeSq) obsVehs.push(c);
+    }
+    for (let i = 0; i < this.police.live.length; i++) {
+      const c = this.police.live[i];
+      if (!c.exploded) obsVehs.push(c);
+    }
+    const activeAmbsPre = this.emergency.activeCars;
+    for (let i = 0; i < activeAmbsPre.length; i++) {
+      const c = activeAmbsPre[i];
+      if (!c.exploded) obsVehs.push(c);
+    }
+    const activeFirePre = this.fireDept.activeCars;
+    for (let i = 0; i < activeFirePre.length; i++) {
+      const c = activeFirePre[i];
+      if (!c.exploded) obsVehs.push(c);
+    }
+
+    this.police.update(dt, this.policeTarget(), this._worldInfo, this.city.getGroundHeight, this._policeHooks, obsVehs);
+    this.updatePickupsAndArrow(dt);
+
+    // Gather casualties (injured/dead pedestrians, dead enemies, fallen officers, downed stadium footballers) & corpse refs
     const casualties = this._casualtiesBuf;
     casualties.length = 0;
+    const pedCorpses = this._pedCorpsesBuf;
+    pedCorpses.length = 0;
+
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
+      if (p.isLoaded) continue;
       if (p.needsMedicalAttention || p.emsClaimed) casualties.push(p);
+      if (p.isDead || p.isInjured) {
+        pedCorpses.push({ id: i, x: p.x, z: p.z, isDead: p.isDead });
+      }
     }
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
+      if (g.isLoaded) continue;
       if (!g.alive && (g.needsMedicalAttention || g.emsClaimed)) casualties.push(g);
+      if (!g.alive) {
+        pedCorpses.push({ id: 10000 + i, x: g.x, z: g.z, isDead: true });
+      }
     }
     for (let i = 0; i < this.police.fallenOfficers.length; i++) {
       const o = this.police.fallenOfficers[i];
+      if (o.isLoaded) continue;
       if (o.needsMedicalAttention || o.emsClaimed) casualties.push(o);
+      pedCorpses.push({ id: 20000 + i, x: o.x, z: o.z, isDead: true });
     }
-    this.emergency.update(dt, casualties, this._worldInfo, this.city.getGroundHeight, focusX, focusZ);
+    if (this.ambientFootballMatch) {
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState !== 'injured' && fp.lifeState !== 'dead') continue;
+        const cas = this.getOrSyncFootballCasualty(fp);
+        if (cas.needsMedicalAttention || cas.emsClaimed) casualties.push(cas);
+      }
+    }
 
-    // Sync Italian bitonal 118 siren audio
-    const wantEmsSiren = !this.gameOver && this.emergency.sirenActive;
+    this.emergency.update(dt, casualties, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, obsVehs);
+
+    // Vigili del Fuoco 115 — scan burning or smoldering exploded vehicles (zero-GC)
+    const fireScan = this._fireScanBuf;
+    fireScan.length = 0;
+    const collectFireCandidates = (list: ArcadeCar[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c.needsFireResponse || c.fireClaimed) fireScan.push(c);
+      }
+    };
+    collectFireCandidates(this.cars);
+    collectFireCandidates(this.traffic.cars);
+    collectFireCandidates(this.police.live);
+    collectFireCandidates(this.emergency.activeCars);
+    if (this.held && (this.held.needsFireResponse || this.held.fireClaimed) && !this.cars.includes(this.held)) {
+      fireScan.push(this.held);
+    }
+    this.fireDept.update(dt, fireScan, focusX, focusZ, this._worldInfo, this.city.getGroundHeight, obsVehs);
+
+    // Sync Italian bitonal 118 / 115 siren audio
+    const wantEmsSiren = !this.gameOver && (this.emergency.sirenActive || this.fireDept.hasActiveSiren);
     if (wantEmsSiren && !this.emsSirenOn) {
       this.sfx.ambulanceSirenStart();
       this.emsSirenOn = true;
@@ -2757,6 +3048,8 @@ export class Game {
     for (let i = 0; i < this.police.live.length; i++) emergCars.push(this.police.live[i]);
     const activeAmbs = this.emergency.activeCars;
     for (let i = 0; i < activeAmbs.length; i++) emergCars.push(activeAmbs[i]);
+    const activeFires = this.fireDept.activeCars;
+    for (let i = 0; i < activeFires.length; i++) emergCars.push(activeFires[i]);
 
     // Step 3 — dynamic time-of-day urban schedule × user populationScale
     const sched = evaluateCitySchedule(this.currentEnv.astronomy.local.localHourDecimal);
@@ -2767,8 +3060,45 @@ export class Game {
       this.lastScheduleTrafficScale = targetTrafficScale;
       this.traffic.setDensityScale(targetTrafficScale, focusX, focusZ);
     }
+    // Sync nocturnal waste collection compactor fleet (22:00–05:30)
+    this.traffic.setWasteCollectionActive(sched.wasteCollectionActive, focusX, focusZ);
+    if (this._wasteShiftInit && sched.wasteCollectionActive && !this._lastWasteActive) {
+      this.hud.showToast('RACCOLTA RIFIUTI NOTTURNA ATTIVA (22:00–05:30)');
+    }
+    this._lastWasteActive = sched.wasteCollectionActive;
+    this._wasteShiftInit = true;
 
-    this.traffic.update(dt, this._worldInfo, this.city.getGroundHeight, focusX, focusZ, emergCars);
+    // Gather nearby live pedestrians + player on foot (zero-GC) so bot drivers brake & yield cleanly
+    const trafficPeds = this._trafficPedsBuf;
+    trafficPeds.length = 0;
+    if (!this.held && !this.gameOver) {
+      trafficPeds.push(this.player);
+    }
+    const pedDetectSq = 145 * 145;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isDead || p.isLoaded || (p as any)._dormant) continue;
+      const dx = p.x - focusX;
+      const dz = p.z - focusZ;
+      if (dx * dx + dz * dz < pedDetectSq) trafficPeds.push(p);
+    }
+
+    this.traffic.update(
+      dt,
+      this._worldInfo,
+      this.city.getGroundHeight,
+      focusX,
+      focusZ,
+      emergCars,
+      this.cars,
+      trafficPeds,
+      (_other, impactSpeed) => {
+        const norm = clamp(impactSpeed / 14, 0.28, 1.0);
+        this.sfx.impact(0.55 + norm * 0.4);
+        this.rig.addShake(0.22 + norm * 0.38);
+        this.rumble(110, 0.25 + norm * 0.35, 0.4 + norm * 0.45);
+      },
+    );
 
     // Gather nearby moving vehicles (zero-GC) for pedestrian curb-dodge reflex
     const pedThreats = this._pedThreatBuf;
@@ -2792,12 +3122,20 @@ export class Game {
       const dx = c.x - focusX, dz = c.z - focusZ;
       if (dx * dx + dz * dz < threatRangeSq) pedThreats.push(c);
     }
+    this.emergency.fillResponderRefs(this._pedEmsBuf);
     this._pedStepCtx.colliders = this.city.colliders;
     this._pedStepCtx.vehicles = pedThreats;
+    this._pedStepCtx.corpses = pedCorpses;
+    this._pedStepCtx.emsResponders = this._pedEmsBuf;
 
     const pedActiveFrac = clamp(this.lastSchedulePedScale / 1.35, 0.38, 1.0);
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
+      if (p.isLoaded) {
+        p.group.visible = false;
+        p.setShadowsEnabled(false);
+        continue;
+      }
       const dx = p.x - focusX, dz = p.z - focusZ;
       const d2 = dx * dx + dz * dz;
       if (p.isDead || p.isInjured || p.needsMedicalAttention || p.emsClaimed) {
@@ -2823,17 +3161,18 @@ export class Game {
     this.updateAmbientFootballMatch(dt, focusX, focusZ, sched.stadiumMatchActive);
     const ax = focusX;
     const az = focusZ;
+    setFaunaBuildFocus(focusX, focusZ);
     for (let i = 0; i < this.animals.length; i++) {
       const a = this.animals[i];
       const dx = a.x - focusX, dz = a.z - focusZ;
       const d2 = dx * dx + dz * dz;
       const near = d2 < 105 * 105;
       a.group.visible = near;
-      const gy = near ? this.city.getGroundHeight(a.x, a.z) : a.group.position.y;
+      const gy = near ? this.city.getGroundHeight(a.x, a.z) : a.pos3.y;
       a.update(dt, ax, az, gy, d2 < 85 * 85);
     }
     this.resolveCharacterCollisions(focusX, focusZ);
-    for (let i = 0; i < this.birds.length; i++) this.birds[i].update(dt, this._elapsed);
+    for (let i = 0; i < this.birds.length; i++) this.birds[i].update(dt, this._elapsed, focusX, focusZ);
     this.updateCarFires(dt);
     this.fire.update(dt);
     this.checkVehicleHits();
@@ -2917,9 +3256,11 @@ export class Game {
       camYaw: this.rig.getCompassYaw(onFoot, this.held),
       streetName: this.cachedLocationName,
       wantedLevel: this.wanted.level,
-      police: this.police.live,
+      police: this.police.livePolizia,
+      carabinieri: this.police.liveCarabinieri,
       officers: this.police.officers,
       ambulances: activeAmbs,
+      firetrucks: activeFires,
       enemies: enemiesRadar,
       objective: this.gameOver ? null : this.pickObjective(),
     });
@@ -3077,6 +3418,95 @@ export class Game {
       this.ambientFootballScene = null;
     }
     this.ambientFootballMatch = null;
+    this._footballCasualties.clear();
+  }
+
+  private getOrSyncFootballCasualty(fp: FootballPlayer): EmergencyCasualty {
+    const spec = STRUCTURE_BY_ID.stadio_massimino;
+    const wp = specLocalToWorld(fp.x, fp.z, spec);
+    let cas = this._footballCasualties.get(fp.id);
+    if (!cas) {
+      const pos3 = new THREE.Vector3(wp.x, PITCH_WORLD_Y, wp.z);
+      cas = {
+        x: wp.x,
+        z: wp.z,
+        pos3,
+        get isDead() { return fp.lifeState === 'dead'; },
+        get isInjured() { return fp.lifeState === 'injured'; },
+        get emsClaimed() { return !!fp.emsClaimed; },
+        set emsClaimed(v: boolean) { fp.emsClaimed = v; },
+        get emsAssessed() { return !!fp.emsAssessed; },
+        set emsAssessed(v: boolean) { fp.emsAssessed = v; },
+        get needsMedicalAttention() {
+          return (fp.lifeState === 'injured' || fp.lifeState === 'dead') && !fp.emsAssessed && !fp.carryLocalPos;
+        },
+        reviveByParamedic: () => {
+          reviveAmbientFootballPlayer(fp);
+        },
+        setCarryPosition: (wx: number, wy: number, wz: number, worldHeading: number) => {
+          const loc = worldToSpecLocal(wx, wz, spec);
+          fp.x = loc.lx;
+          fp.z = loc.lz;
+          fp.carryLocalPos = {
+            x: loc.lx,
+            y: Math.max(PITCH_WORLD_Y, wy) + 0.56,
+            z: loc.lz,
+            facing: worldHeading - spec.yaw,
+          };
+        },
+        finishLoadedByParamedic: () => {
+          fp.lifeState = 'loaded';
+          fp.carryLocalPos = null;
+          fp.emsClaimed = false;
+          fp.emsAssessed = true;
+        },
+      };
+      this._footballCasualties.set(fp.id, cas);
+    } else {
+      cas.x = wp.x;
+      cas.z = wp.z;
+      cas.pos3.set(wp.x, PITCH_WORLD_Y, wp.z);
+    }
+    return cas;
+  }
+
+  private hitAmbientFootballer(
+    fp: FootballPlayer,
+    damage: number,
+    worldImpX: number,
+    worldImpZ: number,
+    attackerWorldX: number,
+    attackerWorldZ: number,
+  ): 'injured' | 'dead' {
+    const match = this.ambientFootballMatch;
+    if (!match) return 'dead';
+    const spec = STRUCTURE_BY_ID.stadio_massimino;
+    const invLoc = worldToSpecLocal(attackerWorldX, attackerWorldZ, spec);
+    const cosR = Math.cos(spec.yaw);
+    const sinR = Math.sin(spec.yaw);
+    const impLocX = worldImpX * cosR - worldImpZ * sinR;
+    const impLocZ = worldImpX * sinR + worldImpZ * cosR;
+    const res = damageAmbientFootballPlayer(match, fp.id, damage, impLocX, impLocZ, invLoc.lx, invLoc.lz);
+
+    const wp = specLocalToWorld(fp.x, fp.z, spec);
+    this.sparks.burst(wp.x, PITCH_WORLD_Y + 0.95, wp.z, { color: 0xffe4b5, count: 9, speed: 5.0, scale: 0.78 });
+    this.notifyPedestriansOfKilling(wp.x, wp.z, attackerWorldX, attackerWorldZ, 36);
+
+    if (res.newlySuspended) {
+      this.sfx.playRefereeWhistle('fulltime');
+      this.hud.showToast('PARTITA SOSPESA · INVASIONE DI CAMPO! SOCCORSI E POLIZIA IN CAMPO!');
+      this.wanted.crime(2);
+    } else {
+      this.wanted.crime(1);
+    }
+    if (res.outcome === 'dead') this.sfx.kill();
+    else this.sfx.hurt();
+
+    this.hud.setWanted(this.wanted.level);
+    this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
+    if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
+    this.sirenLevel = this.wanted.level;
+    return res.outcome;
   }
 
   private updateAmbientFootballMatch(
@@ -3085,7 +3515,8 @@ export class Game {
     focusZ: number,
     stadiumMatchActive: boolean,
   ): void {
-    if (this.footballMatch || !stadiumMatchActive) {
+    const keepSuspended = !!this.ambientFootballMatch?.suspended;
+    if (this.footballMatch || (!stadiumMatchActive && !keepSuspended)) {
       if (this.ambientFootballMatch) this.cleanupAmbientFootballMatch();
       return;
     }
@@ -3114,12 +3545,18 @@ export class Game {
       return;
     }
 
-    if (distSq > 225 * 225) {
+    const cleanupDist = keepSuspended ? 275 : 225;
+    if (distSq > cleanupDist * cleanupDist) {
       this.cleanupAmbientFootballMatch();
       return;
     }
 
-    stepFootballMatch(this.ambientFootballMatch, this._idleFootballInput, dt);
+    if (this.ambientFootballMatch.suspended) {
+      const invLoc = worldToSpecLocal(focusX, focusZ, STRUCTURE_BY_ID.stadio_massimino);
+      stepSuspendedFootballMatch(this.ambientFootballMatch, dt, invLoc.lx, invLoc.lz);
+    } else {
+      stepFootballMatch(this.ambientFootballMatch, this._idleFootballInput, dt);
+    }
     this.ambientFootballScene?.syncVisuals(this.ambientFootballMatch, dt);
   }
 
@@ -3143,6 +3580,9 @@ export class Game {
     if (this.held) {
       this.held.exit();
       this.held = null;
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('in-vehicle');
+      }
       resetDrivingHudSnapshot();
       this.sfx.updateVehicleDriveAudio(false);
     }
@@ -3179,6 +3619,7 @@ export class Game {
     this.unlockPointer();
     this.input.clear();
     this.hud.setPrompt(null);
+    this.hud.setVehiclePrompt(null);
     this.hud.setLockHint(false);
     this.hud.setCrosshair(0, 0, false);
     this.hud.setMatchHidden(true);
@@ -3189,6 +3630,17 @@ export class Game {
     this.sfx.updateStadiumCrowd(true, match.crowdExcitement);
 
     matchScene.updateCamera(this.rig.camera, match, 0.016);
+    this.touch.setContext({
+      inVehicle: false,
+      inFootballMatch: true,
+      footballHasBall: match.ball.ownerId === match.controlledPlayerId,
+      footballShotPower: match.shotPower,
+      footballFulltime: match.phase === 'fulltime',
+      canBoard: false,
+      cameraMode: this.settings.cameraMode,
+      paused: this.paused,
+      gameOver: this.gameOver,
+    });
     this.publishFpsHud(true);
     this.publishFootballHud(true);
     return true;
@@ -3212,6 +3664,14 @@ export class Game {
     this.hud.setHint(this.currentLocationHint());
     this.exitCooldown = 0.7;
     this.input.clear();
+    this.touch.setContext({
+      inVehicle: false,
+      inFootballMatch: false,
+      canBoard: false,
+      cameraMode: this.settings.cameraMode,
+      paused: this.paused,
+      gameOver: this.gameOver,
+    });
     this.publishFpsHud(true);
   }
 
@@ -3237,47 +3697,56 @@ export class Game {
       this.publishFootballHud(true);
     }
 
-    // Read screen-space directional movement (WASD + Arrows + Gamepad stick)
+    // Read screen-space directional movement (WASD + Arrows + Gamepad stick + Touch stick)
     const rightIn =
       ((this.input.down('KeyD') || this.input.down('ArrowRight')) ? 1 : 0) -
       ((this.input.down('KeyA') || this.input.down('ArrowLeft')) ? 1 : 0) +
-      this.gpFrame.moveX;
+      this.gpFrame.moveX +
+      this.touchFrame.moveX;
     const upIn =
       ((this.input.down('KeyW') || this.input.down('ArrowUp')) ? 1 : 0) -
       ((this.input.down('KeyS') || this.input.down('ArrowDown')) ? 1 : 0) -
-      this.gpFrame.moveY;
+      this.gpFrame.moveY -
+      this.touchFrame.moveY;
     scene.mapScreenInputToPitch(clamp(rightIn, -1, 1), clamp(upIn, -1, 1), this._footballPitchInput);
 
     const shootDown =
       this.input.down('KeyK') ||
       this.input.down('Space') ||
       this.input.leftMouseDown ||
-      this.gpFrame.fire;
+      this.gpFrame.fire ||
+      this.touchFrame.footballShootHeld;
     const passDown =
       this.input.down('KeyJ') ||
       this.input.rightMouseDown ||
-      this.gpFrame.reloadPressed;
+      this.gpFrame.reloadPressed ||
+      this.touchFrame.footballPassPressed;
+    const shootQuickTap = this.touchFrame.footballShootPressed && !shootDown;
 
     this._footballInput.moveX = this._footballPitchInput.moveX;
     this._footballInput.moveZ = this._footballPitchInput.moveZ;
     this._footballInput.sprint =
       this.input.down('ShiftLeft') ||
       this.input.down('ShiftRight') ||
-      this.gpFrame.sprint;
+      this.gpFrame.sprint ||
+      this.touchFrame.footballSprintHeld;
     this._footballInput.passPressed =
       this.input.pressed('KeyJ') ||
       this.gpFrame.reloadPressed ||
+      this.touchFrame.footballPassPressed ||
       (passDown && !this.footballPassPrev);
     this._footballInput.shootHeld = shootDown;
     this._footballInput.shootPressed =
       this.input.pressed('KeyK') ||
       this.input.pressed('Space') ||
+      this.touchFrame.footballShootPressed ||
       (shootDown && !this.footballShootPrev);
-    this._footballInput.shootReleased = !shootDown && this.footballShootPrev;
+    this._footballInput.shootReleased = (!shootDown && this.footballShootPrev) || shootQuickTap;
     this._footballInput.lobPressed =
       this.input.pressed('KeyL') ||
       this.input.pressed('KeyQ') ||
-      this.gpFrame.aimPressed;
+      this.gpFrame.aimPressed ||
+      this.touchFrame.footballLobPressed;
 
     this.footballShootPrev = shootDown;
     this.footballPassPrev = passDown;
@@ -3329,6 +3798,18 @@ export class Game {
     const [sx, sz] = STADIO_PITCH_TELEPORT_POS;
     this.updateEnvironmentAndLighting(dt, sx, 0.36, sz);
     fpsWeaponViewState.visible = false;
+
+    this.touch.setContext({
+      inVehicle: false,
+      inFootballMatch: true,
+      footballHasBall: match.ball.ownerId === match.controlledPlayerId,
+      footballShotPower: match.shotPower,
+      footballFulltime: match.phase === 'fulltime',
+      canBoard: false,
+      cameraMode: this.settings.cameraMode,
+      paused: this.paused,
+      gameOver: this.gameOver,
+    });
 
     const forceHud =
       match.phase !== prevPhase ||
@@ -3418,19 +3899,30 @@ export class Game {
       taxi: 'TAXI CATANIA',
       sedan: 'BERLINA GT',
       sports: 'SPORTIVA V8',
+      gtr: 'NISSAN GT-R R35',
+      lambo: 'LAMBORGHINI AVENTADOR',
       police: 'VOLANTE POLIZIA',
+      carabinieri: 'GAZZELLA CARABINIERI 112',
       ambulance: 'AMBULANZA 118',
+      firetruck: 'AUTOPOMPA VIGILI DEL FUOCO 115',
+      garbage: 'COMPATTATORE RIFIUTI',
       bus: 'AMTS BUS',
       truck: 'CAMION TIR',
       van: 'FURGONE',
       motorcycle: 'SUPERBIKE',
-      scooter: 'SCOOTER',
+      scooter: 'VESPA 150',
     };
+    const vehicleLabel =
+      car.type === 'sedan' && car.glbModelKey === 'bmw'
+        ? 'BMW CABRIO'
+        : car.type === 'sedan' && car.glbModelKey === 'chevrolet'
+          ? 'CHEVROLET COUPÉ'
+          : (labels[car.type] ?? car.type.toUpperCase());
     publishDrivingHudSnapshot({
       active: true,
       paused: this.paused || this.fullMapOpen,
       gameOver: this.gameOver,
-      vehicleLabel: labels[car.type] ?? car.type.toUpperCase(),
+      vehicleLabel,
       cameraMode: this.settings.cameraMode,
       speedKmh: car.nfs.speedKmh,
       rpmNorm: car.nfs.rpmNorm,
@@ -3592,13 +4084,15 @@ export class Game {
     const min = this.settings.cameraMode === 'top' ? 0.8 : isFp ? 0.25 : 0.45;
     const max: number = spec.maxRange;
     let bestT: number = max;
-    let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | null;
+    let bestKind = null as 'wall' | 'gang' | 'ped' | 'officer' | 'car' | 'footballer' | 'animal' | null;
     let bestGang: GangMember | null = null;
     let bestPed: Pedestrian | null = null;
     let bestOfficer: PoliceOfficer | null = null;
     let bestCar: ArcadeCar | null = null;
+    let bestFootballer: FootballPlayer | null = null;
+    let bestAnimal: Animal | null = null;
 
-    // 1. Building walls (spatial-grid OBB raycast)
+    // 1. Building walls (spatial-grid OBB raycast) & circular props (trees, lamps, fountains, statues, poles)
     getColliderGrid(this.city.colliders).forEachAlongRayXZ(
       rayOrigin.x,
       rayOrigin.z,
@@ -3608,6 +4102,19 @@ export class Game {
       bestT,
       (col) => {
         const t = this.rayColliderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, col, min, bestT);
+        if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
+      },
+    );
+    getCircleGrid(this.city.circles).forEachAlongRayXZ(
+      rayOrigin.x,
+      rayOrigin.z,
+      dir.x,
+      dir.z,
+      min,
+      bestT,
+      (cir) => {
+        const cy = this.city.getGroundHeight(cir.x, cir.z);
+        const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, cir.x, cir.z, cy - 0.1, cy + 4.4, cir.r, min, bestT);
         if (t !== null && t < bestT) { bestT = t; bestKind = 'wall'; }
       },
     );
@@ -3640,16 +4147,47 @@ export class Game {
       if (t !== null && t < bestT) { bestT = t; bestKind = 'ped'; bestPed = p; }
     }
 
-    // 5. ALL vehicles (police cruisers, traffic cars, parked cars, 118 ambulances)
-    const carLists = [this.police.live, this.traffic.cars, this.cars, this.emergency.activeCars];
+    // 4a. Living urban animals (dogs, cats, rats, crows, pigeons)
+    for (let i = 0; i < this.animals.length; i++) {
+      const a = this.animals[i];
+      if (!a.alive || !a.group.visible) continue;
+      const gy = a.pos3.y;
+      const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, a.x, a.z, gy - 0.08, gy + a.hitHeight + 0.08, a.hitRadius, min, bestT);
+      if (t !== null && t < bestT) { bestT = t; bestKind = 'animal'; bestAnimal = a; }
+    }
+
+    // 4b. Ambient Stadio Angelo Massimino footballers (pitch-invader combat!)
+    if (this.ambientFootballMatch) {
+      const spec = STRUCTURE_BY_ID.stadio_massimino;
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState === 'dead' || fp.lifeState === 'loaded') continue;
+        const wp = specLocalToWorld(fp.x, fp.z, spec);
+        const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, wp.x, wp.z, PITCH_WORLD_Y - 0.1, PITCH_WORLD_Y + 1.85, figR, min, bestT);
+        if (t !== null && t < bestT) { bestT = t; bestKind = 'footballer'; bestFootballer = fp; }
+      }
+    }
+
+    // 5. ALL vehicles (police/carabinieri cruisers, traffic cars, parked cars, 118 ambulances, 115 fire engines + wrecks)
+    const carLists = [this.police.live, this.traffic.cars, this.cars, this.emergency.activeCars, this.fireDept.activeCars];
     for (let li = 0; li < carLists.length; li++) {
       const list = carLists[li];
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        if (c.exploded || c === this.held || !c.group.visible) continue;
+        if (c === this.held || !c.group.visible) continue;
         const r = Math.max(CONFIG.combat.carHitR, c.bodyRadius);
         const t = this.rayCylinderT(rayOrigin.x, rayOrigin.y, rayOrigin.z, dir.x, dir.y, dir.z, c.x, c.z, c.y - 0.1, c.y + 2.25, r, min, bestT);
-        if (t !== null && t < bestT) { bestT = t; bestKind = 'car'; bestCar = c; }
+        if (t !== null && t < bestT) {
+          bestT = t;
+          if (c.exploded) {
+            bestKind = 'wall';
+            bestCar = null;
+          } else {
+            bestKind = 'car';
+            bestCar = c;
+          }
+        }
       }
     }
 
@@ -3665,8 +4203,17 @@ export class Game {
     this.sfx.shot();
     this.rumble(spec.id === 'magnum' ? 75 : 42, spec.id === 'magnum' ? 0.45 : 0.25, spec.id === 'magnum' ? 0.28 : 0.12);
 
-    // Gunfire startles nearby pedestrians & alerts close gang members
-    this.panicPedestriansNear(this.player.x, this.player.z, 22);
+    // Close gunfire startles bystanders & living animals near the shooter & alerts close gang members
+    this.panicPedestriansNear(this.player.x, this.player.z, bestKind === 'ped' || bestKind === 'gang' || bestKind === 'officer' ? 11 : 20);
+    for (let i = 0; i < this.animals.length; i++) {
+      const a = this.animals[i];
+      if (!a.alive || a === bestAnimal) continue;
+      const adx = a.x - this.player.x;
+      const adz = a.z - this.player.z;
+      if (adx * adx + adz * adz < 22 * 22) {
+        a.startle(adx, adz);
+      }
+    }
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
       if (!g.alive) continue;
@@ -3681,8 +4228,12 @@ export class Game {
       this.hitmarkerKill = st === 'dead';
       this.hudDirty = true;
       this.sparks.burst(bestGang.x, this.city.getGroundHeight(bestGang.x, bestGang.z) + 0.95, bestGang.z, { color: 0xffe28a, count: 10, speed: 5.5, scale: 0.9 });
-      if (st === 'dead') this.onGangKill(bestGang);
-      else this.sfx.beep();
+      if (st === 'dead') {
+        this.onGangKill(bestGang);
+        this.notifyPedestriansOfKilling(bestGang.x, bestGang.z, this.player.x, this.player.z, 30);
+      } else {
+        this.sfx.beep();
+      }
     } else if (bestKind === 'officer' && bestOfficer) {
       const dmgToOfficer = spec.id === 'magnum' ? 1.4 : 0.72;
       const st = bestOfficer.hit(dir.x, dir.z, dmgToOfficer);
@@ -3694,29 +4245,65 @@ export class Game {
         this.sfx.kill();
         this.wanted.crime(2);
         this.hud.showToast('AGENTE ABBATTUTO · +2 STELLE');
+        this.notifyPedestriansOfKilling(bestOfficer.x, bestOfficer.z, this.player.x, this.player.z, 30);
       } else {
         this.sfx.hurt();
         this.wanted.crime(1);
       }
       this.hud.setWanted(this.wanted.level);
-      this.police.setActiveCount(this.wanted.targetPoliceCount);
+      this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
       if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
       this.sirenLevel = this.wanted.level;
     } else if (bestKind === 'ped' && bestPed) {
-      const outcome = bestPed.hitByBullet(dir.x * 3.2, dir.z * 3.2, 2);
+      const dmgToPed = spec.id === 'magnum' ? 2 : (Math.random() < 0.65 ? 2 : 1);
+      const outcome = bestPed.hitByBullet(dir.x * 3.2, dir.z * 3.2, dmgToPed);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = outcome === 'dead';
+      this.hudDirty = true;
       this.sparks.burst(bestPed.x, this.city.getGroundHeight(bestPed.x, bestPed.z) + 0.9, bestPed.z, { color: 0xfff0c8, count: 7, speed: 4.5, scale: 0.7 });
-      this.panicPedestriansNear(bestPed.x, bestPed.z, 26);
+      this.notifyPedestriansOfKilling(bestPed.x, bestPed.z, this.player.x, this.player.z, 32);
       if (outcome === 'dead') this.sfx.kill();
       else this.sfx.hurt();
       this.wanted.crime(1);
       this.hud.setWanted(this.wanted.level);
-      this.police.setActiveCount(this.wanted.targetPoliceCount);
+      this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
       if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
       this.sirenLevel = this.wanted.level;
+    } else if (bestKind === 'animal' && bestAnimal) {
+      const dmgToAnimal = spec.id === 'magnum' ? 2.0 : 1.0;
+      const outcome = bestAnimal.hitByBullet(dir.x * 4.2, dir.z * 4.2, dmgToAnimal);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = outcome === 'dead';
+      this.hudDirty = true;
+      this.sparks.burst(
+        bestAnimal.x,
+        this.city.getGroundHeight(bestAnimal.x, bestAnimal.z) + bestAnimal.hitHeight * 0.55,
+        bestAnimal.z,
+        { color: 0xd9383a, count: 8, speed: 4.2, scale: 0.65 },
+      );
+      if (outcome === 'dead') this.sfx.kill();
+      else this.sfx.hurt();
+      this.panicPedestriansNear(bestAnimal.x, bestAnimal.z, 16);
+      for (let i = 0; i < this.animals.length; i++) {
+        const other = this.animals[i];
+        if (!other.alive || other === bestAnimal) continue;
+        const adx = other.x - bestAnimal.x;
+        const adz = other.z - bestAnimal.z;
+        if (adx * adx + adz * adz < 18 * 18) other.startle(adx, adz);
+      }
+    } else if (bestKind === 'footballer' && bestFootballer) {
+      const dmgToPlayer = spec.id === 'magnum' ? 2 : 1.5;
+      const outcome = this.hitAmbientFootballer(bestFootballer, dmgToPlayer, dir.x * 4.5, dir.z * 4.5, this.player.x, this.player.z);
+      this.hitmarkerAlpha = 1;
+      this.hitmarkerKill = outcome === 'dead';
+      this.hudDirty = true;
     } else if (bestKind === 'car' && bestCar) {
       const hood = bestCar.getHoodWorld();
       const hitEngine = Math.hypot(end.x - hood.x, end.z - hood.z) < 1.55;
-      const dmg = bestCar.type === 'police' ? CONFIG.combat.policeBulletDamage : CONFIG.combat.civilianCarBulletDamage;
+      const dmg =
+        bestCar.type === 'police' || bestCar.type === 'carabinieri'
+          ? CONFIG.combat.policeBulletDamage
+          : CONFIG.combat.civilianCarBulletDamage;
       const res = bestCar.applyBulletHit(dmg, hitEngine);
       this.sparks.burst(end.x, end.y, end.z, { color: hitEngine ? 0xffa63d : 0xcfe8ff, count: hitEngine ? 12 : 8, speed: 5.5, scale: 0.82 });
       this.smoke.emit(hood.x, bestCar.y + 1.15, hood.z, { up: 2.2, scale: 0.85, life: [0.55, 1.1] });
@@ -3731,13 +4318,18 @@ export class Game {
         }
         this.wanted.crime(1);
         this.hud.setWanted(this.wanted.level);
-        this.police.setActiveCount(this.wanted.targetPoliceCount);
+        this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
         if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
         this.sirenLevel = this.wanted.level;
-      } else if (bestCar.type === 'police' || bestCar.type === 'ambulance') {
+      } else if (
+        bestCar.type === 'police' ||
+        bestCar.type === 'carabinieri' ||
+        bestCar.type === 'ambulance' ||
+        bestCar.type === 'firetruck'
+      ) {
         this.wanted.crime(1);
         this.hud.setWanted(this.wanted.level);
-        this.police.setActiveCount(this.wanted.targetPoliceCount);
+        this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
         if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
         this.sirenLevel = this.wanted.level;
       }
@@ -3756,7 +4348,7 @@ export class Game {
     this.wanted.update(dt);
     if (this.wanted.level !== before) {
       this.hud.setWanted(this.wanted.level);
-      this.police.setActiveCount(this.wanted.targetPoliceCount);
+      this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
       if (this.wanted.level === 0) this.sfx.sirenStop();
       else if (before === 0) this.sfx.sirenStart();
     }
@@ -3885,7 +4477,7 @@ export class Game {
     this.hud.showToast(`+€${reward.toLocaleString('it-IT')}`);
     this.wanted.crime(1);
     this.hud.setWanted(this.wanted.level);
-    this.police.setActiveCount(this.wanted.targetPoliceCount);
+    this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
     if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
     this.sirenLevel = this.wanted.level;
   }
@@ -3940,6 +4532,8 @@ export class Game {
 
     if (hitRes.died) {
       this.gameOver = true;
+      this.hud.setPrompt(null);
+      this.hud.setVehiclePrompt(null);
       this.onGameOver();
       this.hud.showGameOver('€' + this.cash.toLocaleString('it-IT'));
       this.sfx.sirenStop();
@@ -4021,8 +4615,16 @@ export class Game {
     const fz = this.held ? this.held.z : this.player.z;
     const maxDistSq = 155 * 155;
     if (this.held) this.checkSingleVehicleHits(this.held);
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c === this.held || c.speedAbs <= 2.5) continue;
+      const dx = c.x - fx, dz = c.z - fz;
+      if (dx * dx + dz * dz > maxDistSq) continue;
+      this.checkSingleVehicleHits(c);
+    }
     for (let i = 0; i < this.traffic.cars.length; i++) {
       const c = this.traffic.cars[i];
+      if ((c as any)._dormant || !c.group.visible) continue;
       const dx = c.x - fx, dz = c.z - fz;
       if (dx * dx + dz * dz > maxDistSq) continue;
       this.checkSingleVehicleHits(c);
@@ -4034,6 +4636,38 @@ export class Game {
     for (let i = 0; i < activeAmbs.length; i++) {
       this.checkSingleVehicleHits(activeAmbs[i]);
     }
+    const activeFireTrucks = this.fireDept.activeCars;
+    for (let i = 0; i < activeFireTrucks.length; i++) {
+      this.checkSingleVehicleHits(activeFireTrucks[i]);
+    }
+  }
+
+  /** Tests whether an entity circle (px, pz, entityR) overlaps either chassis circle of vehicle `v`. */
+  private carHitsCircle(
+    v: ArcadeCar,
+    px: number,
+    pz: number,
+    entityR: number,
+  ): { hit: boolean; nx: number; nz: number } {
+    const reach = v.bodyRadius + entityR + 3.6;
+    const cdx = px - v.x;
+    const cdz = pz - v.z;
+    if (cdx * cdx + cdz * cdz > reach * reach) {
+      return { hit: false, nx: 0, nz: 0 };
+    }
+    const cc = v.collisionCircles;
+    for (let i = 0; i < cc.length; i++) {
+      const c = cc[i];
+      const dx = px - c.x;
+      const dz = pz - c.z;
+      const min = c.r + entityR;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < min * min) {
+        const d = Math.sqrt(d2) || 1;
+        return { hit: true, nx: dx / d, nz: dz / d };
+      }
+    }
+    return { hit: false, nx: 0, nz: 0 };
   }
 
   private checkSingleVehicleHits(v: ArcadeCar) {
@@ -4042,47 +4676,60 @@ export class Game {
     if (speed <= 2.5) return;
 
     // pedestrians (high speed kills permanently, moderate speed injures so 118 can revive)
-    const minPed = v.bodyRadius * 0.85 + 0.45;
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
       if (p.isDead || p.state === 'fall') continue;
       if (Math.abs(p.pos3.y - v.y) > 2.2) continue;
-      const dx = p.pos3.x - v.x, dz = p.pos3.z - v.z;
-      const d = Math.hypot(dx, dz);
-      if (d < minPed) {
-        const nx = dx / (d || 1), nz = dz / (d || 1);
+      const res = this.carHitsCircle(v, p.pos3.x, p.pos3.z, 0.45);
+      if (res.hit) {
         const impulse = speed * 0.55 + 2.2;
-        const outcome = p.hitByVehicle(nx * impulse, nz * impulse, speed);
+        const outcome = p.hitByVehicle(res.nx * impulse, res.nz * impulse, speed);
         const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
         v.addDamage(Math.min(10, (3.2 + speed * 0.34) * massMul));
         v.kickSuspension(-0.04, 0, 0.05);
         this.shakeIfPlayer(v, 0.28);
         this.sfx.impact(0.8);
         if (outcome === 'dead' || outcome === 'injured') {
-          this.panicPedestriansNear(p.x, p.z, 20);
+          this.notifyPedestriansOfKilling(p.x, p.z, v.x, v.z, 26);
         }
         if (v === this.held && this.wanted.crimePedHit()) {
           this.hud.setWanted(this.wanted.level);
-          this.police.setActiveCount(this.wanted.targetPoliceCount);
+          this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
           if (this.wanted.level >= 1 && this.sirenLevel === 0) this.sfx.sirenStart();
           this.sirenLevel = this.wanted.level;
         }
       }
     }
 
-    // gang members hit by moving vehicles
-    if (speed > 4.5) {
-      const minNpc = v.bodyRadius * 0.85 + 0.52;
+    // Ambient Stadio Angelo Massimino footballers hit by a vehicle driven onto the pitch!
+    if (this.ambientFootballMatch && speed > 3.5) {
+      const spec = STRUCTURE_BY_ID.stadio_massimino;
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState === 'dead' || fp.lifeState === 'loaded') continue;
+        const wp = specLocalToWorld(fp.x, fp.z, spec);
+        const res = this.carHitsCircle(v, wp.x, wp.z, 0.55);
+        if (res.hit) {
+          const imp = speed * 0.65 + 2.8;
+          const dmg = speed >= 9.5 ? 2 : 1;
+          this.hitAmbientFootballer(fp, dmg, res.nx * imp, res.nz * imp, v.x, v.z);
+          this.shakeIfPlayer(v, 0.3);
+          this.sfx.impact(0.85);
+        }
+      }
+    }
+
+    // gang members & police officers hit by moving vehicles
+    if (speed > 4.2) {
       for (let i = 0; i < this.gangs.length; i++) {
         const g = this.gangs[i];
         if (!g.alive) continue;
         if (Math.abs(g.pos3.y - v.y) > 2.2) continue;
-        const dx = g.x - v.x, dz = g.z - v.z;
-        const d = Math.hypot(dx, dz);
-        if (d < minNpc) {
-          const nx = dx / (d || 1), nz = dz / (d || 1);
+        const res = this.carHitsCircle(v, g.x, g.z, 0.52);
+        if (res.hit) {
           const imp = speed * 0.55 + 2.4;
-          if (speed > 7.5 ? g.killByImpact(nx * imp, nz * imp) : g.hit(nx * imp, nz * imp) === 'dead') {
+          if (speed > 7.5 ? g.killByImpact(res.nx * imp, res.nz * imp) : g.hit(res.nx * imp, res.nz * imp) === 'dead') {
             if (v === this.held) this.onGangKill(g);
           }
           const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
@@ -4097,13 +4744,11 @@ export class Game {
         const o = this.police.officers[i];
         if (!o.alive) continue;
         if (Math.abs(o.pos3.y - v.y) > 2.2) continue;
-        const dx = o.x - v.x, dz = o.z - v.z;
-        const d = Math.hypot(dx, dz);
-        if (d < minNpc) {
-          const nx = dx / (d || 1), nz = dz / (d || 1);
+        const res = this.carHitsCircle(v, o.x, o.z, 0.52);
+        if (res.hit) {
           const imp = speed * 0.55 + 2.4;
-          if (speed > 7.5) o.killByImpact(nx * imp, nz * imp);
-          else o.hit(nx * imp, nz * imp, 1);
+          if (speed > 7.5) o.killByImpact(res.nx * imp, res.nz * imp);
+          else o.hit(res.nx * imp, res.nz * imp, 1);
           const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
           v.addDamage(Math.min(9, (3.0 + speed * 0.28) * massMul));
           this.shakeIfPlayer(v, 0.3);
@@ -4111,32 +4756,53 @@ export class Game {
           if (v === this.held) {
             this.wanted.crime(2);
             this.hud.setWanted(this.wanted.level);
-            this.police.setActiveCount(this.wanted.targetPoliceCount);
+            this.police.setActiveCount(this.wanted.targetPoliceCount, this.wanted.level);
           }
         }
       }
     }
 
-    // animals (startle and scurry away without hurting)
-    const minAni = v.bodyRadius * 0.85 + 0.42;
+    // animals — run-over / vehicle impact physics (can be injured or killed on contact!)
+    const warnDistSq = (v.bodyRadius + 4.4) * (v.bodyRadius + 4.4);
     for (let i = 0; i < this.animals.length; i++) {
       const a = this.animals[i];
+      if (!a.alive) continue;
       if (Math.abs(a.pos3.y - v.y) > 2.2) continue;
-      const dx = a.pos3.x - v.x, dz = a.pos3.z - v.z;
-      const d = Math.hypot(dx, dz);
-      if (d < minAni) {
-        a.startle(dx, dz);
+      const res = this.carHitsCircle(v, a.x, a.z, a.colRadius);
+      if (res.hit) {
+        const imp = speed * 0.62 + 2.4;
+        const outcome = a.hitByVehicle(res.nx * imp, res.nz * imp, speed);
+        this.sparks.burst(
+          a.x,
+          a.pos3.y + a.hitHeight * 0.5,
+          a.z,
+          { color: 0xd9383a, count: outcome === 'dead' ? 9 : 5, speed: 4.2, scale: 0.62 },
+        );
+        v.kickSuspension(-0.025, 0, 0.03);
+        this.shakeIfPlayer(v, 0.16);
+        this.sfx.impact(0.55);
+        for (let k = 0; k < this.animals.length; k++) {
+          const other = this.animals[k];
+          if (!other.alive || other === a) continue;
+          const odx = other.x - a.x;
+          const odz = other.z - a.z;
+          if (odx * odx + odz * odz < 14 * 14) other.startle(odx, odz);
+        }
+      } else {
+        const dx = a.x - v.x;
+        const dz = a.z - v.z;
+        if (dx * dx + dz * dz < warnDistSq) {
+          a.startle(dx, dz);
+        }
       }
     }
 
     // player on foot
     if (!this.held && !this.gameOver && Math.abs(this.player.groundY - v.y) <= 2.2) {
-      const dx = this.player.pos3.x - v.x, dz = this.player.pos3.z - v.z;
-      const d = Math.hypot(dx, dz);
-      if (d < v.bodyRadius * 0.85 + 0.48) {
-        const nx = dx / (d || 1), nz = dz / (d || 1);
-        this.applyPlayerHit(26, nx, nz, v.x, v.z);
-        this.player.setSpeedFromImpulse(nx * 6.5, nz * 6.5);
+      const res = this.carHitsCircle(v, this.player.pos3.x, this.player.pos3.z, 0.48);
+      if (res.hit) {
+        this.applyPlayerHit(26, res.nx, res.nz, v.x, v.z);
+        this.player.setSpeedFromImpulse(res.nx * 6.5, res.nz * 6.5);
         this.rig.addShake(0.7);
         this.sfx.hurt();
         const massMul = Math.max(0.4, 1 / Math.sqrt(Math.max(0.4, v.mass)));
@@ -4146,8 +4812,8 @@ export class Game {
     }
   }
 
-  /** Zero-GC pushout of a point against world bounds, building AABBs, circle props, and optionally vehicles */
-  private resolvePointVsObstacles(x: number, z: number, r: number, includeCars: boolean) {
+  /** Zero-GC pushout of a point against world bounds, building AABBs, circle props, and optionally nearby vehicles */
+  private resolvePointVsObstacles(x: number, z: number, r: number, includeCars: boolean, carListOverride?: ArcadeCar[]) {
     const bnd = this.city.bounds;
     let cx = clamp(x, bnd.xMin + r, bnd.xMax - r);
     let cz = clamp(z, bnd.zMin + r, bnd.zMax - r);
@@ -4184,7 +4850,11 @@ export class Game {
       const checkCarList = (list: ArcadeCar[]) => {
         for (let i = 0; i < list.length; i++) {
           const car = list[i];
-          if (car === this.held) continue;
+          if (car === this.held || !car.group.visible || (car as any)._dormant) continue;
+          const reach = car.bodyRadius + r + 3.4;
+          const cdx = cx - car.x;
+          const cdz = cz - car.z;
+          if (cdx * cdx + cdz * cdz > reach * reach) continue;
           const cc = car.collisionCircles;
           for (let j = 0; j < cc.length; j++) {
             const c = cc[j];
@@ -4201,10 +4871,15 @@ export class Game {
           }
         }
       };
-      checkCarList(this.cars);
-      checkCarList(this.traffic.cars);
-      checkCarList(this.police.live);
-      checkCarList(this.emergency.activeCars);
+      if (carListOverride) {
+        checkCarList(carListOverride);
+      } else {
+        checkCarList(this.cars);
+        checkCarList(this.traffic.cars);
+        checkCarList(this.police.live);
+        checkCarList(this.emergency.activeCars);
+        checkCarList(this.fireDept.activeCars);
+      }
     }
 
     this._colOut.x = cx;
@@ -4213,21 +4888,45 @@ export class Game {
     return this._colOut;
   }
 
-  /** Smooth zero-GC collision between player, pedestrians, animals, gang members & world obstacles */
+  /** Smooth zero-GC collision between ALL entities (player, pedestrians, animals, gangs, officers) & ALL solid world objects/vehicles */
   private resolveCharacterCollisions(fx: number, fz: number) {
     const activePeds = this._pedActive;
     const activeAnis = this._aniActive;
+    const nearCars = this._nearbyColCars;
     activePeds.length = 0;
     activeAnis.length = 0;
+    nearCars.length = 0;
     const rangeSq = 105 * 105;
+    const carRangeSq = 115 * 115;
 
-    // 1. Gather nearby pedestrians & keep them out of buildings/props
+    // 0. Collect nearby visible vehicles (including exploded wrecks) once per frame so every character collides with them cleanly
+    const gatherCars = (list: ArcadeCar[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const car = list[i];
+        if (!car.group.visible || (car as any)._dormant) continue;
+        const dx = car.x - fx;
+        const dz = car.z - fz;
+        if (dx * dx + dz * dz < carRangeSq) nearCars.push(car);
+      }
+    };
+    gatherCars(this.cars);
+    gatherCars(this.traffic.cars);
+    gatherCars(this.police.live);
+    gatherCars(this.emergency.activeCars);
+    gatherCars(this.fireDept.activeCars);
+    if (this.held && this.held.group.visible && !nearCars.includes(this.held)) {
+      nearCars.push(this.held);
+    }
+
+    // 1. Gather nearby pedestrians & keep them out of buildings, props, AND vehicles
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
+      if (p.isLoaded) continue;
       const dx = p.x - fx, dz = p.z - fz;
       if (dx * dx + dz * dz < rangeSq) {
         activePeds.push(p);
-        const obs = this.resolvePointVsObstacles(p.x, p.z, 0.42, false);
+        const includeVeh = !p.isDown && p.state !== 'fall' && p.state !== 'rest';
+        const obs = this.resolvePointVsObstacles(p.x, p.z, 0.42, includeVeh, nearCars);
         if (obs.hit) {
           p.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
           if (p.state === 'walk') p.advanceWaypoint();
@@ -4259,25 +4958,58 @@ export class Game {
       }
     }
 
-    // 3. Keep nearby animals out of buildings/props
+    // 3. Keep nearby animals out of buildings, props, AND vehicles + separate from other animals & pedestrians
     for (let i = 0; i < this.animals.length; i++) {
       const a = this.animals[i];
       const dx = a.x - fx, dz = a.z - fz;
       if (dx * dx + dz * dz < rangeSq) {
         activeAnis.push(a);
-        const ar = a.species === 'dog' ? 0.36 : 0.28;
-        const obs = this.resolvePointVsObstacles(a.x, a.z, ar, false);
+        const obs = this.resolvePointVsObstacles(a.x, a.z, a.colRadius, a.alive, nearCars);
         if (obs.hit) {
           a.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
         }
       }
     }
+    for (let i = 0; i < activeAnis.length; i++) {
+      const a = activeAnis[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < activeAnis.length; j++) {
+        const b = activeAnis[j];
+        if (!b.alive) continue;
+        const minD = a.colRadius + b.colRadius;
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD) {
+          const d = Math.sqrt(d2);
+          const nx = d > 1e-4 ? dx / d : 1;
+          const nz = d > 1e-4 ? dz / d : 0;
+          const halfPen = (minD - d) * 0.5;
+          a.setPos(a.x - nx * halfPen, a.z - nz * halfPen, this.city.getGroundHeight(a.x - nx * halfPen, a.z - nz * halfPen));
+          b.setPos(b.x + nx * halfPen, b.z + nz * halfPen, this.city.getGroundHeight(b.x + nx * halfPen, b.z + nz * halfPen));
+        }
+      }
+      for (let j = 0; j < activePeds.length; j++) {
+        const p = activePeds[j];
+        if (p.isDown || p.state === 'fall' || p.state === 'rest') continue;
+        const minD = a.colRadius + 0.42;
+        const dx = a.x - p.x, dz = a.z - p.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD) {
+          const d = Math.sqrt(d2);
+          const nx = d > 1e-4 ? dx / d : 1;
+          const nz = d > 1e-4 ? dz / d : 0;
+          const pen = minD - d;
+          a.setPos(a.x + nx * pen * 0.72, a.z + nz * pen * 0.72, this.city.getGroundHeight(a.x + nx * pen * 0.72, a.z + nz * pen * 0.72));
+          p.setPos(p.x - nx * pen * 0.28, p.z - nz * pen * 0.28, this.city.getGroundHeight(p.x - nx * pen * 0.28, p.z - nz * pen * 0.28));
+        }
+      }
+    }
 
-    // 4. Keep living gang members out of buildings/props & separated from each other
+    // 4. Keep living gang members out of buildings/props/vehicles & separated from each other and pedestrians
     for (let i = 0; i < this.gangs.length; i++) {
       const g = this.gangs[i];
       if (!g.alive) continue;
-      const obs = this.resolvePointVsObstacles(g.x, g.z, 0.48, false);
+      const obs = this.resolvePointVsObstacles(g.x, g.z, 0.48, true, nearCars);
       if (obs.hit) g.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
     }
     const gangMin = 0.88;
@@ -4299,9 +5031,50 @@ export class Game {
           b.setPos(b.x + nx * halfPen, b.z + nz * halfPen, this.city.getGroundHeight(b.x + nx * halfPen, b.z + nz * halfPen));
         }
       }
+      for (let j = 0; j < activePeds.length; j++) {
+        const p = activePeds[j];
+        if (p.isDown || p.state === 'fall' || p.state === 'rest') continue;
+        const dx = p.x - a.x, dz = p.z - a.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < gangMinSq) {
+          const d = Math.sqrt(d2);
+          const nx = d > 1e-4 ? dx / d : 1;
+          const nz = d > 1e-4 ? dz / d : 0;
+          const pen = gangMin - d;
+          a.setPos(a.x - nx * pen * 0.45, a.z - nz * pen * 0.45, this.city.getGroundHeight(a.x - nx * pen * 0.45, a.z - nz * pen * 0.45));
+          p.setPos(p.x + nx * pen * 0.55, p.z + nz * pen * 0.55, this.city.getGroundHeight(p.x + nx * pen * 0.55, p.z + nz * pen * 0.55));
+        }
+      }
     }
 
-    // 5. Player on foot vs pedestrians, animals & gang members
+    // 4b. Keep dismounted police officers out of buildings/props/vehicles & separated from each other
+    const officers = this.police.officers;
+    for (let i = 0; i < officers.length; i++) {
+      const o = officers[i];
+      if (!o.alive) continue;
+      const obs = this.resolvePointVsObstacles(o.x, o.z, 0.48, true, nearCars);
+      if (obs.hit) o.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
+    }
+    for (let i = 0; i < officers.length; i++) {
+      const a = officers[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < officers.length; j++) {
+        const b = officers[j];
+        if (!b.alive) continue;
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < gangMinSq) {
+          const d = Math.sqrt(d2);
+          const nx = d > 1e-4 ? dx / d : 1;
+          const nz = d > 1e-4 ? dz / d : 0;
+          const halfPen = (gangMin - d) * 0.5;
+          a.setPos(a.x - nx * halfPen, a.z - nz * halfPen, this.city.getGroundHeight(a.x - nx * halfPen, a.z - nz * halfPen));
+          b.setPos(b.x + nx * halfPen, b.z + nz * halfPen, this.city.getGroundHeight(b.x + nx * halfPen, b.z + nz * halfPen));
+        }
+      }
+    }
+
+    // 5. Player on foot vs pedestrians, living animals, gang members & police officers
     if (this.held || this.gameOver) return;
 
     const pr = CONFIG.player.radius;
@@ -4318,7 +5091,6 @@ export class Game {
       const d2 = dx * dx + dz * dz;
       if (d2 < pPedMinSq) {
         const d = Math.sqrt(d2);
-        // normal from player to ped
         const toPedX = d > 1e-4 ? dx / d : Math.sin(this.player.heading);
         const toPedZ = d > 1e-4 ? dz / d : Math.cos(this.player.heading);
         const pen = pPedMin - d;
@@ -4332,23 +5104,24 @@ export class Game {
           pz -= toPedZ * pen * 0.25;
           playerMoved = true;
           this.player.slideAlongNormal(-toPedX, -toPedZ, 0.72);
-          const obs = this.resolvePointVsObstacles(ped.x + toPedX * pen * 0.75, ped.z + toPedZ * pen * 0.75, 0.42, false);
+          const obs = this.resolvePointVsObstacles(ped.x + toPedX * pen * 0.75, ped.z + toPedZ * pen * 0.75, 0.42, true, nearCars);
           ped.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
         } else {
           px -= toPedX * pen * 0.42;
           pz -= toPedZ * pen * 0.42;
           playerMoved = true;
           this.player.slideAlongNormal(-toPedX, -toPedZ, 0.55);
-          const obs = this.resolvePointVsObstacles(ped.x + toPedX * pen * 0.58, ped.z + toPedZ * pen * 0.58, 0.42, false);
+          const obs = this.resolvePointVsObstacles(ped.x + toPedX * pen * 0.58, ped.z + toPedZ * pen * 0.58, 0.42, true, nearCars);
           ped.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
         }
       }
     }
 
-    // Player vs Animals
+    // Player vs Living Animals (walk over dead animals smoothly)
     for (let i = 0; i < activeAnis.length; i++) {
       const a = activeAnis[i];
-      const ar = a.species === 'dog' ? 0.36 : 0.28;
+      if (!a.alive) continue;
+      const ar = a.colRadius;
       const minD = pr + ar;
       const dx = a.x - px, dz = a.z - pz;
       const d2 = dx * dx + dz * dz;
@@ -4362,7 +5135,7 @@ export class Game {
         pz -= toAniZ * pen * 0.25;
         playerMoved = true;
         this.player.slideAlongNormal(-toAniX, -toAniZ, 0.7);
-        const obs = this.resolvePointVsObstacles(a.x + toAniX * pen * 0.75, a.z + toAniZ * pen * 0.75, ar, false);
+        const obs = this.resolvePointVsObstacles(a.x + toAniX * pen * 0.75, a.z + toAniZ * pen * 0.75, ar, true, nearCars);
         a.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
       }
     }
@@ -4384,13 +5157,33 @@ export class Game {
         pz -= toGangZ * pen * 0.55;
         playerMoved = true;
         this.player.slideAlongNormal(-toGangX, -toGangZ, 0.45);
-        const obs = this.resolvePointVsObstacles(g.x + toGangX * pen * 0.45, g.z + toGangZ * pen * 0.45, 0.48, false);
+        const obs = this.resolvePointVsObstacles(g.x + toGangX * pen * 0.45, g.z + toGangZ * pen * 0.45, 0.48, true, nearCars);
         g.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
       }
     }
 
+    // Player vs PoliceOfficers
+    for (let i = 0; i < officers.length; i++) {
+      const o = officers[i];
+      if (!o.alive) continue;
+      const dx = o.x - px, dz = o.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < pGangMinSq) {
+        const d = Math.sqrt(d2);
+        const toOffX = d > 1e-4 ? dx / d : Math.sin(this.player.heading);
+        const toOffZ = d > 1e-4 ? dz / d : Math.cos(this.player.heading);
+        const pen = pGangMin - d;
+        px -= toOffX * pen * 0.55;
+        pz -= toOffZ * pen * 0.55;
+        playerMoved = true;
+        this.player.slideAlongNormal(-toOffX, -toOffZ, 0.45);
+        const obs = this.resolvePointVsObstacles(o.x + toOffX * pen * 0.45, o.z + toOffZ * pen * 0.45, 0.48, true, nearCars);
+        o.setPos(obs.x, obs.z, this.city.getGroundHeight(obs.x, obs.z));
+      }
+    }
+
     if (playerMoved) {
-      const finalObs = this.resolvePointVsObstacles(px, pz, pr, true);
+      const finalObs = this.resolvePointVsObstacles(px, pz, pr, true, nearCars);
       this.player.setPos(finalObs.x, finalObs.z, this.city.getGroundHeight(finalObs.x, finalObs.z, this.player.groundY));
     }
   }
@@ -4421,11 +5214,13 @@ export class Game {
     for (let i = 0; i < this.cars.length; i++) this.emitCarSmoke(this.cars[i]);
     const activeAmbs = this.emergency.activeCars;
     for (let i = 0; i < activeAmbs.length; i++) this.emitCarSmoke(activeAmbs[i]);
+    const activeFires = this.fireDept.activeCars;
+    for (let i = 0; i < activeFires.length; i++) this.emitCarSmoke(activeFires[i]);
     if (this.held) this.emitCarSmoke(this.held);
     this.engineSmokeT = 0.32;
   }
 
-  /** Step progressive burn-down fire & emit flames/smoke on all burning vehicles */
+  /** Step progressive burn-down fire & lingering smolder on all burning or exploded vehicles */
   private updateCarFires(dt: number) {
     this.fireT -= dt;
     const emitFx = this.fireT <= 0;
@@ -4434,7 +5229,7 @@ export class Game {
     const processList = (list: ArcadeCar[]) => {
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        if (!c.onFire || c.exploded) continue;
+        if ((!c.onFire || c.exploded) && !c.isSmoldering) continue;
         this.stepSingleCarFire(c, dt, emitFx);
       }
     };
@@ -4442,33 +5237,35 @@ export class Game {
     processList(this.cars);
     processList(this.police.live);
     processList(this.emergency.activeCars);
-    if (this.held && this.held.onFire && !this.held.exploded && !this.cars.includes(this.held)) {
+    processList(this.fireDept.activeCars);
+    if (this.held && ((this.held.onFire && !this.held.exploded) || this.held.isSmoldering) && !this.cars.includes(this.held)) {
       this.stepSingleCarFire(this.held, dt, emitFx);
     }
   }
 
   private stepSingleCarFire(car: ArcadeCar, dt: number, emitFx: boolean) {
+    const smolderingOnly = car.exploded && car.isSmoldering;
     const detonate = car.stepFire(dt);
     if (emitFx) {
       const hood = car.getHoodWorld();
-      const intensity = Math.max(0.25, car.fireIntensity);
-      const count = intensity > 0.65 ? 3 : 2;
+      const intensity = smolderingOnly ? 0.55 : Math.max(0.25, car.fireIntensity);
+      const count = smolderingOnly ? 1 : intensity > 0.65 ? 3 : 2;
       for (let k = 0; k < count; k++) {
         this.fire.emit(
-          hood.x + (Math.random() - 0.5) * 0.75,
-          car.y + 0.95 + Math.random() * 0.35,
-          hood.z + (Math.random() - 0.5) * 0.75,
-          { up: 2.8 + intensity * 3.8 + Math.random() * 1.4, scale: 0.75 + intensity * 1.05, life: 0.32 + Math.random() * 0.35 },
+          hood.x + (Math.random() - 0.5) * 0.85,
+          car.y + 0.92 + Math.random() * 0.35,
+          hood.z + (Math.random() - 0.5) * 0.85,
+          { up: 2.5 + intensity * 3.4 + Math.random() * 1.2, scale: 0.72 + intensity * 0.95, life: 0.32 + Math.random() * 0.32 },
         );
       }
       this.smoke.emit(
-        hood.x + (Math.random() - 0.5) * 0.5,
+        hood.x + (Math.random() - 0.5) * 0.55,
         car.y + 1.45,
-        hood.z + (Math.random() - 0.5) * 0.5,
+        hood.z + (Math.random() - 0.5) * 0.55,
         { up: 2.2 + intensity * 2.0, scale: 1.0 + intensity * 0.9, life: [0.85, 1.65] },
       );
       this.fireLight.position.set(hood.x, car.y + 2.3, hood.z);
-      this.fireLight.intensity = Math.max(this.fireLight.intensity, 7 + intensity * 12);
+      this.fireLight.intensity = Math.max(this.fireLight.intensity, 6 + intensity * 11);
     }
     if (detonate) {
       this.onExplode(car);
@@ -4580,7 +5377,20 @@ export class Game {
       if (p.isDown) continue;
       const dx = p.x - x, dz = p.z - z;
       if (dx * dx + dz * dz < r2) {
-        p.fleeFrom(x, z);
+        p.reactToIncident(x, z, 'threat', x, z);
+      }
+    }
+  }
+
+  /** Witness reaction to a killing/victim: ~50% flee in panic immediately, ~50% stop curiously around the body. */
+  private notifyPedestriansOfKilling(victimX: number, victimZ: number, attackerX: number, attackerZ: number, radius = 30) {
+    const r2 = radius * radius;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isDown) continue;
+      const dx = p.x - victimX, dz = p.z - victimZ;
+      if (dx * dx + dz * dz < r2) {
+        p.reactToIncident(victimX, victimZ, 'killing', attackerX, attackerZ);
       }
     }
   }
@@ -4742,6 +5552,21 @@ export class Game {
         o.killByImpact(nx * 7, nz * 7);
       }
     }
+    if (this.ambientFootballMatch) {
+      const spec = STRUCTURE_BY_ID.stadio_massimino;
+      const fPlayers = this.ambientFootballMatch.players;
+      for (let i = 0; i < fPlayers.length; i++) {
+        const fp = fPlayers[i];
+        if (fp.lifeState === 'dead' || fp.lifeState === 'loaded') continue;
+        const wp = specLocalToWorld(fp.x, fp.z, spec);
+        const dx = wp.x - car.x, dz = wp.z - car.z;
+        const d = Math.hypot(dx, dz);
+        if (d < blastR) {
+          const nx = dx / (d || 1), nz = dz / (d || 1);
+          this.hitAmbientFootballer(fp, 2, nx * 8, nz * 8, car.x, car.z);
+        }
+      }
+    }
 
     // 3. Chain-reaction fire & shockwave on nearby vehicles
     const damageNearbyCars = (list: ArcadeCar[]) => {
@@ -4765,10 +5590,15 @@ export class Game {
     damageNearbyCars(this.cars);
     damageNearbyCars(this.police.live);
     damageNearbyCars(this.emergency.activeCars);
+    damageNearbyCars(this.fireDept.activeCars);
 
     // 4. Player inside or near the blast radius
     if (this.held === car) {
       this.held = null;
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('in-vehicle');
+      }
+      this.hud.setVehiclePrompt(null);
       car.exit();
       const fx = car.forwardX, fz = car.forwardZ;
       const px = car.x - fx * 3.4, pz = car.z - fz * 3.4;
@@ -4857,6 +5687,7 @@ export class Game {
       fpsWeaponViewState.visible = false;
       this.touch.setContext({
         inVehicle: false,
+        inFootballMatch: false,
         canBoard: false,
         cameraMode: this.settings.cameraMode,
         paused: true,
@@ -4905,6 +5736,8 @@ export class Game {
 
     // Full-screen map & pause toggles (M / Select / Touch Mappa, Esc / P / Start / B)
     if (this.fullMapOpen) {
+      cataniaMapGamepadBridge.connected = this.gpFrame.connected;
+      cataniaMapGamepadBridge.family = this.gpFrame.family;
       if (this.gpFrame.mapPressed || this.gpFrame.backPressed) {
         this.setFullMapOpen(false, false);
       } else if (this.gpFrame.pausePressed) {
@@ -4914,12 +5747,24 @@ export class Game {
         cataniaMapGamepadBridge.panX = this.gpFrame.moveX;
         cataniaMapGamepadBridge.panY = this.gpFrame.moveY;
         cataniaMapGamepadBridge.zoomDelta = this.gpFrame.throttle - this.gpFrame.brake;
-        if (this.gpFrame.confirmPressed) {
-          cataniaMapGamepadBridge.confirmSeq++;
+        if (this.gpFrame.navX !== 0) {
+          cataniaMapGamepadBridge.navXDir = this.gpFrame.navX;
+          cataniaMapGamepadBridge.navXSeq++;
         }
+        if (this.gpFrame.navY !== 0) {
+          cataniaMapGamepadBridge.navYDir = this.gpFrame.navY;
+          cataniaMapGamepadBridge.navYSeq++;
+        }
+        if (this.gpFrame.lbPressed) cataniaMapGamepadBridge.lbSeq++;
+        if (this.gpFrame.rbPressed) cataniaMapGamepadBridge.rbSeq++;
+        if (this.gpFrame.confirmPressed) cataniaMapGamepadBridge.confirmSeq++;
+        if (this.gpFrame.reloadPressed) cataniaMapGamepadBridge.switchFocusSeq++;
+        if (this.gpFrame.interactPressed) cataniaMapGamepadBridge.centerPlayerSeq++;
+        if (this.gpFrame.cameraPressed) cataniaMapGamepadBridge.fitCitySeq++;
       }
       this.touch.setContext({
         inVehicle: !!this.held,
+        inFootballMatch: !!this.footballMatch,
         canBoard: false,
         cameraMode: this.settings.cameraMode,
         paused: true,
@@ -4933,6 +5778,7 @@ export class Game {
     if (!this.paused) {
       if (
         !this.gameOver &&
+        !this.footballMatch &&
         (this.gpFrame.mapPressed || this.touchFrame.mapPressed)
       ) {
         this.setFullMapOpen(true, false);
@@ -4942,16 +5788,19 @@ export class Game {
       if (this.input.pressed('Escape') || this.input.pressed('KeyP') || this.gpFrame.pausePressed || this.touchFrame.pausePressed) {
         this.setPaused(true);
       }
-    } else if (this.gpFrame.mapPressed) {
+    } else if (this.gpFrame.mapPressed && !this.footballMatch) {
       this.setPaused(false, false);
       this.setFullMapOpen(true, false);
     } else if (this.gpFrame.pausePressed || this.gpFrame.backPressed) {
       this.setPaused(false);
+    } else {
+      this.pauseMenu.handleGamepad(this.gpFrame);
     }
 
     if (this.paused) {
       this.touch.setContext({
         inVehicle: !!this.held,
+        inFootballMatch: !!this.footballMatch,
         canBoard: false,
         cameraMode: this.settings.cameraMode,
         paused: true,

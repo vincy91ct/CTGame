@@ -862,15 +862,20 @@ export function lungomareGroundHeight(
   sidewalkY = 0.24,
   currentY?: number,
 ): number | null {
-  if (wx < 1580 || wz > -1360 || wz < -3500) return null;
+  if (wx < 1580 || wz > -1360 || wz < -4500) return null;
 
   const euY = piazzaEuropaGroundHeight(wx, wz, sidewalkY, currentY);
   if (euY !== null) return euY;
 
-  // 1. Solarium Lauria & Solarium Nautico wooden cliff decks
+  // 1. Solarium Lauria, Solarium Nautico & Scogliera Nord wooden cliff decks
   for (const sol of LUNGOMARE_SOLARIUMS) {
     if (inSolariumRect(wx, wz, sol)) {
       return sol.deckY;
+    }
+  }
+  for (const sz of [-3280, -3520, -3780, -4080, -4340]) {
+    if (Math.abs(wz - sz) <= 12.2 && Math.abs(wx - (coastXAtZ(sz) - 3.0)) <= 8.2) {
+      return 1.08;
     }
   }
 
@@ -966,7 +971,7 @@ export function lungomareGroundHeight(
 
 /** Exact 1:1 world-space Italian toponymy resolver across the entire Lungomare di Catania. */
 export function lungomareLocationName(wx: number, wz: number): string | null {
-  if (wx < 1580 || wz > -1360 || wz < -3500) return null;
+  if (wx < 1580 || wz > -1360 || wz < -4500) return null;
 
   const euName = piazzaEuropaLocationName(wx, wz);
   if (euName) return euName;

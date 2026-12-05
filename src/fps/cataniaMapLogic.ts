@@ -41,13 +41,13 @@ export interface MapPlace {
 }
 
 export const CATANIA_MAP_BOUNDS: Readonly<MapBounds> = {
-  minX: -1850,
+  minX: -3200,
   maxX: 2950,
-  minZ: -3100,
-  maxZ: 1050,
+  minZ: -3600,
+  maxZ: 2700,
 };
 
-export const MAP_MIN_PX_PER_METER = 0.14;
+export const MAP_MIN_PX_PER_METER = 0.085;
 export const MAP_MAX_PX_PER_METER = 2.8;
 
 /** Compute a viewport that fits the entire Catania bounds nicely inside width x height with padding. */

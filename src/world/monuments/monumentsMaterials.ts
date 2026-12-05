@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * Shared procedural PBR materials, architectural signage textures, and static-mesh
@@ -720,6 +721,34 @@ export function addInstancedPalms(
   namePrefix: string,
 ): void {
   if (positions.length === 0) return;
+
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    parent.updateWorldMatrix(true, false);
+    const worldPos = new THREE.Vector3();
+    const worldQuat = new THREE.Quaternion();
+    const worldScale = new THREE.Vector3();
+    const worldEuler = new THREE.Euler();
+    parent.matrixWorld.decompose(worldPos, worldQuat, worldScale);
+    worldEuler.setFromQuaternion(worldQuat, 'YXZ');
+    const parentYaw = worldEuler.y;
+    const parentScaleY = worldScale.y || 1;
+    for (let i = 0; i < positions.length; i++) {
+      const [x, y, z, sc] = positions[i];
+      worldPos.set(x, y, z).applyMatrix4(parent.matrixWorld);
+      collector.addTreeByHeight(
+        'palm',
+        worldPos.x,
+        worldPos.y,
+        worldPos.z,
+        8.4 * sc * parentScaleY,
+        parentYaw + i * 1.37 + worldPos.x * 0.05,
+        i * 3.1 + Math.abs(worldPos.x + worldPos.z),
+      );
+    }
+    return;
+  }
+
   const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 5.4, 8);
   const crownGeo = new THREE.DodecahedronGeometry(1.85, 1);
   crownGeo.scale(1.15, 0.62, 1.15);

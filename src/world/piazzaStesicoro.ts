@@ -4,7 +4,9 @@ import { PAVE_Y } from './duomoEtneaLayout';
 import { STESICORO_LAYOUT, STESICORO_Z } from './stesicoroLayout';
 import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import { mountStandaloneStructure } from './standaloneMount';
+import { makeOBB, obbToCollider } from './orientedFrame';
 import { mulberry32 } from '../utils';
+import { getActiveCityNatureCollector } from './natureGlbLoader';
 
 /* ─────────────────────────── procedural PBR textures & materials ─────────────────────────── */
 
@@ -905,6 +907,14 @@ function addPalmTree(
   addCyl(p, lavaRim, 1.05, 1.12, 0.42, 0, 0, 0, 12);
   addCyl(p, soil, 0.9, 0.9, 0.36, 0, 0.08, 0, 12, false);
 
+  const natureCol = getActiveCityNatureCollector();
+  if (natureCol) {
+    p.position.set(x, y, z);
+    g.add(p);
+    natureCol.addTreeByHeight('palm', x, y + 0.34, z, height + 1.8, rng() * Math.PI * 2, seed * 3.1 + x);
+    return;
+  }
+
   // Segmented slightly curved palm trunk
   const segs = 5;
   const segH = height / segs;
@@ -938,14 +948,14 @@ function addPalmTree(
     const inner = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, len * 0.55), mat);
     inner.position.set(0, 0.16, len * 0.28);
     inner.rotation.x = isUpper ? -0.22 : 0.06;
-    inner.castShadow = true;
+    inner.castShadow = false;
     fGroup.add(inner);
 
     const outer = new THREE.Mesh(new THREE.ConeGeometry(0.28, len * 0.62, 4), mat);
     outer.scale.set(1.0, 1.0, 0.14);
     outer.rotation.x = Math.PI / 2 + (isUpper ? 0.35 : 0.58);
     outer.position.set(0, isUpper ? 0.1 : -0.18, len * 0.78);
-    outer.castShadow = true;
+    outer.castShadow = false;
     fGroup.add(outer);
 
     fGroup.position.set(crownX, crownY, crownZ);
@@ -1064,13 +1074,7 @@ function addFencedSpan(
   }
 
   if (colliders) {
-    const pad = 0.22;
-    colliders.push({
-      minX: Math.min(x1, x2) - pad,
-      maxX: Math.max(x1, x2) + pad,
-      minZ: Math.min(z1, z2) - pad,
-      maxZ: Math.max(z1, z2) + pad,
-    });
+    colliders.push(obbToCollider(makeOBB(cx, cz, len * 0.5 + 0.12, 0.24, ang)));
   }
 }
 
@@ -1147,7 +1151,7 @@ function buildAnfiteatroCataniaVecchia(
   });
   const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.76, 4.3), amphiSignMat);
   signBoard.position.set(anfiteatro.maxX + 0.54, deckY + 3.45, (st.minZ + st.maxZ) / 2);
-  signBoard.castShadow = true;
+  signBoard.castShadow = false;
   group.add(signBoard);
 
   // Walkable 14-step limestone staircase descending west from deckY to floorY
@@ -1299,7 +1303,7 @@ function buildAnfiteatroCataniaVecchia(
       );
       seat.position.set(sx, tierY + 0.36, sz);
       seat.rotation.y = -am;
-      seat.castShadow = true;
+      seat.castShadow = false;
       seat.receiveShadow = true;
       group.add(seat);
     }
@@ -1334,7 +1338,7 @@ function buildAnfiteatroCataniaVecchia(
       col.rotation.z = Math.PI / 2;
       col.rotation.y = dx * 0.7;
       col.position.set(dx, floorY + 0.38, dz);
-      col.castShadow = true;
+      col.castShadow = false;
       col.receiveShadow = true;
       group.add(col);
     } else {
@@ -1382,7 +1386,7 @@ function buildBelliniOperaFigure(
   addCyl(f, marble, 0.23, 0.25, 0.62, 0, 1.7, 0, 12);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), marble);
   head.position.set(0, 2.52, 0.02);
-  head.castShadow = true;
+  head.castShadow = false;
   f.add(head);
 
   // Distinct iconographic silhouettes from Giulio Monteverde's real sculptures
@@ -1589,7 +1593,7 @@ function buildBelliniMonumentAndEastPlaza(
   addCyl(belliniStatue, marble, 0.32, 0.4, 1.1, 0.06, 0.94, 0, 14);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 12), marble);
   head.position.set(-0.02, 2.3, 0);
-  head.castShadow = true;
+  head.castShadow = false;
   belliniStatue.add(head);
   addBox(belliniStatue, bronze, 0.34, 0.08, 0.44, -0.34, 1.24, 0.12);
   belliniStatue.position.set(bx, summitY, bz);
@@ -2248,7 +2252,7 @@ function buildFeraOLuniCorner(
   });
   const archBoard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.05, 5.6), feraSignMat);
   archBoard.position.set(fl.minX + 1.0, y0 + 3.55, midZ);
-  archBoard.castShadow = true;
+  archBoard.castShadow = false;
   group.add(archBoard);
 
   // Two lively rows of striped stalls + overhead warm market string bulbs

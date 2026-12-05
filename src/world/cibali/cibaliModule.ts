@@ -7,6 +7,7 @@ import {
   CIBALI_LANDMARKS,
   CIBALI_POLYLINES,
 } from './cibaliLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * Modular 3D builder for Quartiere Cibali (Catania), surrounding Stadio Angelo Massimino
@@ -533,14 +534,20 @@ export function buildCibaliModule(
     [sx + 92, cifZ - 20], [sx + 92, spedZ + 20], // Via Susanna
     [sx - 45, cifZ + 170], [sx + 55, cifZ + 170], // Viale Mario Rapisardi
   ];
-  for (const [tx, tz] of treeCoords) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 3.3, 6), trunkMat);
-    trunk.position.set(tx, 1.85, tz);
-    staticGroup.add(trunk);
-    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.15, 0), foliageMat);
-    crown.position.set(tx, 4.35, tz);
-    crown.scale.set(1.12, 0.92, 1.12);
-    staticGroup.add(crown);
+  const cibaliNatureCollector = getActiveCityNatureCollector();
+  for (let ti = 0; ti < treeCoords.length; ti++) {
+    const [tx, tz] = treeCoords[ti];
+    if (cibaliNatureCollector) {
+      cibaliNatureCollector.addTreeByHeight('broadleaf', tx, 0.2, tz, 7.2 + (ti % 3) * 0.65, ti * 1.5, ti + 29);
+    } else {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 3.3, 6), trunkMat);
+      trunk.position.set(tx, 1.85, tz);
+      staticGroup.add(trunk);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.15, 0), foliageMat);
+      crown.position.set(tx, 4.35, tz);
+      crown.scale.set(1.12, 0.92, 1.12);
+      staticGroup.add(crown);
+    }
     circles.push({ x: tx, z: tz, r: 0.72 });
   }
 

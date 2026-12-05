@@ -94,11 +94,63 @@ export const LE_CIMINIERE_POLYGON: readonly Pt2D[] = [
 
 export const PIAZZA_GIOVANNI_XXIII_CENTER = { x: 1068.0, z: -574.0, radius: 33.0 } as const;
 
-/** Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) on the Stazione Centrale forecourt axis. */
-export const PROSERPINA_FOUNTAIN_CENTER = { x: 1098.0, z: -535.0, outerRadius: 7.4 } as const;
+/**
+ * Fontana del Ratto di Proserpina (Giulio Moschetti, 1904) in its true 1:1 real-world location:
+ * nestled inside the wide NE heart of the triangular Giardino di Proserpina park between
+ * Via VI Aprile (SS114), the Stazione approach link, and Passeggiata alla Marina.
+ */
+export const PROSERPINA_FOUNTAIN_CENTER = { x: 1052.0, z: -488.0, outerRadius: 7.4 } as const;
 
-/** Chiosco della Stazione (OSM way 57708193) on the northeast margin of Piazza Papa Giovanni XXIII. */
-export const CHIOSCO_STAZIONE_CENTER = { x: 1124.2, z: -563.8 } as const;
+/** Iconic blooming pink Chorisia speciosa (silk-floss tree) immediately NE of Fontana di Proserpina. */
+export const PROSERPINA_CHORISIA_POS: Pt2D = [1062.0, -495.5];
+
+/** Chiosco International (OSM way 57708193) at the NW edge of the Stazione Centrale NE car park. */
+export const CHIOSCO_STAZIONE_CENTER = { x: 1128.5, z: -568.0 } as const;
+
+/**
+ * Compact lava-curbed triangular traffic island with yucca/palm bushes & white chevron markings
+ * at the Via VI Aprile / Stazione Centrale / Piazza Papa Giovanni XXIII junction (Street View 1:1).
+ */
+export const STAZIONE_TRIANGULAR_ISLAND_POLYGON: readonly Pt2D[] = [
+  [1046.5, -510.8],
+  [1061.5, -514.8],
+  [1056.0, -520.5],
+];
+
+/**
+ * Exact 1:1 AMTS station-front bus terminal lanes (directly over the 3 real OSM parallel service lanes
+ * fronting Catania Centrale) and the 2 narrow raised basalt passenger boarding islands between them.
+ */
+export const STAZIONE_AMTS_BUS_LANES: readonly {
+  id: string;
+  start: Pt2D;
+  end: Pt2D;
+}[] = [
+  { id: 'amts_lane_1_se', start: [1090.5, -505.7], end: [1129.1, -530.1] },
+  { id: 'amts_lane_2_mid', start: [1086.4, -512.5], end: [1124.8, -536.7] },
+  { id: 'amts_lane_3_nw', start: [1082.5, -518.9], end: [1120.7, -543.0] },
+];
+
+export const STAZIONE_AMTS_BOARDING_ISLANDS: readonly {
+  id: string;
+  start: Pt2D;
+  end: Pt2D;
+  width: number;
+}[] = [
+  { id: 'amts_island_1', start: [1091.5, -511.0], end: [1124.0, -531.6], width: 2.15 },
+  { id: 'amts_island_2', start: [1087.5, -517.6], end: [1120.0, -538.1], width: 2.15 },
+];
+
+/**
+ * Large angled car parking lot on the NE forecourt of Stazione Catania Centrale
+ * (between Chiosco International, the NE station wing, and the historic railway office buildings).
+ */
+export const STAZIONE_NE_PARKING_POLYGON: readonly Pt2D[] = [
+  [1133.5, -552.0],
+  [1143.5, -538.0],
+  [1169.5, -553.0],
+  [1157.5, -568.5],
+];
 
 /** Metro Catania Giovanni XXIII entrance & wave canopy on the north landscaped plaza. */
 export const METRO_GIOVANNI_XXIII_CENTER = { x: 1084.5, z: -632.0, yaw: 0.42 } as const;
@@ -592,8 +644,8 @@ export const VIALE_AFRICA_EAST_PINES: readonly [number, number, number][] = [
 // =============================================================================
 
 export const VIALE_AFRICA_TELEPORTS = {
-  stazioneCentrale: { x: 1110.0, z: -544.0 },
-  proserpina: { x: 1084.0, z: -542.0 },
+  stazioneCentrale: { x: 1134.5, z: -523.5 },
+  proserpina: { x: 1039.5, z: -483.5 },
   metroGiovanniXXIII: { x: 1094.0, z: -626.0 },
   leCiminiere: { x: 1308.0, z: -788.0 },
   teatroCiminiere: { x: 1396.0, z: -802.0 },
@@ -609,16 +661,25 @@ export const VIALE_AFRICA_TELEPORTS = {
  * Returns `null` on all drivable road carriageways so real OSM roads remain flush and smooth.
  */
 export function vialeAfricaGroundHeight(x: number, z: number): number | null {
-  // 1. Fontana del Ratto di Proserpina stepped basin
+  // 1. Fontana del Ratto di Proserpina stepped basin (inside SW Giardino di Proserpina)
   const dPro = Math.hypot(x - PROSERPINA_FOUNTAIN_CENTER.x, z - PROSERPINA_FOUNTAIN_CENTER.z);
   if (dPro <= PROSERPINA_FOUNTAIN_CENTER.outerRadius) {
     return 0.48;
   }
 
+  // 1b. Triangular traffic island at Via VI Aprile / Stazione approach junction
+  if (pointInPolygon2D(x, z, STAZIONE_TRIANGULAR_ISLAND_POLYGON)) {
+    return 0.18;
+  }
+
   // 2. Piazza Papa Giovanni XXIII central roundabout garden islands (NOT the circular roadway)
   const dRound = Math.hypot(x - PIAZZA_GIOVANNI_XXIII_CENTER.x, z - PIAZZA_GIOVANNI_XXIII_CENTER.z);
-  if (dRound <= 22.0) {
-    return 0.16;
+  if (dRound <= 30.0) {
+    // Keep the central E-W through-corridor flush except for the narrow median platform
+    if (z < -582.5 || z > -562.5 || Math.abs(z - -573.0) <= 1.8) {
+      return 0.16;
+    }
+    return null;
   }
 
   // 3. Metro Catania Giovanni XXIII landscaped entrance plaza
@@ -657,11 +718,14 @@ export function vialeAfricaGroundHeight(x: number, z: number): number | null {
 
 /** Pure Three.js-free toponymy resolver for the 1:1 Eastern Coastal Corridor. */
 export function vialeAfricaLocationName(x: number, z: number): string | null {
-  if (Math.hypot(x - PROSERPINA_FOUNTAIN_CENTER.x, z - PROSERPINA_FOUNTAIN_CENTER.z) <= 13.0) {
+  if (Math.hypot(x - PROSERPINA_FOUNTAIN_CENTER.x, z - PROSERPINA_FOUNTAIN_CENTER.z) <= 12.0) {
     return 'Fontana del Ratto di Proserpina · Piazza Papa Giovanni XXIII';
   }
   if (Math.hypot(x - METRO_GIOVANNI_XXIII_CENTER.x, z - METRO_GIOVANNI_XXIII_CENTER.z) <= 22.0) {
     return 'Metro Catania · Giovanni XXIII';
+  }
+  if (pointInPolygon2D(x, z, STAZIONE_NE_PARKING_POLYGON)) {
+    return 'Parcheggio Stazione Catania Centrale · Piazza Papa Giovanni XXIII';
   }
   if (pointInPolygon2D(x, z, PIAZZA_GIOVANNI_XXIII_POLYGON)) {
     return 'Piazza Papa Giovanni XXIII · Stazione Centrale';

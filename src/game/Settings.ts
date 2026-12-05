@@ -19,6 +19,7 @@ export type ShadowQualityMode = ProbeShadowQuality;
 export type AoQualityMode = ProbeAoQuality;
 export type ReflectionsQualityMode = ProbeReflectionsQuality;
 export type TimeOfDayPreset = 'alba' | 'mattina' | 'pomeriggio' | 'tramonto' | 'notte';
+export type TouchSteerMode = 'buttons' | 'stick';
 
 export interface GameSettings {
   /** master volume multiplier 0..1 */
@@ -77,6 +78,8 @@ export interface GameSettings {
   cameraMode: 'top' | 'third' | 'first';
   /** on-screen touch controls visibility mode */
   touchControls: 'auto' | 'on' | 'off';
+  /** left-thumb driving steering layout on touch devices */
+  touchSteerMode: TouchSteerMode;
   /** dual-motor haptic vibration for connected gamepads */
   gamepadVibration: boolean;
   /** synchronize time-of-day, lunar phase, weather & Ionian Sea waves with real-time Catania */
@@ -118,6 +121,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   damageFlash: true,
   cameraMode: 'first',
   touchControls: 'auto',
+  touchSteerMode: 'buttons',
   gamepadVibration: true,
   envSyncLive: true,
   envTimePreset: 'live',
@@ -235,12 +239,12 @@ export function applyGraphicsProfileDefaults(
     s.aaMode = 'msaa4';
     s.shadowQuality = 'medium';
     s.drawDistance = 460;
-    s.aoQuality = 'low';
+    s.aoQuality = 'off';
     s.bloom = true;
     s.reflectionsQuality = 'dynamic';
     s.foliageWind = true;
     s.populationScale = 1.0;
-    s.adaptiveFps = false;
+    s.adaptiveFps = true;
   } else {
     // ultra
     s.resolutionScale = 1.5;
@@ -363,6 +367,7 @@ export function loadSettings(): GameSettings {
     merged.damageFlash = !!merged.damageFlash;
     if (!['top', 'third', 'first'].includes(merged.cameraMode as string)) merged.cameraMode = 'first';
     if (!['auto', 'on', 'off'].includes(merged.touchControls as string)) merged.touchControls = 'auto';
+    if (merged.touchSteerMode !== 'buttons' && merged.touchSteerMode !== 'stick') merged.touchSteerMode = 'buttons';
     merged.gamepadVibration = parsed.gamepadVibration === undefined ? true : !!merged.gamepadVibration;
     merged.envSyncLive = parsed.envSyncLive === undefined ? true : !!merged.envSyncLive;
     if (!VALID_TIME_PRESETS.includes(merged.envTimePreset)) merged.envTimePreset = 'live';

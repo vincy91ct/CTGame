@@ -58,6 +58,7 @@ export class ShadowCSMManager {
 
   private quality: GraphicsQualityPreset;
   private shadowsEnabled: boolean;
+  private mediumShadowMapSize: 1024 | 1536 = 1536;
   private csm: CSM | null = null;
   private readonly setupMaterials = new Set<THREE.Material>();
 
@@ -125,7 +126,7 @@ export class ShadowCSMManager {
     const isUltra = this.quality === 'ultra';
     const cascades = isUltra ? 3 : 2;
     const maxFar = isUltra ? 400 : 280;
-    const shadowMapSize = isUltra ? 2048 : 1536;
+    const shadowMapSize = isUltra ? 2048 : this.mediumShadowMapSize;
     const lightMargin = isUltra ? 130 : 100;
     const shadowBias = isUltra ? -0.00035 : -0.0004;
 
@@ -384,6 +385,20 @@ export class ShadowCSMManager {
     } else {
       this.setQuality('ultra', true, sceneRoot);
     }
+  }
+
+  /** Adjusts the cascade shadow map resolution used for the `alto` preset. */
+  setMediumShadowMapSize(size: 1024 | 1536, sceneRoot: THREE.Object3D): void {
+    if (this.mediumShadowMapSize === size) return;
+    this.mediumShadowMapSize = size;
+    if (this.csm !== null && this.quality === 'alto') {
+      this.rebuildMode(sceneRoot);
+    }
+  }
+
+  /** Rebuilds active shadow resources and material hooks after a WebGL context restore. */
+  onContextRestored(sceneRoot: THREE.Object3D): void {
+    this.rebuildMode(sceneRoot);
   }
 
   getCascadeCount(): number {

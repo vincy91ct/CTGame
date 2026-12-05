@@ -56,6 +56,8 @@ export interface FootballAudioEvent {
   team?: TeamSide;
 }
 
+export type FootballPlayerLifeState = 'active' | 'fleeing' | 'injured' | 'dead' | 'loaded';
+
 export interface FootballPlayer {
   id: number;
   team: TeamSide;
@@ -80,6 +82,14 @@ export interface FootballPlayer {
   diveTimer: number; // goalkeeper dive animation
   diveDirZ: number;
   aiThinkTimer: number;
+  /** Ambient pitch-invader combat fields (unused in official FIFA '98 match mode). */
+  hp?: number;
+  lifeState?: FootballPlayerLifeState;
+  fallProgress?: number;
+  fallRoll?: number;
+  emsClaimed?: boolean;
+  emsAssessed?: boolean;
+  carryLocalPos?: { x: number; y: number; z: number; facing: number } | null;
 }
 
 export interface FootballBall {
@@ -158,6 +168,11 @@ export interface FootballMatchState {
   cameraShake: number;
   events: FootballAudioEvent[];
   rewardCash: number;
+  /** Set true when an open-world pitch invader attacks footballers during an ambient stadium match. */
+  suspended?: boolean;
+  suspendedTimer?: number;
+  invaderLocalX?: number;
+  invaderLocalZ?: number;
   rngState: number;
   aiVsAi?: boolean;
 }
@@ -1365,3 +1380,183 @@ export function stepFootballMatch(
 
   return state.events;
 }
+
+/**
+ * Inflicts gunfire, explosion, or vehicle damage onto a footballer in an ambient Stadio Massimino match.
+ * Suspends the match immediately and sends all surviving footballers fleeing toward the dugouts/tunnels.
+ */
+export function damageAmbientFootballPlayer(
+  state: FootballMatchState,
+  playerId: number,
+  damage: number,
+  impulseLocalX: number,
+  impulseLocalZ: number,
+  invaderLocalX: number,
+  invaderLocalZ: number,
+): { outcome: 'injured' | 'dead'; newlySuspended: boolean } {
+  const p = findPlayerById(state, playerId);
+  if (!p || p.lifeState === 'loaded') {
+    return { outcome: 'dead', newlySuspended: false };
+  }
+
+  const prevHp = p.hp ?? 2;
+  const nextHp = Math.max(0, prevHp - damage);
+  p.hp = nextHp;
+
+  const outcome: 'injured' | 'dead' = nextHp <= 0 ? 'dead' : 'injured';
+  p.lifeState = outcome;
+  p.fallProgress = p.fallProgress ?? 0;
+  p.fallRoll = p.fallRoll ?? (((p.id * 37) % 10) / 10 - 0.5) * 0.65;
+  p.vx = impulseLocalX;
+  p.vz = impulseLocalZ;
+  p.emsAssessed = false;
+  p.carryLocalPos = null;
+  if (Math.hypot(impulseLocalX, impulseLocalZ) > 0.25) {
+    p.facing = Math.atan2(impulseLocalX, impulseLocalZ);
+  }
+  if (state.ball.ownerId === p.id) {
+    state.ball.ownerId = null;
+    state.ball.vx = impulseLocalX * 0.5;
+    state.ball.vz = impulseLocalZ * 0.5;
+  }
+
+  const newlySuspended = !state.suspended;
+  state.suspended = true;
+  state.suspendedTimer = 0;
+  state.invaderLocalX = invaderLocalX;
+  state.invaderLocalZ = invaderLocalZ;
+  state.crowdExcitement = 1.0;
+
+  if (newlySuspended) {
+    state.events.push({ kind: 'whistle_fulltime', power: 1.0 });
+    triggerBanner(state, 'PARTITA SOSPESA', 'INVASIONE DI CAMPO AL MASSIMINO!', 'neutral', 6.0);
+  }
+
+  // Every surviving footballer panics and flees away from the pitch invader
+  for (let i = 0; i < state.players.length; i++) {
+    const other = state.players[i];
+    if (other.id === p.id) continue;
+    if (other.lifeState === 'dead' || other.lifeState === 'injured' || other.lifeState === 'loaded') continue;
+    other.lifeState = 'fleeing';
+    other.tackleTimer = 0;
+    other.diveTimer = 0;
+    if (state.ball.ownerId === other.id) {
+      state.ball.ownerId = null;
+    }
+  }
+
+  return { outcome, newlySuspended };
+}
+
+/** Revives an injured ambient footballer on-site after 118 paramedic treatment. */
+export function reviveAmbientFootballPlayer(p: FootballPlayer): void {
+  if (p.lifeState !== 'injured') return;
+  p.hp = 2;
+  p.lifeState = 'fleeing';
+  p.fallProgress = 0;
+  p.emsClaimed = false;
+  p.emsAssessed = true;
+  p.carryLocalPos = null;
+}
+
+/** Steps a suspended ambient stadium match: ball settles, casualties collapse on turf, survivors flee to safety. */
+export function stepSuspendedFootballMatch(
+  state: FootballMatchState,
+  dt: number,
+  invaderLocalX: number,
+  invaderLocalZ: number,
+): void {
+  const safeDt = Math.min(dt, 0.05);
+  state.suspendedTimer = (state.suspendedTimer ?? 0) + safeDt;
+  state.invaderLocalX = invaderLocalX;
+  state.invaderLocalZ = invaderLocalZ;
+  state.events.length = 0;
+
+  // Let the ball roll naturally to a halt
+  stepBallPhysics(state, safeDt);
+
+  const bowlMaxR = STADIO_METRICS.bowlInnerR - 2.2;
+  const straightHalf = STADIO_METRICS.straightHalf;
+
+  for (let i = 0; i < state.players.length; i++) {
+    const p = state.players[i];
+    const ls = p.lifeState ?? 'fleeing';
+
+    if (ls === 'loaded' || p.carryLocalPos) {
+      p.vx = 0;
+      p.vz = 0;
+      continue;
+    }
+
+    if (ls === 'dead' || ls === 'injured') {
+      p.fallProgress = Math.min(1, (p.fallProgress ?? 0) + safeDt * 3.8);
+      p.x += p.vx * safeDt;
+      p.z += p.vz * safeDt;
+      const drag = Math.exp(-4.2 * safeDt);
+      p.vx *= drag;
+      p.vz *= drag;
+      // Keep bodies inside inner stadium bowl
+      if (!isPointInStadion(p.x, p.z, straightHalf, bowlMaxR)) {
+        p.x *= 0.96;
+        p.z *= 0.96;
+      }
+      continue;
+    }
+
+    // Surviving players sprint in panic away from the invader toward the North/South tunnels & dugouts
+    const awayX = p.x - invaderLocalX;
+    const awayZ = p.z - invaderLocalZ;
+    const awayD = Math.hypot(awayX, awayZ) || 1;
+
+    // Pick whichever dugout/exit corner is farther from the invader
+    const northTargetX = (p.id % 5 - 2) * 4.5;
+    const northTargetZ = -34.2;
+    const southTargetX = (p.id % 5 - 2) * 4.5;
+    const southTargetZ = 34.2;
+    const northInvDist = Math.hypot(northTargetX - invaderLocalX, northTargetZ - invaderLocalZ);
+    const southInvDist = Math.hypot(southTargetX - invaderLocalX, southTargetZ - invaderLocalZ);
+    const exitX = northInvDist >= southInvDist ? northTargetX : southTargetX;
+    const exitZ = northInvDist >= southInvDist ? northTargetZ : southTargetZ;
+
+    const toExitX = exitX - p.x;
+    const toExitZ = exitZ - p.z;
+    const toExitD = Math.hypot(toExitX, toExitZ);
+
+    let dirX = toExitD > 2.2 ? toExitX / toExitD : 0;
+    let dirZ = toExitD > 2.2 ? toExitZ / toExitD : 0;
+
+    // Strong repulsion if invader gets close
+    if (awayD < 26) {
+      const w = (1 - awayD / 26) * 1.85;
+      dirX += (awayX / awayD) * w;
+      dirZ += (awayZ / awayD) * w;
+    }
+
+    const dLen = Math.hypot(dirX, dirZ);
+    if (dLen > 0.08) {
+      const speed = awayD < 18 ? 7.6 : 5.8;
+      const vx = (dirX / dLen) * speed;
+      const vz = (dirZ / dLen) * speed;
+      const nx = p.x + vx * safeDt;
+      const nz = p.z + vz * safeDt;
+      if (isPointInStadion(nx, nz, straightHalf, bowlMaxR)) {
+        p.x = nx;
+        p.z = nz;
+        p.vx = vx;
+        p.vz = vz;
+      } else {
+        // Slide tangentially along the running track perimeter
+        p.vx *= 0.7;
+        p.vz *= 0.7;
+      }
+      p.facing = Math.atan2(dirX, dirZ);
+      p.stridePhase += safeDt * (9.5 + speed * 0.9);
+    } else {
+      // Crouched/panting at the tunnel edge watching the invader
+      p.vx *= Math.exp(-8 * safeDt);
+      p.vz *= Math.exp(-8 * safeDt);
+      p.facing = Math.atan2(invaderLocalX - p.x, invaderLocalZ - p.z);
+    }
+  }
+}
+

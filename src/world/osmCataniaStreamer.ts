@@ -19,7 +19,7 @@ import {
 import { isPointInExpandedVillaBellini } from './sectors/villaBelliniLayout';
 import { isPointInSea } from './cataniaCoastline';
 import { markCollidersDirty } from './colliderGrid';
-import { pointInOBB, pointInPolygon2D } from './orientedFrame';
+import { pointInOBB, pointInPolygon2D, polygonToCollider } from './orientedFrame';
 import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import {
   findNearestDistrictWithinRadius,
@@ -36,6 +36,8 @@ import {
   splitRoadPolylineForBasolato,
 } from './urban/viaEtneaBasolato';
 import type { WorkerChunkResponse, WorkerLod1Buffers } from './workers/osmChunkWorker';
+import { mulberry32 } from '../utils';
+import { mountStreamedParkGrassCarpet, type StreamedGrassSample } from './natureGlbLoader';
 
 export interface OsmBuildingRecord {
   id: number;
@@ -440,10 +442,11 @@ function appendParkPolygon(park: OsmParkRecord, buf: GeoBuilderBuf, y: number) {
 }
 
 function disposeGroupGeometries(group: THREE.Object3D) {
+  group.userData.__disposed = true;
   group.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.geometry && !mesh.userData?.sharedGeometry) mesh.geometry.dispose();
     }
   });
 }
@@ -467,6 +470,7 @@ export class OsmCataniaStreamer {
   private buildQueue: ManagedChunk[] = [];
   private activeFetches = 0;
   private isSoftwareGl: boolean;
+  private lowPowerMode = false;
 
   // Global shared materials (NEVER disposed when individual chunks unload)
   private wallMaterials: THREE.MeshStandardMaterial[] = [];
@@ -502,6 +506,11 @@ export class OsmCataniaStreamer {
 
   constructor(isSoftwareGl = false, onManifestReady?: (manifest: OsmManifest) => void) {
     this.isSoftwareGl = isSoftwareGl;
+    if (isSoftwareGl) {
+      this.lod0Radius = 1;
+      this.lod1Radius = 2;
+      this.unloadRadius = 3;
+    }
     this.onManifestReady = onManifestReady;
     this.group.name = 'osm-catania-streamer';
     this.initChunkWorker();
@@ -868,12 +877,25 @@ export class OsmCataniaStreamer {
   }
 
   /**
+   * Toggle reduced park grass density for low-power / battery-saver mode.
+   */
+  setLowPowerMode(lowPower: boolean): void {
+    if (this.lowPowerMode === lowPower) return;
+    this.lowPowerMode = lowPower;
+    this.chunksDirty = true;
+  }
+
+  /**
    * Adjusts streaming LOD radii dynamically from the user's Graphics Draw Distance slider (180..560m).
    */
   setDrawDistance(meters: number): void {
     const clamped = Math.max(180, Math.min(560, meters));
-    const nextLod0 = clamped >= 500 && !this.isSoftwareGl ? 2 : 1;
-    const nextLod1 = clamped <= 240 ? 2 : clamped <= 340 ? 3 : clamped <= 460 ? 4 : 5;
+    let nextLod0 = clamped >= 500 && !this.isSoftwareGl ? 2 : 1;
+    let nextLod1 = clamped <= 240 ? 2 : clamped <= 340 ? 3 : clamped <= 460 ? 4 : 5;
+    if (this.isSoftwareGl) {
+      nextLod0 = 1;
+      nextLod1 = Math.min(nextLod1, 2);
+    }
     const nextUnload = nextLod1 + 1;
     if (
       nextLod0 !== this.lod0Radius ||
@@ -1042,21 +1064,8 @@ export class OsmCataniaStreamer {
     for (let i = 0; i < data.b.length; i++) {
       const fp = data.b[i].fp;
       if (isPolygonExcludedFromOSM(fp, 3)) continue;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (let j = 0; j < fp.length; j++) {
-        const x = fp[j][0];
-        const z = fp[j][1];
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (z < minZ) minZ = z;
-        if (z > maxZ) maxZ = z;
-      }
-      if (maxX - minX >= 1.2 && maxZ - minZ >= 1.2) {
-        out.push({ minX, maxX, minZ, maxZ });
-      }
+      const col = polygonToCollider(fp, 1.0);
+      if (col) out.push(col);
     }
     return out;
   }
@@ -1213,27 +1222,85 @@ export class OsmCataniaStreamer {
       g.add(cycleMesh);
     }
 
+    const osmParkGrassSamples: StreamedGrassSample[] = [];
+    const lowPower = this.isSoftwareGl || this.lowPowerMode;
+    const maxChunkGrass = lowPower ? 150 : 420;
+    const osmGrassSpacing = lowPower ? 3.6 : 2.35;
+    const chunkRng = mulberry32(((data.cx + 100) * 73856093) ^ ((data.cz + 100) * 19349663));
+    const osmGrassTints = [0xffffff, 0xf2ffdc, 0xe8ffd0, 0xddf5c4] as const;
+
     for (let i = 0; i < data.p.length; i++) {
       const park = data.p[i];
       if (park.fp.length > 0) {
         let px = 0;
         let pz = 0;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
         for (let k = 0; k < park.fp.length; k++) {
-          px += park.fp[k][0];
-          pz += park.fp[k][1];
+          const [vx, vz] = park.fp[k];
+          px += vx;
+          pz += vz;
+          if (vx < minX) minX = vx;
+          if (vx > maxX) maxX = vx;
+          if (vz < minZ) minZ = vz;
+          if (vz > maxZ) maxZ = vz;
         }
         px /= park.fp.length;
         pz /= park.fp.length;
         // Skip flat OSM park overlays inside our sculpted 3D Villa Bellini or Ionian Sea
         if (isPointInExpandedVillaBellini(px, pz, 6) || isPointInSea(px, pz)) continue;
+
+        appendParkPolygon(park, parkBuf, OSM_PARK_Y);
+
+        // Populate wind-swaying 3D low grass across streamed neighborhood parks & green areas
+        // (skip polygons already covered by hero landmark modules with elevated slabs)
+        if (
+          osmParkGrassSamples.length < maxChunkGrass &&
+          !isPolygonExcludedFromOSM(park.fp) &&
+          maxX - minX >= 2.2 &&
+          maxZ - minZ >= 2.2
+        ) {
+          const areaEst = (maxX - minX) * (maxZ - minZ);
+          const spacing = areaEst > 4000 ? osmGrassSpacing * 1.45 : osmGrassSpacing;
+          const jitter = spacing * 0.4;
+          for (let gx = minX + spacing * 0.35; gx <= maxX - spacing * 0.2; gx += spacing) {
+            for (let gz = minZ + spacing * 0.35; gz <= maxZ - spacing * 0.2; gz += spacing) {
+              if (osmParkGrassSamples.length >= maxChunkGrass) break;
+              const sx = gx + (chunkRng() - 0.5) * 2 * jitter;
+              const sz = gz + (chunkRng() - 0.5) * 2 * jitter;
+              if (!pointInPolygon2D(sx, sz, park.fp)) continue;
+              if (this.isPointOnNetworkRoad(sx, sz, 0.5)) continue;
+              const roll = chunkRng();
+              const key: 'grass' | 'grass_wispy' | 'clover' =
+                roll < 0.6 ? 'grass' : roll < 0.88 ? 'grass_wispy' : 'clover';
+              osmParkGrassSamples.push({
+                key,
+                x: sx,
+                y: OSM_PARK_Y,
+                z: sz,
+                yaw: chunkRng() * Math.PI * 2,
+                scale: 1.05 + chunkRng() * 0.55,
+                scaleY: 0.85 + chunkRng() * 0.32,
+                tintHex: osmGrassTints[Math.floor(chunkRng() * osmGrassTints.length)],
+              });
+            }
+            if (osmParkGrassSamples.length >= maxChunkGrass) break;
+          }
+        }
+      } else {
+        appendParkPolygon(park, parkBuf, OSM_PARK_Y);
       }
-      appendParkPolygon(park, parkBuf, OSM_PARK_Y);
     }
     const parkGeo = finalizeBuf(parkBuf);
     if (parkGeo) {
       const parkMesh = new THREE.Mesh(parkGeo, this.parkMaterial);
       parkMesh.receiveShadow = true;
       g.add(parkMesh);
+    }
+    if (osmParkGrassSamples.length > 0) {
+      mountStreamedParkGrassCarpet(g, osmParkGrassSamples);
     }
 
     g.updateMatrixWorld(true);

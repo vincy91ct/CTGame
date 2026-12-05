@@ -7,8 +7,10 @@ import {
   applySpecTransform,
   pushSpecLocalAABB,
   pushSpecLocalCircle,
+  specLocalToWorld,
 } from '../standaloneMount';
 import { createStadioMaterials } from './stadioMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * Modular 3D builder for Stadio Angelo Massimino (Quartiere Cibali, Catania) — True 1:1 Scale.
@@ -899,20 +901,27 @@ export function buildStadioMassiminoModule(
     [-38, -84.2], [-18, -85.0], [18, -85.0], [38, -84.2],
     [-44, 79.8], [-22, 80.2], [22, 80.2], [44, 79.8],
   ];
-  for (const [tx, tz] of treePositions) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 3.6, 6), mats.treeTrunk);
-    trunk.position.set(tx, 1.9, tz);
-    staticGroup.add(trunk);
+  const stadioNatureCollector = getActiveCityNatureCollector();
+  for (let ti = 0; ti < treePositions.length; ti++) {
+    const [tx, tz] = treePositions[ti];
+    if (stadioNatureCollector) {
+      const w = specLocalToWorld(tx, tz, spec);
+      stadioNatureCollector.addTreeByHeight('broadleaf', w.x, 0.12, w.z, 7.6 + (ti % 3) * 0.7, ti * 1.4, ti + 17);
+    } else {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 3.6, 6), mats.treeTrunk);
+      trunk.position.set(tx, 1.9, tz);
+      staticGroup.add(trunk);
 
-    const crownMain = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2, 0), mats.foliageGreen);
-    crownMain.position.set(tx, 4.55, tz);
-    crownMain.scale.set(1.18, 0.85, 1.15);
-    staticGroup.add(crownMain);
+      const crownMain = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2, 0), mats.foliageGreen);
+      crownMain.position.set(tx, 4.55, tz);
+      crownMain.scale.set(1.18, 0.85, 1.15);
+      staticGroup.add(crownMain);
 
-    const crownSub = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), mats.foliageDark);
-    crownSub.position.set(tx + 0.9, 4.0, tz - 0.6);
-    crownSub.scale.set(1.0, 0.82, 1.0);
-    staticGroup.add(crownSub);
+      const crownSub = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), mats.foliageDark);
+      crownSub.position.set(tx + 0.9, 4.0, tz - 0.6);
+      crownSub.scale.set(1.0, 0.82, 1.0);
+      staticGroup.add(crownSub);
+    }
 
     pushSpecLocalCircle(circles, spec, tx, tz, 0.75);
   }

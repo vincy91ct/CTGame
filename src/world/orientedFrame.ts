@@ -42,6 +42,7 @@ export interface OrientedAABB {
   minZ: number;
   maxZ: number;
   obb?: OBBData;
+  poly?: readonly Point2D[];
 }
 
 export interface LocalBox {
@@ -199,6 +200,26 @@ export function obbToAABB(obb: OBBData, pad = 0): LocalBox {
   };
 }
 
+/** Build an exact OBB-backed collider (enclosing AABB broad-phase + exact OBB narrow-phase). */
+export function obbToCollider(obb: OBBData, pad = 0): OrientedAABB {
+  const effObb: OBBData =
+    pad === 0
+      ? obb
+      : {
+          ...obb,
+          halfW: Math.max(0.01, obb.halfW + pad),
+          halfD: Math.max(0.01, obb.halfD + pad),
+        };
+  const aabb = obbToAABB(effObb, 0);
+  return {
+    minX: aabb.minX,
+    maxX: aabb.maxX,
+    minZ: aabb.minZ,
+    maxZ: aabb.maxZ,
+    obb: effObb,
+  };
+}
+
 /** Return the 4 world-space XZ corners of an OBB in perimeter order. */
 export function obbCorners(obb: OBBData): [number, number][] {
   const dxW = obb.halfW * obb.cos;
@@ -230,8 +251,6 @@ export function obbIntersectsOBB(a: OBBData, b: OBBData, pad = 0): boolean {
   const dx = b.cx - a.cx;
   const dz = b.cz - a.cz;
 
-  // Local axes of A: uA = (a.cos, -a.sin), vA = (a.sin, a.cos)
-  // Local axes of B: uB = (b.cos, -b.sin), vB = (b.sin, b.cos)
   const axes: readonly [number, number][] = [
     [a.cos, -a.sin],
     [a.sin, a.cos],
@@ -280,7 +299,238 @@ export function aabbIntersectsOBB(
 }
 
 /**
- * Resolve circle (cx, cz, r) against an OrientedAABB (fast AABB broad phase + exact OBB narrow phase).
+ * Compute minimum-area enclosing OBB aligned to one of the polygon's edges.
+ * Useful for tight broad-phase/narrow-phase bounding of diagonal buildings.
+ */
+export function computePolygonOBB(poly: readonly Point2D[]): OBBData | null {
+  const n = poly.length;
+  if (n < 3) return null;
+
+  let bestArea = Infinity;
+  let bestOBB: OBBData | null = null;
+
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const ex = b[0] - a[0];
+    const ez = b[1] - a[1];
+    const len2 = ex * ex + ez * ez;
+    if (len2 < 1e-4) continue;
+    const invLen = 1 / Math.sqrt(len2);
+    // Edge direction u = (cos, -sin), perp v = (sin, cos)
+    const cos = ex * invLen;
+    const sin = -ez * invLen;
+
+    let minLx = Infinity;
+    let maxLx = -Infinity;
+    let minLz = Infinity;
+    let maxLz = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const px = poly[k][0];
+      const pz = poly[k][1];
+      const lx = px * cos - pz * sin;
+      const lz = px * sin + pz * cos;
+      if (lx < minLx) minLx = lx;
+      if (lx > maxLx) maxLx = lx;
+      if (lz < minLz) minLz = lz;
+      if (lz > maxLz) maxLz = lz;
+    }
+
+    const w = maxLx - minLx;
+    const d = maxLz - minLz;
+    const area = w * d;
+    if (area < bestArea) {
+      bestArea = area;
+      const lcx = (minLx + maxLx) * 0.5;
+      const lcz = (minLz + maxLz) * 0.5;
+      bestOBB = {
+        cx: lcx * cos + lcz * sin,
+        cz: -lcx * sin + lcz * cos,
+        halfW: w * 0.5,
+        halfD: d * 0.5,
+        cos,
+        sin,
+      };
+    }
+  }
+  return bestOBB;
+}
+
+/** Build an OrientedAABB backed by both enclosing OBB and exact 2D polygon footprint. */
+export function polygonToCollider(poly: readonly Point2D[], minSpan = 0.6): OrientedAABB | null {
+  if (poly.length < 3) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const x = poly[i][0];
+    const z = poly[i][1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  if (maxX - minX < minSpan && maxZ - minZ < minSpan) return null;
+  const obb = computePolygonOBB(poly) ?? undefined;
+  if (obb && (obb.halfW * 2 < minSpan || obb.halfD * 2 < minSpan)) {
+    return null;
+  }
+  return { minX, maxX, minZ, maxZ, obb, poly };
+}
+
+function resolveCircleAgainstPolygon2D(
+  cx: number,
+  cz: number,
+  r: number,
+  poly: readonly Point2D[],
+): { pushX: number; pushZ: number; nx: number; nz: number } | null {
+  const n = poly.length;
+  if (n < 3) return null;
+
+  let bestDistSq = Infinity;
+  let bestClX = cx;
+  let bestClZ = cz;
+  let bestEdgeIdx = 0;
+  let area2 = 0;
+
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    area2 += a[0] * b[1] - b[0] * a[1];
+
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const lenSq = dx * dx + dz * dz;
+    let clX = a[0];
+    let clZ = a[1];
+    if (lenSq > 1e-8) {
+      const t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cz - a[1]) * dz) / lenSq));
+      clX = a[0] + t * dx;
+      clZ = a[1] + t * dz;
+    }
+    const vx = cx - clX;
+    const vz = cz - clZ;
+    const d2 = vx * vx + vz * vz;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestClX = clX;
+      bestClZ = clZ;
+      bestEdgeIdx = i;
+    }
+  }
+
+  const inside = pointInPolygon2D(cx, cz, poly);
+  if (!inside && bestDistSq >= r * r) {
+    return null;
+  }
+
+  const dist = Math.sqrt(bestDistSq);
+  let nx: number;
+  let nz: number;
+  let pen: number;
+
+  if (inside) {
+    pen = dist + r;
+    if (dist > 1e-4) {
+      nx = (bestClX - cx) / dist;
+      nz = (bestClZ - cz) / dist;
+    } else {
+      const a = poly[bestEdgeIdx];
+      const b = poly[(bestEdgeIdx + 1) % n];
+      const ex = b[0] - a[0];
+      const ez = b[1] - a[1];
+      const eLen = Math.hypot(ex, ez) || 1;
+      // Outward normal based on winding signed area
+      const s = area2 >= 0 ? 1 : -1;
+      nx = (s * ez) / eLen;
+      nz = (-s * ex) / eLen;
+    }
+  } else {
+    pen = r - dist;
+    if (dist > 1e-4) {
+      nx = (cx - bestClX) / dist;
+      nz = (cz - bestClZ) / dist;
+    } else {
+      const a = poly[bestEdgeIdx];
+      const b = poly[(bestEdgeIdx + 1) % n];
+      const ex = b[0] - a[0];
+      const ez = b[1] - a[1];
+      const eLen = Math.hypot(ex, ez) || 1;
+      const s = area2 >= 0 ? 1 : -1;
+      nx = (s * ez) / eLen;
+      nz = (-s * ex) / eLen;
+    }
+  }
+
+  return { pushX: nx * pen, pushZ: nz * pen, nx, nz };
+}
+
+function circleIntersectsPolygon2D(
+  cx: number,
+  cz: number,
+  r: number,
+  poly: readonly Point2D[],
+): boolean {
+  if (pointInPolygon2D(cx, cz, poly)) return true;
+  const r2 = r * r;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const lenSq = dx * dx + dz * dz;
+    let clX = a[0];
+    let clZ = a[1];
+    if (lenSq > 1e-8) {
+      const t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cz - a[1]) * dz) / lenSq));
+      clX = a[0] + t * dx;
+      clZ = a[1] + t * dz;
+    }
+    const vx = cx - clX;
+    const vz = cz - clZ;
+    if (vx * vx + vz * vz < r2) return true;
+  }
+  return false;
+}
+
+function rayIntersectPolygon2DXZ(
+  ox: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  poly: readonly Point2D[],
+  tMinInit: number,
+  tMaxInit: number,
+): number | null {
+  if (tMinInit > tMaxInit) return null;
+  if (pointInPolygon2D(ox + dx * tMinInit, oz + dz * tMinInit, poly)) {
+    return tMinInit;
+  }
+  let bestT = Infinity;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const sx = b[0] - a[0];
+    const sz = b[1] - a[1];
+    const denom = dx * sz - dz * sx;
+    if (Math.abs(denom) < 1e-9) continue;
+    const qpx = a[0] - ox;
+    const qpz = a[1] - oz;
+    const t = (qpx * sz - qpz * sx) / denom;
+    if (t < tMinInit || t > tMaxInit || t >= bestT) continue;
+    const u = (qpx * dz - qpz * dx) / denom;
+    if (u >= -1e-4 && u <= 1 + 1e-4) {
+      bestT = t;
+    }
+  }
+  return bestT < Infinity ? bestT : null;
+}
+
+/**
+ * Resolve circle (cx, cz, r) against an OrientedAABB (fast AABB + OBB broad phase, exact polygon/OBB narrow phase).
  * Returns pushout vector and unit normal if penetrating, otherwise null.
  */
 export function resolveCircleAgainstCollider(
@@ -292,6 +542,23 @@ export function resolveCircleAgainstCollider(
   // Fast broad-phase AABB reject
   if (cx + r <= b.minX || cx - r >= b.maxX || cz + r <= b.minZ || cz - r >= b.maxZ) {
     return null;
+  }
+
+  if (b.obb && b.poly && b.poly.length >= 3) {
+    const obb = b.obb;
+    const relX = cx - obb.cx;
+    const relZ = cz - obb.cz;
+    const lx = relX * obb.cos - relZ * obb.sin;
+    const lz = relX * obb.sin + relZ * obb.cos;
+    const clX = Math.max(-obb.halfW, Math.min(obb.halfW, lx));
+    const clZ = Math.max(-obb.halfD, Math.min(obb.halfD, lz));
+    const dx = lx - clX;
+    const dz = lz - clZ;
+    if (dx * dx + dz * dz >= r * r) return null;
+  }
+
+  if (b.poly && b.poly.length >= 3) {
+    return resolveCircleAgainstPolygon2D(cx, cz, r, b.poly);
   }
 
   if (!b.obb) {
@@ -375,21 +642,26 @@ export function circleIntersectsCollider(
   if (cx + r <= b.minX || cx - r >= b.maxX || cz + r <= b.minZ || cz - r >= b.maxZ) {
     return false;
   }
-  if (!b.obb) return true;
-  const obb = b.obb;
-  const relX = cx - obb.cx;
-  const relZ = cz - obb.cz;
-  const lx = relX * obb.cos - relZ * obb.sin;
-  const lz = relX * obb.sin + relZ * obb.cos;
-  const clX = Math.max(-obb.halfW, Math.min(obb.halfW, lx));
-  const clZ = Math.max(-obb.halfD, Math.min(obb.halfD, lz));
-  const dx = lx - clX;
-  const dz = lz - clZ;
-  return dx * dx + dz * dz < r * r;
+  if (b.obb) {
+    const obb = b.obb;
+    const relX = cx - obb.cx;
+    const relZ = cz - obb.cz;
+    const lx = relX * obb.cos - relZ * obb.sin;
+    const lz = relX * obb.sin + relZ * obb.cos;
+    const clX = Math.max(-obb.halfW, Math.min(obb.halfW, lx));
+    const clZ = Math.max(-obb.halfD, Math.min(obb.halfD, lz));
+    const dx = lx - clX;
+    const dz = lz - clZ;
+    if (dx * dx + dz * dz >= r * r) return false;
+  }
+  if (b.poly && b.poly.length >= 3) {
+    return circleIntersectsPolygon2D(cx, cz, r, b.poly);
+  }
+  return true;
 }
 
 /**
- * 2D XZ ray vs OrientedAABB slab intersection (for camera pull-in & building wall raycasts).
+ * 2D XZ ray vs OrientedAABB / Polygon intersection (for camera pull-in & building wall raycasts).
  * Returns smallest hit parameter `t` in [tMinInit, tMaxInit], or null if no hit.
  */
 export function rayIntersectColliderXZ(
@@ -464,6 +736,10 @@ export function rayIntersectColliderXZ(
     tMin = Math.max(tMin, t1);
     tMax = Math.min(tMax, t2);
     if (tMin > tMax) return null;
+  }
+
+  if (b.poly && b.poly.length >= 3) {
+    return rayIntersectPolygon2DXZ(ox, oz, dx, dz, b.poly, tMin, tMax);
   }
 
   return tMin;

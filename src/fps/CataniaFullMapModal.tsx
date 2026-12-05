@@ -7,6 +7,7 @@ import {
   VILLA_SANT_EUPLIO_BRIDGE_POLYGON,
 } from '../world/sectors/villaBelliniLayout';
 import { getGiardinoPaciniMapGeometry } from '../world/sectors/giardinoPaciniLayout';
+import { getPiazzaMartiriMapGeometry } from '../world/sectors/piazzaMartiriLayout';
 import {
   CATANIA_STANDALONE_STRUCTURES,
   getStructureWorldPolygon,
@@ -42,12 +43,17 @@ import {
   SOUTHERN_PINES_RECT,
 } from '../world/benedettini/benedettiniLayout';
 import {
+  CHIOSCO_STAZIONE_CENTER,
   CIMINIERE_CHIMNEYS,
   CIMINIERE_HALLS,
   COASTAL_RAIL_MASTER_SPINE,
   PIAZZA_GALATEA_ROUNDABOUT,
   PIAZZA_GIOVANNI_XXIII_CENTER,
+  PROSERPINA_CHORISIA_POS,
   PROSERPINA_FOUNTAIN_CENTER,
+  STAZIONE_AMTS_BOARDING_ISLANDS,
+  STAZIONE_NE_PARKING_POLYGON,
+  STAZIONE_TRIANGULAR_ISLAND_POLYGON,
   TEATRO_CIMINIERE_DOME,
   VIALE_AFRICA_MEDIAN_SEGMENTS,
   ZO_CULTURE_CENTER,
@@ -85,8 +91,11 @@ import {
   getCataniaMapSnapshot,
   subscribeCataniaMap,
 } from './cataniaMapStore';
+import type { ControllerFamily } from '../game/GamepadManager';
+import { cycleIndex, getGamepadGlyphs, stepFocusIndex } from '../ui/gamepadMenuNav';
 
 const FULLMAP_PACINI_GEO = getGiardinoPaciniMapGeometry();
+const FULLMAP_MARTIRI_GEO = getPiazzaMartiriMapGeometry();
 
 const MAP_CATEGORIES: readonly MapPlaceCategory[] = [
   'Tutti',
@@ -171,7 +180,8 @@ const FULLMAP_STRUCTURE_SHAPES: readonly MapStructureShape[] = CATANIA_STANDALON
     (s) =>
       s.id !== 'villa_bellini' &&
       s.id !== 'giardino_pacini' &&
-      s.id !== 'piazza_borsellino',
+      s.id !== 'piazza_borsellino' &&
+      s.id !== 'piazza_martiri',
   )
   .map((spec) => ({
     spec,
@@ -203,6 +213,7 @@ export function CataniaFullMapModal() {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const [canvasSize, setCanvasSize] = useState({ w: 920, h: 720 });
   const [viewport, setViewport] = useState<MapViewport>(() =>
@@ -213,6 +224,12 @@ export function CataniaFullMapModal() {
   const [selected, setSelected] = useState<SelectedPoint | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  // Gamepad navigation state: map crosshair cursor vs place list sidebar
+  const [gpConnected, setGpConnected] = useState(cataniaMapGamepadBridge.connected);
+  const [gpFamily, setGpFamily] = useState<ControllerFamily>(cataniaMapGamepadBridge.family);
+  const [gpFocusMode, setGpFocusMode] = useState<'map' | 'list'>('map');
+  const [gpListIdx, setGpListIdx] = useState(0);
 
   const dragRef = useRef<{
     active: boolean;
@@ -232,7 +249,20 @@ export function CataniaFullMapModal() {
     movedPx: 0,
   });
 
-  const lastConfirmSeqRef = useRef(cataniaMapGamepadBridge.confirmSeq);
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchDistRef = useRef<number | null>(null);
+  const pinchedRef = useRef(false);
+
+  const gpSeqRef = useRef({
+    confirm: cataniaMapGamepadBridge.confirmSeq,
+    lb: cataniaMapGamepadBridge.lbSeq,
+    rb: cataniaMapGamepadBridge.rbSeq,
+    navX: cataniaMapGamepadBridge.navXSeq,
+    navY: cataniaMapGamepadBridge.navYSeq,
+    switchFocus: cataniaMapGamepadBridge.switchFocusSeq,
+    centerPlayer: cataniaMapGamepadBridge.centerPlayerSeq,
+    fitCity: cataniaMapGamepadBridge.fitCitySeq,
+  });
   const wasOpenRef = useRef(false);
 
   const filteredPlaces = useMemo(
@@ -240,11 +270,46 @@ export function CataniaFullMapModal() {
     [snap.places, query, category, snap.player.x, snap.player.z],
   );
 
+  // Latest state refs so the gamepad polling interval never drops button edges
+  const latestRef = useRef({
+    viewport,
+    canvasSize,
+    filteredPlaces,
+    selected,
+    category,
+    gpFocusMode,
+    gpListIdx,
+    callbacks: snap.callbacks,
+  });
+  latestRef.current = {
+    viewport,
+    canvasSize,
+    filteredPlaces,
+    selected,
+    category,
+    gpFocusMode,
+    gpListIdx,
+    callbacks: snap.callbacks,
+  };
+
   // Reset view centered nicely on player (at readable urban zoom) whenever modal opens
   useEffect(() => {
     if (snap.open && !wasOpenRef.current) {
       wasOpenRef.current = true;
-      lastConfirmSeqRef.current = cataniaMapGamepadBridge.confirmSeq;
+      gpSeqRef.current = {
+        confirm: cataniaMapGamepadBridge.confirmSeq,
+        lb: cataniaMapGamepadBridge.lbSeq,
+        rb: cataniaMapGamepadBridge.rbSeq,
+        navX: cataniaMapGamepadBridge.navXSeq,
+        navY: cataniaMapGamepadBridge.navYSeq,
+        switchFocus: cataniaMapGamepadBridge.switchFocusSeq,
+        centerPlayer: cataniaMapGamepadBridge.centerPlayerSeq,
+        fitCity: cataniaMapGamepadBridge.fitCitySeq,
+      };
+      setGpConnected(cataniaMapGamepadBridge.connected);
+      setGpFamily(cataniaMapGamepadBridge.family);
+      setGpFocusMode('map');
+      setGpListIdx(0);
       setQuery('');
       setCategory('Tutti');
       setSelected(null);
@@ -369,7 +434,7 @@ export function CataniaFullMapModal() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [snap.open, handleClose, handleZoomBy, handleTeleport, selected]);
 
-  // Smooth gamepad pan (Left Stick), zoom (RT/LT) and confirm teleport (A) while map is open
+  // Smooth gamepad navigation: Left Stick pan, RT/LT zoom, LB/RB categories, X list/map toggle, Y center, R3 fit, A teleport
   useEffect(() => {
     if (!snap.open) return;
     let lastT = performance.now();
@@ -378,9 +443,88 @@ export function CataniaFullMapModal() {
       const dt = Math.min(0.08, Math.max(0.016, (now - lastT) / 1000));
       lastT = now;
 
-      const gx = cataniaMapGamepadBridge.panX;
-      const gy = cataniaMapGamepadBridge.panY;
-      const gz = cataniaMapGamepadBridge.zoomDelta;
+      const bridge = cataniaMapGamepadBridge;
+      const cur = latestRef.current;
+      const seq = gpSeqRef.current;
+
+      setGpConnected((prev) => (prev === bridge.connected ? prev : bridge.connected));
+      setGpFamily((prev) => (prev === bridge.family ? prev : bridge.family));
+
+      // LB / RB cycles category tabs in both map and list modes
+      if (bridge.lbSeq !== seq.lb || bridge.rbSeq !== seq.rb) {
+        const delta: -1 | 1 = bridge.rbSeq !== seq.rb ? 1 : -1;
+        seq.lb = bridge.lbSeq;
+        seq.rb = bridge.rbSeq;
+        const curCatIdx = MAP_CATEGORIES.indexOf(cur.category);
+        const nextCatIdx = cycleIndex(curCatIdx < 0 ? 0 : curCatIdx, delta, MAP_CATEGORIES.length);
+        setCategory(MAP_CATEGORIES[nextCatIdx]);
+        setGpListIdx(0);
+      }
+
+      // X / Square toggles focus between map cursor and place list sidebar
+      if (bridge.switchFocusSeq !== seq.switchFocus) {
+        seq.switchFocus = bridge.switchFocusSeq;
+        if (cur.gpFocusMode === 'map') {
+          setGpFocusMode('list');
+          if (cur.filteredPlaces.length > 0) {
+            const matchIdx = cur.selected?.id
+              ? cur.filteredPlaces.findIndex((p) => p.id === cur.selected?.id)
+              : 0;
+            const nextIdx = matchIdx >= 0 ? matchIdx : 0;
+            setGpListIdx(nextIdx);
+            handleSelectPlace(cur.filteredPlaces[nextIdx]);
+          }
+        } else {
+          setGpFocusMode('map');
+        }
+      }
+
+      // Y / Triangle centers on player; R3 fits entire city
+      if (bridge.centerPlayerSeq !== seq.centerPlayer) {
+        seq.centerPlayer = bridge.centerPlayerSeq;
+        handleCenterOnPlayer();
+      }
+      if (bridge.fitCitySeq !== seq.fitCity) {
+        seq.fitCity = bridge.fitCitySeq;
+        handleFitCity();
+      }
+
+      // List mode: D-Pad / Stick Up-Down browses places, Left returns to map, A teleports
+      if (cur.gpFocusMode === 'list') {
+        if (bridge.navYSeq !== seq.navY) {
+          seq.navY = bridge.navYSeq;
+          if (cur.filteredPlaces.length > 0 && bridge.navYDir !== 0) {
+            const nextIdx = stepFocusIndex(cur.gpListIdx, bridge.navYDir, cur.filteredPlaces.length, true);
+            setGpListIdx(nextIdx);
+            handleSelectPlace(cur.filteredPlaces[nextIdx]);
+          }
+        }
+        if (bridge.navXSeq !== seq.navX) {
+          seq.navX = bridge.navXSeq;
+          if (bridge.navXDir === -1) {
+            setGpFocusMode('map');
+          }
+        }
+        if (bridge.confirmSeq !== seq.confirm) {
+          seq.confirm = bridge.confirmSeq;
+          const place = cur.filteredPlaces[cur.gpListIdx];
+          if (place) {
+            handleTeleport(place.x, place.z, place.name);
+          } else if (cur.selected) {
+            handleTeleport(cur.selected.x, cur.selected.z, cur.selected.name);
+          }
+        }
+        return;
+      }
+
+      // Sync unused list nav seqs while in map mode so switching later doesn't replay old pulses
+      seq.navX = bridge.navXSeq;
+      seq.navY = bridge.navYSeq;
+
+      // Map mode: Left Stick pans crosshair, RT/LT zooms, A teleports to snapped place or crosshair
+      const gx = bridge.panX;
+      const gy = bridge.panY;
+      const gz = bridge.zoomDelta;
       if (Math.abs(gx) > 0.05 || Math.abs(gy) > 0.05 || Math.abs(gz) > 0.05) {
         setViewport((prev) => {
           let next = prev;
@@ -391,10 +535,10 @@ export function CataniaFullMapModal() {
             next = zoomViewportAt(
               next,
               Math.pow(2.1, gz * dt),
-              canvasSize.w * 0.5,
-              canvasSize.h * 0.5,
-              canvasSize.w,
-              canvasSize.h,
+              cur.canvasSize.w * 0.5,
+              cur.canvasSize.h * 0.5,
+              cur.canvasSize.w,
+              cur.canvasSize.h,
               CATANIA_MAP_BOUNDS,
             );
           }
@@ -402,18 +546,40 @@ export function CataniaFullMapModal() {
         });
       }
 
-      if (cataniaMapGamepadBridge.confirmSeq !== lastConfirmSeqRef.current) {
-        lastConfirmSeqRef.current = cataniaMapGamepadBridge.confirmSeq;
-        if (selected) {
-          handleTeleport(selected.x, selected.z, selected.name);
+      if (bridge.confirmSeq !== seq.confirm) {
+        seq.confirm = bridge.confirmSeq;
+        const snapped = findNearestPlaceOnScreen(
+          cur.filteredPlaces,
+          cur.canvasSize.w * 0.5,
+          cur.canvasSize.h * 0.5,
+          cur.viewport,
+          cur.canvasSize.w,
+          cur.canvasSize.h,
+          28,
+        );
+        if (snapped) {
+          handleTeleport(snapped.x, snapped.z, snapped.name);
+        } else if (cur.selected && !bridge.connected) {
+          handleTeleport(cur.selected.x, cur.selected.z, cur.selected.name);
         } else {
-          const targetName = snap.callbacks?.getLocationName(viewport.centerX, viewport.centerZ) ?? 'Catania';
-          handleTeleport(viewport.centerX, viewport.centerZ, targetName);
+          const targetName =
+            cur.callbacks?.getLocationName(cur.viewport.centerX, cur.viewport.centerZ) ?? 'Catania';
+          handleTeleport(cur.viewport.centerX, cur.viewport.centerZ, targetName);
         }
       }
-    }, 50);
+    }, 32);
     return () => window.clearInterval(id);
-  }, [snap.open, canvasSize.w, canvasSize.h, selected, handleTeleport, snap.callbacks, viewport.centerX, viewport.centerZ]);
+  }, [snap.open, handleTeleport, handleSelectPlace, handleCenterOnPlayer, handleFitCity]);
+
+  // Keep focused place row scrolled into view when navigating list via gamepad
+  useEffect(() => {
+    if (!snap.open || gpFocusMode !== 'list') return;
+    const container = listRef.current;
+    if (!container) return;
+    const rows = container.querySelectorAll<HTMLButtonElement>('.catania-map-row');
+    const activeRow = rows[gpListIdx];
+    activeRow?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+  }, [snap.open, gpFocusMode, gpListIdx, filteredPlaces.length]);
 
   // Draw crisp HiDPI Catania vector map whenever viewport, selection, hover, or live entities change
   useEffect(() => {
@@ -654,17 +820,92 @@ export function CataniaFullMapModal() {
       );
       ctx.fill();
 
-      // Piazza Papa Giovanni XXIII central roundabout island + Fontana del Ratto di Proserpina
+      // Giardino della Fontana di Proserpina (triangular park + stone viewing terrace + fountain + Chorisia)
+      drawPoly(FULLMAP_MARTIRI_GEO.giardinoProserpinaSouth);
       ctx.fillStyle = '#255b3c';
-      ctx.beginPath();
-      ctx.arc(PIAZZA_GIOVANNI_XXIII_CENTER.x, PIAZZA_GIOVANNI_XXIII_CENTER.z, 21.0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#38a2c8';
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      drawPoly(FULLMAP_MARTIRI_GEO.giardinoProserpinaFountain);
+      ctx.fillStyle = '#5c5850';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(210, 200, 182, 0.48)';
+      ctx.lineWidth = Math.max(0.6, 0.9 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      ctx.fillStyle = '#287a96';
       ctx.beginPath();
       ctx.arc(PROSERPINA_FOUNTAIN_CENTER.x, PROSERPINA_FOUNTAIN_CENTER.z, PROSERPINA_FOUNTAIN_CENTER.outerRadius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(220, 240, 250, 0.78)';
-      ctx.lineWidth = Math.max(0.9, 1.3 / viewport.pxPerMeter);
+      ctx.strokeStyle = 'rgba(224, 244, 252, 0.85)';
+      ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      ctx.fillStyle = '#e284ac';
+      ctx.beginPath();
+      ctx.arc(PROSERPINA_CHORISIA_POS[0], PROSERPINA_CHORISIA_POS[1], 3.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Stazione Centrale NE Car Parking Lot
+      drawPoly(STAZIONE_NE_PARKING_POLYGON);
+      ctx.fillStyle = 'rgba(58, 66, 78, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(196, 210, 226, 0.42)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      // Station-Front AMTS Bus Terminal Boarding Islands
+      ctx.save();
+      ctx.strokeStyle = '#9aa4b0';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      for (const isl of STAZIONE_AMTS_BOARDING_ISLANDS) {
+        ctx.beginPath();
+        ctx.moveTo(isl.start[0], isl.start[1]);
+        ctx.lineTo(isl.end[0], isl.end[1]);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Compact triangular traffic island at Via VI Aprile / Stazione junction
+      drawPoly(STAZIONE_TRIANGULAR_ISLAND_POLYGON);
+      ctx.fillStyle = '#3a6b44';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(218, 224, 232, 0.6)';
+      ctx.lineWidth = Math.max(0.6, 0.9 / viewport.pxPerMeter);
+      ctx.stroke();
+
+      // Piazza Papa Giovanni XXIII North & South crescent gardens (leaving open E-W transit corridor)
+      const rcX = PIAZZA_GIOVANNI_XXIII_CENTER.x;
+      const rcZ = PIAZZA_GIOVANNI_XXIII_CENTER.z;
+      const drawRoundaboutCrescent = (isNorth: boolean) => {
+        const r = 28.5;
+        const zCut = isNorth ? -583.0 : -563.0;
+        const dzCut = zCut - rcZ;
+        const halfX = Math.sqrt(Math.max(12, r * r - dzCut * dzCut));
+        const a0 = Math.atan2(dzCut, -halfX);
+        const a1 = Math.atan2(dzCut, halfX);
+        ctx.beginPath();
+        ctx.arc(rcX, rcZ, r, a0, a1, !isNorth);
+        ctx.closePath();
+        ctx.fillStyle = '#255b3c';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(134, 210, 158, 0.42)';
+        ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+        ctx.stroke();
+      };
+      drawRoundaboutCrescent(true);
+      drawRoundaboutCrescent(false);
+
+      // Chiosco International landmark dot
+      ctx.fillStyle = '#d49a52';
+      ctx.beginPath();
+      ctx.arc(CHIOSCO_STAZIONE_CENTER.x, CHIOSCO_STAZIONE_CENTER.z, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f8e6cc';
+      ctx.lineWidth = Math.max(0.6, 0.9 / viewport.pxPerMeter);
       ctx.stroke();
 
       // Le Ciminiere 1:1 historic refinery halls, Teatro dark curved dome, Zō Jacaranda & 7 red-brick chimneys
@@ -1061,12 +1302,120 @@ export function CataniaFullMapModal() {
     ctx.lineWidth = Math.max(1.0, 1.4 / viewport.pxPerMeter);
     ctx.stroke();
 
+    // 5B. Piazza dei Martiri della Libertà (1:1 oval park, twin lawns, stone plaza & Statua di Sant'Agata)
+    drawPoly(FULLMAP_MARTIRI_GEO.outerPolygon);
+    ctx.fillStyle = '#4e4c45';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 206, 180, 0.48)';
+    ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    for (const lawn of [FULLMAP_MARTIRI_GEO.northLawn, FULLMAP_MARTIRI_GEO.southLawn]) {
+      drawPoly(lawn);
+      ctx.fillStyle = '#255b3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+
+    drawPoly(FULLMAP_MARTIRI_GEO.centralPlaza);
+    ctx.fillStyle = '#737067';
+    ctx.fill();
+
+    ctx.fillStyle = '#7d7a70';
+    ctx.beginPath();
+    ctx.arc(
+      FULLMAP_MARTIRI_GEO.terraceCenter[0],
+      FULLMAP_MARTIRI_GEO.terraceCenter[1],
+      FULLMAP_MARTIRI_GEO.terraceRadius,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 206, 180, 0.55)';
+    ctx.lineWidth = Math.max(0.8, 1.1 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(
+      FULLMAP_MARTIRI_GEO.statuePos[0],
+      FULLMAP_MARTIRI_GEO.statuePos[1],
+      3.1,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+
+    // 5B-bis. Giardinetto Nord, Passeggiata alla Marina promenade & Historic Perimeter Palazzi
+    drawPoly(FULLMAP_MARTIRI_GEO.giardinettoNord);
+    ctx.fillStyle = '#255b3c';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(128, 206, 152, 0.45)';
+    ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    drawPoly(FULLMAP_MARTIRI_GEO.passeggiataPolygon);
+    ctx.fillStyle = '#62666b';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(232, 224, 204, 0.65)';
+    ctx.lineWidth = Math.max(0.8, 1.2 / viewport.pxPerMeter);
+    ctx.stroke();
+
+    // Subtle limestone centerline ticks representing Passeggiata alla Marina diamond medallions
+    const pSp = FULLMAP_MARTIRI_GEO.passeggiataSpline;
+    if (pSp.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(240, 232, 212, 0.58)';
+      ctx.lineWidth = Math.max(1.2, 2.0 / viewport.pxPerMeter);
+      ctx.setLineDash([4, 18]);
+      ctx.beginPath();
+      ctx.moveTo(pSp[0][0], pSp[0][1]);
+      for (let i = 1; i < pSp.length; i++) ctx.lineTo(pSp[i][0], pSp[i][1]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const pal of FULLMAP_MARTIRI_GEO.perimeterPalazzi) {
+      drawPoly(pal.polygon);
+      ctx.fillStyle = '#5a4e44';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(235, 222, 198, 0.52)';
+      ctx.lineWidth = Math.max(0.7, 1.0 / viewport.pxPerMeter);
+      ctx.stroke();
+    }
+
+    // 5C. Ground-level FS Coastal Railway behind Piazza dei Martiri & Via VI Aprile -> Stazione Centrale
+    const coastalRailPts = FULLMAP_PACINI_GEO.coastalRailwayPoints;
+    if (coastalRailPts.length >= 2) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(116, 128, 142, 0.72)';
+      ctx.lineWidth = Math.max(4.5, 9.5);
+      ctx.beginPath();
+      ctx.moveTo(coastalRailPts[0][0], coastalRailPts[0][1]);
+      for (let i = 1; i < coastalRailPts.length; i++) {
+        ctx.lineTo(coastalRailPts[i][0], coastalRailPts[i][1]);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(214, 224, 236, 0.78)';
+      ctx.lineWidth = Math.max(1.0, 1.8 / viewport.pxPerMeter);
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 5D. Curved Archi della Marina Masonry Viaduct (Giardino Pacini -> Piazza San Francesco di Paola)
     const archiPts = FULLMAP_PACINI_GEO.archiPoints;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#c87c5d';
-    ctx.lineWidth = Math.max(2.4, 3.4);
+    ctx.lineWidth = Math.max(2.4, 3.6);
     ctx.beginPath();
     ctx.moveTo(archiPts[0][0], archiPts[0][1]);
     for (let i = 1; i < archiPts.length; i++) {
@@ -1264,8 +1613,43 @@ export function CataniaFullMapModal() {
     ctx.stroke();
     ctx.restore();
 
+    // 12. Gamepad central crosshair cursor with magnetic place snap indicator
+    if (gpConnected && gpFocusMode === 'map') {
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      const snapped = findNearestPlaceOnScreen(filteredPlaces, cx, cy, viewport, W, H, 28);
+      ctx.save();
+      ctx.strokeStyle = snapped ? '#ffd166' : 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = snapped ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, snapped ? 14 : 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, cy);
+      ctx.lineTo(cx - 6, cy);
+      ctx.moveTo(cx + 6, cy);
+      ctx.lineTo(cx + 18, cy);
+      ctx.moveTo(cx, cy - 18);
+      ctx.lineTo(cx, cy - 6);
+      ctx.moveTo(cx, cy + 6);
+      ctx.lineTo(cx, cy + 18);
+      ctx.stroke();
+      if (snapped) {
+        ctx.font = '700 11.5px "Avenir Next", "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const tag = `${snapped.shortName}`;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(10, 14, 20, 0.92)';
+        ctx.strokeText(tag, cx, cy + 20);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(tag, cx, cy + 20);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
-  }, [snap, canvasSize, viewport, filteredPlaces, selected, hoveredId]);
+  }, [snap, canvasSize, viewport, filteredPlaces, selected, hoveredId, gpConnected, gpFocusMode]);
 
   if (!snap.open) return null;
 
@@ -1281,8 +1665,27 @@ export function CataniaFullMapModal() {
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.pointerType !== 'touch' && e.button !== 0) return;
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore InvalidStateError when pointer is synthetic or inactive
+    }
+
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchesRef.current;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        const pts = Array.from(touches.values());
+        pinchDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchedRef.current = true;
+        dragRef.current.active = false;
+        setDragging(false);
+        return;
+      }
+      pinchedRef.current = false;
+    }
+
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -1296,6 +1699,29 @@ export function CataniaFullMapModal() {
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchesRef.current;
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (touches.size === 2) {
+        const pts = Array.from(touches.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const prevDist = pinchDistRef.current;
+        pinchDistRef.current = dist;
+        if (prevDist && prevDist > 8 && dist > 8) {
+          const factor = dist / prevDist;
+          const midClientX = (pts[0].x + pts[1].x) * 0.5;
+          const midClientY = (pts[0].y + pts[1].y) * 0.5;
+          const { sx, sy } = getLocalCanvasXY(midClientX, midClientY);
+          setViewport((prev) =>
+            zoomViewportAt(prev, factor, sx, sy, canvasSize.w, canvasSize.h, CATANIA_MAP_BOUNDS),
+          );
+        }
+        return;
+      }
+    }
+
     const d = dragRef.current;
     if (d.active && d.pointerId === e.pointerId) {
       const dx = e.clientX - d.lastX;
@@ -1306,6 +1732,7 @@ export function CataniaFullMapModal() {
       setViewport((prev) => panViewportByPixels(prev, dx, dy, CATANIA_MAP_BOUNDS));
       return;
     }
+    if (e.pointerType === 'touch') return;
     const { sx, sy } = getLocalCanvasXY(e.clientX, e.clientY);
     const hit = findNearestPlaceOnScreen(
       filteredPlaces,
@@ -1320,12 +1747,28 @@ export function CataniaFullMapModal() {
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchesRef.current;
+      touches.delete(e.pointerId);
+      if (touches.size < 2) {
+        pinchDistRef.current = null;
+      }
+      if (pinchedRef.current) {
+        if (touches.size === 0) pinchedRef.current = false;
+        dragRef.current.active = false;
+        setDragging(false);
+        return;
+      }
+    }
+
     const d = dragRef.current;
     if (!d.active || d.pointerId !== e.pointerId) return;
     d.active = false;
     setDragging(false);
 
-    if (d.movedPx < 6) {
+    const tapSlop = e.pointerType === 'touch' ? 12 : 6;
+    const hitRadius = e.pointerType === 'touch' ? 28 : 18;
+    if (d.movedPx < tapSlop) {
       const { sx, sy } = getLocalCanvasXY(e.clientX, e.clientY);
       const hit = findNearestPlaceOnScreen(
         filteredPlaces,
@@ -1334,7 +1777,7 @@ export function CataniaFullMapModal() {
         viewport,
         canvasSize.w,
         canvasSize.h,
-        18,
+        hitRadius,
       );
       if (hit) {
         handleSelectPlace(hit);
@@ -1422,7 +1865,10 @@ export function CataniaFullMapModal() {
 
         {/* Body: 2-column Canvas + Search/Teleport Sidebar */}
         <div className="catania-map-body">
-          <div className="catania-map-canvas-pane" ref={canvasWrapRef}>
+          <div
+            className={`catania-map-canvas-pane ${gpConnected && gpFocusMode === 'map' ? 'gp-pane-active' : ''}`}
+            ref={canvasWrapRef}
+          >
             <canvas
               ref={canvasRef}
               data-testid="catania-map-canvas"
@@ -1476,15 +1922,41 @@ export function CataniaFullMapModal() {
 
             {/* Clean unboxed bottom-left legend & zoom percentage */}
             <div className="catania-map-footer-hint">
-              <span>Trascina per spostare</span>
-              <span aria-hidden="true">·</span>
-              <span>Rotella per zoom ({zoomPct}%)</span>
-              <span aria-hidden="true">·</span>
-              <span>Doppio clic teletrasporto</span>
+              {gpConnected ? (
+                (() => {
+                  const g = getGamepadGlyphs(gpFamily);
+                  return (
+                    <>
+                      <span>{gpFocusMode === 'map' ? 'Stick Muovi' : 'D-Pad/Stick Lista'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.rt}/{g.lt} Zoom ({zoomPct}%)</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.lb}/{g.rb} Categorie</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.altX} {gpFocusMode === 'map' ? 'Lista' : 'Mappa'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.altY} Centra</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.confirm} Teletrasporto</span>
+                    </>
+                  );
+                })()
+              ) : (
+                <>
+                  <span>Trascina per spostare</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Rotella per zoom ({zoomPct}%)</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Doppio clic teletrasporto</span>
+                </>
+              )}
             </div>
           </div>
 
-          <aside className="catania-map-sidebar" aria-label="Ricerca luoghi e teletrasporto">
+          <aside
+            className={`catania-map-sidebar ${gpConnected && gpFocusMode === 'list' ? 'gp-pane-active' : ''}`}
+            aria-label="Ricerca luoghi e teletrasporto"
+          >
             <div className="catania-map-search-box">
               <label htmlFor="cataniaMapSearch" className="sr-only">
                 Cerca luoghi, piazze o monumenti
@@ -1519,28 +1991,40 @@ export function CataniaFullMapModal() {
                   role="tab"
                   aria-selected={category === cat}
                   className={`catania-map-cat-btn ${category === cat ? 'active' : ''}`}
-                  onClick={() => setCategory(cat)}
+                  onClick={() => {
+                    setCategory(cat);
+                    setGpListIdx(0);
+                  }}
                 >
                   {cat}
                 </button>
               ))}
             </div>
 
-            <div className="catania-map-list" role="list" aria-label="Elenco luoghi di Catania">
+            <div
+              ref={listRef}
+              className="catania-map-list"
+              role="list"
+              aria-label="Elenco luoghi di Catania"
+            >
               {filteredPlaces.length === 0 ? (
                 <div className="catania-map-empty">
                   Nessun luogo trovato per &ldquo;{query}&rdquo;. Prova a cercare una piazza o clicca direttamente sulla mappa.
                 </div>
               ) : (
-                filteredPlaces.map((place) => {
+                filteredPlaces.map((place, idx) => {
                   const isSel = selected?.id === place.id;
+                  const isGpFocused = gpConnected && gpFocusMode === 'list' && gpListIdx === idx;
                   return (
                     <button
                       key={place.id}
                       type="button"
                       role="listitem"
-                      className={`catania-map-row ${isSel ? 'selected' : ''}`}
-                      onClick={() => handleSelectPlace(place)}
+                      className={`catania-map-row ${isSel ? 'selected' : ''} ${isGpFocused ? 'gp-focus' : ''}`}
+                      onClick={() => {
+                        setGpListIdx(idx);
+                        handleSelectPlace(place);
+                      }}
                       onDoubleClick={() => handleTeleport(place.x, place.z, place.name)}
                     >
                       <span className="catania-map-row-main">
@@ -1573,12 +2057,16 @@ export function CataniaFullMapModal() {
                     className="catania-map-tp-btn"
                     onClick={() => handleTeleport(selected.x, selected.z, selected.name)}
                   >
-                    Teletrasportati qui
+                    {gpConnected
+                      ? `Teletrasportati qui (${getGamepadGlyphs(gpFamily).confirm})`
+                      : 'Teletrasportati qui'}
                   </button>
                 </>
               ) : (
                 <div className="catania-map-sel-placeholder">
-                  Seleziona un luogo dall&apos;elenco o clicca un punto sulla mappa per teletrasportarti.
+                  {gpConnected
+                    ? `Muovi il mirino con lo stick o premi ${getGamepadGlyphs(gpFamily).altX} per l'elenco luoghi, poi ${getGamepadGlyphs(gpFamily).confirm} per teletrasportarti.`
+                    : "Seleziona un luogo dall'elenco o clicca un punto sulla mappa per teletrasportarti."}
                 </div>
               )}
             </div>

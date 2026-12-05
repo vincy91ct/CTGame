@@ -220,6 +220,8 @@ export class GangMember {
   emsClaimed = false;
   emsAssessed = false;
   private poseSettled = false;
+  private beingCarried = false;
+  private loaded = false;
 
   private homeX: number; private homeZ: number;
   private rng: () => number;
@@ -690,9 +692,37 @@ export class GangMember {
 
   get isDead(): boolean { return !this.alive; }
   get isInjured(): boolean { return false; }
+  get isLoaded(): boolean { return this.loaded; }
 
   get needsMedicalAttention(): boolean {
-    return !this.alive && !this.emsAssessed;
+    return !this.alive && !this.emsAssessed && !this.beingCarried && !this.loaded;
+  }
+
+  /** Positioned horizontally between two 118 paramedics while being carried to the ambulance. */
+  setCarryPosition(x: number, y: number, z: number, heading: number) {
+    if (this.alive || this.loaded) return;
+    this.beingCarried = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.x = x;
+    this.z = z;
+    this.baseGroundY = y;
+    this.heading = heading;
+    this.group.rotation.y = heading;
+    this.group.rotation.x = 1.54;
+    this.group.rotation.z = 0;
+    this.group.position.set(x, y + 0.72, z);
+  }
+
+  /** Hide gang corpse once loaded into the rear of a 118 ambulance. */
+  finishLoadedByParamedic() {
+    this.loaded = true;
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.emsAssessed = true;
+    this.poseSettled = true;
+    this.bloodPool.visible = false;
+    this.group.visible = false;
   }
 
   /** Alert this gang member to engage a threat (e.g., nearby gunshot or squadmate hit) */
@@ -752,6 +782,7 @@ export class GangMember {
   }
 
   update(dt: number, groundY = this.baseGroundY, ctx?: GangCombatContext) {
+    if (this.loaded || this.beingCarried) return;
     this.baseGroundY = groundY;
     this.time += dt;
 

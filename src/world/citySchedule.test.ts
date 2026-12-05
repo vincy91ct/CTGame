@@ -50,3 +50,21 @@ test('evaluateCitySchedule wraps negative or >=24h hours cleanly', () => {
   assert.equal(evaluateCitySchedule(27.5).hour, 3.5);
   assert.equal(evaluateCitySchedule(-2.0).hour, 22.0);
 });
+
+test('evaluateCitySchedule enables nocturnal waste collection strictly between 22:00 and 05:30', () => {
+  for (const activeHour of [22.0, 23.25, 0.0, 2.5, 5.25, 26.5, -1.5]) {
+    assert.equal(
+      evaluateCitySchedule(activeHour).wasteCollectionActive,
+      true,
+      `Expected waste collection active at ${activeHour}h`,
+    );
+  }
+  for (const inactiveHour of [5.5, 6.0, 9.5, 13.0, 18.5, 21.9]) {
+    assert.equal(
+      evaluateCitySchedule(inactiveHour).wasteCollectionActive,
+      false,
+      `Expected waste collection inactive at ${inactiveHour}h`,
+    );
+  }
+});
+

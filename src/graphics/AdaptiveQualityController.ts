@@ -1,12 +1,14 @@
 /**
- * Adaptive Dynamic Resolution (Auto-DPR) Controller.
+ * Multi-stage Adaptive Dynamic Resolution & Quality Controller.
  *
- * Smoothly steps down internal render pixel-ratio multiplier when sustained FPS drops
- * below the target threshold and restores crispness when GPU headroom returns, with
- * hysteresis to prevent visual oscillation.
+ * Smoothly steps down internal render pixel-ratio multiplier and progressively
+ * trims expensive secondary effects (draw distance, foliage wind, bloom, shadow
+ * quality) across stages 0..3 when sustained FPS drops below target, and restores
+ * crispness when GPU headroom returns, with hysteresis to prevent oscillation.
  */
 
-const SCALE_STEPS = [1.0, 0.88, 0.78, 0.68] as const;
+export const SCALE_STEPS = [1.0, 0.88, 0.78, 0.68] as const;
+const DRAW_DISTANCE_OFFSETS = [0, 0, -60, -120] as const;
 
 export class AdaptiveQualityController {
   private enabled = false;
@@ -27,8 +29,28 @@ export class AdaptiveQualityController {
     return false;
   }
 
+  get stage(): number {
+    return this.enabled ? this.stepIdx : 0;
+  }
+
   get scaleMultiplier(): number {
     return this.enabled ? SCALE_STEPS[this.stepIdx] : 1.0;
+  }
+
+  get drawDistanceOffset(): number {
+    return DRAW_DISTANCE_OFFSETS[this.stage];
+  }
+
+  get disableFoliageWind(): boolean {
+    return this.stage >= 2;
+  }
+
+  get disableBloom(): boolean {
+    return this.stage >= 3;
+  }
+
+  get shadowDowngradeSteps(): number {
+    return this.stage >= 3 ? 1 : 0;
   }
 
   get smoothedFps(): number {

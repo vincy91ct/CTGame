@@ -1,5 +1,6 @@
 import type { StreetPolyline } from '../streetPolylines';
 import type { RoadJunctionSpec } from '../roadRibbonBuilder';
+import type { MedianPostSpec } from '../circonvallazioneShared';
 import { legacyWorldToGeoWorld } from '../geoProjection';
 import { CATANIA_Z, etneaLocalToWorld } from '../duomoEtneaLayout';
 import { CORSO_METRICS, corsoPoint } from '../corsoItaliaLayout';
@@ -768,6 +769,12 @@ export function estPicanelloGroundHeight(x: number, z: number, _sidewalk = 0.24)
 }
 
 export function estPicanelloLocationName(x: number, z: number): string | null {
+  for (const [px, pz] of ULISSE_MEDIAN_POSTS) {
+    if (Math.hypot(x - px, z - pz) <= 24.0) {
+      return 'Viale Ulisse · Circonvallazione Est';
+    }
+  }
+
   if (
     x < EST_PICANELLO_BOUNDS.minX - 22 ||
     x > EST_PICANELLO_BOUNDS.maxX + 22 ||
@@ -797,3 +804,32 @@ export function estPicanelloLocationName(x: number, z: number): string | null {
 
   return bestName;
 }
+
+export const ULISSE_MEDIAN_POSTS: readonly MedianPostSpec[] = [
+  [1113.0, -3201.6, 2.81],
+  [1133.5, -3225.1, 2.31],
+  [1162.0, -3247.4, 2.2],
+  [1183.8, -3262.8, 2.14],
+  [1223.8, -3284.6, 2.0],
+  [1507.4, -3308.5, -1.7],
+  [1475.8, -3312.6, -1.7],
+  [1444.1, -3316.7, -1.7],
+  [1412.5, -3320.8, -1.7],
+  [1383.0, -3322.5, -1.59],
+  [1360.9, -3321.4, -1.52],
+  [1532.2, -3305.3, 1.44],
+  [1561.6, -3301.5, 1.44],
+  [1591.1, -3297.7, 1.44],
+  [1631.4, -3292.5, 1.44],
+  [1670.5, -3287.4, 1.44],
+  [1697.8, -3283.8, 1.44],
+  [1733.0, -3279.1, 1.37],
+  [1755.4, -3276.0, 1.45],
+  [1788.0, -3272.6, 1.45],
+  [1258.5, -3297.5, -1.2],
+  [1819.7, -3269.6, 1.45],
+  [1850.3, -3266.1, 1.38],
+  [2000.0, -3246.9, 1.76],
+  [2093.6, -3263.8, -1.13],
+  [2070.0, -3259.0, -1.27],
+] as const;
