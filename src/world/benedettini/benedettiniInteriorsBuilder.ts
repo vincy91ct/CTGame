@@ -7,6 +7,7 @@ import {
   CHIOSTRO_PONENTE_RECT,
 } from './benedettiniLayout';
 import type { BenedettiniMats } from './benedettiniMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * MONASTERO DEI BENEDETTINI DI SAN NICOLÒ L'ARENA — FULL WALKABLE 1:1 BUILDER
@@ -213,6 +214,13 @@ export function addDatePalm(
   height = 7.8,
   seed = 1,
 ): void {
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const s = Math.abs(seed + x * 0.11 + z * 0.17);
+    collector.addTreeByHeight('palm', x, y, z, height + 1.5, (s * 1.9) % (Math.PI * 2), s);
+    return;
+  }
+
   const g = new THREE.Group();
   g.position.set(x, y, z);
   const rng = mulberry32(seed * 97 + 13);
@@ -268,6 +276,13 @@ export function addUmbrellaPine(
   height = 12.5,
   radius = 5.4,
 ): void {
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const seed = Math.abs(x * 0.13 + z * 0.17);
+    collector.addTreeByHeight('pine', x, y, z, height, (seed * 2.3) % (Math.PI * 2), seed);
+    return;
+  }
+
   const g = new THREE.Group();
   g.position.set(x, y, z);
 
@@ -307,6 +322,16 @@ export function addJacarandaTree(
   z: number,
   scale = 1.25,
 ): void {
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const seed = Math.abs(x * 0.19 + z * 0.11);
+    collector.addTreeByHeight('broadleaf', x, y, z, 6.2 * scale, (seed * 3.1) % (Math.PI * 2), seed, 0xb88cf2);
+    // Scattered fallen violet petals beneath the blooming Jacaranda
+    collector.add({ key: 'flower_petal', x: x + 0.9, y: y + 0.02, z: z - 0.7, yaw: seed, scale: 1.15, tintHex: 0xc292ff });
+    collector.add({ key: 'flower_petal', x: x - 0.85, y: y + 0.02, z: z + 0.8, yaw: seed + 2.1, scale: 1.05, tintHex: 0xb686f5 });
+    return;
+  }
+
   const g = new THREE.Group();
   g.position.set(x, y, z);
   addCyl(g, M.bark, 0.20 * scale, 0.30 * scale, 3.2 * scale, 0, 0, 0, 7, true);
@@ -328,6 +353,13 @@ export function addJacarandaTree(
 }
 
 export function addCitrusTree(parent: THREE.Object3D, M: BenedettiniMats, x: number, y: number, z: number): void {
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const seed = Math.abs(x * 0.23 + z * 0.29);
+    collector.addTreeByHeight('broadleaf', x, y, z, 3.6, (seed * 2.7) % (Math.PI * 2), seed, 0xd8f0c8);
+    return;
+  }
+
   const g = new THREE.Group();
   g.position.set(x, y, z);
   addCyl(g, M.bark, 0.09, 0.13, 1.35, 0, 0, 0, 7, false);
@@ -353,6 +385,13 @@ export function addCitrusTree(parent: THREE.Object3D, M: BenedettiniMats, x: num
 }
 
 export function addCypress(parent: THREE.Object3D, M: BenedettiniMats, x: number, y: number, z: number, height = 6.8): void {
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const seed = Math.abs(x * 0.31 + z * 0.17);
+    collector.addTreeByHeight('pine', x, y, z, height * 1.15, (seed * 1.9) % (Math.PI * 2), seed, 0x7aa874);
+    return;
+  }
+
   const g = new THREE.Group();
   g.position.set(x, y, z);
   addCyl(g, M.bark, 0.11, 0.15, 1.0, 0, 0, 0, 6, false);

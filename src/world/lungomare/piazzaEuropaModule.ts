@@ -22,6 +22,7 @@ import {
   TORRE_SARACENA_TOP_Y,
   BORGHETTO_PIT_Y,
 } from './piazzaEuropaLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 function makeOrientedExtrusion(
   outerPoly: readonly Point2D[],
@@ -134,52 +135,62 @@ export function buildPiazzaEuropaModule(
       [1749, -1725, 0.96],
       [1753, -1716, 1.08],
     ];
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 6.2, 7);
-    const crownLowGeo = new THREE.CylinderGeometry(3.4, 1.6, 1.45, 9);
-    const crownHighGeo = new THREE.CylinderGeometry(2.6, 3.8, 1.35, 9);
+    const natureCollector = getActiveCityNatureCollector();
+    if (natureCollector) {
+      for (let i = 0; i < pineCoords.length; i++) {
+        const [px, pz, scaleBase] = pineCoords[i];
+        const groundY = i >= 11 && i <= 14 ? 1.45 : PIAZZA_EUROPA_ESPLANADE_Y;
+        const sc = scaleBase * (0.92 + rng() * 0.16);
+        natureCollector.addTreeByHeight('pine', px, groundY, pz, 10.2 * sc, rng() * Math.PI * 2, i + 21);
+      }
+    } else {
+      const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 6.2, 7);
+      const crownLowGeo = new THREE.CylinderGeometry(3.4, 1.6, 1.45, 9);
+      const crownHighGeo = new THREE.CylinderGeometry(2.6, 3.8, 1.35, 9);
 
-    const trunks = new THREE.InstancedMesh(trunkGeo, mats.pineTrunk, pineCoords.length);
-    const crownLows = new THREE.InstancedMesh(crownLowGeo, mats.pineCrown, pineCoords.length);
-    const crownHighs = new THREE.InstancedMesh(crownHighGeo, mats.hedge, pineCoords.length);
-    trunks.castShadow = cast;
-    crownLows.castShadow = cast;
-    trunks.frustumCulled = crownLows.frustumCulled = crownHighs.frustumCulled = false;
+      const trunks = new THREE.InstancedMesh(trunkGeo, mats.pineTrunk, pineCoords.length);
+      const crownLows = new THREE.InstancedMesh(crownLowGeo, mats.pineCrown, pineCoords.length);
+      const crownHighs = new THREE.InstancedMesh(crownHighGeo, mats.hedge, pineCoords.length);
+      trunks.castShadow = cast;
+      crownLows.castShadow = cast;
+      trunks.frustumCulled = crownLows.frustumCulled = crownHighs.frustumCulled = false;
 
-    const m4 = new THREE.Matrix4();
-    const pos = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    const scl = new THREE.Vector3();
-    const tint = new THREE.Color();
+      const m4 = new THREE.Matrix4();
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const scl = new THREE.Vector3();
+      const tint = new THREE.Color();
 
-    for (let i = 0; i < pineCoords.length; i++) {
-      const [px, pz, scaleBase] = pineCoords[i];
-      const groundY = i >= 11 && i <= 14 ? 1.45 : PIAZZA_EUROPA_ESPLANADE_Y;
-      const sc = scaleBase * (0.92 + rng() * 0.16);
-      quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI * 2);
+      for (let i = 0; i < pineCoords.length; i++) {
+        const [px, pz, scaleBase] = pineCoords[i];
+        const groundY = i >= 11 && i <= 14 ? 1.45 : PIAZZA_EUROPA_ESPLANADE_Y;
+        const sc = scaleBase * (0.92 + rng() * 0.16);
+        quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI * 2);
 
-      pos.set(px, groundY + 3.1 * sc, pz);
-      scl.set(sc, sc, sc);
-      m4.compose(pos, quat, scl);
-      trunks.setMatrixAt(i, m4);
+        pos.set(px, groundY + 3.1 * sc, pz);
+        scl.set(sc, sc, sc);
+        m4.compose(pos, quat, scl);
+        trunks.setMatrixAt(i, m4);
 
-      pos.set(px, groundY + 6.4 * sc, pz);
-      m4.compose(pos, quat, scl);
-      crownLows.setMatrixAt(i, m4);
+        pos.set(px, groundY + 6.4 * sc, pz);
+        m4.compose(pos, quat, scl);
+        crownLows.setMatrixAt(i, m4);
 
-      pos.set(px, groundY + 7.5 * sc, pz);
-      m4.compose(pos, quat, scl);
-      crownHighs.setMatrixAt(i, m4);
+        pos.set(px, groundY + 7.5 * sc, pz);
+        m4.compose(pos, quat, scl);
+        crownHighs.setMatrixAt(i, m4);
 
-      tint.setHSL(0.32 + (rng() - 0.5) * 0.03, 0.36, 0.34 + rng() * 0.12);
-      crownLows.setColorAt(i, tint);
-      crownHighs.setColorAt(i, tint);
+        tint.setHSL(0.32 + (rng() - 0.5) * 0.03, 0.36, 0.34 + rng() * 0.12);
+        crownLows.setColorAt(i, tint);
+        crownHighs.setColorAt(i, tint);
+      }
+      trunks.instanceMatrix.needsUpdate = true;
+      crownLows.instanceMatrix.needsUpdate = true;
+      crownHighs.instanceMatrix.needsUpdate = true;
+      if (crownLows.instanceColor) crownLows.instanceColor.needsUpdate = true;
+      if (crownHighs.instanceColor) crownHighs.instanceColor.needsUpdate = true;
+      group.add(trunks, crownLows, crownHighs);
     }
-    trunks.instanceMatrix.needsUpdate = true;
-    crownLows.instanceMatrix.needsUpdate = true;
-    crownHighs.instanceMatrix.needsUpdate = true;
-    if (crownLows.instanceColor) crownLows.instanceColor.needsUpdate = true;
-    if (crownHighs.instanceColor) crownHighs.instanceColor.needsUpdate = true;
-    group.add(trunks, crownLows, crownHighs);
   }
 
   // ── 2. PIAZZA EUROPA EAST ESPLANADE (WITH SINKING BORGHETTO PIT HOLE) ─────

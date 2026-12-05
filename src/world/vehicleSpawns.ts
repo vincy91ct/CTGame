@@ -360,7 +360,8 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   { x: 152.8, z: 110.5, heading: Math.PI, type: 'bus', zone: 'Piazza Alcalà (Piazza Borsellino)' },
   // Taxi & civilian bays along SW & South edge of Piazza Alcalà (clear of stele [128.5,118.5] & fountain)
   { x: 129.0, z: 132.5, heading: 0.72, type: 'taxi', zone: 'Piazza Alcalà (Piazza Borsellino)' },
-  { x: 157.5, z: 164.0, heading: -1.35, type: 'sedan', zone: 'Piazza Alcalà (Piazza Borsellino)' },
+  { x: 138.5, z: 156.5, heading: -1.35, type: 'lambo', zone: 'Piazza Alcalà (Piazza Borsellino)' },
+  { x: 157.5, z: 164.0, heading: -1.35, type: 'gtr', zone: 'Piazza Alcalà (Piazza Borsellino)' },
   { x: 147.0, z: 161.0, heading: -1.35, type: 'scooter', zone: 'Piazza Alcalà (Piazza Borsellino)' },
   // Polizia & coastal curb right along Rotatoria Porto / Via Dusmet Est (east of Piazza Alcalà)
   curbSpawn(195.2, 173.9, 209.1, 152.6, 0.5, 2.8, false, 'police', 'Piazza Alcalà · Rotatoria Porto'),
@@ -368,8 +369,9 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
 
   // ── 1B. Piazza dei Martiri della Libertà, Passeggiata alla Marina & Via VI Aprile bays (100% drivable!) ──
   // Parallel roadside parking bays along SS114 East curb flanking Passeggiata alla Marina
-  curbSpawn(782.7, -125.4, 801.8, -161.9, 0.30, 3.6, false, 'sedan', 'Piazza dei Martiri · Passeggiata alla Marina'),
+  curbSpawn(782.7, -125.4, 801.8, -161.9, 0.30, 3.6, false, 'gtr', 'Piazza dei Martiri · Passeggiata alla Marina'),
   curbSpawn(782.7, -125.4, 801.8, -161.9, 0.68, 3.6, false, 'taxi', 'Piazza dei Martiri · Passeggiata alla Marina'),
+  curbSpawn(801.8, -161.9, 820.9, -198.9, 0.14, 3.6, false, 'lambo', 'Piazza dei Martiri · Passeggiata alla Marina'),
   curbSpawn(801.8, -161.9, 820.9, -198.9, 0.42, 3.6, false, 'sports', 'Piazza dei Martiri · Passeggiata alla Marina'),
   curbSpawn(801.8, -161.9, 820.9, -198.9, 0.78, 3.6, false, 'scooter', 'Piazza dei Martiri · Passeggiata alla Marina'),
   // Piazza dei Martiri North & Palazzo Nord-Ovest / Giardinetto Nord service curbs
@@ -381,6 +383,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   curbSpawn(845.9, -249.0, 880.6, -301.0, 0.78, 3.0, false, 'van', 'Via VI Aprile · Passeggiata alla Marina'),
   curbSpawn(880.6, -301.0, 918.6, -352.5, 0.34, 3.0, false, 'sports', 'Via VI Aprile · Passeggiata alla Marina'),
   curbSpawn(918.6, -352.5, 949.3, -390.9, 0.50, 3.0, false, 'taxi', 'Via VI Aprile · Passeggiata alla Marina'),
+  curbSpawn(918.6, -352.5, 949.3, -390.9, 0.84, 3.0, false, 'ambulance', 'Via VI Aprile · Pronto Soccorso 118'),
   curbSpawn(949.3, -390.9, 976.9, -428.9, 0.48, 3.0, false, 'bus', 'Via VI Aprile · Stazione Centrale'),
 
   // ── 1C. Stazione Catania Centrale — Terminal Bus AMTS (solo corsie stazione) & Parcheggi Auto Utilizzabili ──
@@ -446,7 +449,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   stazioneNeStallSpawn(2.95, -3.6, true, 'sports'),
   stazioneNeStallSpawn(9.15, -3.6, true, 'van'),
   stazioneNeStallSpawn(-6.35, 3.1, false, 'scooter'),
-  stazioneNeStallSpawn(-0.15, 3.1, false, 'sedan'),
+  stazioneNeStallSpawn(-0.15, 3.1, false, 'gtr'),
   stazioneNeStallSpawn(6.05, 3.1, false, 'police'),
   // 4 usable parked cars/taxis/vans along the SW Wing ("Bar della Stazione") & forecourt parking strip
   curbSpawn(1070.0, -510.0, 1085.0, -501.0, 0.30, 0.0, false, 'van', 'Stazione Centrale · Parcheggio Sud-Ovest'),
@@ -456,9 +459,10 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
 
   // ── 2. Parcheggio del Borgo (Piazza Cavour Sud painted diagonal stalls) ──
   // North row stalls (local z = -7.2, clear of divider island at z = -4.0)
-  borgoStallSpawn(-3.5, -7.2, true, 'sedan'),
+  borgoStallSpawn(-3.5, -7.2, true, 'gtr'),
   borgoStallSpawn(-1.5, -7.2, true, 'taxi'),
   borgoStallSpawn(1.5, -7.2, true, 'scooter'),
+  borgoStallSpawn(3.8, -7.2, true, 'lambo'),
   // Middle row stalls (local z = +1.5, between the two divider islands)
   borgoStallSpawn(-2.5, 1.5, false, 'sports'),
   borgoStallSpawn(0.5, 1.5, false, 'van'),
@@ -472,7 +476,8 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
 
   // ── 4. Parcheggio di Piazza Giovanni Verga (South, West & East perimeter parking curbs) ──
   // South parking lane along Piazza Giovanni Verga (north of Hotel Excelsior)
-  curbSpawn(455.2, -1282.1, 490.2, -1289.1, 0.72, 1.2, false, 'sedan', 'Parcheggio di Piazza Verga'),
+  curbSpawn(455.2, -1282.1, 490.2, -1289.1, 0.28, 1.2, false, 'lambo', 'Parcheggio di Piazza Verga'),
+  curbSpawn(455.2, -1282.1, 490.2, -1289.1, 0.72, 1.2, false, 'gtr', 'Parcheggio di Piazza Verga'),
   curbSpawn(505.5, -1292.2, 535.7, -1298.2, 0.50, 1.2, false, 'taxi', 'Parcheggio di Piazza Verga'),
   curbSpawn(552.0, -1301.5, 585.3, -1308.1, 0.35, 1.2, false, 'scooter', 'Parcheggio di Piazza Verga'),
   // West parking curb (Via Giuffrida / Piazza Verga Ovest)
@@ -484,7 +489,8 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
 
   // ── 5. Parcheggio di Piazza Europa (entry carriageway, ring bays & Viale Ruggero di Lauria) ──
   // Wide Parcheggio Europa south carriageway approach (strictly south of Borghetto pit & east of Parco Ovest)
-  curbSpawn(1724.8, -1626.8, 1756.0, -1633.6, 0.45, -2.6, false, 'sedan', 'Parcheggio di Piazza Europa'),
+  curbSpawn(1724.8, -1626.8, 1756.0, -1633.6, 0.15, -2.6, false, 'lambo', 'Parcheggio di Piazza Europa'),
+  curbSpawn(1724.8, -1626.8, 1756.0, -1633.6, 0.45, -2.6, false, 'gtr', 'Parcheggio di Piazza Europa'),
   curbSpawn(1724.8, -1626.8, 1756.0, -1633.6, 0.85, -2.6, false, 'sports', 'Parcheggio di Piazza Europa'),
   curbSpawn(1669.3, -1613.0, 1697.7, -1618.0, 0.55, 1.6, false, 'taxi', 'Parcheggio di Piazza Europa'),
   curbSpawn(1697.7, -1618.0, 1724.8, -1626.8, 0.50, 1.6, false, 'scooter', 'Parcheggio di Piazza Europa'),
@@ -497,6 +503,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   curbSpawn(-0.8, -589.5, 50.0, -593.4, 0.35, 3.0, false, 'bus', 'Corso Sicilia'),
   curbSpawn(-0.8, -589.5, 50.0, -593.4, 0.78, -3.0, true, 'taxi', 'Corso Sicilia'),
   curbSpawn(58.3, -594.1, 141.3, -600.7, 0.30, 3.0, false, 'van', 'Corso Sicilia'),
+  curbSpawn(58.3, -594.1, 141.3, -600.7, 0.58, 3.0, false, 'ambulance', 'Corso Sicilia · Pronto Soccorso 118'),
   curbSpawn(58.3, -594.1, 141.3, -600.7, 0.65, -3.0, true, 'scooter', 'Corso Sicilia'),
   curbSpawn(58.3, -594.1, 141.3, -600.7, 0.88, 3.0, false, 'carabinieri', 'Corso Sicilia · Carabinieri'),
 
@@ -509,7 +516,7 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   curbSpawn(-196.1, -862.7, -200.1, -916.7, 0.65, -2.8, true, 'taxi', "Via Sant'Euplio"),
 
   // Via Umberto Primo (busy central primary boulevard)
-  curbSpawn(307.2, -1066.1, 264.4, -1057.6, 0.45, 2.8, false, 'sedan', 'Via Umberto I'),
+  curbSpawn(307.2, -1066.1, 264.4, -1057.6, 0.45, 2.8, false, 'police', 'Via Umberto I · Polizia'),
   curbSpawn(264.4, -1057.6, 223.4, -1049.4, 0.55, -2.8, true, 'van', 'Via Umberto I'),
 
   // Viale XX Settembre & Corso Italia (real 1:1 OSM roadway curbs & controviali)
@@ -517,7 +524,9 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   corsoCurbSpawn(330, -3.0, false, 'sedan', 'Viale XX Settembre'),
   corsoCurbSpawn(1040, 11.2, true, 'bus', 'Corso Italia'),
   corsoCurbSpawn(1165, -11.2, false, 'sports', 'Corso Italia'),
-  corsoCurbSpawn(1440, 11.2, true, 'sedan', 'Corso Italia'),
+  corsoCurbSpawn(1285, 11.2, true, 'lambo', 'Corso Italia'),
+  corsoCurbSpawn(1365, 11.2, true, 'sedan', 'Corso Italia'),
+  corsoCurbSpawn(1440, 11.2, true, 'gtr', 'Corso Italia'),
   corsoCurbSpawn(1475, 11.2, true, 'firetruck', 'Corso Italia · Vigili del Fuoco 115'),
   corsoCurbSpawn(1560, -11.2, false, 'motorcycle', 'Corso Italia'),
 
@@ -528,7 +537,8 @@ export const CATANIA_PARKED_VEHICLES: readonly VehicleSpawnPoint[] = [
   coastCurbSpawn(352, 3.6, false, 'scooter', 'Lungomare · Viale Ruggero di Lauria'),
   coastCurbSpawn(364, 3.6, false, 'motorcycle', 'Lungomare · Viale Ruggero di Lauria'),
   coastCurbSpawn(1210, 3.6, true, 'bus', 'Lungomare · Viale Artale Alagona'),
-  coastCurbSpawn(1235, 3.6, false, 'sedan', 'Lungomare · Viale Artale Alagona'),
+  coastCurbSpawn(1235, 3.6, false, 'gtr', 'Lungomare · Viale Artale Alagona'),
+  coastCurbSpawn(1255, 3.6, false, 'lambo', 'Lungomare · Viale Artale Alagona'),
 
   // Zona Porto (heavy freight trucks, Vigili del Fuoco 115 & port bus strictly on real Via Cristoforo Colombo & Via Domenico Tempio)
   curbSpawn(71.7, 195.0, 100.4, 231.2, 0.50, 2.4, false, 'bus', 'Zona Porto · Via Cristoforo Colombo'),

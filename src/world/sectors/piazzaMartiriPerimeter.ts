@@ -8,6 +8,7 @@ import {
   type MartiriPalazzoStyle,
   type MartiriPerimeterPalazzoSpec,
 } from './piazzaMartiriLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * 1:1 Architectural Builder for the Historic Perimeter Palazzi of Piazza dei Martiri
@@ -703,20 +704,28 @@ function buildGiardinettoNord(
     [747.5, -207.5, 0.95],
     [757.5, -216.5, 1.02],
   ];
-  for (const [px, pz, ps] of palmCoords) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * ps, 0.28 * ps, 4.8 * ps, 8), M.palmBark);
-    trunk.position.set(px, GIARDINETTO_NORD_Y + 2.4 * ps, pz);
-    trunk.castShadow = true;
-    g.add(trunk);
-    for (let f = 0; f < 7; f++) {
-      const a = (f / 7) * Math.PI * 2;
-      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.42 * ps, 2.5 * ps, 5), M.palmFrond);
-      frond.position.set(px + Math.cos(a) * 1.05 * ps, GIARDINETTO_NORD_Y + 4.75 * ps, pz + Math.sin(a) * 1.05 * ps);
-      frond.rotation.z = -Math.cos(a) * 1.05;
-      frond.rotation.x = Math.sin(a) * 1.05;
-      g.add(frond);
+  const natureCol = getActiveCityNatureCollector();
+  if (natureCol) {
+    palmCoords.forEach(([px, pz, ps], i) => {
+      natureCol.addTreeByHeight('palm', px, GIARDINETTO_NORD_Y, pz, 7.6 * ps, i * 1.9 + 0.4, px + pz);
+      circles.push({ x: px, z: pz, r: 0.34 * ps });
+    });
+  } else {
+    for (const [px, pz, ps] of palmCoords) {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * ps, 0.28 * ps, 4.8 * ps, 8), M.palmBark);
+      trunk.position.set(px, GIARDINETTO_NORD_Y + 2.4 * ps, pz);
+      trunk.castShadow = true;
+      g.add(trunk);
+      for (let f = 0; f < 7; f++) {
+        const a = (f / 7) * Math.PI * 2;
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.42 * ps, 2.5 * ps, 5), M.palmFrond);
+        frond.position.set(px + Math.cos(a) * 1.05 * ps, GIARDINETTO_NORD_Y + 4.75 * ps, pz + Math.sin(a) * 1.05 * ps);
+        frond.rotation.z = -Math.cos(a) * 1.05;
+        frond.rotation.x = Math.sin(a) * 1.05;
+        g.add(frond);
+      }
+      circles.push({ x: px, z: pz, r: 0.34 * ps });
     }
-    circles.push({ x: px, z: pz, r: 0.34 * ps });
   }
 
   // 4. Streetlamp + Duferco Mobility green EV charging totem (seen in `image_6ca7fa4a.png`)

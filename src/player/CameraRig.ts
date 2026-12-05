@@ -35,6 +35,8 @@ const VEHICLE_THIRD_FRAME: Record<VehicleType, { dist: number; height: number; l
   motorcycle: { dist: 4.9,  height: 1.92, lookAheadY: 1.08 },
   scooter:    { dist: 4.5,  height: 1.84, lookAheadY: 1.04 },
   sports:     { dist: 7.2,  height: 2.50, lookAheadY: 0.95 },
+  gtr:        { dist: 7.3,  height: 2.45, lookAheadY: 0.96 },
+  lambo:      { dist: 7.4,  height: 2.38, lookAheadY: 0.92 },
   sedan:      { dist: 7.4,  height: 2.65, lookAheadY: 1.0 },
   taxi:       { dist: 7.4,  height: 2.65, lookAheadY: 1.0 },
   police:      { dist: 7.5,  height: 2.75, lookAheadY: 1.05 },

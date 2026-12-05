@@ -7,6 +7,7 @@ import {
   VIALE_AFRICA_EAST_PINES,
   VIALE_AFRICA_MEDIAN_SEGMENTS,
 } from './vialeAfricaLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * High-detail 1:1 Boulevard Module for Viale Africa (SS114) from Piazza Papa Giovanni XXIII
@@ -163,28 +164,44 @@ export function buildVialeAfricaBoulevardModule(
 
   batch.flush(root, isSoftwareGl, 'viale-africa-boulevard-static');
 
+  const natureCollector = getActiveCityNatureCollector();
+
   // 4. Instanced Evergreen Hedge Bushes along the Viale Africa Central Median
   if (hedgePositions.length > 0) {
-    const bushGeo = new THREE.BoxGeometry(1.15, 0.92, 1.52);
-    const bushInst = new THREE.InstancedMesh(bushGeo, hedgeMat, hedgePositions.length);
-    bushInst.name = 'viale-africa-median-hedges';
-    bushInst.receiveShadow = true;
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    for (let i = 0; i < hedgePositions.length; i++) {
-      const h = hedgePositions[i];
-      dummy.position.set(h.x, 0.26 + 0.46 * h.scaleY, h.z);
-      dummy.rotation.set(0, h.yaw, 0);
-      dummy.scale.set(h.scaleX, h.scaleY, 1.0);
-      dummy.updateMatrix();
-      bushInst.setMatrixAt(i, dummy.matrix);
-      color.setRGB(0.18 * h.tint, 0.4 * h.tint, 0.2 * h.tint);
-      bushInst.setColorAt(i, color);
+    if (natureCollector) {
+      for (let i = 0; i < hedgePositions.length; i++) {
+        const h = hedgePositions[i];
+        natureCollector.add({
+          key: i % 3 === 0 ? 'bush_flowers' : 'bush',
+          x: h.x,
+          y: 0.26,
+          z: h.z,
+          yaw: h.yaw + i * 0.7,
+          scale: 0.72 * h.scaleY,
+        });
+      }
+    } else {
+      const bushGeo = new THREE.BoxGeometry(1.15, 0.92, 1.52);
+      const bushInst = new THREE.InstancedMesh(bushGeo, hedgeMat, hedgePositions.length);
+      bushInst.name = 'viale-africa-median-hedges';
+      bushInst.receiveShadow = true;
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      for (let i = 0; i < hedgePositions.length; i++) {
+        const h = hedgePositions[i];
+        dummy.position.set(h.x, 0.26 + 0.46 * h.scaleY, h.z);
+        dummy.rotation.set(0, h.yaw, 0);
+        dummy.scale.set(h.scaleX, h.scaleY, 1.0);
+        dummy.updateMatrix();
+        bushInst.setMatrixAt(i, dummy.matrix);
+        color.setRGB(0.18 * h.tint, 0.4 * h.tint, 0.2 * h.tint);
+        bushInst.setColorAt(i, color);
+      }
+      bushInst.instanceMatrix.needsUpdate = true;
+      if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+      bushInst.computeBoundingSphere();
+      root.add(bushInst);
     }
-    bushInst.instanceMatrix.needsUpdate = true;
-    if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-    bushInst.computeBoundingSphere();
-    root.add(bushInst);
   }
 
   // 5. Instanced Composite Mediterranean Umbrella Pines (Pinus pinea) along East Sidewalk + Piazza Galatea
@@ -194,55 +211,64 @@ export function buildVialeAfricaBoulevardModule(
     [PIAZZA_GALATEA_ROUNDABOUT.cx + 4.5, PIAZZA_GALATEA_ROUNDABOUT.cz + 3.0, 1.12],
   ];
   if (pineList.length > 0) {
-    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 6.8, 8);
-    trunkGeo.translate(0, 3.4, 0);
-    const crownLowerGeo = new THREE.SphereGeometry(3.4, 12, 8);
-    crownLowerGeo.scale(1.22, 0.44, 1.22);
-    crownLowerGeo.translate(0, 7.6, 0);
-    const crownUpperGeo = new THREE.SphereGeometry(2.6, 12, 8);
-    crownUpperGeo.scale(1.18, 0.42, 1.18);
-    crownUpperGeo.translate(0, 8.75, 0);
+    if (natureCollector) {
+      for (let i = 0; i < pineList.length; i++) {
+        const [px, pz, sc] = pineList[i];
+        const yaw = (i * 1.618) % (Math.PI * 2);
+        natureCollector.addTreeByHeight('pine', px, 0.14, pz, 10.6 * sc, yaw, i + 13);
+        circles.push({ x: px, z: pz, r: 0.55 });
+      }
+    } else {
+      const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 6.8, 8);
+      trunkGeo.translate(0, 3.4, 0);
+      const crownLowerGeo = new THREE.SphereGeometry(3.4, 12, 8);
+      crownLowerGeo.scale(1.22, 0.44, 1.22);
+      crownLowerGeo.translate(0, 7.6, 0);
+      const crownUpperGeo = new THREE.SphereGeometry(2.6, 12, 8);
+      crownUpperGeo.scale(1.18, 0.42, 1.18);
+      crownUpperGeo.translate(0, 8.75, 0);
 
-    const trunks = new THREE.InstancedMesh(trunkGeo, pineBarkMat, pineList.length);
-    const lowerCrowns = new THREE.InstancedMesh(crownLowerGeo, pineCanopyMat, pineList.length);
-    const upperCrowns = new THREE.InstancedMesh(crownUpperGeo, pineCanopyMat, pineList.length);
-    trunks.name = 'viale-africa-pine-trunks';
-    lowerCrowns.name = 'viale-africa-pine-crowns-lower';
-    upperCrowns.name = 'viale-africa-pine-crowns-upper';
-    trunks.castShadow = !isSoftwareGl;
-    lowerCrowns.castShadow = !isSoftwareGl;
-    lowerCrowns.receiveShadow = true;
+      const trunks = new THREE.InstancedMesh(trunkGeo, pineBarkMat, pineList.length);
+      const lowerCrowns = new THREE.InstancedMesh(crownLowerGeo, pineCanopyMat, pineList.length);
+      const upperCrowns = new THREE.InstancedMesh(crownUpperGeo, pineCanopyMat, pineList.length);
+      trunks.name = 'viale-africa-pine-trunks';
+      lowerCrowns.name = 'viale-africa-pine-crowns-lower';
+      upperCrowns.name = 'viale-africa-pine-crowns-upper';
+      trunks.castShadow = !isSoftwareGl;
+      lowerCrowns.castShadow = !isSoftwareGl;
+      lowerCrowns.receiveShadow = true;
 
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    for (let i = 0; i < pineList.length; i++) {
-      const [px, pz, sc] = pineList[i];
-      const yaw = (i * 1.618) % (Math.PI * 2);
-      dummy.position.set(px, 0.14, pz);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.setScalar(sc);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-      lowerCrowns.setMatrixAt(i, dummy.matrix);
-      upperCrowns.setMatrixAt(i, dummy.matrix);
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      for (let i = 0; i < pineList.length; i++) {
+        const [px, pz, sc] = pineList[i];
+        const yaw = (i * 1.618) % (Math.PI * 2);
+        dummy.position.set(px, 0.14, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        lowerCrowns.setMatrixAt(i, dummy.matrix);
+        upperCrowns.setMatrixAt(i, dummy.matrix);
 
-      const shade = 0.88 + ((i * 37) % 10) * 0.025;
-      color.setRGB(0.19 * shade, 0.38 * shade, 0.21 * shade);
-      lowerCrowns.setColorAt(i, color);
-      color.setRGB(0.22 * shade, 0.44 * shade, 0.24 * shade);
-      upperCrowns.setColorAt(i, color);
+        const shade = 0.88 + ((i * 37) % 10) * 0.025;
+        color.setRGB(0.19 * shade, 0.38 * shade, 0.21 * shade);
+        lowerCrowns.setColorAt(i, color);
+        color.setRGB(0.22 * shade, 0.44 * shade, 0.24 * shade);
+        upperCrowns.setColorAt(i, color);
 
-      circles.push({ x: px, z: pz, r: 0.55 });
+        circles.push({ x: px, z: pz, r: 0.55 });
+      }
+      trunks.instanceMatrix.needsUpdate = true;
+      lowerCrowns.instanceMatrix.needsUpdate = true;
+      upperCrowns.instanceMatrix.needsUpdate = true;
+      if (lowerCrowns.instanceColor) lowerCrowns.instanceColor.needsUpdate = true;
+      if (upperCrowns.instanceColor) upperCrowns.instanceColor.needsUpdate = true;
+      trunks.computeBoundingSphere();
+      lowerCrowns.computeBoundingSphere();
+      upperCrowns.computeBoundingSphere();
+      root.add(trunks, lowerCrowns, upperCrowns);
     }
-    trunks.instanceMatrix.needsUpdate = true;
-    lowerCrowns.instanceMatrix.needsUpdate = true;
-    upperCrowns.instanceMatrix.needsUpdate = true;
-    if (lowerCrowns.instanceColor) lowerCrowns.instanceColor.needsUpdate = true;
-    if (upperCrowns.instanceColor) upperCrowns.instanceColor.needsUpdate = true;
-    trunks.computeBoundingSphere();
-    lowerCrowns.computeBoundingSphere();
-    upperCrowns.computeBoundingSphere();
-    root.add(trunks, lowerCrowns, upperCrowns);
   }
 
   // 6. Instanced Modern Double-Arm Urban Streetlamps along Viale Africa Median

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../utils';
+import { getActiveCityNatureCollector, pickNatureVariant } from '../natureGlbLoader';
 import {
   makeOBB,
   obbToCollider,
@@ -463,36 +464,60 @@ function addFlowerAiuola(
   addMesh(g, new THREE.BoxGeometry(w, 0.22, d), M.lava, 0, 0.11, 0, false, true);
   addMesh(g, new THREE.BoxGeometry(w - 0.4, 0.26, d - 0.4), M.grass, 0, 0.14, 0, false, true);
 
-  const shrubGeo = new THREE.DodecahedronGeometry(0.52, 1);
-  const flowerMats = [M.flowerRed, M.flowerPink, M.flowerGold];
+  const natureCol = getActiveCityNatureCollector();
   const count = Math.max(3, Math.min(8, Math.floor((w * d) / 14)));
-  for (let i = 0; i < count; i++) {
-    const sx = (rng() - 0.5) * Math.max(0.6, w - 1.5);
-    const sz = (rng() - 0.5) * Math.max(0.6, d - 1.5);
-    const sc = 0.7 + rng() * 0.45;
-    const bush = addMesh(
-      g,
-      shrubGeo,
-      rng() > 0.35 ? M.foliageBright : M.foliageDeep,
-      sx,
-      0.44 * sc,
-      sz,
-      true,
-      true,
-    );
-    bush.scale.set(sc * 1.12, sc * 0.76, sc * 1.12);
-    if (rng() > 0.4) {
-      const bloom = addMesh(
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+
+  if (natureCol) {
+    for (let i = 0; i < count; i++) {
+      const sx = (rng() - 0.5) * Math.max(0.6, w - 1.4);
+      const sz = (rng() - 0.5) * Math.max(0.6, d - 1.4);
+      const wx = cx + sx * cosY + sz * sinY;
+      const wz = cz - sx * sinY + sz * cosY;
+      const sc = 0.72 + rng() * 0.42;
+      const r = rng();
+      if (r < 0.36) {
+        natureCol.add({ key: 'bush_flowers', x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 0.85 });
+      } else if (r < 0.62) {
+        natureCol.add({ key: pickNatureVariant('flower_group', i + cx), x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 1.15 });
+      } else if (r < 0.82) {
+        natureCol.add({ key: 'fern', x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 0.9 });
+      } else {
+        natureCol.add({ key: 'bush', x: wx, y: baseY + 0.25, z: wz, yaw: rng() * Math.PI * 2, scale: sc * 0.8 });
+      }
+    }
+  } else {
+    const shrubGeo = new THREE.DodecahedronGeometry(0.52, 1);
+    const flowerMats = [M.flowerRed, M.flowerPink, M.flowerGold];
+    for (let i = 0; i < count; i++) {
+      const sx = (rng() - 0.5) * Math.max(0.6, w - 1.5);
+      const sz = (rng() - 0.5) * Math.max(0.6, d - 1.5);
+      const sc = 0.7 + rng() * 0.45;
+      const bush = addMesh(
         g,
         shrubGeo,
-        flowerMats[Math.floor(rng() * flowerMats.length)],
-        sx + (rng() - 0.5) * 0.3,
-        0.66 * sc,
-        sz + (rng() - 0.5) * 0.3,
-        false,
-        false,
+        rng() > 0.35 ? M.foliageBright : M.foliageDeep,
+        sx,
+        0.44 * sc,
+        sz,
+        true,
+        true,
       );
-      bloom.scale.setScalar(0.3 * sc);
+      bush.scale.set(sc * 1.12, sc * 0.76, sc * 1.12);
+      if (rng() > 0.4) {
+        const bloom = addMesh(
+          g,
+          shrubGeo,
+          flowerMats[Math.floor(rng() * flowerMats.length)],
+          sx + (rng() - 0.5) * 0.3,
+          0.66 * sc,
+          sz + (rng() - 0.5) * 0.3,
+          false,
+          false,
+        );
+        bloom.scale.setScalar(0.3 * sc);
+      }
     }
   }
   parent.add(g);
@@ -980,111 +1005,135 @@ function addInstancedGroves(
 ) {
   const dummy = new THREE.Object3D();
 
+  const natureCol = getActiveCityNatureCollector();
+
   if (ficusSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.38, 3.6, 8), M.trunk, ficusSpots.length);
-    const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.65, 1), M.foliageDeep, ficusSpots.length);
-    const subCrownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.95, 1), M.foliageBright, ficusSpots.length);
-    trunkInst.castShadow = crownInst.castShadow = subCrownInst.castShadow = true;
-    crownInst.receiveShadow = subCrownInst.receiveShadow = true;
-    ficusSpots.forEach(([x, z, s], i) => {
-      dummy.position.set(x, baseY + 1.8 * s, z);
-      dummy.rotation.set(0, i * 1.1, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      ficusSpots.forEach(([x, z, s], i) => {
+        const fam = i % 3 === 0 ? 'twisted' : 'broadleaf';
+        natureCol.addTreeByHeight(fam, x, baseY, z, (fam === 'twisted' ? 9.4 : 7.6) * s, i * 1.1, i * 3.1 + x);
+        circles.push({ x, z, r: 0.55 * s });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.38, 3.6, 8), M.trunk, ficusSpots.length);
+      const crownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.65, 1), M.foliageDeep, ficusSpots.length);
+      const subCrownInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.95, 1), M.foliageBright, ficusSpots.length);
+      trunkInst.castShadow = crownInst.castShadow = subCrownInst.castShadow = true;
+      crownInst.receiveShadow = subCrownInst.receiveShadow = true;
+      ficusSpots.forEach(([x, z, s], i) => {
+        dummy.position.set(x, baseY + 1.8 * s, z);
+        dummy.rotation.set(0, i * 1.1, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, baseY + 4.4 * s, z);
-      dummy.scale.set(1.25 * s, 0.74 * s, 1.25 * s);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, baseY + 4.4 * s, z);
+        dummy.scale.set(1.25 * s, 0.74 * s, 1.25 * s);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x + 0.7 * s, baseY + 5.1 * s, z - 0.5 * s);
-      dummy.scale.set(1.05 * s, 0.68 * s, 1.05 * s);
-      dummy.updateMatrix();
-      subCrownInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x + 0.7 * s, baseY + 5.1 * s, z - 0.5 * s);
+        dummy.scale.set(1.05 * s, 0.68 * s, 1.05 * s);
+        dummy.updateMatrix();
+        subCrownInst.setMatrixAt(i, dummy.matrix);
 
-      circles.push({ x, z, r: 0.55 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    subCrownInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.computeBoundingSphere();
-    subCrownInst.computeBoundingSphere();
-    parent.add(trunkInst, crownInst, subCrownInst);
+        circles.push({ x, z, r: 0.55 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      subCrownInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.computeBoundingSphere();
+      subCrownInst.computeBoundingSphere();
+      parent.add(trunkInst, crownInst, subCrownInst);
+    }
   }
 
   if (palmSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 8), M.trunk, palmSpots.length);
-    const heartInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.46, 1), M.trunk, palmSpots.length);
-    const frondGeo = new THREE.BoxGeometry(0.34, 0.05, 2.75);
-    frondGeo.translate(0, 0, 1.32);
-    const frondInst = new THREE.InstancedMesh(frondGeo, M.foliagePalm, palmSpots.length * 14);
-    trunkInst.castShadow = frondInst.castShadow = true;
-    let fi = 0;
-    palmSpots.forEach(([x, z, s], i) => {
-      dummy.position.set(x, baseY + 3.1 * s, z);
-      dummy.rotation.set(0, i * 0.7, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, baseY + 6.2 * s, z);
-      dummy.scale.set(s, 0.85 * s, s);
-      dummy.updateMatrix();
-      heartInst.setMatrixAt(i, dummy.matrix);
-
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2 + i * 0.35;
-        dummy.position.set(x, baseY + 6.18 * s, z);
-        dummy.rotation.set(0.32, a, 0);
-        dummy.scale.set(s, s, s * 1.05);
+    if (natureCol) {
+      palmSpots.forEach(([x, z, s], i) => {
+        natureCol.addTreeByHeight('palm', x, baseY, z, 8.6 * s, i * 1.35 + 0.4, i * 2.71 + x);
+        circles.push({ x, z, r: 0.48 * s });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 8), M.trunk, palmSpots.length);
+      const heartInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.46, 1), M.trunk, palmSpots.length);
+      const frondGeo = new THREE.BoxGeometry(0.34, 0.05, 2.75);
+      frondGeo.translate(0, 0, 1.32);
+      const frondInst = new THREE.InstancedMesh(frondGeo, M.foliagePalm, palmSpots.length * 14);
+      trunkInst.castShadow = frondInst.castShadow = true;
+      let fi = 0;
+      palmSpots.forEach(([x, z, s], i) => {
+        dummy.position.set(x, baseY + 3.1 * s, z);
+        dummy.rotation.set(0, i * 0.7, 0);
+        dummy.scale.set(s, s, s);
         dummy.updateMatrix();
-        frondInst.setMatrixAt(fi++, dummy.matrix);
-      }
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + i * 0.35 + 0.3;
-        dummy.position.set(x, baseY + 6.38 * s, z);
-        dummy.rotation.set(-0.28, a, 0);
-        dummy.scale.set(s * 0.88, s, s * 0.84);
-        dummy.updateMatrix();
-        frondInst.setMatrixAt(fi++, dummy.matrix);
-      }
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      circles.push({ x, z, r: 0.48 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    heartInst.instanceMatrix.needsUpdate = true;
-    frondInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    heartInst.computeBoundingSphere();
-    frondInst.computeBoundingSphere();
-    parent.add(trunkInst, heartInst, frondInst);
+        dummy.position.set(x, baseY + 6.2 * s, z);
+        dummy.scale.set(s, 0.85 * s, s);
+        dummy.updateMatrix();
+        heartInst.setMatrixAt(i, dummy.matrix);
+
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + i * 0.35;
+          dummy.position.set(x, baseY + 6.18 * s, z);
+          dummy.rotation.set(0.32, a, 0);
+          dummy.scale.set(s, s, s * 1.05);
+          dummy.updateMatrix();
+          frondInst.setMatrixAt(fi++, dummy.matrix);
+        }
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + i * 0.35 + 0.3;
+          dummy.position.set(x, baseY + 6.38 * s, z);
+          dummy.rotation.set(-0.28, a, 0);
+          dummy.scale.set(s * 0.88, s, s * 0.84);
+          dummy.updateMatrix();
+          frondInst.setMatrixAt(fi++, dummy.matrix);
+        }
+
+        circles.push({ x, z, r: 0.48 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      heartInst.instanceMatrix.needsUpdate = true;
+      frondInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      heartInst.computeBoundingSphere();
+      frondInst.computeBoundingSphere();
+      parent.add(trunkInst, heartInst, frondInst);
+    }
   }
 
   if (cypressSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.22, 2.2, 6), M.trunk, cypressSpots.length);
-    const coneInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.05, 6.8, 8), M.foliageDeep, cypressSpots.length);
-    coneInst.castShadow = true;
-    cypressSpots.forEach(([x, z, s], i) => {
-      dummy.position.set(x, baseY + 1.1 * s, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCol) {
+      cypressSpots.forEach(([x, z, s], i) => {
+        natureCol.addTreeByHeight('pine', x, baseY, z, 8.2 * s, i * 1.4, i * 2.3 + z, 0xd4ebd0);
+        circles.push({ x, z, r: 0.36 * s });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.22, 2.2, 6), M.trunk, cypressSpots.length);
+      const coneInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.05, 6.8, 8), M.foliageDeep, cypressSpots.length);
+      coneInst.castShadow = true;
+      cypressSpots.forEach(([x, z, s], i) => {
+        dummy.position.set(x, baseY + 1.1 * s, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, baseY + 4.9 * s, z);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      coneInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, baseY + 4.9 * s, z);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        coneInst.setMatrixAt(i, dummy.matrix);
 
-      circles.push({ x, z, r: 0.36 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    coneInst.instanceMatrix.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    coneInst.computeBoundingSphere();
-    parent.add(trunkInst, coneInst);
+        circles.push({ x, z, r: 0.36 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      coneInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      coneInst.computeBoundingSphere();
+      parent.add(trunkInst, coneInst);
+    }
   }
 }
 

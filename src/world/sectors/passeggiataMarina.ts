@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../utils';
 import type { OrientedAABB, Point2D } from '../orientedFrame';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 import {
   PASSEGGIATA_HALF_WIDTH,
   PASSEGGIATA_MARINA_POLYGON,
@@ -581,96 +582,110 @@ function buildPromenadeFurnitureAndOleanders(
     }
   }
 
-  // 1. Staked white-blooming Mediterranean oleanders along the western railing (matching `image_eb33d458.png`)
+  // 1. Flowering Mediterranean oleanders along the western railing (GLB bush_flowers)
+  const natureCol = getActiveCityNatureCollector();
   if (oleanders.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.065, 0.095, 2.05, 6),
-      M.oleanderTrunk,
-      oleanders.length,
-    );
-    const stakeInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.032, 0.036, 1.85, 5),
-      M.oleanderStake,
-      oleanders.length * 2,
-    );
-    const leafInst = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.95, 1),
-      M.oleanderLeaf,
-      oleanders.length * 2,
-    );
-    const blossomInst = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.24, 0),
-      M.oleanderBlossom,
-      oleanders.length * 5,
-    );
-    trunkInst.castShadow = leafInst.castShadow = true;
-    leafInst.receiveShadow = true;
-
-    const leafPalette = [0x3d6d38, 0x487a3f, 0x356232];
     const rng = mulberry32(8311);
-    oleanders.forEach((sp, i) => {
-      // Positioned cleanly beside the western railing curb
-      const ox = sp.x - sp.nx * (PASSEGGIATA_HALF_WIDTH - 0.92);
-      const oz = sp.z - sp.nz * (PASSEGGIATA_HALF_WIDTH - 0.92);
-      const s = 0.88 + rng() * 0.26;
+    if (natureCol) {
+      oleanders.forEach((sp, i) => {
+        const ox = sp.x - sp.nx * (PASSEGGIATA_HALF_WIDTH - 0.92);
+        const oz = sp.z - sp.nz * (PASSEGGIATA_HALF_WIDTH - 0.92);
+        const s = 1.25 + rng() * 0.34;
+        natureCol.add({
+          key: i % 4 === 0 ? 'bush' : 'bush_flowers',
+          x: ox,
+          y: PASSEGGIATA_MARINA_Y,
+          z: oz,
+          yaw: sp.yaw + i * 0.7,
+          scale: s,
+        });
+        circles.push({ x: ox, z: oz, r: 0.28 });
+      });
+    } else {
+      const trunkInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.065, 0.095, 2.05, 6),
+        M.oleanderTrunk,
+        oleanders.length,
+      );
+      const stakeInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.032, 0.036, 1.85, 5),
+        M.oleanderStake,
+        oleanders.length * 2,
+      );
+      const leafInst = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(0.95, 1),
+        M.oleanderLeaf,
+        oleanders.length * 2,
+      );
+      const blossomInst = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(0.24, 0),
+        M.oleanderBlossom,
+        oleanders.length * 5,
+      );
+      trunkInst.castShadow = leafInst.castShadow = true;
+      leafInst.receiveShadow = true;
 
-      dummy.position.set(ox, PASSEGGIATA_MARINA_Y + 1.02 * s, oz);
-      dummy.rotation.set(0, sp.yaw, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+      const leafPalette = [0x3d6d38, 0x487a3f, 0x356232];
+      oleanders.forEach((sp, i) => {
+        const ox = sp.x - sp.nx * (PASSEGGIATA_HALF_WIDTH - 0.92);
+        const oz = sp.z - sp.nz * (PASSEGGIATA_HALF_WIDTH - 0.92);
+        const s = 0.88 + rng() * 0.26;
 
-      // Twin wooden support stakes flanking each young oleander trunk
-      for (const st of [0, 1]) {
-        const sOff = st === 0 ? -0.22 : 0.22;
-        dummy.position.set(ox + sp.tx * sOff, PASSEGGIATA_MARINA_Y + 0.92 * s, oz + sp.tz * sOff);
+        dummy.position.set(ox, PASSEGGIATA_MARINA_Y + 1.02 * s, oz);
         dummy.rotation.set(0, sp.yaw, 0);
-        dummy.scale.set(1, s, 1);
-        dummy.updateMatrix();
-        stakeInst.setMatrixAt(i * 2 + st, dummy.matrix);
-      }
-
-      // Two overlapping airy Mediterranean foliage clusters
-      for (let c = 0; c < 2; c++) {
-        dummy.position.set(
-          ox + (c === 0 ? 0 : sp.tx * 0.35),
-          PASSEGGIATA_MARINA_Y + (2.35 + c * 0.42) * s,
-          oz + (c === 0 ? 0 : sp.tz * 0.35),
-        );
-        dummy.rotation.set(0, i * 1.1 + c, 0);
-        dummy.scale.set(1.12 * s, 0.84 * s, 1.05 * s);
-        dummy.updateMatrix();
-        leafInst.setMatrixAt(i * 2 + c, dummy.matrix);
-        color.setHex(leafPalette[(i + c) % leafPalette.length]);
-        leafInst.setColorAt(i * 2 + c, color);
-      }
-
-      // Crisp white oleander flower clusters peeking out of the canopy
-      for (let b = 0; b < 5; b++) {
-        const a = (b / 5) * Math.PI * 2 + i * 0.7;
-        dummy.position.set(
-          ox + Math.cos(a) * 0.72 * s,
-          PASSEGGIATA_MARINA_Y + (2.25 + (b % 2) * 0.55) * s,
-          oz + Math.sin(a) * 0.72 * s,
-        );
-        dummy.rotation.set(a, b, 0);
         dummy.scale.set(s, s, s);
         dummy.updateMatrix();
-        blossomInst.setMatrixAt(i * 5 + b, dummy.matrix);
-      }
-      circles.push({ x: ox, z: oz, r: 0.28 });
-    });
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-    trunkInst.instanceMatrix.needsUpdate = true;
-    stakeInst.instanceMatrix.needsUpdate = true;
-    leafInst.instanceMatrix.needsUpdate = true;
-    blossomInst.instanceMatrix.needsUpdate = true;
-    if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    stakeInst.computeBoundingSphere();
-    leafInst.computeBoundingSphere();
-    blossomInst.computeBoundingSphere();
-    parent.add(trunkInst, stakeInst, leafInst, blossomInst);
+        for (const st of [0, 1]) {
+          const sOff = st === 0 ? -0.22 : 0.22;
+          dummy.position.set(ox + sp.tx * sOff, PASSEGGIATA_MARINA_Y + 0.92 * s, oz + sp.tz * sOff);
+          dummy.rotation.set(0, sp.yaw, 0);
+          dummy.scale.set(1, s, 1);
+          dummy.updateMatrix();
+          stakeInst.setMatrixAt(i * 2 + st, dummy.matrix);
+        }
+
+        for (let c = 0; c < 2; c++) {
+          dummy.position.set(
+            ox + (c === 0 ? 0 : sp.tx * 0.35),
+            PASSEGGIATA_MARINA_Y + (2.35 + c * 0.42) * s,
+            oz + (c === 0 ? 0 : sp.tz * 0.35),
+          );
+          dummy.rotation.set(0, i * 1.1 + c, 0);
+          dummy.scale.set(1.12 * s, 0.84 * s, 1.05 * s);
+          dummy.updateMatrix();
+          leafInst.setMatrixAt(i * 2 + c, dummy.matrix);
+          color.setHex(leafPalette[(i + c) % leafPalette.length]);
+          leafInst.setColorAt(i * 2 + c, color);
+        }
+
+        for (let b = 0; b < 5; b++) {
+          const a = (b / 5) * Math.PI * 2 + i * 0.7;
+          dummy.position.set(
+            ox + Math.cos(a) * 0.72 * s,
+            PASSEGGIATA_MARINA_Y + (2.25 + (b % 2) * 0.55) * s,
+            oz + Math.sin(a) * 0.72 * s,
+          );
+          dummy.rotation.set(a, b, 0);
+          dummy.scale.set(s, s, s);
+          dummy.updateMatrix();
+          blossomInst.setMatrixAt(i * 5 + b, dummy.matrix);
+        }
+        circles.push({ x: ox, z: oz, r: 0.28 });
+      });
+
+      trunkInst.instanceMatrix.needsUpdate = true;
+      stakeInst.instanceMatrix.needsUpdate = true;
+      leafInst.instanceMatrix.needsUpdate = true;
+      blossomInst.instanceMatrix.needsUpdate = true;
+      if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      stakeInst.computeBoundingSphere();
+      leafInst.computeBoundingSphere();
+      blossomInst.computeBoundingSphere();
+      parent.add(trunkInst, stakeInst, leafInst, blossomInst);
+    }
   }
 
   // 2. Vintage dark coastal streetlamps along the eastern promenade edge (night-lit automatically)
@@ -831,44 +846,52 @@ function buildViaViAprileStreetscape(
   }
 
   // 2. Mature shade plane trees lining the western sidewalk of Via VI Aprile
+  const natureColRoad = getActiveCityNatureCollector();
   if (VIA_VI_APRILE_WEST_TREES.length > 0) {
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    const trunkInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.2, 0.34, 3.6, 8),
-      M.planeTrunk,
-      VIA_VI_APRILE_WEST_TREES.length,
-    );
-    const crownInst = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(2.6, 1),
-      M.planeCrown,
-      VIA_VI_APRILE_WEST_TREES.length,
-    );
-    trunkInst.castShadow = crownInst.castShadow = true;
-    crownInst.receiveShadow = true;
+    if (natureColRoad) {
+      VIA_VI_APRILE_WEST_TREES.forEach(([x, z, s], i) => {
+        natureColRoad.addTreeByHeight('broadleaf', x, 0.14, z, 7.6 * s, i * 1.3, i * 1.9 + x);
+        circles.push({ x, z, r: 0.42 * s });
+      });
+    } else {
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      const trunkInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.2, 0.34, 3.6, 8),
+        M.planeTrunk,
+        VIA_VI_APRILE_WEST_TREES.length,
+      );
+      const crownInst = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(2.6, 1),
+        M.planeCrown,
+        VIA_VI_APRILE_WEST_TREES.length,
+      );
+      trunkInst.castShadow = crownInst.castShadow = true;
+      crownInst.receiveShadow = true;
 
-    const palette = [0x3d7034, 0x497d3b, 0x35642f, 0x518640];
-    VIA_VI_APRILE_WEST_TREES.forEach(([x, z, s], i) => {
-      dummy.position.set(x, 0.14 + 1.8 * s, z);
-      dummy.rotation.set(0, i * 1.3, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+      const palette = [0x3d7034, 0x497d3b, 0x35642f, 0x518640];
+      VIA_VI_APRILE_WEST_TREES.forEach(([x, z, s], i) => {
+        dummy.position.set(x, 0.14 + 1.8 * s, z);
+        dummy.rotation.set(0, i * 1.3, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, 0.14 + 4.45 * s, z);
-      dummy.scale.set(1.22 * s, 0.8 * s, 1.22 * s);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
-      color.setHex(palette[i % palette.length]);
-      crownInst.setColorAt(i, color);
-      circles.push({ x, z, r: 0.42 * s });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.computeBoundingSphere();
-    g.add(trunkInst, crownInst);
+        dummy.position.set(x, 0.14 + 4.45 * s, z);
+        dummy.scale.set(1.22 * s, 0.8 * s, 1.22 * s);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
+        color.setHex(palette[i % palette.length]);
+        crownInst.setColorAt(i, color);
+        circles.push({ x, z, r: 0.42 * s });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.computeBoundingSphere();
+      g.add(trunkInst, crownInst);
+    }
   }
 
   // 3. AMTS urban glass-and-steel bus stop shelters along Via VI Aprile (west sidewalk & Piazza Martiri NE)

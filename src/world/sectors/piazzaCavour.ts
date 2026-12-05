@@ -3,6 +3,7 @@ import type { AABB, CircleCollider } from '../City';
 import { PAVE_Y } from '../duomoEtneaLayout';
 import { mulberry32 } from '../../utils';
 import { applyFoliageWindShader } from '../../graphics/FoliageWind';
+import { getActiveCityNatureCollector, pickNatureVariant } from '../natureGlbLoader';
 import {
   makeGrassTexture,
   makeLavaStoneNormalMap,
@@ -1233,18 +1234,51 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
       return m;
     });
 
-    // Helper: Blooming Purple Jacaranda Tree (forked dark trunk + 7–9 airy lilac blossom clusters + fallen petals)
+    const natureCol = getActiveCityNatureCollector();
+
+    // Helper: Blooming Purple Jacaranda Tree (GLB broadleaf with violet canopy tint + fallen flower petals)
     const petalMat = new THREE.MeshStandardMaterial({
       color: 0x9b7ce0,
       roughness: 0.9,
       transparent: true,
       opacity: 0.65,
     });
+    let jacIdx = 0;
     const addJacarandaTree = (x: number, y: number, z: number, scale = 1.0) => {
+      if (natureCol) {
+        const violetTints = [0xc9a8ff, 0xd8b8ff, 0xb896f5, 0xdec8ff];
+        natureCol.addTreeByHeight(
+          'broadleaf',
+          x,
+          y,
+          z,
+          6.8 * scale,
+          rng() * Math.PI * 2,
+          jacIdx * 2.1 + x,
+          violetTints[jacIdx % violetTints.length],
+        );
+        // Scattered fallen lilac flower petals around trunk base
+        for (let p = 0; p < 3; p++) {
+          const a = rng() * Math.PI * 2;
+          const r = 0.8 + rng() * 1.4;
+          natureCol.add({
+            key: 'flower_petal',
+            x: x + Math.cos(a) * r,
+            y: y + 0.01,
+            z: z + Math.sin(a) * r,
+            yaw: rng() * Math.PI * 2,
+            scale: 1.0 + rng() * 0.5,
+            tintHex: 0xc8a4ff,
+          });
+        }
+        jacIdx++;
+        circleColliders.push({ x, z, r: 0.38 * scale });
+        return;
+      }
+
       const t = new THREE.Group();
       t.position.set(x, y, z);
 
-      // Gently leaning main trunk
       const h = (3.4 + rng() * 0.9) * scale;
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * scale, 0.30 * scale, h, 7), barkMat);
       trunk.position.y = h * 0.5;
@@ -1252,7 +1286,6 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
       trunk.castShadow = true;
       t.add(trunk);
 
-      // 4 spreading primary boughs
       const boughCount = 4;
       for (let b = 0; b < boughCount; b++) {
         const a = (b / boughCount) * Math.PI * 2 + rng() * 0.5;
@@ -1263,7 +1296,6 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
         bough.castShadow = true;
         t.add(bough);
 
-        // Airy double lilac-violet blossom puff at tip of each bough
         const tipX = Math.cos(a) * bLen * 0.78;
         const tipY = h + bLen * 0.62;
         const tipZ = Math.sin(a) * bLen * 0.78;
@@ -1276,7 +1308,6 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
         puff.castShadow = true;
         t.add(puff);
 
-        // Delicate fern-green understory cluster
         const under = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.88 * scale, 0),
           jacarandaGreenMat,
@@ -1286,7 +1317,6 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
         t.add(under);
       }
 
-      // Crown apex violet canopy dome
       const crown = new THREE.Mesh(
         new THREE.DodecahedronGeometry(1.78 * scale, 1),
         jacarandaMats[Math.floor(rng() * jacarandaMats.length)],
@@ -1296,7 +1326,6 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
       crown.castShadow = true;
       t.add(crown);
 
-      // Soft carpet of fallen violet blossoms on ground
       const petals = new THREE.Mesh(new THREE.CircleGeometry(2.1 * scale, 12), petalMat);
       petals.rotation.x = -Math.PI * 0.5;
       petals.position.y = 0.03;
@@ -1306,13 +1335,20 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
       circleColliders.push({ x, z, r: 0.38 * scale });
     };
 
-    // Helper: Monumental Gnarled Ficus / Weeping Pepper Tree (multi-stem buttress + broad lush layered dome)
+    // Helper: Monumental Gnarled Ficus Tree (Twisted Tree GLB)
+    let ficIdx = 0;
     const addFicusTree = (x: number, y: number, z: number, scale = 1.0) => {
+      if (natureCol) {
+        natureCol.addTreeByHeight('twisted', x, y, z, 9.8 * scale, rng() * Math.PI * 2, ficIdx * 3.7 + z);
+        ficIdx++;
+        circleColliders.push({ x, z, r: 0.56 * scale });
+        return;
+      }
+
       const t = new THREE.Group();
       t.position.set(x, y, z);
 
       const h = (3.6 + rng() * 1.1) * scale;
-      // Main gnarled trunk + 3 buttress aerial-root stems
       const mainTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * scale, 0.54 * scale, h, 8), ficusBarkMat);
       mainTrunk.position.y = h * 0.5;
       mainTrunk.castShadow = true;
@@ -1326,7 +1362,6 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
         t.add(root);
       }
 
-      // 5 wide spreading boughs + rich multi-layered emerald crown
       for (let b = 0; b < 5; b++) {
         const a = (b / 5) * Math.PI * 2 + rng() * 0.45;
         const bLen = (2.6 + rng() * 0.8) * scale;
@@ -1359,8 +1394,16 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
       circleColliders.push({ x, z, r: 0.56 * scale });
     };
 
-    // Helper: Tall Washingtonia / Canary Palm (curved ringed trunk + 14 arched wind-swaying fronds)
+    // Helper: Tall Washingtonia / Canary Palm (Palm Trees.glb)
+    let palmIdx = 0;
     const addPalmTree = (x: number, y: number, z: number, height = 9.2) => {
+      if (natureCol) {
+        natureCol.addTreeByHeight('palm', x, y, z, height + 1.5, rng() * Math.PI * 2, palmIdx * 2.9 + x);
+        palmIdx++;
+        circleColliders.push({ x, z, r: 0.42 });
+        return;
+      }
+
       const p = new THREE.Group();
       p.position.set(x, y, z);
 
@@ -1512,43 +1555,82 @@ export function buildPiazzaCavour(): PiazzaCavourResult {
       }
     }
 
-    const bushGeo = new THREE.DodecahedronGeometry(0.65, 1);
-    const bushIM = new THREE.InstancedMesh(bushGeo, hedgeMat, shrubTransforms.length);
-    const dummy = new THREE.Object3D();
-    shrubTransforms.forEach((s, i) => {
-      dummy.position.set(s.x, s.y, s.z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.set(s.sx, s.sy, s.sz);
-      dummy.updateMatrix();
-      bushIM.setMatrixAt(i, dummy.matrix);
-      if (s.isFlower) {
-        const fl = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.24, 0),
-          s.isPink ? oleanderPinkMat : oleanderWhiteMat,
-        );
-        fl.position.set(s.x, s.y + s.sy * 0.42, s.z);
-        group.add(fl);
-      }
-    });
-    bushIM.instanceMatrix.needsUpdate = true;
-    bushIM.castShadow = true;
-    group.add(bushIM);
+    if (natureCol) {
+      shrubTransforms.forEach((s, i) => {
+        const baseY = gardenY + 0.14;
+        if (s.isFlower) {
+          natureCol.add({
+            key: i % 3 === 0 ? pickNatureVariant('flower_group', i) : 'bush_flowers',
+            x: s.x,
+            y: baseY,
+            z: s.z,
+            yaw: rng() * Math.PI * 2,
+            scale: 0.85 + rng() * 0.38,
+          });
+        } else {
+          natureCol.add({
+            key: i % 4 === 0 ? 'fern' : 'bush',
+            x: s.x,
+            y: baseY,
+            z: s.z,
+            yaw: rng() * Math.PI * 2,
+            scale: 0.78 + rng() * 0.36,
+          });
+        }
+      });
 
-    // Agave rosettes flanking central ring beds around Fontana di Cerere
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.22;
-      const ax = FONTANA_CERERE_CENTER.x + Math.cos(a) * 6.4;
-      const az = FONTANA_CERERE_CENTER.z + Math.sin(a) * 6.4;
-      const ag = new THREE.Group();
-      ag.position.set(ax, gardenY + 0.16, az);
-      for (let k = 0; k < 7; k++) {
-        const ka = (k / 7) * Math.PI * 2;
-        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.72, 4), agaveMat);
-        sp.position.set(Math.cos(ka) * 0.24, 0.26, Math.sin(ka) * 0.24);
-        sp.rotation.set(Math.sin(ka) * 0.78, 0, -Math.cos(ka) * 0.78);
-        ag.add(sp);
+      // Ornamental foliage flanking central ring beds around Fontana di Cerere
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.22;
+        const ax = FONTANA_CERERE_CENTER.x + Math.cos(a) * 6.4;
+        const az = FONTANA_CERERE_CENTER.z + Math.sin(a) * 6.4;
+        natureCol.add({
+          key: i % 2 === 0 ? 'plant_big' : 'fern',
+          x: ax,
+          y: gardenY + 0.16,
+          z: az,
+          yaw: a,
+          scale: 0.82,
+        });
       }
-      group.add(ag);
+    } else {
+      const bushGeo = new THREE.DodecahedronGeometry(0.65, 1);
+      const bushIM = new THREE.InstancedMesh(bushGeo, hedgeMat, shrubTransforms.length);
+      const dummy = new THREE.Object3D();
+      shrubTransforms.forEach((s, i) => {
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+        dummy.scale.set(s.sx, s.sy, s.sz);
+        dummy.updateMatrix();
+        bushIM.setMatrixAt(i, dummy.matrix);
+        if (s.isFlower) {
+          const fl = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.24, 0),
+            s.isPink ? oleanderPinkMat : oleanderWhiteMat,
+          );
+          fl.position.set(s.x, s.y + s.sy * 0.42, s.z);
+          group.add(fl);
+        }
+      });
+      bushIM.instanceMatrix.needsUpdate = true;
+      bushIM.castShadow = true;
+      group.add(bushIM);
+
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.22;
+        const ax = FONTANA_CERERE_CENTER.x + Math.cos(a) * 6.4;
+        const az = FONTANA_CERERE_CENTER.z + Math.sin(a) * 6.4;
+        const ag = new THREE.Group();
+        ag.position.set(ax, gardenY + 0.16, az);
+        for (let k = 0; k < 7; k++) {
+          const ka = (k / 7) * Math.PI * 2;
+          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.72, 4), agaveMat);
+          sp.position.set(Math.cos(ka) * 0.24, 0.26, Math.sin(ka) * 0.24);
+          sp.rotation.set(Math.sin(ka) * 0.78, 0, -Math.cos(ka) * 0.78);
+          ag.add(sp);
+        }
+        group.add(ag);
+      }
     }
   }
 

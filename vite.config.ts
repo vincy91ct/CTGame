@@ -9,6 +9,7 @@ export default defineConfig(({ command }) => ({
     hmr: process.env.DISABLE_HMR !== 'true',
   },
   preview: { port: 4173, host: true },
+  assetsInclude: ['**/*.glb'],
   worker: {
     format: 'es',
   },

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABB, CircleCollider } from './City';
 import { clamp, mulberry32 } from '../utils';
 import { CATANIA_Z, VIA_ETNEA_HALF_W, etneaWorldToLocal } from './duomoEtneaLayout';
+import { getActiveCityNatureCollector } from './natureGlbLoader';
 
 export const SANGIULIANO_Z = CATANIA_Z.quattroCanti; // -480.0
 export const SANGIULIANO_HALF_W = 3.5;
@@ -374,6 +375,12 @@ function addSangiulianoTree(
   foliageMats: THREE.Material[]
 ): void {
   const rng = mulberry32(seed);
+  const collector = getActiveCityNatureCollector();
+  if (collector) {
+    const tints = [0xc97b8c, 0xd992a6, 0xbfd8a8, 0xd48496];
+    collector.addTreeByHeight('broadleaf', x, y, z, 4.3 + rng() * 0.9, rng() * Math.PI * 2, seed, tints[seed % tints.length]);
+    return;
+  }
   const t = new THREE.Group();
   const trunkH = 1.65 + rng() * 0.45;
 
@@ -825,15 +832,31 @@ export function buildSalitaSangiuliano(
         soil.position.set(bxm, boxTop + 0.02, zPlanter);
         group.add(soil);
 
-        // Low clipped Mediterranean evergreen hedge along the planter bed
-        const hedge = new THREE.Mesh(
-          new THREE.BoxGeometry(bw - 0.45, 0.48, planterW - 0.34),
-          hedgeMat
-        );
-        hedge.position.set(bxm, boxTop + 0.26, zPlanter);
-        hedge.castShadow = true;
-        hedge.receiveShadow = true;
-        group.add(hedge);
+        // Low Mediterranean flowering shrubs along the planter bed
+        const planterCollector = getActiveCityNatureCollector();
+        if (planterCollector) {
+          const shrubCount = Math.max(2, Math.round(bw / 2.2));
+          for (let sh = 0; sh < shrubCount; sh++) {
+            const sx = bx0 + 0.6 + ((sh + 0.5) / shrubCount) * Math.max(0.5, bw - 1.2);
+            planterCollector.add({
+              key: (i + sh) % 2 === 0 ? 'bush_flowers' : 'bush',
+              x: sx,
+              y: boxTop + 0.04,
+              z: zPlanter,
+              yaw: (i * 1.7 + sh * 2.1) % (Math.PI * 2),
+              scale: 0.62,
+            });
+          }
+        } else {
+          const hedge = new THREE.Mesh(
+            new THREE.BoxGeometry(bw - 0.45, 0.48, planterW - 0.34),
+            hedgeMat
+          );
+          hedge.position.set(bxm, boxTop + 0.26, zPlanter);
+          hedge.castShadow = true;
+          hedge.receiveShadow = true;
+          group.add(hedge);
+        }
 
         // Signature reddish-purple Prunus / flowering oleander tree rising from each terrace
         addSangiulianoTree(

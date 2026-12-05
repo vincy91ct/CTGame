@@ -71,6 +71,10 @@ export interface BuiltCar {
   lightBar: { left: THREE.Mesh; right: THREE.Mesh } | null;
   taillightMats: THREE.MeshStandardMaterial[];
   taillightMeshes?: THREE.Mesh[];
+  /** True once a GLB exterior mesh has replaced the procedural shell (uses UV-free ruby taillight mats) */
+  usesGlbTaillights?: boolean;
+  /** Resolved GLB model identifier (e.g. 'bmw' or 'chevrolet' for dual-model 'sedan') */
+  glbModelKey?: string;
   /** Additive exhaust flame meshes toggled during NOS boost & upshift backfire */
   exhaustFlames?: THREE.Mesh[];
   bodyMat: THREE.MeshStandardMaterial;
@@ -1694,6 +1698,8 @@ function buildSedanLike(type: CarType): BuiltCar {
     taxi: { body: 0xf6c945, cabinHex: '#2c3540', metalness: 0.22 },
     sedan: { body: 0x2b313a, cabinHex: '#2f3d4a', metalness: 0.38 },
     sports: { body: 0xe23232, cabinHex: '#1f232b', metalness: 0.45 },
+    gtr: { body: 0x1f4da8, cabinHex: '#15202b', metalness: 0.48 },
+    lambo: { body: 0xf4c41c, cabinHex: '#121820', metalness: 0.52 },
     police: { body: 0xf4f6f8, cabinHex: '#24313d', metalness: 0.22 },
     carabinieri: { body: 0x0c1930, cabinHex: '#1a2533', metalness: 0.34 },
   };
@@ -1752,7 +1758,7 @@ function buildSedanLike(type: CarType): BuiltCar {
     stripeMat = cachedMat('stripe_police', () => new THREE.MeshStandardMaterial({ map: getPoliceStripeMap(), roughness: 0.35, metalness: 0.15 }));
   } else if (type === 'carabinieri') {
     stripeMat = cachedMat('stripe_carabinieri', () => new THREE.MeshStandardMaterial({ map: getCarabinieriStripeMap(), roughness: 0.32, metalness: 0.18 }));
-  } else if (type === 'sports') {
+  } else if (type === 'sports' || type === 'gtr' || type === 'lambo') {
     stripeMat = cachedMat('stripe_sports', () => new THREE.MeshStandardMaterial({ map: getCarbonFiberMap(), roughness: 0.3, metalness: 0.35 }));
   } else {
     stripeMat = cachedMat('stripe_sedan', () => new THREE.MeshStandardMaterial({ color: 0x6c7582, roughness: 0.32, metalness: 0.55 }));
@@ -1859,7 +1865,7 @@ function buildSedanLike(type: CarType): BuiltCar {
   }
 
   let sportsStripe: THREE.Mesh | null = null;
-  if (type === 'sports') {
+  if (type === 'sports' || type === 'gtr' || type === 'lambo') {
     const carbonMat = cachedMat('sports_carbon_trim', () => new THREE.MeshStandardMaterial({
       map: getCarbonFiberMap(),
       roughness: 0.28,
@@ -1892,7 +1898,7 @@ function buildSedanLike(type: CarType): BuiltCar {
     pillarBotZ: 0.72,
     wheelR: 0.130,
     wheelTilt: -0.26,
-    sport: type === 'sports' || type === 'police' || type === 'carabinieri',
+    sport: type === 'sports' || type === 'gtr' || type === 'lambo' || type === 'police' || type === 'carabinieri',
   });
   group.add(interior.interiorGroup);
 
@@ -3978,8 +3984,19 @@ export function buildCar(type: CarType): BuiltCar {
   car.exhaustFlames = exhaustFlames;
 
   // Merge static exterior chassis meshes by material (cuts per-car draw calls by ~60%)
+  // Skip for GLB-backed vehicles whose fallback procedural shell is swapped cleanly with the GLB rig
+  const isGlbBacked =
+    type === 'police' ||
+    type === 'sports' ||
+    type === 'gtr' ||
+    type === 'ambulance' ||
+    type === 'taxi' ||
+    type === 'sedan' ||
+    type === 'lambo' ||
+    type === 'motorcycle' ||
+    type === 'scooter';
   const mergeTarget = car.chassisGroup ?? car.leanGroup;
-  if (mergeTarget) {
+  if (mergeTarget && !isGlbBacked) {
     const exclude = new Set<THREE.Object3D>();
     for (const o of car.cockpit.exteriorHide) exclude.add(o);
     if (car.cockpit.interiorGroup) exclude.add(car.cockpit.interiorGroup);

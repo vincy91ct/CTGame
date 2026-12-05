@@ -4,6 +4,7 @@ import { coastXAtZ } from '../cataniaCoastline';
 import { makeOBB, obbToCollider } from '../orientedFrame';
 import { makeCathedralMarbleTexture, makeLavaStoneTexture, makeTerracottaRoofTexture } from '../Textures';
 import { PT_FARO_BISCARI_BEACON } from './portoSudLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * 1:1 La Playa di Catania & Faro Sciara Biscari Coastal Module (`1 world unit = 1 real meter`).
@@ -258,35 +259,56 @@ export function buildLaPlayaModule(
   // ── 3. INSTANCED MARITIME UMBRELLA PINES (PINETA DELLA PLAIA) ───────────────
   {
     const pineCount = 72;
-    const trGeo = new THREE.CylinderGeometry(0.28, 0.42, 7.2, 6);
-    const canGeo = new THREE.SphereGeometry(4.2, 9, 6);
-    canGeo.scale(1.25, 0.44, 1.25);
+    const natureCollector = getActiveCityNatureCollector();
+    if (natureCollector) {
+      for (let i = 0; i < pineCount; i++) {
+        const z = 1585 + i * 13.4;
+        const roadE = kennedyRoadEastX(z);
+        const px = roadE + 7 + (i % 3) * 6.2;
+        const sc = 0.88 + ((i * 13) % 7) * 0.07;
+        natureCollector.addTreeByHeight('pine', px, 0.2, z, 11.2 * sc, (i * 1.7) % (Math.PI * 2), i + 7);
+        if (i % 3 === 0) {
+          natureCollector.add({
+            key: i % 6 === 0 ? 'tall_grass' : 'grass_wispy',
+            x: px + 2.4,
+            y: 0.2,
+            z: z + 1.8,
+            yaw: i * 1.1,
+            scale: 1.05,
+          });
+        }
+      }
+    } else {
+      const trGeo = new THREE.CylinderGeometry(0.28, 0.42, 7.2, 6);
+      const canGeo = new THREE.SphereGeometry(4.2, 9, 6);
+      canGeo.scale(1.25, 0.44, 1.25);
 
-    const trunks = new THREE.InstancedMesh(trGeo, trunkMat, pineCount);
-    const canopies = new THREE.InstancedMesh(canGeo, pineCanopyMat, pineCount);
-    const m4 = new THREE.Matrix4();
-    const pos = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    const scl = new THREE.Vector3();
+      const trunks = new THREE.InstancedMesh(trGeo, trunkMat, pineCount);
+      const canopies = new THREE.InstancedMesh(canGeo, pineCanopyMat, pineCount);
+      const m4 = new THREE.Matrix4();
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const scl = new THREE.Vector3();
 
-    for (let i = 0; i < pineCount; i++) {
-      const z = 1585 + i * 13.4;
-      const roadE = kennedyRoadEastX(z);
-      const px = roadE + 7 + (i % 3) * 6.2;
-      const sc = 0.85 + ((i * 13) % 7) * 0.07;
-      pos.set(px, 3.6 * sc + 0.2, z);
-      quat.identity();
-      scl.set(sc, sc, sc);
-      m4.compose(pos, quat, scl);
-      trunks.setMatrixAt(i, m4);
+      for (let i = 0; i < pineCount; i++) {
+        const z = 1585 + i * 13.4;
+        const roadE = kennedyRoadEastX(z);
+        const px = roadE + 7 + (i % 3) * 6.2;
+        const sc = 0.85 + ((i * 13) % 7) * 0.07;
+        pos.set(px, 3.6 * sc + 0.2, z);
+        quat.identity();
+        scl.set(sc, sc, sc);
+        m4.compose(pos, quat, scl);
+        trunks.setMatrixAt(i, m4);
 
-      pos.set(px, 7.4 * sc + 0.2, z);
-      m4.compose(pos, quat, scl);
-      canopies.setMatrixAt(i, m4);
+        pos.set(px, 7.4 * sc + 0.2, z);
+        m4.compose(pos, quat, scl);
+        canopies.setMatrixAt(i, m4);
+      }
+      trunks.instanceMatrix.needsUpdate = true;
+      canopies.instanceMatrix.needsUpdate = true;
+      root.add(trunks, canopies);
     }
-    trunks.instanceMatrix.needsUpdate = true;
-    canopies.instanceMatrix.needsUpdate = true;
-    root.add(trunks, canopies);
   }
 
   // ── 4. LIDI BALNEARI (Cabanas, Boardwalks, Pergolas, Lifeguard Towers & ~240 Umbrellas)

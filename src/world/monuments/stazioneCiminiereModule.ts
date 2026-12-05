@@ -6,6 +6,7 @@ import {
   StaticMeshBatcher,
   type MonumentMaterialPalette,
 } from './monumentsMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 import {
   CHIOSCO_STAZIONE_CENTER,
   CIMINIERE_ARENA_CENTER,
@@ -1217,18 +1218,25 @@ export function buildStazioneCiminiereModule(
     // 8. Blooming Purple Jacaranda Tree right in front of Zō Centro Culture Contemporanee (as in aerial image!)
     {
       const [jx, jz] = ZO_CULTURE_CENTER.jacarandaPos;
-      cBatch.addCyl(mats.palmBark, 0.28, 0.44, 4.2, jx, cY, jz, 10, true);
-      const puffs: [number, number, number, number, boolean][] = [
-        [0, 5.8, 0, 3.5, false],
-        [-2.2, 5.1, 1.4, 2.5, true],
-        [2.3, 5.3, -1.2, 2.6, false],
-        [0.4, 6.9, 1.1, 2.3, true],
-        [-1.4, 6.2, -1.8, 2.2, true],
-      ];
-      for (const [ox, oy, oz, rad, light] of puffs) {
-        const bGeo = new THREE.IcosahedronGeometry(rad, 1);
-        bGeo.scale(1.15, 0.72, 1.15);
-        cBatch.add(bGeo, light ? jacarandaLightMat : jacarandaBloomMat, jx + ox, cY + oy, jz + oz, 0, ox, 0, true);
+      const natureCollector = getActiveCityNatureCollector();
+      if (natureCollector) {
+        natureCollector.addTreeByHeight('broadleaf', jx, cY, jz, 8.6, 0.9, 91, 0xb88cf2);
+        natureCollector.add({ key: 'flower_petal', x: jx + 1.2, y: cY + 0.02, z: jz - 0.9, yaw: 0.5, scale: 1.25, tintHex: 0xc292ff });
+        natureCollector.add({ key: 'flower_petal', x: jx - 1.1, y: cY + 0.02, z: jz + 1.1, yaw: 2.3, scale: 1.15, tintHex: 0xb686f5 });
+      } else {
+        cBatch.addCyl(mats.palmBark, 0.28, 0.44, 4.2, jx, cY, jz, 10, true);
+        const puffs: [number, number, number, number, boolean][] = [
+          [0, 5.8, 0, 3.5, false],
+          [-2.2, 5.1, 1.4, 2.5, true],
+          [2.3, 5.3, -1.2, 2.6, false],
+          [0.4, 6.9, 1.1, 2.3, true],
+          [-1.4, 6.2, -1.8, 2.2, true],
+        ];
+        for (const [ox, oy, oz, rad, light] of puffs) {
+          const bGeo = new THREE.IcosahedronGeometry(rad, 1);
+          bGeo.scale(1.15, 0.72, 1.15);
+          cBatch.add(bGeo, light ? jacarandaLightMat : jacarandaBloomMat, jx + ox, cY + oy, jz + oz, 0, ox, 0, true);
+        }
       }
       circles.push({ x: jx, z: jz, r: 0.7 });
     }

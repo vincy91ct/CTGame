@@ -42,6 +42,7 @@ import {
 import { CataniaAtmosphere } from '../world/CataniaAtmosphere';
 import { IonianSea } from '../world/IonianSea';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
+import { getGlbTaillightMaterial, preloadVehicleGlbs } from '../world/vehicleGlbLoader';
 import { publishDrivingHudSnapshot, resetDrivingHudSnapshot } from '../vehicles/drivingHudStore';
 import { STADIO_PITCH_TELEPORT_POS } from '../world/stadio/stadioLayout';
 import { OPPONENT_TEAMS, pickRandomOpponent } from '../football/footballTeams';
@@ -1161,6 +1162,10 @@ export class Game {
     this.csmManager.setupMaterial(getTaillightMaterial('normal'));
     this.csmManager.setupMaterial(getTaillightMaterial('brake'));
     this.csmManager.setupMaterial(getTaillightMaterial('off'));
+    this.csmManager.setupMaterial(getGlbTaillightMaterial('normal'));
+    this.csmManager.setupMaterial(getGlbTaillightMaterial('brake'));
+    this.csmManager.setupMaterial(getGlbTaillightMaterial('off'));
+    preloadVehicleGlbs();
     const pRider = getSharedRiderMaterials(true);
     const aRider = getSharedRiderMaterials(false);
     this.csmManager.setupMaterial(pRider.jacketMat);
@@ -2458,6 +2463,8 @@ export class Game {
           taxi: 'TAXI',
           sedan: 'BERLINA',
           sports: 'SPORTIVA',
+          gtr: 'NISSAN GT-R',
+          lambo: 'LAMBORGHINI AVENTADOR',
           police: 'AUTO DELLA POLIZIA',
           carabinieri: 'GAZZELLA CARABINIERI 112',
           ambulance: 'AMBULANZA 118',
@@ -2467,9 +2474,14 @@ export class Game {
           truck: 'CAMION',
           van: 'FURGONE',
           motorcycle: 'MOTO',
-          scooter: 'SCOOTER',
+          scooter: 'VESPA',
         };
-        const label = vehicleLabels[car.type] ?? car.type.toUpperCase();
+        const label =
+          car.type === 'sedan' && car.glbModelKey === 'bmw'
+            ? 'BMW CABRIO'
+            : car.type === 'sedan' && car.glbModelKey === 'chevrolet'
+              ? 'CHEVROLET'
+              : (vehicleLabels[car.type] ?? car.type.toUpperCase());
         if (this.touch.visible) {
           this.hud.setPrompt(`TOCCA SALI · ${label}`);
         } else {
@@ -3841,6 +3853,8 @@ export class Game {
       taxi: 'TAXI CATANIA',
       sedan: 'BERLINA GT',
       sports: 'SPORTIVA V8',
+      gtr: 'NISSAN GT-R R35',
+      lambo: 'LAMBORGHINI AVENTADOR',
       police: 'VOLANTE POLIZIA',
       carabinieri: 'GAZZELLA CARABINIERI 112',
       ambulance: 'AMBULANZA 118',
@@ -3850,13 +3864,19 @@ export class Game {
       truck: 'CAMION TIR',
       van: 'FURGONE',
       motorcycle: 'SUPERBIKE',
-      scooter: 'SCOOTER',
+      scooter: 'VESPA 150',
     };
+    const vehicleLabel =
+      car.type === 'sedan' && car.glbModelKey === 'bmw'
+        ? 'BMW CABRIO'
+        : car.type === 'sedan' && car.glbModelKey === 'chevrolet'
+          ? 'CHEVROLET COUPÉ'
+          : (labels[car.type] ?? car.type.toUpperCase());
     publishDrivingHudSnapshot({
       active: true,
       paused: this.paused || this.fullMapOpen,
       gameOver: this.gameOver,
-      vehicleLabel: labels[car.type] ?? car.type.toUpperCase(),
+      vehicleLabel,
       cameraMode: this.settings.cameraMode,
       speedKmh: car.nfs.speedKmh,
       rpmNorm: car.nfs.rpmNorm,

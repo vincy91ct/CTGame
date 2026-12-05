@@ -13,8 +13,10 @@ import {
 import { STRUCTURE_BY_ID } from '../world/cataniaRegistry';
 
 describe('Modular 1-element-1-file Catania Asset Registry', () => {
-  it('registers all 8 required categories with non-empty individual named files', () => {
+  it('registers all 7 unified categories with non-empty individual named files', () => {
     const summary = getAssetCatalogSummary();
+    assert.equal(ASSET_CATEGORIES.length, 7);
+    assert.ok(summary.nature >= 23, `Unified nature category should contain trees, plants, rocks & paths, got ${summary.nature}`);
     for (const cat of ASSET_CATEGORIES) {
       assert.ok(summary[cat] >= 7, `Category "${cat}" should have at least 7 individual assets, got ${summary[cat]}`);
       assert.equal(ASSETS_BY_CATEGORY[cat].length, summary[cat]);

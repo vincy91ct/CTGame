@@ -3,6 +3,8 @@ export type VehicleType =
   | 'taxi'
   | 'sedan'
   | 'sports'
+  | 'gtr'
+  | 'lambo'
   | 'police'
   | 'carabinieri'
   | 'ambulance'
@@ -43,6 +45,8 @@ export const VEHICLE_PROFILES: Record<VehicleType, VehicleProfile> = {
   taxi:        { mass: 1.0,  maxHealth: 220, fireThreshold: 54, maxSpeed: 48, reverseSpeed: 13, grassMaxSpeed: 44, accel: 37, grassAccelMul: 0.92, brakeForce: 72, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 34, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
   sedan:       { mass: 1.0,  maxHealth: 220, fireThreshold: 54, maxSpeed: 50, reverseSpeed: 13, grassMaxSpeed: 46, accel: 38, grassAccelMul: 0.92, brakeForce: 74, handbrakeGrip: 1.35, grip: 8.6, steerMaxLow: 0.62, steerMaxHigh: 0.22, steerSpeedRef: 35, yawResponse: 3.4, drag: 0.32, grassDrag: 0.42, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.2 },
   sports:      { mass: 0.95, maxHealth: 210, fireThreshold: 52, maxSpeed: 64, reverseSpeed: 14, grassMaxSpeed: 59, accel: 48, grassAccelMul: 0.92, brakeForce: 84, handbrakeGrip: 1.25, grip: 9.6, steerMaxLow: 0.7, steerMaxHigh: 0.25, steerSpeedRef: 42, yawResponse: 3.9, drag: 0.28, grassDrag: 0.38, collisionRadius: 1.25, collisionOffset: 1.32, collisionRestitution: 0.3, driftLatThreshold: 4.6 },
+  gtr:         { mass: 1.05, maxHealth: 235, fireThreshold: 58, maxSpeed: 70, reverseSpeed: 15, grassMaxSpeed: 64, accel: 54, grassAccelMul: 0.93, brakeForce: 90, handbrakeGrip: 1.20, grip: 10.6, steerMaxLow: 0.72, steerMaxHigh: 0.26, steerSpeedRef: 45, yawResponse: 4.15, drag: 0.26, grassDrag: 0.36, collisionRadius: 1.26, collisionOffset: 1.36, collisionRestitution: 0.3, driftLatThreshold: 4.7 },
+  lambo:       { mass: 1.02, maxHealth: 225, fireThreshold: 56, maxSpeed: 74, reverseSpeed: 16, grassMaxSpeed: 67, accel: 57, grassAccelMul: 0.92, brakeForce: 94, handbrakeGrip: 1.18, grip: 10.8, steerMaxLow: 0.74, steerMaxHigh: 0.27, steerSpeedRef: 47, yawResponse: 4.25, drag: 0.25, grassDrag: 0.35, collisionRadius: 1.28, collisionOffset: 1.40, collisionRestitution: 0.3, driftLatThreshold: 4.8 },
   police:      { mass: 1.15, maxHealth: 260, fireThreshold: 64, maxSpeed: 55, reverseSpeed: 14, grassMaxSpeed: 51, accel: 42, grassAccelMul: 0.93, brakeForce: 78, handbrakeGrip: 1.3, grip: 9.5, steerMaxLow: 0.62, steerMaxHigh: 0.23, steerSpeedRef: 38, yawResponse: 3.7, drag: 0.31, grassDrag: 0.40, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.4 },
   carabinieri: { mass: 1.18, maxHealth: 280, fireThreshold: 68, maxSpeed: 58, reverseSpeed: 14, grassMaxSpeed: 53, accel: 44, grassAccelMul: 0.93, brakeForce: 80, handbrakeGrip: 1.28, grip: 9.8, steerMaxLow: 0.64, steerMaxHigh: 0.24, steerSpeedRef: 39, yawResponse: 3.85, drag: 0.30, grassDrag: 0.39, collisionRadius: 1.28, collisionOffset: 1.32, collisionRestitution: 0.32, driftLatThreshold: 4.5 },
   ambulance:   { mass: 1.85, maxHealth: 320, fireThreshold: 76, maxSpeed: 49, reverseSpeed: 12, grassMaxSpeed: 45, accel: 36, grassAccelMul: 0.92, brakeForce: 76, handbrakeGrip: 1.5, grip: 8.5, steerMaxLow: 0.58, steerMaxHigh: 0.21, steerSpeedRef: 34, yawResponse: 3.3, drag: 0.34, grassDrag: 0.44, collisionRadius: 1.55, collisionOffset: 1.55, collisionRestitution: 0.28, driftLatThreshold: 4.4 },

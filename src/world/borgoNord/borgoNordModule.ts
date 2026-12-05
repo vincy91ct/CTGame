@@ -9,6 +9,7 @@ import {
   PORDENONE_MEDIAN_POSTS,
   TONDO_GIOENI_REAL_COORDS,
 } from './borgoNordLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 function pushOBB(colliders: AABB[], cx: number, cz: number, hw: number, hd: number, yaw = 0): void {
   const obb = makeOBB(cx, cz, hw, hd, yaw);
@@ -98,6 +99,8 @@ export function buildBorgoNordModule(
     tg.add(terrace);
     circles.push({ x: belvedereX, z: belvedereZ, r: 2.65 });
 
+    const natureCollector = getActiveCityNatureCollector();
+
     // Tondo Gioeni west island landmark centerpiece (-392, -2758)
     const island = new THREE.Group();
     island.position.set(islandX, 0, islandZ);
@@ -105,13 +108,19 @@ export function buildBorgoNordModule(
     curbRing.position.y = 0.13;
     curbRing.receiveShadow = true;
     island.add(curbRing);
-    const cypressTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.8, 7), trunkMat);
-    cypressTrunk.position.y = 1.6;
-    island.add(cypressTrunk);
-    const cypressCrown = new THREE.Mesh(new THREE.ConeGeometry(1.15, 4.4, 9), pineMat);
-    cypressCrown.position.y = 4.3;
-    cypressCrown.castShadow = true;
-    island.add(cypressCrown);
+    if (natureCollector) {
+      natureCollector.addTreeByHeight('pine', islandX, 0.24, islandZ, 8.2, 0.4, 71, 0x7aa874);
+      natureCollector.add({ key: 'bush_flowers', x: islandX + 1.1, y: 0.24, z: islandZ + 0.7, yaw: 0.8, scale: 0.8 });
+      natureCollector.add({ key: 'bush', x: islandX - 1.0, y: 0.24, z: islandZ - 0.8, yaw: 2.4, scale: 0.85 });
+    } else {
+      const cypressTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.8, 7), trunkMat);
+      cypressTrunk.position.y = 1.6;
+      island.add(cypressTrunk);
+      const cypressCrown = new THREE.Mesh(new THREE.ConeGeometry(1.15, 4.4, 9), pineMat);
+      cypressCrown.position.y = 4.3;
+      cypressCrown.castShadow = true;
+      island.add(cypressCrown);
+    }
     tg.add(island);
     circles.push({ x: islandX, z: islandZ, r: 2.1 });
 
@@ -126,14 +135,20 @@ export function buildBorgoNordModule(
     wall.position.set(0, 0.54, -4.3);
     wall.castShadow = true;
     lawn.add(wall);
-    for (const [tx, tz] of [[-3.8, 2.2], [3.8, 2.2], [-3.8, -2.1], [3.8, -2.1]] as const) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 3.6, 7), trunkMat);
-      tr.position.set(tx, 1.9, tz);
-      lawn.add(tr);
-      const cr = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9, 1), pineMat);
-      cr.position.set(tx, 4.1, tz);
-      cr.scale.set(1.15, 0.72, 1.15);
-      lawn.add(cr);
+    const lawnTrees = [[-3.8, 2.2], [3.8, 2.2], [-3.8, -2.1], [3.8, -2.1]] as const;
+    for (let li = 0; li < lawnTrees.length; li++) {
+      const [tx, tz] = lawnTrees[li];
+      if (natureCollector) {
+        natureCollector.addTreeByHeight('pine', southLawnX + tx, 0.18, southLawnZ + tz, 7.6 + (li % 2) * 1.1, li * 1.5, li + 83);
+      } else {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 3.6, 7), trunkMat);
+        tr.position.set(tx, 1.9, tz);
+        lawn.add(tr);
+        const cr = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9, 1), pineMat);
+        cr.position.set(tx, 4.1, tz);
+        cr.scale.set(1.15, 0.72, 1.15);
+        lawn.add(cr);
+      }
       circles.push({ x: southLawnX + tx, z: southLawnZ + tz, r: 0.35 });
     }
     tg.add(lawn);

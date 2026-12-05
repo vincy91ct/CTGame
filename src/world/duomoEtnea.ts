@@ -3,8 +3,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mulberry32 } from '../utils';
 import type { AABB, CircleCollider } from './City';
 import { STRUCTURE_BY_ID, specLocalToWorld, type StandaloneStructureSpec } from './cataniaRegistry';
-import { worldToLocal } from './orientedFrame';
+import { localToWorld, worldToLocal } from './orientedFrame';
 import { mountStandaloneStructure } from './standaloneMount';
+import { getActiveCityNatureCollector, pickNatureVariant } from './natureGlbLoader';
 import {
   makeCathedralMarbleTexture,
   makeCathedralPortalTexture,
@@ -1677,21 +1678,35 @@ function makeCathedralFlorettaGarden(customBounds?: { minX: number; maxX: number
   const southRowZ = F.maxZ - 2.6;
   const spanX = Math.max(12, F.maxX - F.minX - 8.5);
   const nNorth = Math.max(3, Math.round(spanX / 9.5));
+  const natureCollector = getActiveCityNatureCollector();
   for (let i = 0; i <= nNorth; i++) {
     const tx = F.minX + 4.2 + (i / nNorth) * spanX;
+    const tz = northRowZ + ((i % 2) - 0.5) * 0.4;
     const kind: 'ficus' | 'cypress' = i === nNorth ? 'cypress' : 'ficus';
-    const tr = makeGardenTree(rng, kind);
-    tr.position.set(tx, baseY + 0.16, northRowZ + ((i % 2) - 0.5) * 0.4);
-    tr.rotation.y = rng() * Math.PI * 2;
-    g.add(tr);
+    if (natureCollector) {
+      if (kind === 'cypress') {
+        natureCollector.addTreeByHeight('pine', tx, baseY + 0.16, tz, 9.5 + rng() * 1.5, rng() * Math.PI * 2, i + 11, 0x7aa874);
+      } else {
+        natureCollector.addTreeByHeight('twisted', tx, baseY + 0.16, tz, 9.2 + rng() * 1.4, rng() * Math.PI * 2, i + 3);
+      }
+    } else {
+      const tr = makeGardenTree(rng, kind);
+      tr.position.set(tx, baseY + 0.16, tz);
+      tr.rotation.y = rng() * Math.PI * 2;
+      g.add(tr);
+    }
   }
   const nSouth = Math.max(2, Math.round(spanX / 11.5));
   for (let i = 0; i <= nSouth; i++) {
     const tx = F.minX + 5.0 + (i / nSouth) * (spanX - 1.5);
-    const tr = makeGardenTree(rng, 'citrus');
-    tr.position.set(tx, baseY + 0.16, southRowZ);
-    tr.rotation.y = rng() * Math.PI * 2;
-    g.add(tr);
+    if (natureCollector) {
+      natureCollector.addTreeByHeight('broadleaf', tx, baseY + 0.16, southRowZ, 4.4 + rng() * 0.7, rng() * Math.PI * 2, i + 31, 0xd8f0c8);
+    } else {
+      const tr = makeGardenTree(rng, 'citrus');
+      tr.position.set(tx, baseY + 0.16, southRowZ);
+      tr.rotation.y = rng() * Math.PI * 2;
+      g.add(tr);
+    }
   }
 
   return g;
@@ -1881,22 +1896,36 @@ function makeCathedralFlorettaGardenPolygon(spec: StandaloneStructureSpec): {
     [11.4, 1.8],
   ];
   const localCircles: LayoutCircle[] = [{ x: fx, z: fz, r: 1.5 }];
-  for (const [px, pz] of pineSpots) {
-    const pine = makeUmbrellaPine(rng);
-    pine.position.set(px, baseY + 0.16, pz);
-    pine.rotation.y = rng() * Math.PI * 2;
-    g.add(pine);
+  const natureCollector = getActiveCityNatureCollector();
+  for (let i = 0; i < pineSpots.length; i++) {
+    const [px, pz] = pineSpots[i];
+    if (natureCollector) {
+      const w = localToWorld(px * spec.scaleX, pz * spec.scaleZ, spec.frame);
+      natureCollector.addTreeByHeight('pine', w.x, baseY + 0.16, w.z, 10.6 + rng() * 1.8, rng() * Math.PI * 2, i + 7);
+    } else {
+      const pine = makeUmbrellaPine(rng);
+      pine.position.set(px, baseY + 0.16, pz);
+      pine.rotation.y = rng() * Math.PI * 2;
+      g.add(pine);
+    }
     localCircles.push({ x: px, z: pz, r: 0.65 });
   }
-  for (const [cx, cz] of [
+  const citrusSpots: [number, number][] = [
     [-11.8, -5.8],
     [-7.4, -6.2],
     [1.8, 3.6],
     [9.4, 3.4],
-  ] as [number, number][]) {
-    const citrus = makeGardenTree(rng, 'citrus');
-    citrus.position.set(cx, baseY + 0.16, cz);
-    g.add(citrus);
+  ];
+  for (let i = 0; i < citrusSpots.length; i++) {
+    const [cx, cz] = citrusSpots[i];
+    if (natureCollector) {
+      const w = localToWorld(cx * spec.scaleX, cz * spec.scaleZ, spec.frame);
+      natureCollector.addTreeByHeight('broadleaf', w.x, baseY + 0.16, w.z, 4.4 + rng() * 0.7, rng() * Math.PI * 2, i + 23, 0xd8f0c8);
+    } else {
+      const citrus = makeGardenTree(rng, 'citrus');
+      citrus.position.set(cx, baseY + 0.16, cz);
+      g.add(citrus);
+    }
   }
 
   return { group: g, localBoxes, localCircles };
@@ -3242,26 +3271,65 @@ function addFlowerAiuola(
   pBox(g, M.lime, w, 0.22, d, cx, baseY, cz).castShadow = false;
   pBox(g, M.grass, w - 0.36, 0.24, d - 0.36, cx, baseY, cz).castShadow = false;
   // Low Mediterranean shrubs & colorful Sicilian flowers along perimeter
-  const bushMat = solidMat(0x2f6a30, 0.92);
-  const flowerCols = [0xc92c6d, 0xf08c28, 0xf2e3c6, 0xd43b42];
+  const natureCollector = getActiveCityNatureCollector();
   const count = Math.max(4, Math.round((w + d) * 1.15));
-  for (let i = 0; i < count; i++) {
-    const fx = x0 + 0.45 + rng() * Math.max(0.2, w - 0.9);
-    const fz = z0 + 0.45 + rng() * Math.max(0.2, d - 0.9);
-    const r = 0.24 + rng() * 0.16;
-    const bush = mesh(new THREE.IcosahedronGeometry(r, 1), bushMat, fx, baseY + 0.34, fz);
-    bush.scale.set(1.15, 0.82, 1.15);
-    bush.castShadow = false;
-    g.add(bush);
-    const bloom = mesh(
-      new THREE.SphereGeometry(0.11 + rng() * 0.05, 6, 5),
-      solidMat(flowerCols[i % flowerCols.length], 0.72),
-      fx + (rng() - 0.5) * 0.18,
-      baseY + 0.52,
-      fz + (rng() - 0.5) * 0.18
-    );
-    bloom.castShadow = false;
-    g.add(bloom);
+  if (natureCollector) {
+    const flowerTints = [0xffa6cb, 0xffc878, 0xfff5dc, 0xff8a8e];
+    for (let i = 0; i < count; i++) {
+      const fx = x0 + 0.45 + rng() * Math.max(0.2, w - 0.9);
+      const fz = z0 + 0.45 + rng() * Math.max(0.2, d - 0.9);
+      const yaw = rng() * Math.PI * 2;
+      if (i % 3 === 0) {
+        natureCollector.add({
+          key: 'bush_flowers',
+          x: fx,
+          y: baseY + 0.22,
+          z: fz,
+          yaw,
+          scale: 0.65 + rng() * 0.3,
+        });
+      } else if (i % 3 === 1) {
+        natureCollector.add({
+          key: pickNatureVariant('flower_group', i + fx * 0.1),
+          x: fx,
+          y: baseY + 0.22,
+          z: fz,
+          yaw,
+          scale: 0.85 + rng() * 0.35,
+          tintHex: flowerTints[i % flowerTints.length],
+        });
+      } else {
+        natureCollector.add({
+          key: i % 2 === 0 ? 'fern' : 'plant',
+          x: fx,
+          y: baseY + 0.22,
+          z: fz,
+          yaw,
+          scale: 0.72 + rng() * 0.3,
+        });
+      }
+    }
+  } else {
+    const bushMat = solidMat(0x2f6a30, 0.92);
+    const flowerCols = [0xc92c6d, 0xf08c28, 0xf2e3c6, 0xd43b42];
+    for (let i = 0; i < count; i++) {
+      const fx = x0 + 0.45 + rng() * Math.max(0.2, w - 0.9);
+      const fz = z0 + 0.45 + rng() * Math.max(0.2, d - 0.9);
+      const r = 0.24 + rng() * 0.16;
+      const bush = mesh(new THREE.IcosahedronGeometry(r, 1), bushMat, fx, baseY + 0.34, fz);
+      bush.scale.set(1.15, 0.82, 1.15);
+      bush.castShadow = false;
+      g.add(bush);
+      const bloom = mesh(
+        new THREE.SphereGeometry(0.11 + rng() * 0.05, 6, 5),
+        solidMat(flowerCols[i % flowerCols.length], 0.72),
+        fx + (rng() - 0.5) * 0.18,
+        baseY + 0.52,
+        fz + (rng() - 0.5) * 0.18
+      );
+      bloom.castShadow = false;
+      g.add(bloom);
+    }
   }
 }
 
@@ -3524,11 +3592,30 @@ function buildGiardinoPaciniEnsemble(
     { x: 31.8, z: 29.8, kind: 'ficus' },
     { x: 34.0, z: 43.2, kind: 'palm', h: 6.4 },
   ];
-  for (const t of trees) {
-    const tr = t.kind === 'palm' ? makePalmTree(rng, t.h ?? 6.4) : makeGardenTree(rng, t.kind);
-    tr.position.set(t.x, baseY + 0.22, t.z);
-    tr.rotation.y = rng() * Math.PI * 2;
-    g.add(tr);
+  const gpCollector = getActiveCityNatureCollector();
+  for (let ti = 0; ti < trees.length; ti++) {
+    const t = trees[ti];
+    if (gpCollector) {
+      if (t.kind === 'palm') {
+        gpCollector.addTreeByHeight('palm', t.x, baseY + 0.22, t.z, (t.h ?? 6.4) + 1.8, rng() * Math.PI * 2, ti + 29);
+      } else if (t.kind === 'cypress') {
+        gpCollector.addTreeByHeight('pine', t.x, baseY + 0.22, t.z, 9.4 + rng() * 1.2, rng() * Math.PI * 2, ti + 41, 0x7aa874);
+      } else if (t.kind === 'citrus') {
+        gpCollector.addTreeByHeight('broadleaf', t.x, baseY + 0.22, t.z, 4.6 + rng() * 0.7, rng() * Math.PI * 2, ti + 53, 0xd8f0c8);
+      } else {
+        gpCollector.addTreeByHeight('twisted', t.x, baseY + 0.22, t.z, 9.5 + rng() * 1.4, rng() * Math.PI * 2, ti + 67);
+      }
+    } else if (t.kind === 'palm') {
+      const tr = makePalmTree(rng, t.h ?? 6.4);
+      tr.position.set(t.x, baseY + 0.22, t.z);
+      tr.rotation.y = rng() * Math.PI * 2;
+      g.add(tr);
+    } else {
+      const tr = makeGardenTree(rng, t.kind);
+      tr.position.set(t.x, baseY + 0.22, t.z);
+      tr.rotation.y = rng() * Math.PI * 2;
+      g.add(tr);
+    }
     circles.push({ x: t.x, z: t.z, r: 0.45 });
   }
 
@@ -3839,6 +3926,8 @@ function buildPiazzaAlcalaEnsemble(
   circles.push({ x: 15.2, z: 47.2, r: 0.95 });
 
   // 5. Mediterranean Canary Palms, Benches & 5-Globe Streetlamps framing Piazza Alcalà
+  const alcalaCollector = getActiveCityNatureCollector();
+  let alcalaPalmIdx = 0;
   for (const [px, pz] of [
     [11.8, 47.4],
     [33.8, 48.2],
@@ -3847,10 +3936,15 @@ function buildPiazzaAlcalaEnsemble(
   ] as [number, number][]) {
     pBox(g, M.lime, 2.0, 0.24, 2.0, px, baseY, pz).castShadow = false;
     pBox(g, M.grass, 1.65, 0.26, 1.65, px, baseY, pz).castShadow = false;
-    const palm = makePalmTree(rng, 6.2);
-    palm.position.set(px, baseY + 0.24, pz);
-    palm.rotation.y = rng() * Math.PI * 2;
-    g.add(palm);
+    if (alcalaCollector) {
+      alcalaCollector.addTreeByHeight('palm', px, baseY + 0.24, pz, 8.2, rng() * Math.PI * 2, alcalaPalmIdx * 2.7 + px);
+      alcalaPalmIdx++;
+    } else {
+      const palm = makePalmTree(rng, 6.2);
+      palm.position.set(px, baseY + 0.24, pz);
+      palm.rotation.y = rng() * Math.PI * 2;
+      g.add(palm);
+    }
     circles.push({ x: px, z: pz, r: 0.55 });
   }
   for (const [lx, lz] of [

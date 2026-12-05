@@ -10,6 +10,7 @@ import {
   getModernPoleMaterial,
   getWroughtIronMaterial,
 } from './cataniaMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * Pure procedural Three.js street props & Catania urban vegetation renderer
@@ -270,6 +271,11 @@ export function buildCataniaStreetProps(
 
       case 'tree_bitter_orange': {
         const s = p.scale;
+        const natureCollector = getActiveCityNatureCollector();
+        if (natureCollector) {
+          natureCollector.addTreeByHeight('broadleaf', p.x, gy, p.z, 4.3 * s, p.yaw, p.colorSeed + p.x * 0.03, 0xd8f0c6);
+          break;
+        }
         treeTrunks.push({ x: p.x, y: gy + 1.15 * s, z: p.z, yaw: p.yaw, sx: 0.16 * s, sy: 2.3 * s, sz: 0.16 * s });
         const green = colorTmp.setHSL(0.33 + (p.colorSeed - 0.5) * 0.04, 0.48, 0.24 + p.colorSeed * 0.06).clone();
         canopySpheres.push({ x: p.x, y: gy + 2.75 * s, z: p.z, yaw: p.yaw, sx: 1.45 * s, sy: 1.35 * s, sz: 1.45 * s, color: green });
@@ -292,6 +298,11 @@ export function buildCataniaStreetProps(
 
       case 'tree_holm_oak': {
         const s = p.scale;
+        const natureCollector = getActiveCityNatureCollector();
+        if (natureCollector) {
+          natureCollector.addTreeByHeight('broadleaf', p.x, gy, p.z, 6.2 * s, p.yaw, p.colorSeed + p.z * 0.03, 0xbcd8b4);
+          break;
+        }
         treeTrunks.push({ x: p.x, y: gy + 1.45 * s, z: p.z, yaw: p.yaw, sx: 0.23 * s, sy: 2.9 * s, sz: 0.23 * s });
         const oakCol = colorTmp.setHSL(0.30 + (p.colorSeed - 0.5) * 0.04, 0.36, 0.20 + p.colorSeed * 0.05).clone();
         canopySpheres.push({ x: p.x, y: gy + 3.55 * s, z: p.z, yaw: p.yaw, sx: 2.15 * s, sy: 1.65 * s, sz: 2.15 * s, color: oakCol });
@@ -302,6 +313,11 @@ export function buildCataniaStreetProps(
 
       case 'tree_plane': {
         const s = p.scale;
+        const natureCollector = getActiveCityNatureCollector();
+        if (natureCollector) {
+          natureCollector.addTreeByHeight('broadleaf', p.x, gy, p.z, 7.6 * s, p.yaw, p.colorSeed + (p.x + p.z) * 0.02, 0xdff2ce);
+          break;
+        }
         treeTrunks.push({ x: p.x, y: gy + 1.85 * s, z: p.z, yaw: p.yaw, sx: 0.28 * s, sy: 3.7 * s, sz: 0.28 * s });
         const planeCol = colorTmp.setHSL(0.26 + (p.colorSeed - 0.5) * 0.05, 0.42, 0.28 + p.colorSeed * 0.07).clone();
         canopySpheres.push({ x: p.x, y: gy + 4.45 * s, z: p.z, yaw: p.yaw, sx: 2.55 * s, sy: 1.95 * s, sz: 2.55 * s, color: planeCol });
@@ -312,6 +328,11 @@ export function buildCataniaStreetProps(
 
       case 'tree_palm': {
         const s = p.scale;
+        const natureCollector = getActiveCityNatureCollector();
+        if (natureCollector) {
+          natureCollector.addTreeByHeight('palm', p.x, gy, p.z, 8.2 * s, p.yaw, p.colorSeed + p.x * 0.03);
+          break;
+        }
         const h = 6.2 * s;
         palmTrunks.push({ x: p.x, y: gy + h * 0.5, z: p.z, yaw: p.yaw, sx: 0.26 * s, sy: h, sz: 0.26 * s });
         const palmCol = colorTmp.setHSL(0.29 + (p.colorSeed - 0.5) * 0.04, 0.44, 0.26 + p.colorSeed * 0.06).clone();

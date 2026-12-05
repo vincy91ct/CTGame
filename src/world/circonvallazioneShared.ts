@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from './City';
+import { getActiveCityNatureCollector } from './natureGlbLoader';
 
 export type MedianPostSpec = readonly [x: number, z: number, yaw: number];
 
@@ -49,13 +50,14 @@ export function buildCirconvallazioneMedianStrip(
   const lampHeadLInst = new THREE.InstancedMesh(lampHeadGeo, lampLedMat, n);
   const lampHeadRInst = new THREE.InstancedMesh(lampHeadGeo, lampLedMat, n);
 
+  const natureCollector = getActiveCityNatureCollector();
   const treeIndices: number[] = [];
   for (let i = 0; i < n; i++) {
     if (!isSoftwareGl || i % 2 === 0) treeIndices.push(i);
   }
   const treeCount = treeIndices.length;
-  const trunkInst = treeCount > 0 ? new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount) : null;
-  const crownInst = treeCount > 0 ? new THREE.InstancedMesh(crownGeo, pineMat, treeCount) : null;
+  const trunkInst = !natureCollector && treeCount > 0 ? new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount) : null;
+  const crownInst = !natureCollector && treeCount > 0 ? new THREE.InstancedMesh(crownGeo, pineMat, treeCount) : null;
 
   const m4 = new THREE.Matrix4();
   const pos = new THREE.Vector3();
@@ -109,17 +111,31 @@ export function buildCirconvallazioneMedianStrip(
     const tx = x + cosY * 4.4;
     const tz = z + sinY * 4.4;
     const sc = 0.92 + ((idx * 37) % 100) * 0.0024;
-    euler.set(0, yaw + idx * 0.7, 0);
-    quat.setFromEuler(euler);
-    scale.set(sc, sc, sc);
+    if (natureCollector) {
+      natureCollector.addTreeByHeight('pine', tx, 0.22, tz, 8.8 * sc, yaw + idx * 0.7, idx + 19);
+      if (ti % 2 === 0) {
+        natureCollector.add({
+          key: idx % 3 === 0 ? 'bush_flowers' : 'bush',
+          x: x - cosY * 2.2,
+          y: 0.26,
+          z: z - sinY * 2.2,
+          yaw: yaw + idx,
+          scale: 0.85,
+        });
+      }
+    } else {
+      euler.set(0, yaw + idx * 0.7, 0);
+      quat.setFromEuler(euler);
+      scale.set(sc, sc, sc);
 
-    pos.set(tx, 0.22 + 2.2 * sc, tz);
-    m4.compose(pos, quat, scale);
-    trunkInst!.setMatrixAt(ti, m4);
+      pos.set(tx, 0.22 + 2.2 * sc, tz);
+      m4.compose(pos, quat, scale);
+      trunkInst!.setMatrixAt(ti, m4);
 
-    pos.set(tx, 0.22 + 4.7 * sc, tz);
-    m4.compose(pos, quat, scale);
-    crownInst!.setMatrixAt(ti, m4);
+      pos.set(tx, 0.22 + 4.7 * sc, tz);
+      m4.compose(pos, quat, scale);
+      crownInst!.setMatrixAt(ti, m4);
+    }
 
     circles.push({ x: tx, z: tz, r: 0.38 });
   }

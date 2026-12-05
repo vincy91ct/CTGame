@@ -6,6 +6,7 @@ import { STRUCTURE_BY_ID } from './cataniaRegistry';
 import { mountStandaloneStructure } from './standaloneMount';
 import { makeOBB, obbToCollider } from './orientedFrame';
 import { mulberry32 } from '../utils';
+import { getActiveCityNatureCollector } from './natureGlbLoader';
 
 /* ─────────────────────────── procedural PBR textures & materials ─────────────────────────── */
 
@@ -905,6 +906,14 @@ function addPalmTree(
   // Raised lava planter ring
   addCyl(p, lavaRim, 1.05, 1.12, 0.42, 0, 0, 0, 12);
   addCyl(p, soil, 0.9, 0.9, 0.36, 0, 0.08, 0, 12, false);
+
+  const natureCol = getActiveCityNatureCollector();
+  if (natureCol) {
+    p.position.set(x, y, z);
+    g.add(p);
+    natureCol.addTreeByHeight('palm', x, y + 0.34, z, height + 1.8, rng() * Math.PI * 2, seed * 3.1 + x);
+    return;
+  }
 
   // Segmented slightly curved palm trunk
   const segs = 5;

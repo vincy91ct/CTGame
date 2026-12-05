@@ -9,6 +9,7 @@ import {
   PROSERPINA_CHORISIA_POS,
   PROSERPINA_FOUNTAIN_CENTER,
 } from './vialeAfricaLayout';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * Museum-grade 1:1 3D Rebuild of:
@@ -633,30 +634,39 @@ export function buildFontanaAndGiardinoProserpina(
     park.add(buildBloomingChorisiaTree(PROSERPINA_CHORISIA_POS[0], GIARDINO_PROSERPINA_Y, PROSERPINA_CHORISIA_POS[1]));
     circles.push({ x: PROSERPINA_CHORISIA_POS[0], z: PROSERPINA_CHORISIA_POS[1], r: 0.65 });
 
+    const natureCollector = getActiveCityNatureCollector();
+
     // Companion Mediterranean fan palms framing the fountain garden
     const gardenPalms: readonly [number, number, number][] = [
       [1041.0, -490.5, 0.96],
       [1066.5, -490.5, 0.88],
       [1030.0, -478.5, 0.92],
     ];
-    for (const [px, pz, ps] of gardenPalms) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * ps, 0.27 * ps, 4.6 * ps, 8), palmBarkMat);
-      tr.position.set(px, GIARDINO_PROSERPINA_Y + 2.3 * ps, pz);
-      tr.castShadow = true;
-      park.add(tr);
-      for (let f = 0; f < 7; f++) {
-        const a = (f / 7) * Math.PI * 2;
-        const fr = new THREE.Mesh(new THREE.ConeGeometry(0.42 * ps, 2.35 * ps, 5), palmFrondMat);
-        fr.position.set(
-          px + Math.cos(a) * 0.98 * ps,
-          GIARDINO_PROSERPINA_Y + 4.55 * ps,
-          pz + Math.sin(a) * 0.98 * ps,
-        );
-        fr.rotation.z = -Math.cos(a) * 1.05;
-        fr.rotation.x = Math.sin(a) * 1.05;
-        park.add(fr);
+    if (natureCollector) {
+      gardenPalms.forEach(([px, pz, ps], i) => {
+        natureCollector.addTreeByHeight('palm', px, GIARDINO_PROSERPINA_Y, pz, 7.8 * ps, i * 1.7 + 0.3, px + pz);
+        circles.push({ x: px, z: pz, r: 0.34 * ps });
+      });
+    } else {
+      for (const [px, pz, ps] of gardenPalms) {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * ps, 0.27 * ps, 4.6 * ps, 8), palmBarkMat);
+        tr.position.set(px, GIARDINO_PROSERPINA_Y + 2.3 * ps, pz);
+        tr.castShadow = true;
+        park.add(tr);
+        for (let f = 0; f < 7; f++) {
+          const a = (f / 7) * Math.PI * 2;
+          const fr = new THREE.Mesh(new THREE.ConeGeometry(0.42 * ps, 2.35 * ps, 5), palmFrondMat);
+          fr.position.set(
+            px + Math.cos(a) * 0.98 * ps,
+            GIARDINO_PROSERPINA_Y + 4.55 * ps,
+            pz + Math.sin(a) * 0.98 * ps,
+          );
+          fr.rotation.z = -Math.cos(a) * 1.05;
+          fr.rotation.x = Math.sin(a) * 1.05;
+          park.add(fr);
+        }
+        circles.push({ x: px, z: pz, r: 0.34 * ps });
       }
-      circles.push({ x: px, z: pz, r: 0.34 * ps });
     }
 
     // Mature umbrella stone pines & tall plane trees matching real Google Maps aerial & Street View
@@ -670,42 +680,49 @@ export function buildFontanaAndGiardinoProserpina(
       [1065.5, -486.0, 1.16],
       [1055.0, -498.5, 1.1],
     ];
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    const trunkInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.24, 0.38, 6.2, 8),
-      trunkMat,
-      pineSpecs.length,
-    );
-    const crownInst = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(3.3, 1),
-      foliageMat,
-      pineSpecs.length,
-    );
-    trunkInst.castShadow = crownInst.castShadow = true;
-    crownInst.receiveShadow = true;
-    const pinePalette = [0x356430, 0x3f7136, 0x2e592b, 0x45793a];
-    pineSpecs.forEach(([px, pz, ps], i) => {
-      dummy.position.set(px, GIARDINO_PROSERPINA_Y + 3.0 * ps, pz);
-      dummy.rotation.set(0, i * 1.3, 0);
-      dummy.scale.set(ps, ps, ps);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+    if (natureCollector) {
+      pineSpecs.forEach(([px, pz, ps], i) => {
+        natureCollector.addTreeByHeight('pine', px, GIARDINO_PROSERPINA_Y, pz, 9.6 * ps, i * 1.3, i + 5);
+        circles.push({ x: px, z: pz, r: 0.44 * ps });
+      });
+    } else {
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      const trunkInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.24, 0.38, 6.2, 8),
+        trunkMat,
+        pineSpecs.length,
+      );
+      const crownInst = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(3.3, 1),
+        foliageMat,
+        pineSpecs.length,
+      );
+      trunkInst.castShadow = crownInst.castShadow = true;
+      crownInst.receiveShadow = true;
+      const pinePalette = [0x356430, 0x3f7136, 0x2e592b, 0x45793a];
+      pineSpecs.forEach(([px, pz, ps], i) => {
+        dummy.position.set(px, GIARDINO_PROSERPINA_Y + 3.0 * ps, pz);
+        dummy.rotation.set(0, i * 1.3, 0);
+        dummy.scale.set(ps, ps, ps);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(px, GIARDINO_PROSERPINA_Y + 6.7 * ps, pz);
-      dummy.scale.set(1.42 * ps, 0.6 * ps, 1.42 * ps);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
-      color.setHex(pinePalette[i % pinePalette.length]);
-      crownInst.setColorAt(i, color);
-      circles.push({ x: px, z: pz, r: 0.44 * ps });
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownInst.computeBoundingSphere();
-    park.add(trunkInst, crownInst);
+        dummy.position.set(px, GIARDINO_PROSERPINA_Y + 6.7 * ps, pz);
+        dummy.scale.set(1.42 * ps, 0.6 * ps, 1.42 * ps);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
+        color.setHex(pinePalette[i % pinePalette.length]);
+        crownInst.setColorAt(i, color);
+        circles.push({ x: px, z: pz, r: 0.44 * ps });
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.computeBoundingSphere();
+      park.add(trunkInst, crownInst);
+    }
 
     // Park benches facing Fontana di Proserpina and along the stone footpaths
     const benchSpecs: readonly [number, number, number][] = [

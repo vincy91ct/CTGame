@@ -6,8 +6,7 @@ export type AssetCategory =
   | 'monuments'
   | 'streets'
   | 'buildings'
-  | 'trees'
-  | 'plants'
+  | 'nature'
   | 'lamps';
 
 export type AssetLod = 'high' | 'medium' | 'low';

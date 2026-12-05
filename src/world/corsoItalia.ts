@@ -5,6 +5,7 @@ import type { AABB, CircleCollider } from './City';
 import { PAVE_Y } from './duomoEtneaLayout';
 import { mulberry32 } from '../utils';
 import { applyFoliageWindShader } from '../graphics/FoliageWind';
+import { getActiveCityNatureCollector } from './natureGlbLoader';
 import {
   makeFacadeEmissiveMap,
   makeFacadeNormalMap,
@@ -1212,141 +1213,183 @@ export function buildCorsoItaliaCorridor(
     const n = shadeTrees.length;
     const pitRimGeo = new THREE.BoxGeometry(1.95, 0.14, 1.95);
     const pitSoilGeo = new THREE.BoxGeometry(1.55, 0.09, 1.55);
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 3.35, 7);
-    const branchGeo = new THREE.CylinderGeometry(0.085, 0.14, 1.65, 6);
-    const crownInnerGeo = new THREE.IcosahedronGeometry(1.18, 1);
-    crownInnerGeo.translate(0, 1.2, 0);
-    const crownClusterGeo = createBoulevardCrownClusterGeo();
-
     const pitRimMat = new THREE.MeshStandardMaterial({ color: 0x4b4c52, roughness: 0.92 });
     const pitSoilMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.98 });
-    const barkMat = new THREE.MeshStandardMaterial({ color: 0x735b46, roughness: 0.94 });
-    const foliageInnerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-    applyFoliageWindShader(foliageInnerMat, 0.11, 1.5);
-    const foliageMat = new THREE.MeshStandardMaterial({
-      map: makeFoliageAlphaTexture(),
-      color: 0xffffff,
-      alphaTest: 0.45,
-      side: THREE.DoubleSide,
-      roughness: 0.84,
-      metalness: 0,
-    });
-    applyFoliageWindShader(foliageMat, 0.16, 1.5);
-
     const pitRimInst = new THREE.InstancedMesh(pitRimGeo, pitRimMat, n);
     const pitSoilInst = new THREE.InstancedMesh(pitSoilGeo, pitSoilMat, n);
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, barkMat, n);
-    const branchAInst = new THREE.InstancedMesh(branchGeo, barkMat, n);
-    const branchBInst = new THREE.InstancedMesh(branchGeo, barkMat, n);
-    const crownInnerInst = new THREE.InstancedMesh(crownInnerGeo, foliageInnerMat, n);
-    const crownMainInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
-    const crownLobeAInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
-    const crownLobeBInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
 
-    const allTreeInsts = [
-      pitRimInst,
-      pitSoilInst,
-      trunkInst,
-      branchAInst,
-      branchBInst,
-      crownInnerInst,
-      crownMainInst,
-      crownLobeAInst,
-      crownLobeBInst,
-    ];
-    for (const im of allTreeInsts) {
-      im.frustumCulled = false;
-      im.receiveShadow = true;
-    }
-    trunkInst.castShadow = true;
-    crownInnerInst.castShadow = true;
-    crownMainInst.castShadow = true;
-    crownLobeAInst.castShadow = true;
-    crownLobeBInst.castShadow = true;
+    const natureCollector = getActiveCityNatureCollector();
+    if (natureCollector) {
+      const glbTints = [0xe8f6dc, 0xdcf0cc, 0xf2fae4, 0xd2e8b8, 0xe2f2d2, 0xcce2b4];
+      shadeTrees.forEach((t, i) => {
+        const baseY = t.baseY;
+        const sc = t.scale;
 
-    const paletteGreens = [0x3c7d46, 0x4b8f50, 0x579e55, 0x35703e, 0x64a85a, 0x48884c];
-    const leafTints = [0xebf8e0, 0xdcf2cc, 0xf4fce8, 0xd4ebb8, 0xe4f5d4, 0xcce4b4];
+        _euler.set(0, t.frameYaw, 0);
+        _quat.setFromEuler(_euler);
+        _scale.set(1, 1, 1);
+        _pos.set(t.x, baseY + 0.06, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        pitRimInst.setMatrixAt(i, _mat4);
 
-    shadeTrees.forEach((t, i) => {
-      const baseY = t.baseY;
-      const sc = t.scale;
+        _pos.set(t.x, baseY + 0.09, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        pitSoilInst.setMatrixAt(i, _mat4);
 
-      _euler.set(0, t.frameYaw, 0);
-      _quat.setFromEuler(_euler);
-      _scale.set(1, 1, 1);
-      _pos.set(t.x, baseY + 0.06, t.z);
-      _mat4.compose(_pos, _quat, _scale);
-      pitRimInst.setMatrixAt(i, _mat4);
+        const idx = Math.floor(t.tint * glbTints.length) % glbTints.length;
+        natureCollector.addTreeByHeight(
+          'broadleaf',
+          t.x,
+          baseY + 0.12,
+          t.z,
+          7.6 * sc,
+          t.yaw,
+          t.tint + i * 0.13,
+          glbTints[idx],
+        );
+        circles.push({ x: t.x, z: t.z, r: 0.42 });
+      });
 
-      _pos.set(t.x, baseY + 0.09, t.z);
-      _mat4.compose(_pos, _quat, _scale);
-      pitSoilInst.setMatrixAt(i, _mat4);
+      for (const im of [pitRimInst, pitSoilInst]) {
+        im.frustumCulled = false;
+        im.receiveShadow = true;
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+        staticGroup.add(im);
+      }
+    } else {
+      const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 3.35, 7);
+      const branchGeo = new THREE.CylinderGeometry(0.085, 0.14, 1.65, 6);
+      const crownInnerGeo = new THREE.IcosahedronGeometry(1.18, 1);
+      crownInnerGeo.translate(0, 1.2, 0);
+      const crownClusterGeo = createBoulevardCrownClusterGeo();
 
-      _euler.set((t.tint - 0.5) * 0.06, t.yaw, (0.5 - t.tint) * 0.06);
-      _quat.setFromEuler(_euler);
-      _scale.set(sc, sc, sc);
-      _pos.set(t.x, baseY + 1.65 * sc, t.z);
-      _mat4.compose(_pos, _quat, _scale);
-      trunkInst.setMatrixAt(i, _mat4);
+      const barkMat = new THREE.MeshStandardMaterial({ color: 0x735b46, roughness: 0.94 });
+      const foliageInnerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
+      applyFoliageWindShader(foliageInnerMat, 0.11, 1.5);
+      const foliageMat = new THREE.MeshStandardMaterial({
+        map: makeFoliageAlphaTexture(),
+        color: 0xffffff,
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+        roughness: 0.84,
+        metalness: 0,
+      });
+      applyFoliageWindShader(foliageMat, 0.16, 1.5);
 
-      const cosY = Math.cos(t.yaw);
-      const sinY = Math.sin(t.yaw);
-      _euler.set(0.45, t.yaw, 0.25);
-      _quat.setFromEuler(_euler);
-      _scale.set(sc, sc, sc);
-      _pos.set(t.x + cosY * 0.35 * sc, baseY + 3.25 * sc, t.z + sinY * 0.35 * sc);
-      _mat4.compose(_pos, _quat, _scale);
-      branchAInst.setMatrixAt(i, _mat4);
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, barkMat, n);
+      const branchAInst = new THREE.InstancedMesh(branchGeo, barkMat, n);
+      const branchBInst = new THREE.InstancedMesh(branchGeo, barkMat, n);
+      const crownInnerInst = new THREE.InstancedMesh(crownInnerGeo, foliageInnerMat, n);
+      const crownMainInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
+      const crownLobeAInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
+      const crownLobeBInst = new THREE.InstancedMesh(crownClusterGeo, foliageMat, n);
 
-      _euler.set(-0.42, t.yaw + 1.8, -0.22);
-      _quat.setFromEuler(_euler);
-      _pos.set(t.x - cosY * 0.34 * sc, baseY + 3.32 * sc, t.z - sinY * 0.34 * sc);
-      _mat4.compose(_pos, _quat, _scale);
-      branchBInst.setMatrixAt(i, _mat4);
+      const allTreeInsts = [
+        pitRimInst,
+        pitSoilInst,
+        trunkInst,
+        branchAInst,
+        branchBInst,
+        crownInnerInst,
+        crownMainInst,
+        crownLobeAInst,
+        crownLobeBInst,
+      ];
+      for (const im of allTreeInsts) {
+        im.frustumCulled = false;
+        im.receiveShadow = true;
+      }
+      trunkInst.castShadow = true;
+      crownInnerInst.castShadow = true;
+      crownMainInst.castShadow = true;
+      crownLobeAInst.castShadow = true;
+      crownLobeBInst.castShadow = true;
 
-      const idx = Math.floor(t.tint * paletteGreens.length) % paletteGreens.length;
-      _color.setHex(paletteGreens[idx]).multiplyScalar(0.54);
-      _euler.set(0.08, t.yaw, -0.05);
-      _quat.setFromEuler(_euler);
-      _scale.set(1.18 * sc, 0.88 * sc, 1.15 * sc);
-      _pos.set(t.x, baseY + (4.8 - 1.2 * 0.88) * sc, t.z);
-      _mat4.compose(_pos, _quat, _scale);
-      crownInnerInst.setMatrixAt(i, _mat4);
-      crownInnerInst.setColorAt(i, _color);
+      const paletteGreens = [0x3c7d46, 0x4b8f50, 0x579e55, 0x35703e, 0x64a85a, 0x48884c];
+      const leafTints = [0xebf8e0, 0xdcf2cc, 0xf4fce8, 0xd4ebb8, 0xe4f5d4, 0xcce4b4];
 
-      _color.setHex(leafTints[idx]);
-      _euler.set(0.08, t.yaw, -0.06);
-      _quat.setFromEuler(_euler);
-      _scale.set(1.22 * sc, 0.92 * sc, 1.18 * sc);
-      _pos.set(t.x, baseY + (4.8 - 1.35 * 0.92) * sc, t.z);
-      _mat4.compose(_pos, _quat, _scale);
-      crownMainInst.setMatrixAt(i, _mat4);
-      crownMainInst.setColorAt(i, _color);
+      shadeTrees.forEach((t, i) => {
+        const baseY = t.baseY;
+        const sc = t.scale;
 
-      _euler.set(-0.12, t.yaw + 1.2, 0.1);
-      _quat.setFromEuler(_euler);
-      _scale.set(0.95 * sc, 0.78 * sc, 0.92 * sc);
-      _pos.set(t.x + cosY * 1.12 * sc, baseY + (4.4 - 1.35 * 0.78) * sc, t.z + sinY * 1.12 * sc);
-      _mat4.compose(_pos, _quat, _scale);
-      crownLobeAInst.setMatrixAt(i, _mat4);
-      crownLobeAInst.setColorAt(i, _color.clone().offsetHSL(0.012, 0.04, 0.03));
+        _euler.set(0, t.frameYaw, 0);
+        _quat.setFromEuler(_euler);
+        _scale.set(1, 1, 1);
+        _pos.set(t.x, baseY + 0.06, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        pitRimInst.setMatrixAt(i, _mat4);
 
-      _euler.set(0.11, t.yaw + 2.7, -0.12);
-      _quat.setFromEuler(_euler);
-      _scale.set(0.9 * sc, 0.76 * sc, 0.94 * sc);
-      _pos.set(t.x - cosY * 1.04 * sc, baseY + (5.05 - 1.35 * 0.76) * sc, t.z - sinY * 1.04 * sc);
-      _mat4.compose(_pos, _quat, _scale);
-      crownLobeBInst.setMatrixAt(i, _mat4);
-      crownLobeBInst.setColorAt(i, _color.clone().offsetHSL(-0.01, -0.02, -0.03));
+        _pos.set(t.x, baseY + 0.09, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        pitSoilInst.setMatrixAt(i, _mat4);
 
-      circles.push({ x: t.x, z: t.z, r: 0.42 });
-    });
+        _euler.set((t.tint - 0.5) * 0.06, t.yaw, (0.5 - t.tint) * 0.06);
+        _quat.setFromEuler(_euler);
+        _scale.set(sc, sc, sc);
+        _pos.set(t.x, baseY + 1.65 * sc, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        trunkInst.setMatrixAt(i, _mat4);
 
-    for (const im of allTreeInsts) {
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere();
-      staticGroup.add(im);
+        const cosY = Math.cos(t.yaw);
+        const sinY = Math.sin(t.yaw);
+        _euler.set(0.45, t.yaw, 0.25);
+        _quat.setFromEuler(_euler);
+        _scale.set(sc, sc, sc);
+        _pos.set(t.x + cosY * 0.35 * sc, baseY + 3.25 * sc, t.z + sinY * 0.35 * sc);
+        _mat4.compose(_pos, _quat, _scale);
+        branchAInst.setMatrixAt(i, _mat4);
+
+        _euler.set(-0.42, t.yaw + 1.8, -0.22);
+        _quat.setFromEuler(_euler);
+        _pos.set(t.x - cosY * 0.34 * sc, baseY + 3.32 * sc, t.z - sinY * 0.34 * sc);
+        _mat4.compose(_pos, _quat, _scale);
+        branchBInst.setMatrixAt(i, _mat4);
+
+        const idx = Math.floor(t.tint * paletteGreens.length) % paletteGreens.length;
+        _color.setHex(paletteGreens[idx]).multiplyScalar(0.54);
+        _euler.set(0.08, t.yaw, -0.05);
+        _quat.setFromEuler(_euler);
+        _scale.set(1.18 * sc, 0.88 * sc, 1.15 * sc);
+        _pos.set(t.x, baseY + (4.8 - 1.2 * 0.88) * sc, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        crownInnerInst.setMatrixAt(i, _mat4);
+        crownInnerInst.setColorAt(i, _color);
+
+        _color.setHex(leafTints[idx]);
+        _euler.set(0.08, t.yaw, -0.06);
+        _quat.setFromEuler(_euler);
+        _scale.set(1.22 * sc, 0.92 * sc, 1.18 * sc);
+        _pos.set(t.x, baseY + (4.8 - 1.35 * 0.92) * sc, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        crownMainInst.setMatrixAt(i, _mat4);
+        crownMainInst.setColorAt(i, _color);
+
+        _euler.set(-0.12, t.yaw + 1.2, 0.1);
+        _quat.setFromEuler(_euler);
+        _scale.set(0.95 * sc, 0.78 * sc, 0.92 * sc);
+        _pos.set(t.x + cosY * 1.12 * sc, baseY + (4.4 - 1.35 * 0.78) * sc, t.z + sinY * 1.12 * sc);
+        _mat4.compose(_pos, _quat, _scale);
+        crownLobeAInst.setMatrixAt(i, _mat4);
+        crownLobeAInst.setColorAt(i, _color.clone().offsetHSL(0.012, 0.04, 0.03));
+
+        _euler.set(0.11, t.yaw + 2.7, -0.12);
+        _quat.setFromEuler(_euler);
+        _scale.set(0.9 * sc, 0.76 * sc, 0.94 * sc);
+        _pos.set(t.x - cosY * 1.04 * sc, baseY + (5.05 - 1.35 * 0.76) * sc, t.z - sinY * 1.04 * sc);
+        _mat4.compose(_pos, _quat, _scale);
+        crownLobeBInst.setMatrixAt(i, _mat4);
+        crownLobeBInst.setColorAt(i, _color.clone().offsetHSL(-0.01, -0.02, -0.03));
+
+        circles.push({ x: t.x, z: t.z, r: 0.42 });
+      });
+
+      for (const im of allTreeInsts) {
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.computeBoundingSphere();
+        staticGroup.add(im);
+      }
     }
   }
 
@@ -1361,89 +1404,108 @@ export function buildCorsoItaliaCorridor(
     ...extraCorsoPalms,
   ];
   if (palmTrees.length > 0) {
-    const pBarkMat = new THREE.MeshStandardMaterial({
-      map: makePalmBarkTexture(),
-      bumpMap: makePalmBarkBumpMap(),
-      bumpScale: 0.08,
-      roughness: 0.92,
-    });
-    const pFrondMat = new THREE.MeshStandardMaterial({
-      map: makePalmFrondTexture(),
-      alphaTest: 0.45,
-      side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0,
-    });
-    applyFoliageWindShader(pFrondMat, 0.22, 1.8);
     const pPitMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b2, roughness: 0.88 });
-    const frondGeo = createArchedPalmFrondGeo();
-
-    const totalFronds = palmTrees.length * 12;
-    const frondInst = new THREE.InstancedMesh(frondGeo, pFrondMat, totalFronds);
-    frondInst.frustumCulled = false;
-    frondInst.castShadow = true;
-    frondInst.receiveShadow = true;
-
-    const palmRootM4 = new THREE.Matrix4();
-    const frondLocalM4 = new THREE.Matrix4();
-    let frondIdx = 0;
-
-    for (const t of palmTrees) {
-      const sc = t.scale;
-      const g = new THREE.Group();
-      g.position.set(t.x, t.baseY, t.z);
-      g.rotation.y = t.yaw;
-
-      const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.12, 0.24, 12), pPitMat);
-      pit.position.y = 0.12;
-      g.add(pit);
-
-      const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * sc, 0.34 * sc, 2.5 * sc, 8), pBarkMat);
-      seg1.position.set(0, 1.25 * sc, 0);
-      seg1.castShadow = true;
-      g.add(seg1);
-      const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.19 * sc, 0.24 * sc, 2.5 * sc, 8), pBarkMat);
-      seg2.position.set(0.12 * sc, 3.65 * sc, 0);
-      seg2.rotation.z = -0.08;
-      seg2.castShadow = true;
-      g.add(seg2);
-      const seg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * sc, 0.19 * sc, 2.0 * sc, 8), pBarkMat);
-      seg3.position.set(0.28 * sc, 5.75 * sc, 0);
-      seg3.rotation.z = -0.05;
-      seg3.castShadow = true;
-      g.add(seg3);
-
-      staticGroup.add(g);
-
-      _euler.set(0, t.yaw, 0);
-      _quat.setFromEuler(_euler);
-      _pos.set(t.x, t.baseY, t.z);
+    const palmNatureCol = getActiveCityNatureCollector();
+    if (palmNatureCol) {
+      const pitInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.05, 1.12, 0.24, 12), pPitMat, palmTrees.length);
+      pitInst.receiveShadow = true;
+      _quat.identity();
       _scale.set(1, 1, 1);
-      palmRootM4.compose(_pos, _quat, _scale);
+      for (let i = 0; i < palmTrees.length; i++) {
+        const t = palmTrees[i];
+        _pos.set(t.x, t.baseY + 0.12, t.z);
+        _mat4.compose(_pos, _quat, _scale);
+        pitInst.setMatrixAt(i, _mat4);
+        palmNatureCol.addTreeByHeight('palm', t.x, t.baseY + 0.16, t.z, 8.6 * t.scale, t.yaw, i * 2.17 + t.x);
+        circles.push({ x: t.x, z: t.z, r: 0.45 });
+      }
+      pitInst.instanceMatrix.needsUpdate = true;
+      pitInst.computeBoundingSphere();
+      staticGroup.add(pitInst);
+    } else {
+      const pBarkMat = new THREE.MeshStandardMaterial({
+        map: makePalmBarkTexture(),
+        bumpMap: makePalmBarkBumpMap(),
+        bumpScale: 0.08,
+        roughness: 0.92,
+      });
+      const pFrondMat = new THREE.MeshStandardMaterial({
+        map: makePalmFrondTexture(),
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+        roughness: 0.78,
+        metalness: 0,
+      });
+      applyFoliageWindShader(pFrondMat, 0.22, 1.8);
+      const frondGeo = createArchedPalmFrondGeo();
 
-      for (let tier = 0; tier < 2; tier++) {
-        const count = tier === 0 ? 7 : 5;
-        const tilt = tier === 0 ? 1.12 : 0.62;
-        const fScale = sc * (tier === 0 ? 1.04 : 0.88);
-        const yOff = (tier === 0 ? 6.62 : 6.82) * sc;
-        for (let f = 0; f < count; f++) {
-          const ang = (f / count) * Math.PI * 2 + tier * 0.45;
-          _euler.set(tilt, -ang + Math.PI * 0.5, 0, 'YXZ');
-          _quat.setFromEuler(_euler);
-          _pos.set(0.28 * sc, yOff, 0);
-          _scale.set(fScale, fScale, fScale);
-          frondLocalM4.compose(_pos, _quat, _scale);
-          _mat4.multiplyMatrices(palmRootM4, frondLocalM4);
-          frondInst.setMatrixAt(frondIdx++, _mat4);
+      const totalFronds = palmTrees.length * 12;
+      const frondInst = new THREE.InstancedMesh(frondGeo, pFrondMat, totalFronds);
+      frondInst.frustumCulled = false;
+      frondInst.castShadow = true;
+      frondInst.receiveShadow = true;
+
+      const palmRootM4 = new THREE.Matrix4();
+      const frondLocalM4 = new THREE.Matrix4();
+      let frondIdx = 0;
+
+      for (const t of palmTrees) {
+        const sc = t.scale;
+        const g = new THREE.Group();
+        g.position.set(t.x, t.baseY, t.z);
+        g.rotation.y = t.yaw;
+
+        const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.12, 0.24, 12), pPitMat);
+        pit.position.y = 0.12;
+        g.add(pit);
+
+        const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * sc, 0.34 * sc, 2.5 * sc, 8), pBarkMat);
+        seg1.position.set(0, 1.25 * sc, 0);
+        seg1.castShadow = true;
+        g.add(seg1);
+        const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.19 * sc, 0.24 * sc, 2.5 * sc, 8), pBarkMat);
+        seg2.position.set(0.12 * sc, 3.65 * sc, 0);
+        seg2.rotation.z = -0.08;
+        seg2.castShadow = true;
+        g.add(seg2);
+        const seg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * sc, 0.19 * sc, 2.0 * sc, 8), pBarkMat);
+        seg3.position.set(0.28 * sc, 5.75 * sc, 0);
+        seg3.rotation.z = -0.05;
+        seg3.castShadow = true;
+        g.add(seg3);
+
+        staticGroup.add(g);
+
+        _euler.set(0, t.yaw, 0);
+        _quat.setFromEuler(_euler);
+        _pos.set(t.x, t.baseY, t.z);
+        _scale.set(1, 1, 1);
+        palmRootM4.compose(_pos, _quat, _scale);
+
+        for (let tier = 0; tier < 2; tier++) {
+          const count = tier === 0 ? 7 : 5;
+          const tilt = tier === 0 ? 1.12 : 0.62;
+          const fScale = sc * (tier === 0 ? 1.04 : 0.88);
+          const yOff = (tier === 0 ? 6.62 : 6.82) * sc;
+          for (let f = 0; f < count; f++) {
+            const ang = (f / count) * Math.PI * 2 + tier * 0.45;
+            _euler.set(tilt, -ang + Math.PI * 0.5, 0, 'YXZ');
+            _quat.setFromEuler(_euler);
+            _pos.set(0.28 * sc, yOff, 0);
+            _scale.set(fScale, fScale, fScale);
+            frondLocalM4.compose(_pos, _quat, _scale);
+            _mat4.multiplyMatrices(palmRootM4, frondLocalM4);
+            frondInst.setMatrixAt(frondIdx++, _mat4);
+          }
         }
+
+        circles.push({ x: t.x, z: t.z, r: 0.45 });
       }
 
-      circles.push({ x: t.x, z: t.z, r: 0.45 });
+      frondInst.instanceMatrix.needsUpdate = true;
+      frondInst.computeBoundingSphere();
+      staticGroup.add(frondInst);
     }
-
-    frondInst.instanceMatrix.needsUpdate = true;
-    frondInst.computeBoundingSphere();
-    staticGroup.add(frondInst);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

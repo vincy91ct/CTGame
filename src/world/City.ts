@@ -7,6 +7,11 @@ import {
   makeLampPoolTexture,
 } from './Textures';
 import { updateFoliageWind } from '../graphics/FoliageWind';
+import {
+  beginCityNatureCollection,
+  endCityNatureCollection,
+} from './natureGlbLoader';
+import { populateCataniaNatureDressing } from './natureCityDressing';
 import type { CarType } from './CarFactory';
 import {
   VILLA_BELLINI_LANDMARKS,
@@ -472,15 +477,17 @@ function createBlockGrid(list: readonly CityBlock[]): CityBlock[][] {
 }
 
 export function buildCity(isSoftwareGl = false): City {
-  const group = new THREE.Group();
-  const worldStaticGroup = new THREE.Group();
-  worldStaticGroup.name = 'catania-standalone-world-static';
-  group.add(worldStaticGroup);
+  const natureCollector = beginCityNatureCollection(isSoftwareGl);
+  try {
+    const group = new THREE.Group();
+    const worldStaticGroup = new THREE.Group();
+    worldStaticGroup.name = 'catania-standalone-world-static';
+    group.add(worldStaticGroup);
 
-  const colliders: AABB[] = [];
-  const circles: CircleCollider[] = [];
-  const blocks: CityBlock[] = [...BLOCKS, PLAZA_BLOCK];
-  const landmarks: City['landmarks'] = [];
+    const colliders: AABB[] = [];
+    const circles: CircleCollider[] = [];
+    const blocks: CityBlock[] = [...BLOCKS, PLAZA_BLOCK];
+    const landmarks: City['landmarks'] = [];
 
   // Extended 1:1 Pure Geographic North urban landmass apron strictly hugging Catania's real coastline (`cataniaCoastline.ts`)
   {
@@ -839,6 +846,19 @@ export function buildCity(isSoftwareGl = false): City {
     return true;
   };
 
+  // —— Rich GLB nature dressing across Catania's parks, plazas, gardens & coastal fringes ——
+  populateCataniaNatureDressing(
+    natureCollector,
+    colliders,
+    circles,
+    onRoad,
+    getGroundHeight,
+    isSoftwareGl,
+  );
+  endCityNatureCollection();
+  group.add(natureCollector.group);
+  void natureCollector.flushAsync();
+
   const nsCenters = [...new Set(NS_STREETS.map(s => s.x))].sort((a, b) => a - b);
   const ewCenters = [...new Set(EW_STREETS.map(s => s.z))].sort((a, b) => a - b);
   const roadCenters = [...nsCenters, ...ewCenters];
@@ -1012,10 +1032,13 @@ export function buildCity(isSoftwareGl = false): City {
     facadeMats,
     lampPoolMat,
     streetlampPositions: lampPoolPositions,
-    streamer,
-    baseColliderCount,
-    updateDynamic,
-  };
+      streamer,
+      baseColliderCount,
+      updateDynamic,
+    };
+  } finally {
+    endCityNatureCollection();
+  }
 }
 
 let _heightGrid: CityBlock[][] | null = null;

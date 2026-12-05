@@ -11,6 +11,7 @@ import {
   samplePolylineAtArcLength,
 } from './lungomareLayout';
 import type { LungomareMaterials } from './materials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 interface OgninaBoat {
   x: number;
@@ -87,18 +88,31 @@ export function buildOgninaScoglieraModule(
     rLawn.position.set(pm.x, 0.43, pm.z);
     group.add(rLawn);
 
+    const natureCollector = getActiveCityNatureCollector();
     for (let pi = 0; pi < 5; pi++) {
       const ang = (pi / 5) * Math.PI * 2;
       const px = pm.x + Math.cos(ang) * 4.4;
       const pz = pm.z + Math.sin(ang) * 4.4;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 7), mats.pineTrunk);
-      trunk.position.set(px, 3.5, pz);
-      trunk.castShadow = cast;
-      group.add(trunk);
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), mats.pineCrown);
-      crown.scale.set(1.25, 0.62, 1.25);
-      crown.position.set(px, 6.8, pz);
-      group.add(crown);
+      if (natureCollector) {
+        natureCollector.addTreeByHeight('pine', px, 0.48, pz, 9.2 + (pi % 2) * 0.9, ang, pi + 3);
+        natureCollector.add({
+          key: pi % 2 === 0 ? 'bush_flowers' : 'flower_group_1',
+          x: pm.x + Math.cos(ang + 0.35) * 2.6,
+          y: 0.48,
+          z: pm.z + Math.sin(ang + 0.35) * 2.6,
+          yaw: ang,
+          scale: 0.9,
+        });
+      } else {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 6.2, 7), mats.pineTrunk);
+        trunk.position.set(px, 3.5, pz);
+        trunk.castShadow = cast;
+        group.add(trunk);
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), mats.pineCrown);
+        crown.scale.set(1.25, 0.62, 1.25);
+        crown.position.set(px, 6.8, pz);
+        group.add(crown);
+      }
     }
     circles.push({ x: pm.x, z: pm.z, r: pm.r + 0.4 });
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../utils';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 import {
   pointInPolygon2D,
   type OrientedAABB,
@@ -593,6 +594,19 @@ function addInstancedMartiriTrees(
   baseY: number,
   circles: { x: number; z: number; r: number }[],
 ): void {
+  const natureCol = getActiveCityNatureCollector();
+  if (natureCol) {
+    matureTrees.forEach(([x, z, s], i) => {
+      natureCol.addTreeByHeight('broadleaf', x, baseY, z, 7.6 * s, i * 1.37, i * 2.1 + x);
+      circles.push({ x, z, r: 0.44 * s });
+    });
+    saplings.forEach(([x, z, s], i) => {
+      natureCol.addTreeByHeight('broadleaf', x, baseY, z, 4.4 * s, i * 1.9, i * 3.3 + z, 0xe8f8d8);
+      circles.push({ x, z, r: 0.25 * s });
+    });
+    return;
+  }
+
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
 

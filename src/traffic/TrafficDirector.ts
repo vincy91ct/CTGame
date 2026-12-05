@@ -358,7 +358,7 @@ export class TrafficDirector {
     // 1. Viale XX Settembre & Corso Italia (Catania's flagship rush-hour artery — heavy 2-lane flow & queues)
     const isCorsoItalia = (n: string) =>
       n.includes('Corso Italia') || n.includes('XX Settembre') || n.includes('Regina Margherita');
-    const corsoPool: CarType[] = ['sedan', 'sedan', 'taxi', 'sports', 'van', 'scooter', 'scooter', 'motorcycle', 'bus'];
+    const corsoPool: CarType[] = ['sedan', 'sedan', 'sedan', 'taxi', 'sports', 'gtr', 'lambo', 'van', 'scooter', 'scooter', 'motorcycle', 'bus'];
     const corsoCount = scaleCount(52);
     for (let i = 0; i < corsoCount; i++) {
       const type = i < 6 ? 'bus' : pickMixed(corsoPool);
@@ -367,7 +367,7 @@ export class TrafficDirector {
 
     // 2. Lungomare di Catania (Viale Ruggero di Lauria / Artale Alagona / Piazza Europa)
     const isLungomare = (n: string) => n.includes('Lungomare') || n.includes('Lauria') || n.includes('Europa');
-    const coastPool: CarType[] = ['sedan', 'sports', 'taxi', 'scooter', 'scooter', 'motorcycle', 'van', 'bus'];
+    const coastPool: CarType[] = ['sedan', 'sedan', 'sports', 'gtr', 'lambo', 'taxi', 'scooter', 'scooter', 'motorcycle', 'van', 'bus'];
     const coastCount = scaleCount(36);
     for (let i = 0; i < coastCount; i++) {
       const type = i < 4 ? 'bus' : pickMixed(coastPool);
@@ -383,7 +383,7 @@ export class TrafficDirector {
       n.includes('Via Etnea') ||
       n.includes('Plebiscito') ||
       n.includes('Vittorio Emanuele');
-    const mainPool: CarType[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'scooter', 'scooter', 'motorcycle', 'sports', 'bus'];
+    const mainPool: CarType[] = ['sedan', 'sedan', 'sedan', 'taxi', 'taxi', 'van', 'scooter', 'scooter', 'motorcycle', 'sports', 'gtr', 'lambo', 'bus'];
     const mainCount = scaleCount(64);
     for (let i = 0; i < mainCount; i++) {
       const type = i < 8 ? 'bus' : pickMixed(mainPool);
@@ -399,7 +399,7 @@ export class TrafficDirector {
       n.includes('Giovanni') ||
       n.includes('Stazione') ||
       n.includes('Libert');
-    const eastPool: CarType[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'scooter', 'scooter', 'motorcycle', 'sports', 'bus'];
+    const eastPool: CarType[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'scooter', 'scooter', 'motorcycle', 'sports', 'gtr', 'lambo', 'bus'];
     const eastCount = scaleCount(36);
     for (let i = 0; i < eastCount; i++) {
       const type = i < 5 ? 'bus' : pickMixed(eastPool);
@@ -411,7 +411,7 @@ export class TrafficDirector {
       n.includes('Cifali') || n.includes('Spedini') || n.includes('Cibele') ||
       n.includes('Rapisardi') || n.includes('Cibali') || n.includes('Castaldi') ||
       n.includes('Susanna') || n.includes('Bolano') || n.includes('Negrelli');
-    const cibaliPool: CarType[] = ['sedan', 'sedan', 'taxi', 'scooter', 'scooter', 'motorcycle', 'van', 'sports', 'bus'];
+    const cibaliPool: CarType[] = ['sedan', 'sedan', 'taxi', 'scooter', 'scooter', 'motorcycle', 'van', 'sports', 'gtr', 'lambo', 'bus'];
     const cibaliCount = scaleCount(44);
     for (let i = 0; i < cibaliCount; i++) {
       const type = i < 5 ? 'bus' : pickMixed(cibaliPool);
@@ -420,13 +420,22 @@ export class TrafficDirector {
 
     // 6. Circonvallazione, Porto & remaining city arteries (includes heavy freight trucks strictly on port/peripheral)
     const outerCount = scaleCount(48);
-    const outerPool: CarType[] = ['sedan', 'sedan', 'van', 'taxi', 'scooter', 'motorcycle', 'sports'];
+    const outerPool: CarType[] = ['sedan', 'sedan', 'van', 'taxi', 'scooter', 'motorcycle', 'sports', 'gtr', 'lambo'];
     for (let i = 0; i < outerCount; i++) {
       const type: CarType = i < 10 ? 'truck' : i < 16 ? 'bus' : pickMixed(outerPool);
       this.spawnOnRoute(type, this.randomRoute(type));
     }
 
-    // 7. Ambient Arma dei Carabinieri urban patrol cruisers (quiet routine patrol, drivable if entered)
+    // 7. Ambient Polizia di Stato, Arma dei Carabinieri & 118 Ambulance urban cruisers (routine patrol/transfer, drivable if entered)
+    const policePatrolFilters = [isCorsoItalia, isMainBoulevard, isEasternCorridor];
+    for (let i = 0; i < policePatrolFilters.length; i++) {
+      const before = this.cars.length;
+      this.spawnOnRoute('police', this.pickMatchingRoute('police', policePatrolFilters[i]));
+      if (this.cars.length > before) {
+        const patrolCar = this.cars[this.cars.length - 1];
+        patrolCar.forceSiren = false;
+      }
+    }
     const patrolFilters = [isCorsoItalia, isMainBoulevard, isEasternCorridor, isCibali];
     for (let i = 0; i < patrolFilters.length; i++) {
       const before = this.cars.length;
@@ -434,6 +443,15 @@ export class TrafficDirector {
       if (this.cars.length > before) {
         const patrolCar = this.cars[this.cars.length - 1];
         patrolCar.forceSiren = false;
+      }
+    }
+    const ambulanceFilters = [isCorsoItalia, isEasternCorridor];
+    for (let i = 0; i < ambulanceFilters.length; i++) {
+      const before = this.cars.length;
+      this.spawnOnRoute('ambulance', this.pickMatchingRoute('ambulance', ambulanceFilters[i]));
+      if (this.cars.length > before) {
+        const ambCar = this.cars[this.cars.length - 1];
+        ambCar.forceSiren = false;
       }
     }
 
@@ -923,10 +941,14 @@ export class TrafficDirector {
         car.type === 'garbage' ? 7.8 :
         car.type === 'truck' ? 8.6 :
         car.type === 'bus' ? 9.2 :
+        car.type === 'ambulance' ? 11.6 :
         car.type === 'carabinieri' ? 12.2 :
+        car.type === 'police' ? 12.0 :
         car.type === 'motorcycle' ? 14.2 :
         car.type === 'scooter' ? 11.8 :
         car.type === 'van' ? 9.8 :
+        car.type === 'lambo' ? 13.8 :
+        car.type === 'gtr' ? 13.4 :
         car.type === 'sports' ? 12.6 : 11.0;
 
       // Nocturnal municipal waste collection periodic curbside stops (4.5–7.5 s every 22–38 s)

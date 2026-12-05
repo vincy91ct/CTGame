@@ -9,6 +9,12 @@ import {
   type CarType,
   type BuiltCar,
 } from '../world/CarFactory';
+import {
+  attachVehicleGlb,
+  getGlbTaillightMaterial,
+  isGlbVehicleType,
+  type GlbModelKey,
+} from '../world/vehicleGlbLoader';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
 import { getCircleGrid, getColliderGrid } from '../world/colliderGrid';
 import {
@@ -46,19 +52,21 @@ const PARKED_KICKSTAND_LEAN = -0.11;
  * (1 Three.js unit = 1 meter, calibrated against the 1.76 m player & 1:1 Catania streets).
  */
 export const VEHICLE_VISUAL_SCALE: Record<CarType, number> = {
-  sedan: 1.0,       // W 2.08 m, H 1.56 m, L 4.09 m
-  sports: 1.0,      // W 2.08 m, H 1.56 m, L 4.14 m
-  taxi: 1.0,        // W 2.08 m, H 1.80 m (with roof sign), L 4.09 m
-  police: 1.0,      // W 2.08 m, H 1.89 m (with lightbar), L 4.09 m
+  sedan: 1.0,       // Dual-model GLB: BMW Cabrio (4.45 m) & Chevrolet Coupe (4.58 m)
+  sports: 1.0,      // W 2.09 m, H 1.34 m, L 4.38 m (Quaternius Sports Car GLB)
+  gtr: 1.0,         // W 1.82 m, H 1.38 m, L 4.65 m (Nissan GT-R R35 GLB)
+  lambo: 1.0,       // W 2.24 m, H 1.15 m, L 4.78 m (Lamborghini Aventador GLB)
+  taxi: 1.0,        // W 1.87 m, H 1.36 m, L 4.35 m (Quaternius Taxi GLB)
+  police: 1.0,      // W 2.07 m, H 1.44 m (with lightbar), L 4.35 m (Quaternius Police Car GLB)
   carabinieri: 1.0, // W 2.08 m, H 1.91 m (with lightbar), L 4.09 m
   van: 1.0,         // W 2.11 m, H 2.19 m, L 4.40 m
-  ambulance: 1.0,   // W 2.23 m, H 2.75 m, L 5.13 m
+  ambulance: 1.0,   // W 2.46 m, H 2.67 m, L 5.35 m (Ambulance 118 GLB)
   bus: 1.05,        // W 2.60 m, H 2.44 m, L 7.75 m
   truck: 0.98,      // W 2.57 m, H 3.27 m, L 7.70 m
   firetruck: 0.98,  // W 2.48 m, H 3.57 m, L 7.96 m
   garbage: 0.98,    // W 2.48 m, H 3.31 m, L 7.67 m
-  motorcycle: 0.82, // W 0.66 m, H 1.12 m, L 2.48 m (seated rider helmet top ~1.59 m)
-  scooter: 0.84,    // W 0.62 m, H 1.24 m, L 1.85 m (seated rider helmet top ~1.58 m)
+  motorcycle: 0.82, // W 0.71 m, H 1.11 m, L 2.12 m (Motorcycle.glb, seated rider helmet top ~1.58 m)
+  scooter: 0.84,    // W 0.66 m body, H 1.37 m, L 1.85 m (Vespa.glb, seated rider helmet top ~1.62 m)
 };
 
 function aimUnitArm(pivot: THREE.Group, from: THREE.Vector3, to: THREE.Vector3) {
@@ -75,6 +83,8 @@ export class ArcadeCar {
   mesh: BuiltCar;
   group: THREE.Group;
   type: CarType;
+  /** Resolved GLB 3D model key (e.g. 'bmw' or 'chevrolet' for dual-model 'sedan') */
+  glbModelKey: GlbModelKey | null = null;
   readonly visualScale: number;
   private profile: VehicleProfile;
 
@@ -209,6 +219,57 @@ export class ArcadeCar {
       });
     }
     this.syncMotoRiderVisibility();
+    if (isGlbVehicleType(type)) {
+      this.glbModelKey = attachVehicleGlb(this.mesh, type, {
+        onMaterialCreated: (mat) => ArcadeCar.onMaterialCloned?.(mat),
+        onApplied: () => this.onGlbVisualAttached(),
+      });
+    }
+  }
+
+  /** Synchronize shadows, damage tinting, taillights, and cockpit visibility after GLB visuals mount. */
+  private onGlbVisualAttached() {
+    this.bodyColor.copy(this.mesh.bodyMat.color);
+    this.cabinColor.copy(this.mesh.cabinMat.color);
+    this.hasUniqueDamageMats = false;
+
+    this.shadowCasters.length = 0;
+    this.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.castShadow) {
+        this.shadowCasters.push(obj);
+        obj.castShadow = this.shadowsEnabled;
+      }
+    });
+
+    // Re-apply active taillight material using GLB UV-free ruby shaders
+    const desiredTail = this.exploded ? 'off' : this.taillightState;
+    this.taillightState = desiredTail === 'normal' ? 'off' : 'normal';
+    this.setTaillightState(desiredTail);
+
+    // Re-apply active damage / fire / explosion visual state if vehicle was damaged before GLB finished loading
+    if (this.exploded) {
+      this.ensureUniqueDamageMats();
+      this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(0.32);
+      this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(0.24);
+      if (this.smolderingTimer > 0 && !this.fireExtinguished) {
+        this.mesh.bodyMat.emissive.copy(this.fireEmissive);
+        this.mesh.bodyMat.emissiveIntensity = 0.24;
+      }
+      if (this.mesh.lightBar) {
+        this.mesh.lightBar.left.visible = false;
+        this.mesh.lightBar.right.visible = false;
+      }
+    } else if (this.health < this.maxHealth || this.onFire) {
+      this.ensureUniqueDamageMats();
+      const t = clamp(1 - this.health / Math.max(1, this.maxHealth), 0, 1);
+      this.mesh.bodyMat.color.copy(this.bodyColor).multiplyScalar(1 - t * 0.62);
+      this.mesh.cabinMat.color.copy(this.cabinColor).multiplyScalar(1 - t * 0.72);
+    }
+
+    // Respect active 1st-person cockpit view if player boarded before GLB attached
+    if (this.firstPersonView) {
+      this.setCockpitView(true);
+    }
   }
 
   /** Dynamically toggle shadow casting by distance to avoid rendering distant vehicle shadows into CSM cascades. */
@@ -225,7 +286,7 @@ export class ArcadeCar {
     this.taillightState = next;
     const meshes = this.mesh.taillightMeshes;
     if (!meshes || meshes.length === 0) return;
-    const mat = getTaillightMaterial(next);
+    const mat = this.mesh.usesGlbTaillights ? getGlbTaillightMaterial(next) : getTaillightMaterial(next);
     ArcadeCar.onMaterialCloned?.(mat);
     for (let i = 0; i < meshes.length; i++) {
       meshes[i].material = mat;
@@ -744,7 +805,11 @@ export class ArcadeCar {
         this.type === 'ambulance' ||
         this.type === 'firetruck' ||
         this.type === 'garbage';
-      const isSport = this.type === 'sports' || this.type === 'carabinieri';
+      const isSport =
+        this.type === 'sports' ||
+        this.type === 'gtr' ||
+        this.type === 'lambo' ||
+        this.type === 'carabinieri';
       const stiffness = isSport ? 52 : isHeavy ? 28 : 38;
       const damping = isSport ? 9.5 : isHeavy ? 5.8 : 7.4;
       const pitchGain = isSport ? 0.0020 : isHeavy ? 0.0038 : 0.0029;

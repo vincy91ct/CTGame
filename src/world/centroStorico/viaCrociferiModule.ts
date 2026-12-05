@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { AABB, CircleCollider } from '../City';
 import { STRUCTURE_BY_ID } from '../cataniaRegistry';
-import { applySpecTransform, pushSpecLocalAABB } from '../standaloneMount';
+import { applySpecTransform, pushSpecLocalAABB, specLocalToWorld } from '../standaloneMount';
 import { addBaroqueLamp, type CentroPalette } from './centroMaterials';
+import { getActiveCityNatureCollector } from '../natureGlbLoader';
 
 /**
  * 1:1 UNESCO Via Crociferi Module (`1 world unit = 1 real meter`):
@@ -276,14 +277,22 @@ export function buildViaCrociferiModule(
     pushSpecLocalAABB(colliders, spec, 17.5, 4.0, 9.5, 26.0);
 
     // Courtyard citrus trees
-    for (const [tx, tz] of [[-8.5, 2.5], [8.5, 2.5]]) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 2.4, 6), P.trunk);
-      tr.position.set(tx, 1.4, tz);
-      g.add(tr);
-      const cn = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 1), P.foliage);
-      cn.position.set(tx, 3.1, tz);
-      g.add(cn);
-      circles.push({ x: spec.x + tx, z: spec.z + tz, r: 0.4 });
+    const natureCollector = getActiveCityNatureCollector();
+    const courtyardTrees: [number, number][] = [[-8.5, 2.5], [8.5, 2.5]];
+    for (let ti = 0; ti < courtyardTrees.length; ti++) {
+      const [tx, tz] = courtyardTrees[ti];
+      const w = specLocalToWorld(tx, tz, spec);
+      if (natureCollector) {
+        natureCollector.addTreeByHeight('broadleaf', w.x, 0.2, w.z, 4.5, ti * 2.1, ti + 43, 0xd8f0c8);
+      } else {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 2.4, 6), P.trunk);
+        tr.position.set(tx, 1.4, tz);
+        g.add(tr);
+        const cn = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 1), P.foliage);
+        cn.position.set(tx, 3.1, tz);
+        g.add(cn);
+      }
+      circles.push({ x: w.x, z: w.z, r: 0.4 });
     }
 
     root.add(g);
