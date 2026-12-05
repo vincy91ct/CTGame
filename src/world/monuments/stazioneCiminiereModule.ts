@@ -691,12 +691,20 @@ export function buildStazioneCiminiereModule(
       [rcX - 17.0, rcZ + 19.5, 1.06],
       [rcX + 6.5, rcZ + 22.0, 1.02],
     ];
-    for (const [px, pz, ps] of roundaboutPines) {
-      pBatch.addCyl(mats.palmBark, 0.24 * ps, 0.36 * ps, 5.2 * ps, px, 0.26, pz, 8, true);
-      const crGeo = new THREE.DodecahedronGeometry(3.1 * ps, 1);
-      crGeo.scale(1.38, 0.56, 1.38);
-      pBatch.add(crGeo, mats.foliageGreen, px, 0.26 + 5.7 * ps, pz, 0, px * 0.2, 0, true);
-      circles.push({ x: px, z: pz, r: 0.42 * ps });
+    const stNatureCol = getActiveCityNatureCollector();
+    if (stNatureCol) {
+      roundaboutPines.forEach(([px, pz, ps], i) => {
+        stNatureCol.addTreeByHeight('pine', px, 0.26, pz, 9.6 * ps, i * 1.45, px + pz);
+        circles.push({ x: px, z: pz, r: 0.42 * ps });
+      });
+    } else {
+      for (const [px, pz, ps] of roundaboutPines) {
+        pBatch.addCyl(mats.palmBark, 0.24 * ps, 0.36 * ps, 5.2 * ps, px, 0.26, pz, 8, true);
+        const crGeo = new THREE.DodecahedronGeometry(3.1 * ps, 1);
+        crGeo.scale(1.38, 0.56, 1.38);
+        pBatch.add(crGeo, mats.foliageGreen, px, 0.26 + 5.7 * ps, pz, 0, px * 0.2, 0, true);
+        circles.push({ x: px, z: pz, r: 0.42 * ps });
+      }
     }
 
     // 2. Station-Front AMTS Bus Terminal (2 Raised Boarding Islands, 4 Shelters, Lane Stripes & Crosswalks)
@@ -900,10 +908,14 @@ export function buildStazioneCiminiereModule(
       pBatch.add(new THREE.ConeGeometry(2.95, 1.55, 8), mats.copperPatina, chX, 4.25, chZ);
       pBatch.addBox(chioscoSignMat, 4.4, 0.85, 0.2, chX, 3.45, chZ + 2.55, false, -0.35);
       // Companion kiosk shade tree & outdoor tables
-      pBatch.addCyl(mats.palmBark, 0.2, 0.3, 3.8, chX - 4.4, 0.12, chZ + 2.2, 8, true);
-      const tCrown = new THREE.DodecahedronGeometry(2.5, 1);
-      tCrown.scale(1.2, 0.72, 1.2);
-      pBatch.add(tCrown, mats.foliageGreen, chX - 4.4, 4.6, chZ + 2.2, 0, 0.5, 0, true);
+      if (stNatureCol) {
+        stNatureCol.addTreeByHeight('broadleaf', chX - 4.4, 0.12, chZ + 2.2, 7.2, 0.5, chX + chZ);
+      } else {
+        pBatch.addCyl(mats.palmBark, 0.2, 0.3, 3.8, chX - 4.4, 0.12, chZ + 2.2, 8, true);
+        const tCrown = new THREE.DodecahedronGeometry(2.5, 1);
+        tCrown.scale(1.2, 0.72, 1.2);
+        pBatch.add(tCrown, mats.foliageGreen, chX - 4.4, 4.6, chZ + 2.2, 0, 0.5, 0, true);
+      }
       for (const [ox, oz] of [[3.2, 2.4], [1.4, 3.6]]) {
         pBatch.addCyl(mats.wroughtIron, 0.05, 0.1, 0.76, chX + ox, 0.18, chZ + oz, 8);
         pBatch.addCyl(mats.warmMarble, 0.44, 0.44, 0.05, chX + ox, 0.94, chZ + oz, 10);

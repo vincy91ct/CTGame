@@ -36,6 +36,8 @@ import {
   splitRoadPolylineForBasolato,
 } from './urban/viaEtneaBasolato';
 import type { WorkerChunkResponse, WorkerLod1Buffers } from './workers/osmChunkWorker';
+import { mulberry32 } from '../utils';
+import { mountStreamedParkGrassCarpet, type StreamedGrassSample } from './natureGlbLoader';
 
 export interface OsmBuildingRecord {
   id: number;
@@ -440,10 +442,11 @@ function appendParkPolygon(park: OsmParkRecord, buf: GeoBuilderBuf, y: number) {
 }
 
 function disposeGroupGeometries(group: THREE.Object3D) {
+  group.userData.__disposed = true;
   group.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.geometry && !mesh.userData?.sharedGeometry) mesh.geometry.dispose();
     }
   });
 }
@@ -1200,27 +1203,84 @@ export class OsmCataniaStreamer {
       g.add(cycleMesh);
     }
 
+    const osmParkGrassSamples: StreamedGrassSample[] = [];
+    const maxChunkGrass = this.isSoftwareGl ? 180 : 420;
+    const osmGrassSpacing = this.isSoftwareGl ? 3.8 : 2.35;
+    const chunkRng = mulberry32(((data.cx + 100) * 73856093) ^ ((data.cz + 100) * 19349663));
+    const osmGrassTints = [0xffffff, 0xf2ffdc, 0xe8ffd0, 0xddf5c4] as const;
+
     for (let i = 0; i < data.p.length; i++) {
       const park = data.p[i];
       if (park.fp.length > 0) {
         let px = 0;
         let pz = 0;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
         for (let k = 0; k < park.fp.length; k++) {
-          px += park.fp[k][0];
-          pz += park.fp[k][1];
+          const [vx, vz] = park.fp[k];
+          px += vx;
+          pz += vz;
+          if (vx < minX) minX = vx;
+          if (vx > maxX) maxX = vx;
+          if (vz < minZ) minZ = vz;
+          if (vz > maxZ) maxZ = vz;
         }
         px /= park.fp.length;
         pz /= park.fp.length;
         // Skip flat OSM park overlays inside our sculpted 3D Villa Bellini or Ionian Sea
         if (isPointInExpandedVillaBellini(px, pz, 6) || isPointInSea(px, pz)) continue;
+
+        appendParkPolygon(park, parkBuf, OSM_PARK_Y);
+
+        // Populate wind-swaying 3D low grass across streamed neighborhood parks & green areas
+        // (skip polygons already covered by hero landmark modules with elevated slabs)
+        if (
+          osmParkGrassSamples.length < maxChunkGrass &&
+          !isPolygonExcludedFromOSM(park.fp) &&
+          maxX - minX >= 2.2 &&
+          maxZ - minZ >= 2.2
+        ) {
+          const areaEst = (maxX - minX) * (maxZ - minZ);
+          const spacing = areaEst > 4000 ? osmGrassSpacing * 1.45 : osmGrassSpacing;
+          const jitter = spacing * 0.4;
+          for (let gx = minX + spacing * 0.35; gx <= maxX - spacing * 0.2; gx += spacing) {
+            for (let gz = minZ + spacing * 0.35; gz <= maxZ - spacing * 0.2; gz += spacing) {
+              if (osmParkGrassSamples.length >= maxChunkGrass) break;
+              const sx = gx + (chunkRng() - 0.5) * 2 * jitter;
+              const sz = gz + (chunkRng() - 0.5) * 2 * jitter;
+              if (!pointInPolygon2D(sx, sz, park.fp)) continue;
+              if (this.isPointOnNetworkRoad(sx, sz, 0.5)) continue;
+              const roll = chunkRng();
+              const key: 'grass' | 'grass_wispy' | 'clover' =
+                roll < 0.6 ? 'grass' : roll < 0.88 ? 'grass_wispy' : 'clover';
+              osmParkGrassSamples.push({
+                key,
+                x: sx,
+                y: OSM_PARK_Y,
+                z: sz,
+                yaw: chunkRng() * Math.PI * 2,
+                scale: 1.05 + chunkRng() * 0.55,
+                scaleY: 0.85 + chunkRng() * 0.32,
+                tintHex: osmGrassTints[Math.floor(chunkRng() * osmGrassTints.length)],
+              });
+            }
+            if (osmParkGrassSamples.length >= maxChunkGrass) break;
+          }
+        }
+      } else {
+        appendParkPolygon(park, parkBuf, OSM_PARK_Y);
       }
-      appendParkPolygon(park, parkBuf, OSM_PARK_Y);
     }
     const parkGeo = finalizeBuf(parkBuf);
     if (parkGeo) {
       const parkMesh = new THREE.Mesh(parkGeo, this.parkMaterial);
       parkMesh.receiveShadow = true;
       g.add(parkMesh);
+    }
+    if (osmParkGrassSamples.length > 0) {
+      mountStreamedParkGrassCarpet(g, osmParkGrassSamples);
     }
 
     g.updateMatrixWorld(true);

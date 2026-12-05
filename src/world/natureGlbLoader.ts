@@ -14,10 +14,20 @@ export type NatureGlbKey =
   | 'pine_1'
   | 'pine_2'
   | 'pine_3'
+  | 'pine_4'
+  | 'pine_5'
   | 'twisted_tree_1'
   | 'twisted_tree_2'
   | 'dead_tree_1'
   | 'dead_tree_2'
+  | 'dead_tree_3'
+  | 'dead_tree_4'
+  | 'dead_tree_5'
+  | 'dead_tree_6'
+  | 'dead_tree_7'
+  | 'dead_tree_8'
+  | 'dead_tree_9'
+  | 'dead_tree_10'
   | 'bush'
   | 'bush_flowers'
   | 'plant'
@@ -56,6 +66,8 @@ export interface NatureGlbSpec {
   readonly centerAtNodeOrigin?: boolean;
   /** Target real-world 1:1 height (meters) when instance scale = 1.0 */
   readonly targetHeight: number;
+  /** Optional horizontal X/Z spread multiplier (e.g. widens narrow grass tufts into lush turf clumps) */
+  readonly scaleXZ?: number;
   /** True if foliage/flower/grass materials should sway with GPU wind shader */
   readonly windSway: boolean;
   /** Wind sway amplitude when `windSway` is true */
@@ -101,33 +113,63 @@ export const NATURE_GLB_SPECS: Readonly<Record<NatureGlbKey, NatureGlbSpec>> = {
   },
   pine_1: {
     key: 'pine_1',
-    fileName: 'Pine.glb',
-    targetHeight: 8.6,
+    fileName: 'Pine Trees.glb',
+    nodeName: 'PineTree_1',
+    centerAtNodeOrigin: true,
+    targetHeight: 10.6,
     windSway: true,
-    windAmp: 0.11,
+    windAmp: 0.13,
     windFreq: 1.35,
     castShadow: true,
-    sinkY: 0.08,
+    sinkY: 0.1,
   },
   pine_2: {
     key: 'pine_2',
-    fileName: 'Pine-699sFuLCN2.glb',
-    targetHeight: 7.6,
+    fileName: 'Pine Trees.glb',
+    nodeName: 'PineTree_2',
+    centerAtNodeOrigin: true,
+    targetHeight: 11.8,
     windSway: true,
-    windAmp: 0.10,
-    windFreq: 1.4,
+    windAmp: 0.13,
+    windFreq: 1.3,
     castShadow: true,
-    sinkY: 0.08,
+    sinkY: 0.1,
   },
   pine_3: {
     key: 'pine_3',
-    fileName: 'Pine-79gmlLnweB.glb',
+    fileName: 'Pine Trees.glb',
+    nodeName: 'PineTree_3',
+    centerAtNodeOrigin: true,
+    targetHeight: 7.4,
+    windSway: true,
+    windAmp: 0.12,
+    windFreq: 1.45,
+    castShadow: true,
+    sinkY: 0.08,
+  },
+  pine_4: {
+    key: 'pine_4',
+    fileName: 'Pine Trees.glb',
+    nodeName: 'PineTree_4',
+    centerAtNodeOrigin: true,
+    targetHeight: 9.2,
+    windSway: true,
+    windAmp: 0.12,
+    windFreq: 1.4,
+    castShadow: true,
+    sinkY: 0.1,
+  },
+  pine_5: {
+    key: 'pine_5',
+    fileName: 'Pine Trees.glb',
+    nodeName: 'PineTree_5',
+    centerAtNodeOrigin: true,
     targetHeight: 9.8,
     windSway: true,
     windAmp: 0.12,
-    windFreq: 1.3,
+    windFreq: 1.38,
     castShadow: true,
-    sinkY: 0.08,
+    sinkY: 0.1,
   },
   twisted_tree_1: {
     key: 'twisted_tree_1',
@@ -151,8 +193,10 @@ export const NATURE_GLB_SPECS: Readonly<Record<NatureGlbKey, NatureGlbSpec>> = {
   },
   dead_tree_1: {
     key: 'dead_tree_1',
-    fileName: 'Dead Tree.glb',
-    targetHeight: 7.2,
+    fileName: 'Dead Trees.glb',
+    nodeName: 'DeadTree_1',
+    centerAtNodeOrigin: true,
+    targetHeight: 7.8,
     windSway: false,
     windAmp: 0,
     windFreq: 1,
@@ -161,8 +205,106 @@ export const NATURE_GLB_SPECS: Readonly<Record<NatureGlbKey, NatureGlbSpec>> = {
   },
   dead_tree_2: {
     key: 'dead_tree_2',
-    fileName: 'Dead Tree-MlmK5488ou.glb',
+    fileName: 'Dead Trees.glb',
+    nodeName: 'DeadTree_2',
+    centerAtNodeOrigin: true,
+    targetHeight: 7.4,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.10,
+  },
+  dead_tree_3: {
+    key: 'dead_tree_3',
+    fileName: 'Dead Trees.glb',
+    nodeName: 'DeadTree_3',
+    centerAtNodeOrigin: true,
+    targetHeight: 6.4,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.10,
+  },
+  dead_tree_4: {
+    key: 'dead_tree_4',
+    fileName: 'Dead Trees.glb',
+    nodeName: 'DeadTree_4',
+    centerAtNodeOrigin: true,
     targetHeight: 6.2,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.10,
+  },
+  dead_tree_5: {
+    key: 'dead_tree_5',
+    fileName: 'Dead Trees.glb',
+    nodeName: 'DeadTree_5',
+    centerAtNodeOrigin: true,
+    targetHeight: 4.8,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.08,
+  },
+  dead_tree_6: {
+    key: 'dead_tree_6',
+    fileName: 'Dead Trees-F5I0Q7TwO5.glb',
+    nodeName: 'DeadTree_6',
+    centerAtNodeOrigin: true,
+    targetHeight: 7.2,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.10,
+  },
+  dead_tree_7: {
+    key: 'dead_tree_7',
+    fileName: 'Dead Trees-F5I0Q7TwO5.glb',
+    nodeName: 'DeadTree_7',
+    centerAtNodeOrigin: true,
+    targetHeight: 6.8,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.10,
+  },
+  dead_tree_8: {
+    key: 'dead_tree_8',
+    fileName: 'Dead Trees-F5I0Q7TwO5.glb',
+    nodeName: 'DeadTree_8',
+    centerAtNodeOrigin: true,
+    targetHeight: 7.0,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.10,
+  },
+  dead_tree_9: {
+    key: 'dead_tree_9',
+    fileName: 'Dead Trees-F5I0Q7TwO5.glb',
+    nodeName: 'DeadTree_9',
+    centerAtNodeOrigin: true,
+    targetHeight: 4.6,
+    windSway: false,
+    windAmp: 0,
+    windFreq: 1,
+    castShadow: true,
+    sinkY: 0.08,
+  },
+  dead_tree_10: {
+    key: 'dead_tree_10',
+    fileName: 'Dead Trees-F5I0Q7TwO5.glb',
+    nodeName: 'DeadTree_10',
+    centerAtNodeOrigin: true,
+    targetHeight: 8.0,
     windSway: false,
     windAmp: 0,
     windFreq: 1,
@@ -214,7 +356,7 @@ export const NATURE_GLB_SPECS: Readonly<Record<NatureGlbKey, NatureGlbSpec>> = {
     fileName: 'Fern.glb',
     targetHeight: 0.82,
     windSway: true,
-    windAmp: 0.07,
+    windAmp: 0.16,
     windFreq: 2.0,
     castShadow: false,
     sinkY: 0.04,
@@ -223,9 +365,10 @@ export const NATURE_GLB_SPECS: Readonly<Record<NatureGlbKey, NatureGlbSpec>> = {
     key: 'clover',
     fileName: 'Clover.glb',
     targetHeight: 0.34,
+    scaleXZ: 1.95,
     windSway: true,
-    windAmp: 0.04,
-    windFreq: 2.1,
+    windAmp: 0.24,
+    windFreq: 2.15,
     castShadow: false,
     sinkY: 0.02,
   },
@@ -273,29 +416,32 @@ export const NATURE_GLB_SPECS: Readonly<Record<NatureGlbKey, NatureGlbSpec>> = {
     key: 'grass',
     fileName: 'Grass.glb',
     targetHeight: 0.44,
+    scaleXZ: 2.55,
     windSway: true,
-    windAmp: 0.06,
-    windFreq: 2.3,
+    windAmp: 0.34,
+    windFreq: 2.35,
     castShadow: false,
-    sinkY: 0.02,
+    sinkY: 0.03,
   },
   grass_wispy: {
     key: 'grass_wispy',
     fileName: 'Grass Wispy.glb',
-    targetHeight: 0.58,
+    targetHeight: 0.54,
+    scaleXZ: 1.65,
     windSway: true,
-    windAmp: 0.075,
+    windAmp: 0.36,
     windFreq: 2.25,
     castShadow: false,
-    sinkY: 0.02,
+    sinkY: 0.03,
   },
   tall_grass: {
     key: 'tall_grass',
     fileName: 'Tall Grass.glb',
     targetHeight: 0.88,
+    scaleXZ: 1.45,
     windSway: true,
-    windAmp: 0.09,
-    windFreq: 2.1,
+    windAmp: 0.28,
+    windFreq: 2.05,
     castShadow: false,
     sinkY: 0.03,
   },
@@ -456,19 +602,32 @@ export const NATURE_GLB_KEYS: readonly NatureGlbKey[] = Object.keys(
 ) as NatureGlbKey[];
 
 const PALM_PACK_URL = new URL('../assets/nature/Palm Trees.glb', import.meta.url).href;
+const PINE_PACK_URL = new URL('../assets/nature/Pine Trees.glb', import.meta.url).href;
+const DEAD_PACK_A_URL = new URL('../assets/nature/Dead Trees.glb', import.meta.url).href;
+const DEAD_PACK_B_URL = new URL('../assets/nature/Dead Trees-F5I0Q7TwO5.glb', import.meta.url).href;
 
 /** Static Vite asset URLs (bundled as hashed GLB assets by Vite assetsInclude). */
 const NATURE_GLB_URLS: Record<NatureGlbKey, string> = {
   tree_1: new URL('../assets/nature/Tree.glb', import.meta.url).href,
   tree_2: new URL('../assets/nature/Tree-aVOxaHRPWe.glb', import.meta.url).href,
   tree_3: new URL('../assets/nature/Tree-qZtx0AHhcy.glb', import.meta.url).href,
-  pine_1: new URL('../assets/nature/Pine.glb', import.meta.url).href,
-  pine_2: new URL('../assets/nature/Pine-699sFuLCN2.glb', import.meta.url).href,
-  pine_3: new URL('../assets/nature/Pine-79gmlLnweB.glb', import.meta.url).href,
+  pine_1: PINE_PACK_URL,
+  pine_2: PINE_PACK_URL,
+  pine_3: PINE_PACK_URL,
+  pine_4: PINE_PACK_URL,
+  pine_5: PINE_PACK_URL,
   twisted_tree_1: new URL('../assets/nature/Twisted Tree.glb', import.meta.url).href,
   twisted_tree_2: new URL('../assets/nature/Twisted Tree-8oraKn9m0x.glb', import.meta.url).href,
-  dead_tree_1: new URL('../assets/nature/Dead Tree.glb', import.meta.url).href,
-  dead_tree_2: new URL('../assets/nature/Dead Tree-MlmK5488ou.glb', import.meta.url).href,
+  dead_tree_1: DEAD_PACK_A_URL,
+  dead_tree_2: DEAD_PACK_A_URL,
+  dead_tree_3: DEAD_PACK_A_URL,
+  dead_tree_4: DEAD_PACK_A_URL,
+  dead_tree_5: DEAD_PACK_A_URL,
+  dead_tree_6: DEAD_PACK_B_URL,
+  dead_tree_7: DEAD_PACK_B_URL,
+  dead_tree_8: DEAD_PACK_B_URL,
+  dead_tree_9: DEAD_PACK_B_URL,
+  dead_tree_10: DEAD_PACK_B_URL,
   bush: new URL('../assets/nature/Bush.glb', import.meta.url).href,
   bush_flowers: new URL('../assets/nature/Bush with Flowers.glb', import.meta.url).href,
   plant: new URL('../assets/nature/Plant.glb', import.meta.url).href,
@@ -562,6 +721,8 @@ function isFoliageMaterialName(name: string, hasTransparency: boolean): boolean 
     n.includes('leaves') ||
     n.includes('flower') ||
     n.includes('grass') ||
+    n.includes('clover') ||
+    n.includes('fern') ||
     n.includes('foliage') ||
     n.includes('petal')
   );
@@ -644,11 +805,12 @@ function prepareNatureTemplate(
 
   const rawH = Math.max(rawSize.y, 0.01);
   const uniformScale = spec.targetHeight / rawH;
+  const xzMul = spec.scaleXZ ?? 1.0;
 
   // Bake centering (X/Z), grounding (minY -> -sinkY), and 1:1 metric scale into each sub-mesh geometry
   const normMatrix = new THREE.Matrix4()
     .makeTranslation(0, -spec.sinkY, 0)
-    .multiply(new THREE.Matrix4().makeScale(uniformScale, uniformScale, uniformScale))
+    .multiply(new THREE.Matrix4().makeScale(uniformScale * xzMul, uniformScale, uniformScale * xzMul))
     .multiply(new THREE.Matrix4().makeTranslation(-anchorX, -rawBox.min.y, -anchorZ));
 
   const parts: NatureMeshPart[] = [];
@@ -670,7 +832,11 @@ function prepareNatureTemplate(
     parts.push({ geometry: geo, material, isFoliage });
   });
 
-  const finalSize = rawSize.clone().multiplyScalar(uniformScale);
+  const finalSize = new THREE.Vector3(
+    rawSize.x * uniformScale * xzMul,
+    rawSize.y * uniformScale,
+    rawSize.z * uniformScale * xzMul,
+  );
   return { key, spec, parts, size: finalSize };
 }
 
@@ -796,9 +962,20 @@ export interface NatureInstanceSpec {
 
 /** Deterministic variant pickers for natural visual diversity across avenues & parks. */
 const BROADLEAF_VARIANTS: readonly NatureGlbKey[] = ['tree_1', 'tree_2', 'tree_3'];
-const PINE_VARIANTS: readonly NatureGlbKey[] = ['pine_1', 'pine_2', 'pine_3'];
+const PINE_VARIANTS: readonly NatureGlbKey[] = ['pine_1', 'pine_2', 'pine_3', 'pine_4', 'pine_5'];
 const TWISTED_VARIANTS: readonly NatureGlbKey[] = ['twisted_tree_1', 'twisted_tree_2'];
-const DEAD_TREE_VARIANTS: readonly NatureGlbKey[] = ['dead_tree_1', 'dead_tree_2'];
+const DEAD_TREE_VARIANTS: readonly NatureGlbKey[] = [
+  'dead_tree_1',
+  'dead_tree_2',
+  'dead_tree_3',
+  'dead_tree_4',
+  'dead_tree_5',
+  'dead_tree_6',
+  'dead_tree_7',
+  'dead_tree_8',
+  'dead_tree_9',
+  'dead_tree_10',
+];
 const PALM_VARIANTS: readonly NatureGlbKey[] = ['palm_1', 'palm_2', 'palm_3', 'palm_4', 'palm_5'];
 const FLOWER_GROUP_VARIANTS: readonly NatureGlbKey[] = ['flower_group_1', 'flower_group_2'];
 const ROCK_VARIANTS: readonly NatureGlbKey[] = ['rock_medium_1', 'rock_medium_2'];
@@ -826,20 +1003,48 @@ export function pickNatureVariant(
   }
 }
 
+const ADAPTIVE_GRASS_KEYS: ReadonlySet<NatureGlbKey> = new Set<NatureGlbKey>([
+  'grass',
+  'grass_wispy',
+  'clover',
+  'tall_grass',
+]);
+
+/** Deterministic Fisher-Yates shuffle so reducing InstancedMesh.count thins grass uniformly city-wide. */
+function shuffleDeterministic<T>(items: readonly T[], seed: number): T[] {
+  const out = items.slice();
+  let s = seed >>> 0;
+  for (let i = out.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
 /**
  * Collects thousands of nature placements synchronously during `buildCity()`, then asynchronously
  * materializes batched `THREE.InstancedMesh` pools per GLB template part into a single city group.
- * Keeps draw calls minimal (~45 total for the entire city's GLB vegetation) and works safely
- * in headless Node unit tests (no network fetch attempted).
+ * Keeps draw calls minimal (~45 total for the entire city's GLB vegetation), supports runtime
+ * FPS-adaptive density scaling for low grass carpets, and works safely in headless Node unit tests.
  */
 export class NatureInstancedCollector {
   readonly group: THREE.Group;
   private readonly buckets = new Map<NatureGlbKey, NatureInstanceSpec[]>();
+  private readonly adaptiveGrassMeshes: Array<{ mesh: THREE.InstancedMesh; maxCount: number }> = [];
   private readonly isSoftwareGl: boolean;
+  private grassDensityRatio: number;
+  private readonly minGrassRatio: number;
+  private emaFrameDt = 1 / 60;
+  private adaptCooldown = 0;
   private disposed = false;
 
   constructor(isSoftwareGl = false) {
     this.isSoftwareGl = isSoftwareGl;
+    this.grassDensityRatio = isSoftwareGl ? 0.65 : 1.0;
+    this.minGrassRatio = isSoftwareGl ? 0.32 : 0.45;
     this.group = new THREE.Group();
     this.group.name = 'catania-glb-nature-instanced';
   }
@@ -876,8 +1081,50 @@ export class NatureInstancedCollector {
     return n;
   }
 
+  getKeyCount(key: NatureGlbKey): number {
+    return this.buckets.get(key)?.length ?? 0;
+  }
+
+  getInstances(key: NatureGlbKey): readonly NatureInstanceSpec[] {
+    return this.buckets.get(key) ?? [];
+  }
+
+  getGrassTotalCount(): number {
+    let n = 0;
+    for (const key of ADAPTIVE_GRASS_KEYS) {
+      n += this.buckets.get(key)?.length ?? 0;
+    }
+    return n;
+  }
+
   getActiveKeys(): NatureGlbKey[] {
     return Array.from(this.buckets.keys());
+  }
+
+  /** Sets the active density ratio [minGrassRatio..1.0] for wind-swaying low grass carpets. */
+  setAdaptiveGrassScale(ratio: number): void {
+    const clamped = Math.max(this.minGrassRatio, Math.min(1.0, ratio));
+    this.grassDensityRatio = clamped;
+    for (let i = 0; i < this.adaptiveGrassMeshes.length; i++) {
+      const entry = this.adaptiveGrassMeshes[i];
+      entry.mesh.count = Math.max(1, Math.round(entry.maxCount * clamped));
+    }
+  }
+
+  /** Smoothly adapts instanced grass density in real time based on live frame time (zero allocations). */
+  updateAdaptiveGrass(dt: number): void {
+    if (this.adaptiveGrassMeshes.length === 0 || dt <= 0) return;
+    const clampedDt = Math.min(0.1, Math.max(0.004, dt));
+    this.emaFrameDt = this.emaFrameDt * 0.94 + clampedDt * 0.06;
+    this.adaptCooldown += clampedDt;
+    if (this.adaptCooldown < 0.45) return;
+    this.adaptCooldown = 0;
+
+    if (this.emaFrameDt > 0.0235 && this.grassDensityRatio > this.minGrassRatio) {
+      this.setAdaptiveGrassScale(this.grassDensityRatio - 0.07);
+    } else if (this.emaFrameDt < 0.0175 && this.grassDensityRatio < 1.0) {
+      this.setAdaptiveGrassScale(this.grassDensityRatio + 0.05);
+    }
   }
 
   /**
@@ -899,9 +1146,14 @@ export class NatureInstancedCollector {
 
   private mountTemplateInstances(
     tpl: PreparedNatureTemplate,
-    items: readonly NatureInstanceSpec[],
+    rawItems: readonly NatureInstanceSpec[],
   ): void {
-    if (items.length === 0 || tpl.parts.length === 0) return;
+    if (rawItems.length === 0 || tpl.parts.length === 0) return;
+
+    const isAdaptiveGrass = ADAPTIVE_GRASS_KEYS.has(tpl.key);
+    const items = isAdaptiveGrass
+      ? shuffleDeterministic(rawItems, tpl.key.length * 7919 + rawItems.length)
+      : rawItems;
 
     const count = items.length;
     const castShadows = !this.isSoftwareGl && tpl.spec.castShadow;
@@ -952,8 +1204,13 @@ export class NatureInstancedCollector {
 
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
+      inst.frustumCulled = false;
       inst.matrixAutoUpdate = false;
       inst.updateMatrix();
+      if (isAdaptiveGrass) {
+        inst.count = Math.max(1, Math.round(count * this.grassDensityRatio));
+        this.adaptiveGrassMeshes.push({ mesh: inst, maxCount: count });
+      }
       this.group.add(inst);
     }
   }
@@ -961,6 +1218,83 @@ export class NatureInstancedCollector {
   dispose(): void {
     this.disposed = true;
     this.buckets.clear();
+    this.adaptiveGrassMeshes.length = 0;
+  }
+}
+
+export interface StreamedGrassSample {
+  readonly key: 'grass' | 'grass_wispy' | 'clover';
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly scale: number;
+  readonly scaleY: number;
+  readonly tintHex: number;
+}
+
+/**
+ * Asynchronously mounts wind-swaying low grass `InstancedMesh`es onto a streamed OSM chunk LOD0
+ * group using the shared cached GLB templates (zero geometry/material duplication).
+ * Safe against chunk unload: skips mounting if `targetGroup.userData.__disposed` is set.
+ */
+export function mountStreamedParkGrassCarpet(
+  targetGroup: THREE.Group,
+  samples: readonly StreamedGrassSample[],
+): void {
+  if (!isBrowserRuntime() || samples.length === 0) return;
+
+  const grouped = new Map<'grass' | 'grass_wispy' | 'clover', StreamedGrassSample[]>();
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    let list = grouped.get(s.key);
+    if (!list) {
+      list = [];
+      grouped.set(s.key, list);
+    }
+    list.push(s);
+  }
+
+  for (const [key, list] of grouped.entries()) {
+    void loadNatureGlbTemplate(key).then((tpl) => {
+      if (!tpl || targetGroup.userData.__disposed || list.length === 0) return;
+      const mat4 = new THREE.Matrix4();
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const euler = new THREE.Euler();
+      const scl = new THREE.Vector3();
+      const tint = new THREE.Color();
+
+      for (let pIdx = 0; pIdx < tpl.parts.length; pIdx++) {
+        const part = tpl.parts[pIdx];
+        const inst = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+        inst.name = `osm_park_grass_${key}_p${pIdx}`;
+        inst.castShadow = false;
+        inst.receiveShadow = true;
+        inst.userData.sharedGeometry = true;
+        inst.userData.sharedMaterial = true;
+
+        for (let i = 0; i < list.length; i++) {
+          const it = list[i];
+          pos.set(it.x, it.y, it.z);
+          euler.set(0, it.yaw, 0, 'YXZ');
+          quat.setFromEuler(euler);
+          scl.set(it.scale, it.scale * it.scaleY, it.scale);
+          mat4.compose(pos, quat, scl);
+          inst.setMatrixAt(i, mat4);
+          if (part.isFoliage) {
+            tint.setHex(it.tintHex);
+            inst.setColorAt(i, tint);
+          }
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.computeBoundingSphere();
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        targetGroup.add(inst);
+      }
+    });
   }
 }
 

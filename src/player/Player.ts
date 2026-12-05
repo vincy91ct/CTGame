@@ -913,7 +913,7 @@ export class Player {
     this.attachGunToBody();
 
     this.group.position.set(0, 0, 0);
-    this.group.scale.setScalar(0.72);
+    this.group.scale.setScalar(0.665);
   }
 
   // --------------------------------------------------------------------------

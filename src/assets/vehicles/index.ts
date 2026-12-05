@@ -1,42 +1,9 @@
-import { sedanVehicleAsset } from './sedan.vehicle';
-import { sportsVehicleAsset } from './sports.vehicle';
-import { gtrVehicleAsset } from './gtr.vehicle';
-import { lamboVehicleAsset } from './lambo.vehicle';
-import { taxiVehicleAsset } from './taxi.vehicle';
-import { policeVehicleAsset } from './police.vehicle';
-import { ambulanceVehicleAsset } from './ambulance.vehicle';
-import { busVehicleAsset } from './bus.vehicle';
-import { truckVehicleAsset } from './truck.vehicle';
-import { vanVehicleAsset } from './van.vehicle';
-import { motorcycleVehicleAsset } from './motorcycle.vehicle';
-import { scooterVehicleAsset } from './scooter.vehicle';
+import type { AssetDescriptor } from '../core/types';
 
-export {
-  sedanVehicleAsset,
-  sportsVehicleAsset,
-  gtrVehicleAsset,
-  lamboVehicleAsset,
-  taxiVehicleAsset,
-  policeVehicleAsset,
-  ambulanceVehicleAsset,
-  busVehicleAsset,
-  truckVehicleAsset,
-  vanVehicleAsset,
-  motorcycleVehicleAsset,
-  scooterVehicleAsset,
-};
-
-export const VEHICLE_ASSETS = [
-  sedanVehicleAsset,
-  sportsVehicleAsset,
-  gtrVehicleAsset,
-  lamboVehicleAsset,
-  taxiVehicleAsset,
-  policeVehicleAsset,
-  ambulanceVehicleAsset,
-  busVehicleAsset,
-  truckVehicleAsset,
-  vanVehicleAsset,
-  motorcycleVehicleAsset,
-  scooterVehicleAsset,
-] as const;
+/**
+ * All 19 Catania vehicles (sedan/BMW/Chevrolet, sports, GT-R, Lambo, taxi, police,
+ * ambulance, fire truck, cargo truck, van, bus/Montreal Bus, motorcycle, Vespa scooter,
+ * helicopter & spaceships) are now loaded directly from `.glb` files via
+ * `src/world/vehicleGlbLoader.ts` and `src/world/aerialAndAirport.ts`.
+ */
+export const VEHICLE_ASSETS: readonly AssetDescriptor[] = [] as const;

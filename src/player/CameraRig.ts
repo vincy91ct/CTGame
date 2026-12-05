@@ -32,21 +32,21 @@ export interface RigUpdateOptions {
 }
 
 const VEHICLE_THIRD_FRAME: Record<VehicleType, { dist: number; height: number; lookAheadY: number }> = {
-  motorcycle: { dist: 4.9,  height: 1.92, lookAheadY: 1.08 },
-  scooter:    { dist: 4.5,  height: 1.84, lookAheadY: 1.04 },
-  sports:     { dist: 7.2,  height: 2.50, lookAheadY: 0.95 },
-  gtr:        { dist: 7.3,  height: 2.45, lookAheadY: 0.96 },
+  motorcycle: { dist: 5.0,  height: 1.94, lookAheadY: 1.10 },
+  scooter:    { dist: 4.6,  height: 1.86, lookAheadY: 1.06 },
+  sports:     { dist: 7.3,  height: 2.52, lookAheadY: 0.98 },
+  gtr:        { dist: 7.3,  height: 2.48, lookAheadY: 0.98 },
   lambo:      { dist: 7.4,  height: 2.38, lookAheadY: 0.92 },
-  sedan:      { dist: 7.4,  height: 2.65, lookAheadY: 1.0 },
-  taxi:       { dist: 7.4,  height: 2.65, lookAheadY: 1.0 },
+  sedan:      { dist: 7.4,  height: 2.65, lookAheadY: 1.02 },
+  taxi:       { dist: 7.4,  height: 2.65, lookAheadY: 1.02 },
   police:      { dist: 7.5,  height: 2.75, lookAheadY: 1.05 },
   carabinieri: { dist: 7.5,  height: 2.75, lookAheadY: 1.05 },
-  ambulance:   { dist: 9.0,  height: 3.35, lookAheadY: 1.25 },
-  firetruck:   { dist: 12.2, height: 4.15, lookAheadY: 1.50 },
+  ambulance:   { dist: 8.8,  height: 3.25, lookAheadY: 1.22 },
+  firetruck:   { dist: 11.4, height: 3.95, lookAheadY: 1.45 },
   garbage:     { dist: 11.8, height: 4.05, lookAheadY: 1.45 },
-  van:         { dist: 8.6,  height: 3.10, lookAheadY: 1.2 },
-  bus:         { dist: 12.2, height: 4.25, lookAheadY: 1.5 },
-  truck:       { dist: 12.0, height: 4.10, lookAheadY: 1.5 },
+  van:         { dist: 8.2,  height: 2.95, lookAheadY: 1.15 },
+  bus:         { dist: 12.2, height: 4.20, lookAheadY: 1.50 },
+  truck:       { dist: 12.6, height: 4.15, lookAheadY: 1.50 },
 };
 
 export class CameraRig {

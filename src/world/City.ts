@@ -12,6 +12,10 @@ import {
   endCityNatureCollection,
 } from './natureGlbLoader';
 import { populateCataniaNatureDressing } from './natureCityDressing';
+import {
+  buildCataniaAerialAndAirport,
+  FONTANAROSSA_APRON_CENTER,
+} from './aerialAndAirport';
 import type { CarType } from './CarFactory';
 import {
   VILLA_BELLINI_LANDMARKS,
@@ -635,6 +639,10 @@ export function buildCity(isSoftwareGl = false): City {
   const portoSudGroup = buildPortoSudModule(colliders, circles, isSoftwareGl);
   group.add(portoSudGroup);
 
+  // —— Periodic Flying Helicopter Patrol & Fontanarossa Airport Spaceship Apron ——
+  const aerialHandle = buildCataniaAerialAndAirport(colliders, circles, isSoftwareGl);
+  group.add(aerialHandle.group);
+
   // —— 1:1 Northern Catania & Circonvallazione (Pordenone, Doria, Tondo Gioeni, Cittadella CUS, Policlinico) ——
   const borgoNordGroup = buildBorgoNordModule(colliders, circles, isSoftwareGl);
   group.add(borgoNordGroup);
@@ -662,6 +670,11 @@ export function buildCity(isSoftwareGl = false): City {
     { name: 'Policlinico Universitario · Elisoccorso', x: -1416.9, z: -2853.8 },
     ...Object.values(PLEBISCITO_LANDMARKS),
     ...Object.values(PORTO_SUD_LANDMARKS),
+    {
+      name: 'Piazzale Astronavi · Aeroporto Fontanarossa',
+      x: FONTANAROSSA_APRON_CENTER.x,
+      z: FONTANAROSSA_APRON_CENTER.z - 22,
+    },
     ...OVEST_NESIMA_LANDMARKS,
     ...BORGO_NORD_LANDMARKS,
     ...EST_PICANELLO_LANDMARKS,
@@ -736,12 +749,13 @@ export function buildCity(isSoftwareGl = false): City {
   const etnaHandle = buildCataniaEtnaBackdrop(isSoftwareGl);
   group.add(etnaHandle.group);
 
-  // Freeze static city module transforms (skip animated lungomare/landmarks/monuments/etna & streaming chunks)
+  // Freeze static city module transforms (skip animated lungomare/landmarks/monuments/etna/aerial & streaming chunks)
   const animatedSet = new Set<THREE.Object3D>([
     lungomareHandle.group,
     landmarksHandle.group,
     monumentPlazasHandle.group,
     etnaHandle.group,
+    aerialHandle.group,
   ]);
   for (let i = 0; i < group.children.length; i++) {
     const child = group.children[i];
@@ -782,7 +796,8 @@ export function buildCity(isSoftwareGl = false): City {
     zMax: Math.max(
       3650,
       PLEBISCITO_BOUNDS.maxZ + 60,
-      PORTO_SUD_BOUNDS.maxZ + 60,
+      PORTO_SUD_BOUNDS.maxZ + 120,
+      FONTANAROSSA_APRON_CENTER.z + 80,
       OVEST_NESIMA_BOUNDS.maxZ + 60,
       BORGO_NORD_BOUNDS.maxZ + 60,
       EST_PICANELLO_BOUNDS.maxZ + 60,
@@ -808,10 +823,12 @@ export function buildCity(isSoftwareGl = false): City {
     playerZ: number,
   ) => {
     updateFoliageWind(elapsed);
+    natureCollector.updateAdaptiveGrass(dt);
     lungomareHandle.update(dt, elapsed);
     landmarksHandle.update(dt, elapsed);
     monumentPlazasHandle.update(dt, elapsed);
     etnaHandle.update(dt, dayFactor);
+    aerialHandle.update(dt, elapsed, dayFactor);
     streamer.update(focusX, focusZ);
     streamer.syncActiveColliders(colliders, baseColliderCount, playerX, playerZ);
   };
@@ -846,12 +863,21 @@ export function buildCity(isSoftwareGl = false): City {
     return true;
   };
 
+  // Dedicated road mask for nature dressing: only rejects genuine roadways (never defaults to true
+  // outside the legacy Duomo/Etnea block grid, which previously masked Villa Bellini and outer parks).
+  const isActualDrivableRoad = (x: number, z: number) =>
+    isInViaSantEuplioRoadway(x, z) ||
+    isPointOnCorsoItaliaRoad(x, z, 0.5) ||
+    isPointOnLungomareRoad(x, z, 0.5) ||
+    isPointOnPolylineRoad(x, z, 0.5) ||
+    streamer.isPointOnNetworkRoad(x, z, 0.5);
+
   // —— Rich GLB nature dressing across Catania's parks, plazas, gardens & coastal fringes ——
   populateCataniaNatureDressing(
     natureCollector,
     colliders,
     circles,
-    onRoad,
+    isActualDrivableRoad,
     getGroundHeight,
     isSoftwareGl,
   );

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { BuiltCar, CarType } from './CarFactory';
+import { preloadDashboardGlb } from './dashboardGlbLoader';
 
 export type GlbModelKey =
   | 'police'
@@ -12,7 +13,12 @@ export type GlbModelKey =
   | 'chevrolet'
   | 'lambo'
   | 'motorcycle'
-  | 'scooter';
+  | 'scooter'
+  | 'bus_city'
+  | 'bus_montreal'
+  | 'truck'
+  | 'firetruck'
+  | 'van';
 
 export type GlbBackedCarType =
   | 'police'
@@ -23,7 +29,11 @@ export type GlbBackedCarType =
   | 'sedan'
   | 'lambo'
   | 'motorcycle'
-  | 'scooter';
+  | 'scooter'
+  | 'bus'
+  | 'truck'
+  | 'firetruck'
+  | 'van';
 
 export interface GlbVehicleSpec {
   readonly key: GlbModelKey;
@@ -57,17 +67,17 @@ export interface GlbVehicleSpec {
 export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = {
   police: {
     key: 'police',
-    targetLength: 4.35, // W ~2.07 m, H ~1.44 m (with lightbar), L 4.35 m
+    targetLength: 4.65, // W ~2.22 m, H ~1.54 m (with lightbar), L 4.65 m
     paintVariants: [0xeff2f6], // Authentic Quaternius black & white cruiser livery
     allowTrafficRepaint: false,
-    exhaustOffsetsX: [-0.42, 0.42],
-    exhaustY: 0.34,
-    seatY: 1.24,
+    exhaustOffsetsX: [-0.45, 0.45],
+    exhaustY: 0.36,
+    seatY: 1.32,
     baseSeatY: 1.46,
   },
   sports: {
     key: 'sports',
-    targetLength: 4.38, // W ~2.09 m, H ~1.34 m, L 4.38 m
+    targetLength: 4.55, // W ~2.17 m, H ~1.39 m, L 4.55 m
     paintVariants: [
       0xedf1f6, // 0: Original Pearl White
       0xd82828, // 1: Rosso Corsa
@@ -79,14 +89,14 @@ export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = 
       0x1a1e26, // 7: Nero Ossidiana
     ],
     allowTrafficRepaint: true,
-    exhaustOffsetsX: [-0.46, 0.46],
-    exhaustY: 0.34,
-    seatY: 1.18,
+    exhaustOffsetsX: [-0.48, 0.48],
+    exhaustY: 0.35,
+    seatY: 1.22,
     baseSeatY: 1.46,
   },
   gtr: {
     key: 'gtr',
-    targetLength: 4.65, // Real R35 GT-R 1:1 (~4.71m L, 1.82m W, 1.38m H)
+    targetLength: 4.71, // Real R35 GT-R 1:1 (4.71m L, 1.84m W, 1.40m H)
     paintVariants: [
       0x1f4da8, // 0: Original Bayside Blue
       0xeef2f7, // 1: Pearl White
@@ -99,45 +109,45 @@ export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = 
     ],
     allowTrafficRepaint: true,
     exhaustOffsetsX: [-0.52, 0.52],
-    exhaustY: 0.32,
-    seatY: 1.18,
+    exhaustY: 0.33,
+    seatY: 1.20,
     baseSeatY: 1.46,
   },
   ambulance: {
     key: 'ambulance',
-    targetLength: 5.35, // W ~2.46 m, H ~2.67 m, L 5.35 m (118 ambulance)
+    targetLength: 5.05, // W ~2.33 m, H ~2.52 m, L 5.05 m (118 Ducato ambulance)
     paintVariants: [0xffffff], // Original embedded Ambulance texture
     allowTrafficRepaint: false,
-    exhaustOffsetsX: [-0.55, 0.55],
-    exhaustY: 0.40,
+    exhaustOffsetsX: [-0.52, 0.52],
+    exhaustY: 0.38,
     texturedBody: true,
-    seatY: 1.92,
+    seatY: 1.82,
     baseSeatY: 1.92,
   },
   taxi: {
     key: 'taxi',
-    targetLength: 4.35, // W ~1.87 m, H ~1.36 m, L 4.35 m
+    targetLength: 4.65, // W ~1.99 m, H ~1.44 m (with roof sign), L 4.65 m
     paintVariants: [0xf2be24], // Authentic Taxi Yellow
     allowTrafficRepaint: false,
-    exhaustOffsetsX: [-0.40, 0.40],
-    exhaustY: 0.34,
-    seatY: 1.24,
+    exhaustOffsetsX: [-0.42, 0.42],
+    exhaustY: 0.36,
+    seatY: 1.32,
     baseSeatY: 1.46,
   },
   bmw: {
     key: 'bmw',
-    targetLength: 4.45, // W ~1.89 m, H ~1.34 m, L 4.45 m (Convertible)
+    targetLength: 4.62, // W ~1.97 m, H ~1.39 m, L 4.62 m (Convertible)
     paintVariants: [0xffffff], // Original embedded BMW Convertible texture
     allowTrafficRepaint: false,
-    exhaustOffsetsX: [-0.44, 0.44],
-    exhaustY: 0.32,
+    exhaustOffsetsX: [-0.46, 0.46],
+    exhaustY: 0.34,
     texturedBody: true,
-    seatY: 1.16,
+    seatY: 1.20,
     baseSeatY: 1.46,
   },
   chevrolet: {
     key: 'chevrolet',
-    targetLength: 4.58, // W ~2.00 m, H ~1.36 m, L 4.58 m (Chevrolet Coupe)
+    targetLength: 4.68, // W ~2.29 m, H ~1.45 m, L 4.68 m (Chevrolet Coupe)
     paintVariants: [
       0xa81c24, // 0: Original Crimson Red
       0xedf1f6, // 1: Summit White
@@ -149,14 +159,14 @@ export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = 
       0x1e8a55, // 7: Emerald Green
     ],
     allowTrafficRepaint: true,
-    exhaustOffsetsX: [-0.46, 0.46],
-    exhaustY: 0.32,
-    seatY: 1.18,
+    exhaustOffsetsX: [-0.48, 0.48],
+    exhaustY: 0.34,
+    seatY: 1.22,
     baseSeatY: 1.46,
   },
   lambo: {
     key: 'lambo',
-    targetLength: 4.78, // Real Lamborghini Aventador 1:1 (4.78m L, 2.24m W, 1.15m H)
+    targetLength: 4.78, // Real Lamborghini Aventador 1:1 (4.78m L, 2.25m W, 1.15m H)
     paintVariants: [0xffffff], // Original embedded Lamborghini Aventador texture
     allowTrafficRepaint: false,
     exhaustOffsetsX: [-0.26, 0.26],
@@ -167,8 +177,8 @@ export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = 
   },
   motorcycle: {
     key: 'motorcycle',
-    // Local 2.58m * visualScale 0.82 = 2.12m world length, 0.71m width, 1.11m height (1:1 sport motorcycle)
-    targetLength: 2.58,
+    // Local 2.66m * visualScale 0.84 = 2.23m world length, 0.75m width, 1.18m height (1:1 sport motorcycle)
+    targetLength: 2.66,
     preRotateY: Math.PI, // Raw Motorcycle.glb front fairing & handlebars face -Z -> rotate 180° to +Z
     paintVariants: [0xffffff], // Original embedded Motorcycle diffuse texture
     allowTrafficRepaint: false,
@@ -183,8 +193,8 @@ export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = 
   },
   scooter: {
     key: 'scooter',
-    // Local 2.20m * visualScale 0.84 = 1.85m world length, 0.66m body width (1:1 classic Vespa)
-    targetLength: 2.20,
+    // Local 2.24m * visualScale 0.85 = 1.90m world length, 0.68m body width (1:1 classic Vespa)
+    targetLength: 2.24,
     preRotateY: Math.PI / 2, // Raw Vespa.glb front wheel & legshield face -X -> rotate +90° to +Z
     paintVariants: [
       0xf4f5f7, // 0: Original Bianco Perla
@@ -200,11 +210,78 @@ export const GLB_VEHICLE_SPECS: Readonly<Record<GlbModelKey, GlbVehicleSpec>> = 
     exhaustOffsetsX: [-0.20],
     exhaustY: 0.34,
     isTwoWheel: true,
-    seatY: 1.56,
+    seatY: 1.54,
     seatZ: -0.22,
     riderPos: { x: 0, y: 1.03, z: -0.38 },
     steerPos: { x: 0, y: 1.18, z: 0.20 },
     colliderWidthOverride: 0.88,
+  },
+  bus_city: {
+    key: 'bus_city',
+    targetLength: 8.1, // W ~2.58 m, H ~2.51 m, L 8.10 m (1:1 urban city bus)
+    paintVariants: [0xffffff], // Original embedded Bus.glb texture
+    allowTrafficRepaint: false,
+    exhaustOffsetsX: [-0.62, 0.62],
+    exhaustY: 0.42,
+    texturedBody: true,
+    seatY: 1.82,
+    baseSeatY: 1.88,
+  },
+  bus_montreal: {
+    key: 'bus_montreal',
+    targetLength: 10.2, // W ~2.51 m, H ~2.76 m, L 10.20 m (1:1 transit bus coach)
+    preRotateY: 0.8015, // Raw Montreal Bus .glb faces -45.92° from +Z -> align nose-forward +Z
+    paintVariants: [
+      0xf4f6f9, // 0: Original White + Blue transit livery
+      0xeb6a24, // 1: AMTS Arancio Catania
+      0x2060b2, // 2: Blu Metropolitano
+      0xf2c22e, // 3: Giallo Alibus Fontanarossa
+    ],
+    allowTrafficRepaint: true,
+    exhaustOffsetsX: [-0.62, 0.62],
+    exhaustY: 0.42,
+    seatY: 1.90,
+    baseSeatY: 1.88,
+  },
+  truck: {
+    key: 'truck',
+    targetLength: 8.5, // W ~2.13 m, H ~3.08 m, L 8.50 m (1:1 articulated freight cargo truck)
+    paintVariants: [
+      0xeef1f5, // 0: Original Pearl White haulage fleet
+      0x265694, // 1: Blu Tirreno Trasporti
+      0xb8382c, // 2: Rosso Sicilia Cargo
+      0x444c58, // 3: Grigio Grafite
+      0x2b6e49, // 4: Verde Logistica
+      0xd98a26, // 5: Ocra Etna
+    ],
+    allowTrafficRepaint: true,
+    exhaustOffsetsX: [-0.78, 0.78],
+    exhaustY: 0.44,
+    seatY: 1.94,
+    baseSeatY: 2.40,
+  },
+  firetruck: {
+    key: 'firetruck',
+    targetLength: 6.8, // W ~2.58 m, H ~3.26 m (roof ladder), L 6.80 m (Vigili del Fuoco 115)
+    preRotateY: -Math.PI / 2, // Raw Fire Truck.glb cab nose faces +X -> rotate -90° to +Z
+    paintVariants: [0xe81c17], // Authentic Vigili del Fuoco Crimson Red
+    allowTrafficRepaint: false,
+    exhaustOffsetsX: [-0.72, 0.72],
+    exhaustY: 0.44,
+    seatY: 2.22,
+    baseSeatY: 2.40,
+  },
+  van: {
+    key: 'van',
+    targetLength: 4.65, // Body W ~2.16 m (2.54 m w/ mirrors), H ~1.99 m, L 4.65 m
+    paintVariants: [0xffffff], // Original embedded Van diffuse texture
+    allowTrafficRepaint: false,
+    exhaustOffsetsX: [-0.48, 0.48],
+    exhaustY: 0.34,
+    texturedBody: true,
+    seatY: 1.56,
+    baseSeatY: 1.86,
+    colliderWidthOverride: 2.16,
   },
 };
 
@@ -218,17 +295,31 @@ export function isGlbVehicleType(type: CarType): type is GlbBackedCarType {
     type === 'sedan' ||
     type === 'lambo' ||
     type === 'motorcycle' ||
-    type === 'scooter'
+    type === 'scooter' ||
+    type === 'bus' ||
+    type === 'truck' ||
+    type === 'firetruck' ||
+    type === 'van'
   );
 }
 
 let sedanAlternator = 0;
+let busAlternator = 0;
 
-/** Resolves the concrete GLB model key for a vehicle type (alternating BMW & Chevrolet for 'sedan'). */
+/**
+ * Resolves the concrete GLB model key for a vehicle type:
+ * - alternates BMW & Chevrolet for `'sedan'`
+ * - alternates `Bus.glb` (`'bus_city'`) & `Montreal Bus .glb` (`'bus_montreal'`) for `'bus'`
+ */
 export function resolveGlbModelKey(type: GlbBackedCarType): GlbModelKey {
   if (type === 'sedan') {
     const key: GlbModelKey = sedanAlternator % 2 === 0 ? 'bmw' : 'chevrolet';
     sedanAlternator++;
+    return key;
+  }
+  if (type === 'bus') {
+    const key: GlbModelKey = busAlternator % 2 === 0 ? 'bus_city' : 'bus_montreal';
+    busAlternator++;
     return key;
   }
   return type;
@@ -245,6 +336,11 @@ const GLB_URLS: Record<GlbModelKey, string> = {
   lambo: new URL('../assets/vehicles/Lambo.glb', import.meta.url).href,
   motorcycle: new URL('../assets/vehicles/Motorcycle.glb', import.meta.url).href,
   scooter: new URL('../assets/vehicles/Vespa.glb', import.meta.url).href,
+  bus_city: new URL('../assets/vehicles/Bus.glb', import.meta.url).href,
+  bus_montreal: new URL('../assets/vehicles/Montreal Bus .glb', import.meta.url).href,
+  truck: new URL('../assets/vehicles/Cargo Truck .glb', import.meta.url).href,
+  firetruck: new URL('../assets/vehicles/Fire Truck.glb', import.meta.url).href,
+  van: new URL('../assets/vehicles/Van.glb', import.meta.url).href,
 };
 
 const variantCounters: Record<GlbModelKey, number> = {
@@ -258,6 +354,11 @@ const variantCounters: Record<GlbModelKey, number> = {
   lambo: 0,
   motorcycle: 0,
   scooter: 0,
+  bus_city: 0,
+  bus_montreal: 0,
+  truck: 0,
+  firetruck: 0,
+  van: 0,
 };
 
 /** Cycles paint variant index deterministically (0 = original GLB color, then curated variants). */
@@ -519,21 +620,26 @@ function makePolishedPaintMat(
     const isAmbulance = key === 'ambulance';
     const isLambo = key === 'lambo';
     const isMoto = key === 'motorcycle';
+    const isBus = key === 'bus_city';
+    const isVan = key === 'van';
     return new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: diffuseMap,
-      roughness: isAmbulance ? 0.34 : isLambo ? 0.22 : isMoto ? 0.30 : 0.28,
-      metalness: isAmbulance ? 0.14 : isLambo ? 0.36 : isMoto ? 0.24 : 0.28,
-      envMapIntensity: isAmbulance ? 0.95 : isMoto ? 1.10 : 1.25,
+      roughness: isBus ? 0.36 : isAmbulance || isVan ? 0.34 : isLambo ? 0.22 : isMoto ? 0.30 : 0.28,
+      metalness: isBus || isAmbulance || isVan ? 0.14 : isLambo ? 0.36 : isMoto ? 0.24 : 0.28,
+      envMapIntensity: isBus ? 0.92 : isAmbulance || isVan ? 0.96 : isMoto ? 1.10 : 1.25,
     });
   }
   const isSporty = key === 'gtr' || key === 'chevrolet' || key === 'sports';
   const isScooter = key === 'scooter';
+  const isTransitBus = key === 'bus_montreal';
+  const isTruck = key === 'truck';
+  const isFire = key === 'firetruck';
   return new THREE.MeshStandardMaterial({
     color: hexColor,
-    roughness: key === 'gtr' ? 0.21 : isSporty ? 0.23 : isScooter ? 0.24 : 0.26,
-    metalness: key === 'gtr' ? 0.46 : isSporty ? 0.40 : isScooter ? 0.24 : 0.26,
-    envMapIntensity: isSporty ? 1.28 : 1.15,
+    roughness: key === 'gtr' ? 0.21 : isSporty ? 0.23 : isScooter ? 0.24 : isFire ? 0.26 : isTruck || isTransitBus ? 0.32 : 0.26,
+    metalness: key === 'gtr' ? 0.46 : isSporty ? 0.40 : isScooter ? 0.24 : isTruck || isFire ? 0.22 : isTransitBus ? 0.18 : 0.26,
+    envMapIntensity: isSporty ? 1.28 : isFire ? 1.15 : isTransitBus || isTruck ? 1.02 : 1.15,
   });
 }
 
@@ -577,8 +683,30 @@ function makeWheelMaterial(
 
 function classifyBodyRole(key: GlbModelKey, matName: string): BodyPartRole {
   const lower = matName.toLowerCase();
-  if (key === 'ambulance' || key === 'bmw' || key === 'motorcycle') {
+  if (key === 'ambulance' || key === 'bmw' || key === 'motorcycle' || key === 'bus_city' || key === 'van') {
     return 'paint';
+  }
+  if (key === 'truck') {
+    if (lower === 'truck_base_colour') return 'paint';
+    if (lower === 'truck_windows') return 'glass';
+    if (lower === 'truck_headlight') return 'headlight';
+    if (lower === 'truck_backlight') return 'taillight';
+    return 'trim';
+  }
+  if (key === 'firetruck') {
+    if (lower === 'mat8') return 'paint'; // Primary fire engine red shell
+    if (lower === 'mat25') return 'headlight'; // Front bumper headlights
+    if (lower === 'mat12') return 'amber'; // Upper grille auxiliary amber lamps
+    if (lower === 'mat13') return 'taillight'; // Rear brake/tail markers (front/side split into amber)
+    return 'trim';
+  }
+  if (key === 'bus_montreal') {
+    if (lower === 'mat21') return 'paint'; // Primary bus body shell
+    if (lower === 'mat25') return 'glass'; // Panoramic front windshield & passenger glass
+    if (lower === 'mat14' || lower === 'mat8') return 'taillight'; // Rear brake/tail lamps
+    if (lower === 'mat12') return 'headlight'; // Front headlights (rear yellow split in prepareGlbTemplate)
+    if (lower === 'mat13') return 'amber'; // Amber side/turn markers
+    return 'trim';
   }
   if (key === 'scooter') {
     if (lower === 'mat21') return 'paint'; // Main Vespa painted body shell
@@ -714,6 +842,44 @@ function makeRoleMaterial(
           envMapIntensity: 1.28,
         });
       }
+      if (key === 'bus_montreal') {
+        if (lower === 'mat5') {
+          // Signature transit blue livery stripe
+          return new THREE.MeshStandardMaterial({
+            color: base,
+            roughness: 0.28,
+            metalness: 0.22,
+            envMapIntensity: 1.12,
+          });
+        }
+        if (lower === 'mat23') {
+          // Matte black tires & rubber bumper moldings
+          return new THREE.MeshStandardMaterial({
+            color: 0x15171c,
+            roughness: 0.88,
+            metalness: 0.04,
+            envMapIntensity: 0.52,
+          });
+        }
+        if (lower === 'mat17') {
+          // Dark tinted window mullions & roof air-con housing
+          return new THREE.MeshStandardMaterial({
+            color: 0x1d232c,
+            roughness: 0.42,
+            metalness: 0.22,
+            envMapIntensity: 0.92,
+          });
+        }
+        if (lower === 'mat15' || lower === 'mat22') {
+          // Brushed alloy wheel hubs & metallic bumper trim
+          return new THREE.MeshStandardMaterial({
+            color: 0xb6bec9,
+            roughness: 0.28,
+            metalness: 0.72,
+            envMapIntensity: 1.18,
+          });
+        }
+      }
       if (key === 'scooter') {
         if (lower === 'mat23') {
           // Matte black tires & rubber handlebar grips
@@ -762,6 +928,100 @@ function makeRoleMaterial(
           });
         }
       }
+      if (key === 'truck') {
+        if (lower === 'truck_black_colour') {
+          return new THREE.MeshStandardMaterial({
+            color: 0x16181c,
+            roughness: 0.88,
+            metalness: 0.04,
+            envMapIntensity: 0.52,
+          });
+        }
+        if (lower === 'truck_metal_light') {
+          return new THREE.MeshStandardMaterial({
+            color: 0xb6bec8,
+            roughness: 0.28,
+            metalness: 0.68,
+            envMapIntensity: 1.15,
+          });
+        }
+        if (lower === 'truck_metal_colour') {
+          return new THREE.MeshStandardMaterial({
+            color: 0x262c34,
+            roughness: 0.48,
+            metalness: 0.56,
+            envMapIntensity: 1.0,
+          });
+        }
+        if (lower === 'truck_bc_colour2') {
+          return new THREE.MeshStandardMaterial({
+            color: 0x343b45,
+            roughness: 0.42,
+            metalness: 0.36,
+            envMapIntensity: 0.95,
+          });
+        }
+      }
+      if (key === 'firetruck') {
+        if (lower === 'mat23') {
+          return new THREE.MeshStandardMaterial({
+            color: 0x15171c,
+            roughness: 0.88,
+            metalness: 0.04,
+            envMapIntensity: 0.52,
+          });
+        }
+        if (lower === 'mat22') {
+          // Brushed aluminum extension ladder & chrome bumper/fittings
+          return new THREE.MeshStandardMaterial({
+            color: 0xc0c8d2,
+            roughness: 0.24,
+            metalness: 0.80,
+            envMapIntensity: 1.22,
+          });
+        }
+        if (lower === 'mat21') {
+          return new THREE.MeshStandardMaterial({
+            color: 0xf4f6f9,
+            roughness: 0.28,
+            metalness: 0.14,
+            envMapIntensity: 1.05,
+          });
+        }
+        if (lower === 'mat15') {
+          return new THREE.MeshStandardMaterial({
+            color: 0xb4bec6,
+            roughness: 0.28,
+            metalness: 0.72,
+            envMapIntensity: 1.15,
+          });
+        }
+        if (lower === 'mat16') {
+          // Dark tinted cab windows & heavy fenders
+          return new THREE.MeshStandardMaterial({
+            color: 0x1b2631,
+            roughness: 0.22,
+            metalness: 0.36,
+            envMapIntensity: 1.25,
+          });
+        }
+        if (lower === 'mat17') {
+          return new THREE.MeshStandardMaterial({
+            color: 0x1c252e,
+            roughness: 0.46,
+            metalness: 0.28,
+            envMapIntensity: 0.92,
+          });
+        }
+        if (lower === 'mat14') {
+          return new THREE.MeshStandardMaterial({
+            color: base,
+            roughness: 0.32,
+            metalness: 0.20,
+            envMapIntensity: 1.05,
+          });
+        }
+      }
       if (lower === 'black' || lower === 'bottom' || lower === 'plastic' || lower === 'mesh') {
         return new THREE.MeshStandardMaterial({
           color: 0x15181d,
@@ -784,6 +1044,9 @@ function isWheelNodeName(key: GlbModelKey, name: string): boolean {
   const lower = name.toLowerCase();
   if (key === 'gtr') {
     return lower.startsWith('circle');
+  }
+  if (key === 'truck') {
+    return lower.includes('tires');
   }
   return lower.includes('wheel');
 }
@@ -866,13 +1129,14 @@ function prepareGlbTemplate(key: GlbModelKey, sceneRoot: THREE.Group): PreparedG
   const defaultPaintMat = paintMaterials[0];
   const isLambo = key === 'lambo';
   const isScooter = key === 'scooter';
+  const isMontrealBus = key === 'bus_montreal';
   const glassMaterial = new THREE.MeshStandardMaterial({
-    color: isScooter ? 0xd4e4e0 : isLambo ? 0x0c131c : key === 'gtr' ? 0x14202d : 0x18232e,
+    color: isScooter ? 0xd4e4e0 : isMontrealBus ? 0x1b2b38 : isLambo ? 0x0c131c : key === 'gtr' ? 0x14202d : 0x18232e,
     roughness: isScooter ? 0.14 : 0.08,
     metalness: isScooter ? 0.18 : 0.34,
     envMapIntensity: 1.48,
-    transparent: isLambo || isScooter,
-    opacity: isScooter ? 0.44 : isLambo ? 0.80 : 1.0,
+    transparent: isLambo || isScooter || isMontrealBus,
+    opacity: isScooter ? 0.44 : isMontrealBus ? 0.78 : isLambo ? 0.80 : 1.0,
     side: isScooter ? THREE.DoubleSide : THREE.FrontSide,
   });
 
@@ -907,10 +1171,11 @@ function prepareGlbTemplate(key: GlbModelKey, sceneRoot: THREE.Group): PreparedG
     if (nodeMeshes.length === 0) continue;
 
     const lowerName = wheelNode.name.toLowerCase();
-    const isCombinedBackAxle = lowerName.includes('backwheels');
+    const isCombinedBackAxle = lowerName.includes('backwheels') || lowerName.includes('tires');
 
     if (isCombinedBackAxle) {
-      // Split Quaternius BackWheels (Police, Sports, Taxi) into independent Rear-Left (+X) & Rear-Right (-X)
+      // Split combined left+right axles (Quaternius BackWheels, Cargo Truck tire pairs) into Left (+X) & Right (-X)
+      const isFrontAxle = lowerName.includes('front');
       const sides: Array<{ pred: (x: number) => boolean }> = [
         { pred: (x) => x >= 0 },
         { pred: (x) => x < 0 },
@@ -939,7 +1204,7 @@ function prepareGlbTemplate(key: GlbModelKey, sceneRoot: THREE.Group): PreparedG
           });
           extractedWheels.push({
             parts,
-            isFront: false,
+            isFront: isFrontAxle,
             lx: (wc.x + offX) * scale,
             ly: (wc.y + offY) * scale,
             lz: (wc.z + offZ) * scale,
@@ -1009,6 +1274,62 @@ function prepareGlbTemplate(key: GlbModelKey, sceneRoot: THREE.Group): PreparedG
       continue;
     }
 
+    // Montreal Bus: split shared mat12 yellow lights into front headlights (cz > rawCenter.z + 1.0) & amber markers
+    if (key === 'bus_montreal' && role === 'headlight') {
+      const frontThresholdZ = rawCenter.z + rawSize.z * 0.28;
+      const split = splitBufferGeometryByPredicate(worldGeo, (_cx, _cy, cz) => cz > frontThresholdZ);
+      worldGeo.dispose();
+      if (split.pass) {
+        const bakedHead = bakeNormalizedGeo(split.pass, offX, offY, offZ, scale);
+        split.pass.dispose();
+        bodyParts.push({
+          geo: bakedHead,
+          role: 'headlight',
+          sharedMat: getBodyRoleMat('headlight', origMat),
+          castShadow: false,
+        });
+      }
+      if (split.fail) {
+        const bakedAmber = bakeNormalizedGeo(split.fail, offX, offY, offZ, scale);
+        split.fail.dispose();
+        bodyParts.push({
+          geo: bakedAmber,
+          role: 'amber',
+          sharedMat: getBodyRoleMat('amber', origMat),
+          castShadow: false,
+        });
+      }
+      continue;
+    }
+
+    // Fire Truck: split shared mat13 orange markers into rear taillights (cz < rearThresholdZ) & front/side amber lamps
+    if (key === 'firetruck' && role === 'taillight') {
+      const rearThresholdZ = rawCenter.z - rawSize.z * 0.32;
+      const split = splitBufferGeometryByPredicate(worldGeo, (_cx, _cy, cz) => cz < rearThresholdZ);
+      worldGeo.dispose();
+      if (split.pass) {
+        const bakedTail = bakeNormalizedGeo(split.pass, offX, offY, offZ, scale);
+        split.pass.dispose();
+        bodyParts.push({
+          geo: bakedTail,
+          role: 'taillight',
+          sharedMat: getBodyRoleMat('taillight', origMat),
+          castShadow: false,
+        });
+      }
+      if (split.fail) {
+        const bakedAmber = bakeNormalizedGeo(split.fail, offX, offY, offZ, scale);
+        split.fail.dispose();
+        bodyParts.push({
+          geo: bakedAmber,
+          role: 'amber',
+          sharedMat: getBodyRoleMat('amber', origMat),
+          castShadow: false,
+        });
+      }
+      continue;
+    }
+
     const baked = bakeNormalizedGeo(worldGeo, offX, offY, offZ, scale);
     worldGeo.dispose();
     const castShadow = role === 'paint' || role === 'trim' || role === 'glass';
@@ -1071,8 +1392,10 @@ let ambBarBaseGeo: THREE.BoxGeometry | null = null;
 let ambBarBaseMat: THREE.MeshStandardMaterial | null = null;
 let ambStrobeGeo: THREE.BoxGeometry | null = null;
 
-function createAmbulance118Lightbar(
-  roofY: number,
+function createEmergencyBlueLightbar(
+  mountY: number,
+  mountZ: number,
+  name: string,
   onMaterialCreated?: (mat: THREE.Material) => void,
 ): { group: THREE.Group; left: THREE.Mesh; right: THREE.Mesh } {
   if (!ambBarBaseGeo) ambBarBaseGeo = new THREE.BoxGeometry(1.18, 0.075, 0.28);
@@ -1086,9 +1409,8 @@ function createAmbulance118Lightbar(
   if (!ambStrobeGeo) ambStrobeGeo = new THREE.BoxGeometry(0.46, 0.145, 0.24);
 
   const barGroup = new THREE.Group();
-  barGroup.name = 'ambulance_118_lightbar';
-  // Mounted right on top of the forward roof edge of Ambulance.glb (normalized H ~2.67 m, cab brow z ~0.68 m)
-  barGroup.position.set(0, roofY + 0.04, 0.68);
+  barGroup.name = name;
+  barGroup.position.set(0, mountY, mountZ);
 
   onMaterialCreated?.(ambBarBaseMat);
   const baseMesh = new THREE.Mesh(ambBarBaseGeo, ambBarBaseMat);
@@ -1174,9 +1496,10 @@ function loadGlbTemplate(key: GlbModelKey): Promise<PreparedGlbVehicleTemplate |
   return promise;
 }
 
-/** Kick off parallel background download of all 8 GLB vehicle models early at game boot. */
+/** Kick off parallel background download of all vehicle & dashboard GLB models early at game boot. */
 export function preloadVehicleGlbs(): void {
   if (!canLoadGlbsInRuntime()) return;
+  preloadDashboardGlb();
   const keys = Object.keys(GLB_URLS) as GlbModelKey[];
   for (let i = 0; i < keys.length; i++) {
     loadGlbTemplate(keys[i]);
@@ -1299,18 +1622,54 @@ function applyTemplateToBuiltCar(
     glbBodyGroup.add(mesh);
   }
 
-  // Attach flashing blue 118 roof LED beacons on Ambulance.glb
+  // Attach flashing blue roof LED beacons on Ambulance 118 & Vigili del Fuoco 115 Fire Truck
   if (template.key === 'ambulance') {
-    const bar118 = createAmbulance118Lightbar(template.dims.height, registerMat);
+    const bar118 = createEmergencyBlueLightbar(
+      template.dims.height + 0.04,
+      template.dims.length * 0.125,
+      'ambulance_118_lightbar',
+      registerMat,
+    );
     glbBodyGroup.add(bar118.group);
     lightBarLeft = bar118.left;
     lightBarRight = bar118.right;
+  } else if (template.key === 'firetruck') {
+    const bar115 = createEmergencyBlueLightbar(
+      template.dims.height * 0.858,
+      template.dims.length * 0.39,
+      'firetruck_115_lightbar',
+      registerMat,
+    );
+    glbBodyGroup.add(bar115.group);
+    lightBarLeft = bar115.left;
+    lightBarRight = bar115.right;
   }
 
   chassis.add(glbBodyGroup);
 
-  // Swap procedural wheels inside existing spinners, or hide fallback wheels for single-mesh GLBs
-  if (template.wheels.length === car.wheels.length && template.wheels.length > 0) {
+  // Swap procedural wheels inside existing spinners, rebuild wheel rigs when axle counts differ (e.g. 10-wheel Cargo Truck),
+  // or hide fallback wheels for single-mesh GLBs (Ambulance, BMW, Fire Truck, Van, Bus)
+  if (template.wheels.length > 0) {
+    if (template.wheels.length !== car.wheels.length) {
+      for (let i = 0; i < car.wheels.length; i++) {
+        car.wheels[i].group.parent?.remove(car.wheels[i].group);
+      }
+      car.wheels.length = 0;
+      for (let i = 0; i < template.wheels.length; i++) {
+        const wGroup = new THREE.Group();
+        const spinner = new THREE.Group();
+        wGroup.add(spinner);
+        car.group.add(wGroup);
+        car.wheels.push({
+          group: wGroup,
+          spinner,
+          isFront: template.wheels[i].isFront,
+          lx: template.wheels[i].lx,
+          lz: template.wheels[i].lz,
+        });
+      }
+    }
+
     for (let i = 0; i < car.wheels.length; i++) {
       const targetWheel = car.wheels[i];
       const srcWheel = template.wheels[i];

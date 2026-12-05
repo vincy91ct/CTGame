@@ -663,6 +663,8 @@ function buildGiardinettoNord(
     g.add(curb);
   }
 
+  const natureCol = getActiveCityNatureCollector();
+
   // 2. Mature Mediterranean stone pines (Pinus pinea) inside the triangular pocket
   const pineCoords: readonly [number, number, number][] = [
     [744.5, -216.0, 1.12],
@@ -670,41 +672,47 @@ function buildGiardinettoNord(
     [761.0, -222.5, 1.08],
     [740.0, -206.0, 1.0],
   ];
-  const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
-  const pineTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 5.2, 8), M.trunk, pineCoords.length);
-  const pineCrowns = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.8, 1), M.foliage, pineCoords.length);
-  pineTrunks.castShadow = pineCrowns.castShadow = true;
-  pineCrowns.receiveShadow = true;
-  const pinePalette = [0x356430, 0x3e7135, 0x2f5a2b, 0x45783a];
-  pineCoords.forEach(([x, z, s], i) => {
-    dummy.position.set(x, GIARDINETTO_NORD_Y + 2.5 * s, z);
-    dummy.rotation.set(0, i * 1.4, 0);
-    dummy.scale.set(s, s, s);
-    dummy.updateMatrix();
-    pineTrunks.setMatrixAt(i, dummy.matrix);
+  if (natureCol) {
+    pineCoords.forEach(([x, z, s], i) => {
+      natureCol.addTreeByHeight('pine', x, GIARDINETTO_NORD_Y, z, 9.4 * s, i * 1.4, x + z);
+      circles.push({ x, z, r: 0.42 * s });
+    });
+  } else {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const pineTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 5.2, 8), M.trunk, pineCoords.length);
+    const pineCrowns = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.8, 1), M.foliage, pineCoords.length);
+    pineTrunks.castShadow = pineCrowns.castShadow = true;
+    pineCrowns.receiveShadow = true;
+    const pinePalette = [0x356430, 0x3e7135, 0x2f5a2b, 0x45783a];
+    pineCoords.forEach(([x, z, s], i) => {
+      dummy.position.set(x, GIARDINETTO_NORD_Y + 2.5 * s, z);
+      dummy.rotation.set(0, i * 1.4, 0);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      pineTrunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(x, GIARDINETTO_NORD_Y + 5.7 * s, z);
-    dummy.scale.set(1.38 * s, 0.56 * s, 1.38 * s);
-    dummy.updateMatrix();
-    pineCrowns.setMatrixAt(i, dummy.matrix);
-    color.setHex(pinePalette[i % pinePalette.length]);
-    pineCrowns.setColorAt(i, color);
-    circles.push({ x, z, r: 0.42 * s });
-  });
-  pineTrunks.instanceMatrix.needsUpdate = true;
-  pineCrowns.instanceMatrix.needsUpdate = true;
-  if (pineCrowns.instanceColor) pineCrowns.instanceColor.needsUpdate = true;
-  pineTrunks.computeBoundingSphere();
-  pineCrowns.computeBoundingSphere();
-  g.add(pineTrunks, pineCrowns);
+      dummy.position.set(x, GIARDINETTO_NORD_Y + 5.7 * s, z);
+      dummy.scale.set(1.38 * s, 0.56 * s, 1.38 * s);
+      dummy.updateMatrix();
+      pineCrowns.setMatrixAt(i, dummy.matrix);
+      color.setHex(pinePalette[i % pinePalette.length]);
+      pineCrowns.setColorAt(i, color);
+      circles.push({ x, z, r: 0.42 * s });
+    });
+    pineTrunks.instanceMatrix.needsUpdate = true;
+    pineCrowns.instanceMatrix.needsUpdate = true;
+    if (pineCrowns.instanceColor) pineCrowns.instanceColor.needsUpdate = true;
+    pineTrunks.computeBoundingSphere();
+    pineCrowns.computeBoundingSphere();
+    g.add(pineTrunks, pineCrowns);
+  }
 
   // 3. Mediterranean palms accenting the western tip of Giardinetto Nord
   const palmCoords: readonly [number, number, number][] = [
     [747.5, -207.5, 0.95],
     [757.5, -216.5, 1.02],
   ];
-  const natureCol = getActiveCityNatureCollector();
   if (natureCol) {
     palmCoords.forEach(([px, pz, ps], i) => {
       natureCol.addTreeByHeight('palm', px, GIARDINETTO_NORD_Y, pz, 7.6 * ps, i * 1.9 + 0.4, px + pz);

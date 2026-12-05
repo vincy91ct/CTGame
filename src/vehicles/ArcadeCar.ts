@@ -49,24 +49,24 @@ const PARKED_KICKSTAND_LEAN = -0.11;
 
 /**
  * Per-class 1:1 real-world metric visual scale factors applied to CarFactory rigs
- * (1 Three.js unit = 1 meter, calibrated against the 1.76 m player & 1:1 Catania streets).
+ * (1 Three.js unit = 1 meter, calibrated against the ~1.58 m player & 1:1 Catania streets).
  */
 export const VEHICLE_VISUAL_SCALE: Record<CarType, number> = {
-  sedan: 1.0,       // Dual-model GLB: BMW Cabrio (4.45 m) & Chevrolet Coupe (4.58 m)
-  sports: 1.0,      // W 2.09 m, H 1.34 m, L 4.38 m (Quaternius Sports Car GLB)
-  gtr: 1.0,         // W 1.82 m, H 1.38 m, L 4.65 m (Nissan GT-R R35 GLB)
-  lambo: 1.0,       // W 2.24 m, H 1.15 m, L 4.78 m (Lamborghini Aventador GLB)
-  taxi: 1.0,        // W 1.87 m, H 1.36 m, L 4.35 m (Quaternius Taxi GLB)
-  police: 1.0,      // W 2.07 m, H 1.44 m (with lightbar), L 4.35 m (Quaternius Police Car GLB)
+  sedan: 1.0,       // Dual-model GLB: BMW Cabrio (4.62 m) & Chevrolet Coupe (4.68 m)
+  sports: 1.0,      // W 2.17 m, H 1.39 m, L 4.55 m (Quaternius Sports Car GLB)
+  gtr: 1.0,         // W 1.84 m, H 1.40 m, L 4.71 m (Nissan GT-R R35 GLB)
+  lambo: 1.0,       // W 2.25 m, H 1.15 m, L 4.78 m (Lamborghini Aventador GLB)
+  taxi: 1.0,        // W 1.99 m, H 1.44 m, L 4.65 m (Quaternius Taxi GLB)
+  police: 1.0,      // W 2.22 m, H 1.54 m (with lightbar), L 4.65 m (Quaternius Police Car GLB)
   carabinieri: 1.0, // W 2.08 m, H 1.91 m (with lightbar), L 4.09 m
-  van: 1.0,         // W 2.11 m, H 2.19 m, L 4.40 m
-  ambulance: 1.0,   // W 2.46 m, H 2.67 m, L 5.35 m (Ambulance 118 GLB)
-  bus: 1.05,        // W 2.60 m, H 2.44 m, L 7.75 m
-  truck: 0.98,      // W 2.57 m, H 3.27 m, L 7.70 m
-  firetruck: 0.98,  // W 2.48 m, H 3.57 m, L 7.96 m
+  van: 1.0,         // Body W 2.16 m (2.54 m w/ mirrors), H 1.99 m, L 4.65 m (Van.glb)
+  ambulance: 1.0,   // W 2.33 m, H 2.52 m, L 5.05 m (Ambulance 118 GLB)
+  bus: 1.0,         // Dual-model GLB: City Bus (W 2.58, H 2.51, L 8.10) & Montreal Bus (W 2.51, H 2.76, L 10.20)
+  truck: 1.0,       // W 2.13 m, H 3.08 m, L 8.50 m (Cargo Truck .glb)
+  firetruck: 1.0,   // W 2.58 m, H 3.26 m, L 6.80 m (Fire Truck.glb)
   garbage: 0.98,    // W 2.48 m, H 3.31 m, L 7.67 m
-  motorcycle: 0.82, // W 0.71 m, H 1.11 m, L 2.12 m (Motorcycle.glb, seated rider helmet top ~1.58 m)
-  scooter: 0.84,    // W 0.66 m body, H 1.37 m, L 1.85 m (Vespa.glb, seated rider helmet top ~1.62 m)
+  motorcycle: 0.84, // W 0.75 m, H 1.18 m, L 2.23 m (Motorcycle.glb)
+  scooter: 0.85,    // W 0.68 m body, H 1.41 m, L 1.90 m (Vespa.glb)
 };
 
 function aimUnitArm(pivot: THREE.Group, from: THREE.Vector3, to: THREE.Vector3) {
@@ -229,6 +229,7 @@ export class ArcadeCar {
 
   /** Synchronize shadows, damage tinting, taillights, and cockpit visibility after GLB visuals mount. */
   private onGlbVisualAttached() {
+    this.initScratch();
     this.bodyColor.copy(this.mesh.bodyMat.color);
     this.cabinColor.copy(this.mesh.cabinMat.color);
     this.hasUniqueDamageMats = false;
@@ -404,6 +405,7 @@ export class ArcadeCar {
       const showInterior = firstPerson && !this.exploded;
       const attachParent = cp.interiorGroup.userData.attachParent as THREE.Object3D | undefined;
       if (showInterior) {
+        cp.interiorGroup.userData.onDashboardMat = (mat: THREE.Material) => ArcadeCar.onMaterialCloned?.(mat);
         if (attachParent && cp.interiorGroup.parent !== attachParent) {
           attachParent.add(cp.interiorGroup);
           cp.interiorGroup.traverse((obj) => {
@@ -888,12 +890,20 @@ export class ArcadeCar {
           mat.emissiveIntensity = lit ? 2.4 : 0.08;
         }
       }
+      const sirenActive =
+        this.forceSiren ||
+        this.type === 'police' ||
+        this.type === 'carabinieri' ||
+        this.type === 'ambulance' ||
+        this.type === 'firetruck';
       updateLiveCockpitDisplay(
         kmh,
         this.nfs.gear,
         this.nfs.nos,
         this.nfs.nosActive,
         this.nfs.drifting,
+        this.nfs.rpmNorm,
+        sirenActive,
       );
     } else if (cp?.speedNeedle) {
       const ratio = clamp(speedAbs / Math.max(p.maxSpeed, 1), 0, 1.05);

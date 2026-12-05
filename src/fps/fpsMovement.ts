@@ -13,10 +13,10 @@ export const HALO_MOVEMENT_CONFIG = {
   airSpeedMul: 0.92,        // horizontal speed cap in mid-air
   airControlDamp: 3.6,      // softer horizontal steering in air
   groundControlDamp: 11.5,  // snappy Halo ground strafe acceleration
-  standEyeHeight: 1.56,     // first-person standing eye height (m)
-  crouchEyeHeight: 1.02,    // first-person crouched eye height (m)
-  thirdStandHeight: 1.52,   // third-person pivot height standing
-  thirdCrouchHeight: 1.04,  // third-person pivot height crouched
+  standEyeHeight: 1.43,     // first-person standing eye height (m)
+  crouchEyeHeight: 0.94,    // first-person crouched eye height (m)
+  thirdStandHeight: 1.36,   // third-person pivot height standing
+  thirdCrouchHeight: 0.95,  // third-person pivot height crouched
   crouchLerpRate: 12.0,     // crouch blend speed
   crouchJumpLift: 0.24,     // extra foot clearance when tucking knees mid-air
 } as const;
@@ -186,5 +186,5 @@ export function getMovementSpeedMultiplier(state: FpsMovementState): number {
 
 /** Player hitbox height above groundY (shorter when crouched behind low cover!) */
 export function getPlayerHitboxHeight(state: FpsMovementState): number {
-  return 1.75 - state.crouchAlpha * 0.56;
+  return 1.60 - state.crouchAlpha * 0.52;
 }

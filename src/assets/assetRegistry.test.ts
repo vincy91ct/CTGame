@@ -13,15 +13,18 @@ import {
 import { STRUCTURE_BY_ID } from '../world/cataniaRegistry';
 
 describe('Modular 1-element-1-file Catania Asset Registry', () => {
-  it('registers all 7 unified categories with non-empty individual named files', () => {
+  it('registers all 7 categories with active procedural TS assets and GLB-migrated categories cleanly tracked', () => {
     const summary = getAssetCatalogSummary();
     assert.equal(ASSET_CATEGORIES.length, 7);
-    assert.ok(summary.nature >= 23, `Unified nature category should contain trees, plants, rocks & paths, got ${summary.nature}`);
-    for (const cat of ASSET_CATEGORIES) {
+    // Vehicles migrated 100% to real GLB assets via vehicleGlbLoader.ts & aerialAndAirport.ts
+    assert.equal(summary.vehicles, 0);
+    // Nature migrated 100% to real GLB assets via natureGlbLoader.ts
+    assert.equal(summary.nature, 0);
+    for (const cat of ['people', 'monuments', 'streets', 'buildings', 'lamps'] as const) {
       assert.ok(summary[cat] >= 7, `Category "${cat}" should have at least 7 individual assets, got ${summary[cat]}`);
       assert.equal(ASSETS_BY_CATEGORY[cat].length, summary[cat]);
     }
-    assert.ok(ALL_CATANIA_ASSETS.length >= 75);
+    assert.ok(ALL_CATANIA_ASSETS.length >= 43);
   });
 
   it('enforces unique IDs and unique dedicated sourceFile per element', () => {
@@ -51,7 +54,7 @@ describe('Modular 1-element-1-file Catania Asset Registry', () => {
     }
   });
 
-  it('builds valid Three.js Groups and safely disposes assets from every category', () => {
+  it('builds valid Three.js Groups and safely disposes assets from every active procedural category', () => {
     const prevDoc = (globalThis as unknown as { document?: unknown }).document;
     if (typeof prevDoc === 'undefined') {
       const fakeCtx = new Proxy(
@@ -75,7 +78,9 @@ describe('Modular 1-element-1-file Catania Asset Registry', () => {
 
     try {
       for (const cat of ASSET_CATEGORIES) {
-        const sample = ASSETS_BY_CATEGORY[cat][0];
+        const list = ASSETS_BY_CATEGORY[cat];
+        if (list.length === 0) continue;
+        const sample = list[0];
         const built = buildAssetById(sample.id, { lod: 'high' });
         assert.equal(built.id, sample.id);
         assert.equal(built.category, cat);
