@@ -22,6 +22,7 @@ export function buildCataniaLandmarks(
   root.name = 'catania-landmarks';
 
   const porto = buildPortoCataniaModule(colliders, circles, isSoftwareGl);
+  porto.lighthouseBeam.userData.noMerge = true;
   root.add(porto.group);
 
   const update = (dt: number, _elapsed: number) => {

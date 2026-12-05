@@ -889,11 +889,11 @@ export class TrafficDirector {
 
     const now = performance.now();
     const margin = 12;
-    const visDistSq = 265 * 265;
-    const ultraFarDistSq = 520 * 520;
-    const shadowDistSq = 66 * 66;
-    const slopeDistSq = 125 * 125;
-    const pedCheckDistSq = 125 * 125;
+    const visDistSq = 220 * 220;
+    const ultraFarDistSq = 500 * 500;
+    const shadowDistSq = 55 * 55;
+    const slopeDistSq = 110 * 110;
+    const pedCheckDistSq = 85 * 85;
     this.frameIdx++;
 
     for (let ci = 0; ci < this.cars.length; ci++) {
@@ -934,7 +934,11 @@ export class TrafficDirector {
       (car as any).honkCooldown = Math.max(0, ((car as any).honkCooldown ?? 0) - stepDt);
 
       const route = (car as any)._route as Route;
-      const personality = ((car as any)._personality ?? createDriverPersonality(ci + 1, car.mass > 2.5)) as DriverPersonality;
+      let personality = (car as any)._personality as DriverPersonality | undefined;
+      if (!personality) {
+        personality = createDriverPersonality(ci + 1, car.mass > 2.5);
+        (car as any)._personality = personality;
+      }
       const rec = ((car as any)._recovery ?? ((car as any)._recovery = createRecoveryState())) as RecoveryState;
 
       const base =
@@ -1048,7 +1052,13 @@ export class TrafficDirector {
         const offRouteDist = Math.abs(crossTrack - curbOffset);
 
         // If knocked far off-road or into a forbidden pedestrian zone, cleanly relocate when safe
-        const inForbidden = !isEmergencyBot && (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 0.4));
+        const checkForbidden = visible
+          ? ((ci + this.frameIdx) & 3) === 0
+          : ((ci + this.frameIdx) & 7) === 0;
+        const inForbidden =
+          checkForbidden &&
+          !isEmergencyBot &&
+          (isPedestrianOnlyPoint(car.x, car.z) || isForbiddenVehicleSpawnPoint(car.x, car.z, 0.4));
         if ((offRouteDist > 18 && !visible) || (inForbidden && focusDistSq > 45 * 45)) {
           this.placeOnPolylineSafe(car, route, route.segIdx, clamp(along / activeSeg.len, 0.1, 0.85));
           rec.stallTimer = 0;
@@ -1104,7 +1114,16 @@ export class TrafficDirector {
           ? this.findPedestrianAhead(car.x, car.z, activeSeg.fx, activeSeg.fz, activeSeg.rx, activeSeg.rz, pedestrians)
           : Infinity;
 
-        const obsProbe = visible ? this.probeStaticAhead(car, info, !isEmergencyBot) : null;
+        let obsProbe: { steerBias: number; speedCap: number; blocked: boolean; openSide: number } | null = null;
+        if (visible) {
+          const probeMod = focusDistSq < 38 * 38 ? 0 : focusDistSq < 95 * 95 ? 1 : 3;
+          if (probeMod === 0 || ((ci + this.frameIdx) & probeMod) === 0 || !(car as any)._obsProbe) {
+            obsProbe = this.probeStaticAhead(car, info, !isEmergencyBot);
+            (car as any)._obsProbe = obsProbe;
+          } else {
+            obsProbe = (car as any)._obsProbe;
+          }
+        }
         if (obsProbe && obsProbe.blocked) {
           blockedByStationary = true;
         }
@@ -1245,7 +1264,16 @@ export class TrafficDirector {
         ? this.findPedestrianAhead(car.x, car.z, fx, fz, rx, rz, pedestrians)
         : Infinity;
 
-      const obsProbe = visible ? this.probeStaticAhead(car, info, !isEmergencyBot) : null;
+      let obsProbe: { steerBias: number; speedCap: number; blocked: boolean; openSide: number } | null = null;
+      if (visible) {
+        const probeMod = focusDistSq < 38 * 38 ? 0 : focusDistSq < 95 * 95 ? 1 : 3;
+        if (probeMod === 0 || ((ci + this.frameIdx) & probeMod) === 0 || !(car as any)._obsProbe) {
+          obsProbe = this.probeStaticAhead(car, info, !isEmergencyBot);
+          (car as any)._obsProbe = obsProbe;
+        } else {
+          obsProbe = (car as any)._obsProbe;
+        }
+      }
       if (obsProbe && obsProbe.blocked) {
         blockedByStationary = true;
       }

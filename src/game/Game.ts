@@ -1708,7 +1708,7 @@ export class Game {
     const isMobileHost =
       typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     this.csmManager.setMediumShadowMapSize(
-      isMobileHost || this.hardwareProfile.tier === 'low' || window.innerWidth <= 1920 ? 1024 : 1536,
+      isMobileHost || this.hardwareProfile.tier !== 'ultra' ? 1024 : 1536,
       this.scene,
     );
     this.applyEffectiveQualityFromAdaptive();
@@ -1729,7 +1729,7 @@ export class Game {
       isMobileHost ||
       this.hardwareProfile.tier === 'low' ||
       s.graphicsPreset === 'performance';
-    this.nightLighting.setLightBudget(lowPower ? 2 : 4, lowPower ? 1 : 3);
+    this.nightLighting.setLightBudget(lowPower ? 1 : 3, lowPower ? 1 : 2);
     this.city.streamer?.setLowPowerMode(lowPower);
 
     if (s.cameraMode !== 'top') {
@@ -2920,6 +2920,8 @@ export class Game {
     fpsWeaponViewState.mag = activeSlot.mag;
     fpsWeaponViewState.magSize = activeSpec.magSize;
     fpsWeaponViewState.muzzleFlashT = this.muzzleFlashT;
+    fpsWeaponViewState.landImpulse = this.fpsMovement.landImpulse;
+    fpsWeaponViewState.verticalVel = this.fpsMovement.vy;
 
     if (isFirstPerson && !this.held && !this.player.useExternalFpViewmodel) {
       this.player.updateFirstPersonViewmodel(dt, {
@@ -4021,6 +4023,7 @@ export class Game {
       }
       if (fireRes.fired) {
         this.muzzleFlashT = 0.055;
+        fpsWeaponViewState.fireCount += 1;
         this.fireBullets(aiming, fireRes.spreadRad, fireRes.kickPitch, fireRes.kickYaw);
         this.hudDirty = true;
       }

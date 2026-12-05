@@ -69,20 +69,21 @@ export class AdaptiveQualityController {
     const frameMs = unscaledDtSec * 1000;
     this.emaFrameMs = this.emaFrameMs * 0.92 + frameMs * 0.08;
 
-    // Step down if sustained < 42 FPS (> 23.8 ms) for 2.2 seconds
-    if (this.emaFrameMs > 23.8) {
+    // Step down if sustained < 45 FPS (> 22.0 ms) for 1.0 seconds (faster drop on severe lag)
+    if (this.emaFrameMs > 22.0) {
       this.lowFpsAccumSec += unscaledDtSec;
       this.highFpsAccumSec = 0;
-      if (this.lowFpsAccumSec >= 2.2 && this.stepIdx < SCALE_STEPS.length - 1) {
+      const threshold = this.emaFrameMs > 34 ? 0.5 : 1.0;
+      if (this.lowFpsAccumSec >= threshold && this.stepIdx < SCALE_STEPS.length - 1) {
         this.stepIdx++;
         this.lowFpsAccumSec = 0;
         return true;
       }
     } else if (this.emaFrameMs < 18.2 && this.stepIdx > 0) {
-      // Recover gradually if sustained > 55 FPS (< 18.2 ms) for 4.0 seconds
+      // Recover gradually if sustained > 55 FPS (< 18.2 ms) for 3.5 seconds
       this.highFpsAccumSec += unscaledDtSec;
       this.lowFpsAccumSec = 0;
-      if (this.highFpsAccumSec >= 4.0) {
+      if (this.highFpsAccumSec >= 3.5) {
         this.stepIdx--;
         this.highFpsAccumSec = 0;
         return true;

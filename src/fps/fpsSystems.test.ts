@@ -33,6 +33,12 @@ import {
   pushDirectionalHit,
   stepDamageIndicators,
 } from './fpsDamageIndicator';
+import {
+  ALTERUNA_FIRE_DURATION,
+  evaluateFireAnimation,
+  evaluateLocomotionMotion,
+  evaluateReloadAnimation,
+} from './fpsViewmodelMotion';
 import { Input } from '../game/Input';
 
 // ============================================================================
@@ -366,4 +372,80 @@ test('Input captures chorded left-click fire while holding right-click aim and b
     (globalThis as any).window = prevWindow;
     (globalThis as any).document = prevDocument;
   }
+});
+
+// ============================================================================
+// ALTERUNAFPS VIEWMODEL MOTION & RELOAD CHOREOGRAPHY TESTS
+// ============================================================================
+
+test('evaluateFireAnimation drives recoil kick, slide blowback, trigger squeeze, and settles at zero', () => {
+  const peak = evaluateFireAnimation(0.085, 'magnum', false);
+  assert.ok(peak.bodyRot[0] > 0.15, 'expected upward recoil pitch kick');
+  assert.ok(peak.slideTravel > 0.85, 'expected slide blowback near peak');
+
+  const trig = evaluateFireAnimation(0.04, 'magnum', false);
+  assert.ok(trig.triggerPull > 0.85, 'expected trigger squeeze during shot');
+
+  const settled = evaluateFireAnimation(ALTERUNA_FIRE_DURATION + 0.01, 'magnum', false);
+  assert.equal(settled.bodyRot[0], 0);
+  assert.equal(settled.slideTravel, 0);
+  assert.equal(settled.triggerPull, 0);
+});
+
+test('evaluateReloadAnimation choreographs mag drop, left-hand swap, and slide/bolt rack for both weapons', () => {
+  // Magnum: mag drops out around 28%, seats at 50%, slide racks around 88%
+  const magDrop = evaluateReloadAnimation(0.28, 'magnum', true);
+  assert.ok(magDrop.magPos[1] < -0.15, 'magnum mag should drop below grip');
+  assert.ok(magDrop.leftHandPos[1] < -0.20, 'left hand should follow magazine down');
+  assert.equal(magDrop.leftPinch, 1);
+
+  const magSeat = evaluateReloadAnimation(0.50, 'magnum', true);
+  assert.ok(Math.abs(magSeat.magPos[1]) < 0.01, 'magnum mag should be seated by 50%');
+
+  const magRack = evaluateReloadAnimation(0.89, 'magnum', true);
+  assert.ok(magRack.slidePull > 0.75, 'magnum slide should be racked near 89%');
+
+  const magDone = evaluateReloadAnimation(1.0, 'magnum', true);
+  assert.equal(magDone.slidePull, 0);
+  assert.equal(magDone.leftHandPos[0], 0);
+
+  // Assault Rifle: bullpup mag drop + left hand reach back + charging bolt rack
+  const arDrop = evaluateReloadAnimation(0.32, 'assault_rifle', true);
+  assert.ok(arDrop.magPos[1] < -0.15, 'rifle mag should drop');
+  assert.ok(arDrop.leftHandPos[2] > 0.25, 'left hand should reach back to bullpup magwell');
+
+  const arBolt = evaluateReloadAnimation(0.83, 'assault_rifle', true);
+  assert.ok(arBolt.slidePull > 0.85, 'rifle charging bolt should be pulled back at 83%');
+});
+
+test('evaluateLocomotionMotion applies landing dip, sprint cant, and idle breathing', () => {
+  const idle = evaluateLocomotionMotion({
+    time: 1.0,
+    bobT: 0,
+    speedNorm: 0,
+    sprintBlend: 0,
+    aimBlend: 0,
+    crouchBlend: 0,
+    airBlend: 0,
+    landImpulse: 0,
+    verticalVel: 0,
+    swayX: 0,
+    swayY: 0,
+  });
+  assert.ok(Math.abs(idle.posOffset[0]) > 0.0005, 'idle breathing should subtly sway');
+
+  const landed = evaluateLocomotionMotion({
+    time: 1.0,
+    bobT: 0,
+    speedNorm: 0,
+    sprintBlend: 0,
+    aimBlend: 0,
+    crouchBlend: 0,
+    airBlend: 0,
+    landImpulse: 1.0,
+    verticalVel: 0,
+    swayX: 0,
+    swayY: 0,
+  });
+  assert.ok(landed.posOffset[1] < -0.03, 'landing impulse should compress weapon downward');
 });

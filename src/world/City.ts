@@ -350,6 +350,7 @@ function mergeStaticMeshes(root: THREE.Group) {
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
+    if (obj.userData?.noMerge === true) return;
     const geo = obj.geometry;
     if (geo) {
       geoRefCounts.set(geo, (geoRefCounts.get(geo) ?? 0) + 1);
@@ -555,13 +556,20 @@ export function buildCity(isSoftwareGl = false): City {
   // 2. STANDALONE PIAZZA STESICORO (4 independent structures: Anfiteatro Romano,
   //    Monumento a Vincenzo Bellini, Metro Stesicoro, Fera 'o Luni)
   // ═══════════════════════════════════════════════════════════════════════════
-  buildPiazzaStesicoroStandalone(worldStaticGroup, colliders, circles);
+  const stesicoroGroup = new THREE.Group();
+  stesicoroGroup.name = 'catania-stesicoro-standalone';
+  buildPiazzaStesicoroStandalone(stesicoroGroup, colliders, circles);
+  group.add(stesicoroGroup);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 3. EXPANDED REAL-PERIMETER VILLA / GIARDINO BELLINI & GIARDINO PACINI / PIAZZA ALCALÀ
   // ═══════════════════════════════════════════════════════════════════════════
   const villaLampMats: THREE.MeshStandardMaterial[] = [];
-  buildVillaBelliniLandmark(worldStaticGroup, colliders, circles, villaLampMats, sidewalk, isSoftwareGl);
+  const villaBelliniGroup = new THREE.Group();
+  villaBelliniGroup.name = 'catania-villa-bellini-standalone';
+  buildVillaBelliniLandmark(villaBelliniGroup, colliders, circles, villaLampMats, sidewalk, isSoftwareGl);
+  group.add(villaBelliniGroup);
+
   const giardinoPaciniGroup = new THREE.Group();
   giardinoPaciniGroup.name = 'GiardinoPaciniPiazzaBorsellinoEnsemble';
   buildGiardinoPaciniAndAlcalaEnsemble(giardinoPaciniGroup, colliders, circles);
@@ -571,11 +579,18 @@ export function buildCity(isSoftwareGl = false): City {
   piazzaMartiriGroup.name = 'PiazzaDeiMartiriEnsemble';
   buildPiazzaMartiriEnsemble(piazzaMartiriGroup, colliders, circles);
   buildPiazzaMartiriPerimeterEnsemble(piazzaMartiriGroup, colliders, circles);
-  buildPasseggiataMarinaEnsemble(piazzaMartiriGroup, colliders, circles);
   group.add(piazzaMartiriGroup);
 
+  const passeggiataGroup = new THREE.Group();
+  passeggiataGroup.name = 'PasseggiataAllaMarinaContainer';
+  buildPasseggiataMarinaEnsemble(passeggiataGroup, colliders, circles);
+  group.add(passeggiataGroup);
+
   // Piazza Trento & Piazza Giovanni Verga plazas (Corso Italia roads & palazzi come from 1:1 OSM chunks)
-  const corsoHandle = buildCorsoItaliaCorridor(worldStaticGroup, colliders, circles, sidewalk);
+  const corsoItaliaGroup = new THREE.Group();
+  corsoItaliaGroup.name = 'catania-corso-italia-standalone';
+  const corsoHandle = buildCorsoItaliaCorridor(corsoItaliaGroup, colliders, circles, sidewalk);
+  group.add(corsoItaliaGroup);
 
   // Piazza Cavour (Il Borgo) 1:1 — Fontana di Cerere, historic Chiosco, Jacaranda/Ficus/Palms & 2 Hero Churches
   const piazzaCavourHandle = buildPiazzaCavour();
@@ -599,9 +614,16 @@ export function buildCity(isSoftwareGl = false): City {
   const seenLampCells = new Set<string>();
   const lampPoolPositions: StreetlampAnchor[] = [];
   group.updateMatrixWorld(true);
-  collectStreetlampPoolPositions([worldStaticGroup], seenLampCells, lampPoolPositions);
+  collectStreetlampPoolPositions(
+    [worldStaticGroup, stesicoroGroup, villaBelliniGroup, corsoItaliaGroup],
+    seenLampCells,
+    lampPoolPositions,
+  );
 
   mergeStaticMeshes(worldStaticGroup);
+  mergeStaticMeshes(stesicoroGroup);
+  mergeStaticMeshes(villaBelliniGroup);
+  mergeStaticMeshes(corsoItaliaGroup);
 
   // —— Modular Piazza Europa & Complete 1:1 Lungomare di Catania ——
   const lungomareHandle = buildCataniaLungomareEnsemble(colliders, circles, isSoftwareGl);
@@ -700,6 +722,7 @@ export function buildCity(isSoftwareGl = false): City {
       piazzaCavourHandle.group,
       giardinoPaciniGroup,
       piazzaMartiriGroup,
+      passeggiataGroup,
       centroStoricoGroup,
       portoSudGroup,
       borgoNordGroup,
@@ -713,6 +736,7 @@ export function buildCity(isSoftwareGl = false): City {
   // Merge static unmerged ensembles by material to eliminate thousands of redundant draw calls
   mergeStaticMeshes(giardinoPaciniGroup);
   mergeStaticMeshes(piazzaMartiriGroup);
+  mergeStaticMeshes(passeggiataGroup);
   mergeStaticMeshes(piazzaCavourHandle.group);
   mergeStaticMeshes(cibaliDistrictGroup);
   mergeStaticMeshes(centroStoricoGroup);
@@ -720,6 +744,14 @@ export function buildCity(isSoftwareGl = false): City {
   mergeStaticMeshes(borgoNordGroup);
   mergeStaticMeshes(estPicanelloGroup);
   mergeStaticMeshes(ovestNesimaGroup);
+  mergeStaticMeshes(stadioGroup);
+  mergeStaticMeshes(landmarksHandle.group);
+  for (let i = 0; i < monumentPlazasHandle.group.children.length; i++) {
+    const ch = monumentPlazasHandle.group.children[i];
+    if (ch instanceof THREE.Group) {
+      mergeStaticMeshes(ch);
+    }
+  }
 
   let lampPoolMat: THREE.MeshBasicMaterial | undefined;
   if (lampPoolPositions.length > 0) {
@@ -823,15 +855,51 @@ export function buildCity(isSoftwareGl = false): City {
   let lastSectorCullZ = Number.NaN;
   let lastSectorCullDist = -1;
 
-  // Precompute XZ bounding circles for peripheral/modular sectors (excludes worldStaticGroup, etna, aerial, extGround, streamer)
+  // Precompute XZ bounding circles for peripheral/modular sectors (excludes Duomo worldStaticGroup, etna, aerial, extGround, streamer)
   const sectorBox = new THREE.Box3();
   const sectorCenter = new THREE.Vector3();
   const sectorSize = new THREE.Vector3();
   const cullableSectors: Array<{ group: THREE.Object3D; cx: number; cz: number; radius: number }> = [];
+  const registerCullableSector = (sectorGroup: THREE.Object3D, depth = 0): void => {
+    sectorGroup.updateMatrixWorld(true);
+    sectorBox.setFromObject(sectorGroup);
+    if (sectorBox.isEmpty()) return;
+    sectorBox.getCenter(sectorCenter);
+    sectorBox.getSize(sectorSize);
+    const radius = Math.hypot(sectorSize.x, sectorSize.z) * 0.5;
+    // Decompose city-spanning multi-module containers into tight per-module cullable circles
+    if (depth < 2 && radius > 260 && sectorGroup.children.length > 1) {
+      let hasChildBoxes = false;
+      for (let i = 0; i < sectorGroup.children.length; i++) {
+        const ch = sectorGroup.children[i];
+        sectorBox.setFromObject(ch);
+        if (!sectorBox.isEmpty()) {
+          hasChildBoxes = true;
+          break;
+        }
+      }
+      if (hasChildBoxes) {
+        for (let i = 0; i < sectorGroup.children.length; i++) {
+          registerCullableSector(sectorGroup.children[i], depth + 1);
+        }
+        return;
+      }
+    }
+    cullableSectors.push({
+      group: sectorGroup,
+      cx: sectorCenter.x,
+      cz: sectorCenter.z,
+      radius,
+    });
+  };
   for (const sectorGroup of [
+    stesicoroGroup,
+    villaBelliniGroup,
+    corsoItaliaGroup,
     piazzaCavourHandle.group,
     giardinoPaciniGroup,
     piazzaMartiriGroup,
+    passeggiataGroup,
     cibaliDistrictGroup,
     benedettiniGroup,
     centroStoricoGroup,
@@ -844,18 +912,7 @@ export function buildCity(isSoftwareGl = false): City {
     monumentPlazasHandle.group,
     landmarksHandle.group,
   ]) {
-    sectorGroup.updateMatrixWorld(true);
-    sectorBox.setFromObject(sectorGroup);
-    if (!sectorBox.isEmpty()) {
-      sectorBox.getCenter(sectorCenter);
-      sectorBox.getSize(sectorSize);
-      cullableSectors.push({
-        group: sectorGroup,
-        cx: sectorCenter.x,
-        cz: sectorCenter.z,
-        radius: Math.hypot(sectorSize.x, sectorSize.z) * 0.5,
-      });
-    }
+    registerCullableSector(sectorGroup);
   }
 
   const updateDynamic = (
@@ -880,14 +937,14 @@ export function buildCity(isSoftwareGl = false): City {
       lastSectorCullX = focusX;
       lastSectorCullZ = focusZ;
       lastSectorCullDist = currentDrawDistance;
-      const sectorMax = Math.max(currentDrawDistance + 280, 680);
+      const sectorMax = Math.max(currentDrawDistance + 110, 310);
       for (let i = 0; i < cullableSectors.length; i++) {
         const s = cullableSectors[i];
         s.group.visible = Math.hypot(s.cx - focusX, s.cz - focusZ) - s.radius <= sectorMax;
       }
     }
-    lungomareHandle.update(dt, elapsed);
-    landmarksHandle.update(dt, elapsed);
+    if (lungomareHandle.group.visible) lungomareHandle.update(dt, elapsed);
+    if (landmarksHandle.group.visible) landmarksHandle.update(dt, elapsed);
     monumentPlazasHandle.update(dt, elapsed);
     etnaHandle.update(dt, dayFactor);
     aerialHandle.update(dt, elapsed, dayFactor);

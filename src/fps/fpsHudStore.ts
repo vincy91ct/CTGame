@@ -61,6 +61,9 @@ export interface FpsWeaponViewState {
   mag: number;
   magSize: number;
   muzzleFlashT: number;
+  landImpulse: number;
+  verticalVel: number;
+  fireCount: number;
   /** World-space muzzle position written by WeaponViewmodel each frame */
   muzzleWorldPos: THREE.Vector3;
   muzzleWorldValid: boolean;
@@ -84,6 +87,9 @@ export const fpsWeaponViewState: FpsWeaponViewState = {
   mag: 32,
   magSize: 32,
   muzzleFlashT: 0,
+  landImpulse: 0,
+  verticalVel: 0,
+  fireCount: 0,
   muzzleWorldPos: new THREE.Vector3(),
   muzzleWorldValid: false,
 };
@@ -143,5 +149,8 @@ export function resetFpsHudStore(): void {
   currentSnapshot = INITIAL_SNAPSHOT;
   fpsWeaponViewState.visible = false;
   fpsWeaponViewState.muzzleWorldValid = false;
+  fpsWeaponViewState.landImpulse = 0;
+  fpsWeaponViewState.verticalVel = 0;
+  fpsWeaponViewState.fireCount = 0;
   listeners.forEach((fn) => fn());
 }

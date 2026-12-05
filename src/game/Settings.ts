@@ -109,7 +109,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   reflectionsQuality: 'dynamic',
   foliageWind: true,
   populationScale: 1.0,
-  adaptiveFps: false,
+  adaptiveFps: true,
   timeOfDay: 'mattina',
   shadows: true,
   ambientOcclusion: false,
@@ -235,10 +235,10 @@ export function applyGraphicsProfileDefaults(
     s.populationScale = 1.0;
     s.adaptiveFps = true;
   } else if (profile === 'alto') {
-    s.resolutionScale = 1.25;
-    s.aaMode = 'msaa4';
+    s.resolutionScale = 1.0;
+    s.aaMode = 'msaa2';
     s.shadowQuality = 'medium';
-    s.drawDistance = 460;
+    s.drawDistance = 380;
     s.aoQuality = 'off';
     s.bloom = true;
     s.reflectionsQuality = 'dynamic';
@@ -247,16 +247,16 @@ export function applyGraphicsProfileDefaults(
     s.adaptiveFps = true;
   } else {
     // ultra
-    s.resolutionScale = 1.5;
+    s.resolutionScale = 1.25;
     s.aaMode = 'smaa';
     s.shadowQuality = 'ultra';
-    s.drawDistance = 560;
+    s.drawDistance = 480;
     s.aoQuality = 'high';
     s.bloom = true;
     s.reflectionsQuality = 'dynamic';
     s.foliageWind = true;
-    s.populationScale = 1.25;
-    s.adaptiveFps = false;
+    s.populationScale = 1.15;
+    s.adaptiveFps = true;
   }
 
   syncLegacyGraphicsFlags(s);

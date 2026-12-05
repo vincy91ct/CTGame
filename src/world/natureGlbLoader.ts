@@ -1002,7 +1002,7 @@ const ADAPTIVE_GRASS_KEYS: ReadonlySet<NatureGlbKey> = new Set<NatureGlbKey>([
   'tall_grass',
 ]);
 
-const NATURE_CELL_SIZE = 280;
+const NATURE_CELL_SIZE = 170;
 
 type NatureVisibilityCategory = 'micro' | 'mid' | 'tree';
 
@@ -1196,10 +1196,10 @@ export class NatureInstancedCollector {
 
     if (cellCount === 0) return;
 
-    const microMax = Math.min(drawDistance * 0.52, 185);
-    const midMax = Math.min(drawDistance * 0.85, 310);
-    const treeMax = Math.max(drawDistance + 220, 560);
-    const treeShadowMax = 260;
+    const microMax = Math.min(drawDistance * 0.42, 130);
+    const midMax = Math.min(drawDistance * 0.68, 225);
+    const treeMax = Math.min(Math.max(drawDistance + 90, 320), 460);
+    const treeShadowMax = Math.min(drawDistance * 0.48, 150);
 
     for (let i = 0; i < cellCount; i++) {
       const cell = this.spatialCells[i];
@@ -1327,14 +1327,14 @@ export class NatureInstancedCollector {
           const dist = Math.hypot(cx - this.lastVisX, cz - this.lastVisZ);
           const maxDist =
             category === 'micro'
-              ? Math.min(this.lastVisDrawDist * 0.52, 185)
+              ? Math.min(this.lastVisDrawDist * 0.42, 130)
               : category === 'mid'
-                ? Math.min(this.lastVisDrawDist * 0.85, 310)
-                : Math.max(this.lastVisDrawDist + 220, 560);
+                ? Math.min(this.lastVisDrawDist * 0.68, 225)
+                : Math.min(Math.max(this.lastVisDrawDist + 90, 320), 460);
           const vis = dist <= maxDist + radius;
           inst.visible = vis;
           if (wantShadow) {
-            inst.castShadow = vis && dist <= 260 + radius;
+            inst.castShadow = vis && dist <= Math.min(this.lastVisDrawDist * 0.48, 150) + radius;
           }
         }
 

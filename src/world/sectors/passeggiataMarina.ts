@@ -508,7 +508,7 @@ function buildSignatureRailingsAndCurbs(
   const ringPositions: [number, number, number][] = [];
   const picketPositions: [number, number, number][] = [];
   for (const bay of bays) {
-    const ringCount = Math.max(3, Math.floor((bay.len - 0.5) / 0.24));
+    const ringCount = Math.max(2, Math.floor((bay.len - 0.5) / 0.36));
     for (let k = 0; k < ringCount; k++) {
       const t = (k + 0.5) / ringCount;
       const rx = bay.ax + (bay.bx - bay.ax) * t;
@@ -520,7 +520,7 @@ function buildSignatureRailingsAndCurbs(
     }
   }
 
-  const ringGeo = new THREE.TorusGeometry(0.088, 0.017, 6, 12);
+  const ringGeo = new THREE.TorusGeometry(0.088, 0.017, 4, 8);
   ringGeo.rotateY(Math.PI / 2);
   const ringInst = new THREE.InstancedMesh(ringGeo, M.wroughtIron, ringPositions.length);
   ringPositions.forEach(([rx, rz, ryaw], i) => {

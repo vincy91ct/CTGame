@@ -794,6 +794,7 @@ export function buildFontanaAndGiardinoProserpina(
   waterMesh.position.y = 0.94;
   waterMesh.receiveShadow = true;
   waterMesh.name = 'proserpina-fountain-water';
+  waterMesh.userData.noMerge = true;
   fountain.add(waterMesh);
 
   // 2b. Rugged central volcanic-rock outcrop ("scogliera") + dramatic foreground grotto rock
@@ -860,6 +861,7 @@ export function buildFontanaAndGiardinoProserpina(
       new THREE.Vector3(Math.cos(a) * rInner, 1.05, Math.sin(a) * rInner),
     );
     const arcMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.045, 5, false), sprayMat);
+    arcMesh.userData.noMerge = true;
     fountain.add(arcMesh);
     jetArcs.push(arcMesh);
   }
@@ -868,6 +870,7 @@ export function buildFontanaAndGiardinoProserpina(
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI * 0.2;
     const foam = new THREE.Mesh(new THREE.RingGeometry(0.45, 1.25, 16), foamMat);
+    foam.userData.noMerge = true;
     foam.rotation.x = -Math.PI / 2;
     foam.position.set(Math.cos(a) * 3.15, 1.04, Math.sin(a) * 3.15);
     fountain.add(foam);
