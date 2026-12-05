@@ -7,7 +7,7 @@ import { ShadowCSMManager, type GraphicsQualityPreset } from '../graphics/Shadow
 import { PostFXPipeline } from '../graphics/PostFXPipeline';
 import { setFoliageWindEnabled } from '../graphics/FoliageWind';
 import { AdaptiveQualityController } from '../graphics/AdaptiveQualityController';
-import { runPreBootHardwareProbe, type HardwareProfile } from '../graphics/HardwareProbe';
+import { isSoftwareRendererName, runPreBootHardwareProbe, type HardwareProfile } from '../graphics/HardwareProbe';
 import { buildCity, clearActiveOsmStreamer, type City } from '../world/City';
 import {
   CATANIA_Z,
@@ -42,7 +42,11 @@ import {
 import { CataniaAtmosphere } from '../world/CataniaAtmosphere';
 import { IonianSea } from '../world/IonianSea';
 import { ArcadeCar } from '../vehicles/ArcadeCar';
-import { getGlbTaillightMaterial, preloadVehicleGlbs } from '../world/vehicleGlbLoader';
+import { getGlbTaillightMaterial, preloadVehicleGlbs, setVehicleGlbMaterialHook } from '../world/vehicleGlbLoader';
+import { setNatureGlbAnisotropy, setNatureGlbMaterialHook } from '../world/natureGlbLoader';
+import { setAerialMaterialHook } from '../world/aerialAndAirport';
+import { setTexturesDefaultAnisotropy } from '../world/Textures';
+import { setWeaponViewmodelMaterialHook } from '../fps/WeaponViewmodel';
 import { publishDrivingHudSnapshot, resetDrivingHudSnapshot } from '../vehicles/drivingHudStore';
 import { STADIO_PITCH_TELEPORT_POS } from '../world/stadio/stadioLayout';
 import { OPPONENT_TEAMS, pickRandomOpponent } from '../football/footballTeams';
@@ -116,7 +120,6 @@ import {
   saveSettings,
   syncLegacyGraphicsFlags,
   type GameSettings,
-  type ShadowQualityMode,
 } from './Settings';
 import { PauseMenu } from '../ui/PauseMenu';
 import { GamepadManager, createEmptyGamepadFrame, type GamepadFrame } from './GamepadManager';
@@ -176,14 +179,41 @@ export interface GameExternalContext {
   camera: THREE.PerspectiveCamera;
   externalLoop?: boolean;
   hardwareProfile?: HardwareProfile;
+  onPixelRatioChange?: (pr: number) => void;
 }
+
+const VEHICLE_HUD_LABELS: Readonly<Record<string, string>> = {
+  taxi: 'TAXI CATANIA',
+  sedan: 'BERLINA GT',
+  sports: 'SPORTIVA V8',
+  gtr: 'NISSAN GT-R R35',
+  lambo: 'LAMBORGHINI AVENTADOR',
+  police: 'VOLANTE POLIZIA',
+  carabinieri: 'GAZZELLA CARABINIERI 112',
+  ambulance: 'AMBULANZA 118',
+  firetruck: 'AUTOPOMPA VIGILI DEL FUOCO 115',
+  garbage: 'COMPATTATORE RIFIUTI',
+  bus: 'AMTS BUS',
+  truck: 'CAMION TIR',
+  van: 'FURGONE',
+  motorcycle: 'SUPERBIKE',
+  scooter: 'VESPA 150',
+};
 
 export class Game {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private externalLoop = false;
+  private onPixelRatioChange?: (pr: number) => void;
   private disposed = false;
+  private lastExternalFrameAt = performance.now();
+  private adaptiveWarmupFrames = 12;
+  private dirtyPausedFrame = true;
+  private mapDistrictsMerged = false;
+  private lastGraphicsKey = '';
+  private wrecks: ArcadeCar[] = [];
+  private readonly _carHitRes = { hit: false, nx: 0, nz: 0 };
   private hardwareProfile: HardwareProfile;
   private adaptiveQuality = new AdaptiveQualityController();
   private atmosphereManager!: AtmosphereManager;
@@ -405,6 +435,7 @@ export class Game {
     this.container = container;
     this.scene = external?.scene ?? new THREE.Scene();
     this.externalLoop = !!external?.externalLoop;
+    this.onPixelRatioChange = external?.onPixelRatioChange;
 
     this.hardwareProfile = external?.hardwareProfile ?? runPreBootHardwareProbe(false);
     // Auto-calibrate graphics on first run or while graphicsProfile === 'auto'
@@ -419,7 +450,14 @@ export class Game {
     const glRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
     this.isSoftwareGl =
       this.hardwareProfile.isSoftwareRenderer ||
-      /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa|Apple Paravirtual/i.test(glRenderer);
+      isSoftwareRendererName(glRenderer);
+
+    // Calibrate procedural & GLB texture anisotropy to GPU capabilities (up to 8x for crisp grazing roads/foliage)
+    const maxAniso = this.isSoftwareGl
+      ? 1
+      : Math.min(8, Math.max(2, this.renderer.capabilities.getMaxAnisotropy()));
+    setTexturesDefaultAnisotropy(maxAniso);
+    setNatureGlbAnisotropy(this.isSoftwareGl ? 1 : Math.min(4, maxAniso));
 
     if (!external) {
       this.renderer.setPixelRatio(computeEffectivePixelRatio(this.settings, this.isSoftwareGl, 1));
@@ -1148,32 +1186,36 @@ export class Game {
       },
     });
 
-    // Cascaded Shadow Maps & Post-Processing Pipeline
+    // Cascaded Shadow Maps & Post-Processing Pipeline (build ONCE with target shadow map size!)
+    const isMobileBoot =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const initialMediumShadowSize: 1024 | 1536 =
+      isMobileBoot || this.hardwareProfile.tier !== 'ultra' ? 1024 : 1536;
+    const initialShadowQuality = this.settings.shadowQuality;
+    const initialCsmPreset: GraphicsQualityPreset =
+      initialShadowQuality === 'ultra'
+        ? 'ultra'
+        : initialShadowQuality === 'medium'
+          ? 'alto'
+          : 'performance';
     this.csmManager = new ShadowCSMManager({
       camera: this.rig.camera,
       scene: this.scene,
       fallbackLight: this.sun,
-      quality: this.settings.graphicsPreset,
-      shadowsEnabled: this.settings.shadows,
+      quality: initialCsmPreset,
+      shadowsEnabled: !this.isSoftwareGl && initialShadowQuality !== 'off',
       isSoftwareGl: this.isSoftwareGl,
+      mediumShadowMapSize: initialMediumShadowSize,
+      onRebuild: () => this.registerAllSharedCsmMaterials(),
     });
-    ArcadeCar.onMaterialCloned = (mat) => this.csmManager.setupMaterial(mat);
-    this.csmManager.applyToObject(this.scene);
-    // Pre-register shared dynamic vehicle state materials with CSM before initial shader compilation
-    this.csmManager.setupMaterial(getTaillightMaterial('normal'));
-    this.csmManager.setupMaterial(getTaillightMaterial('brake'));
-    this.csmManager.setupMaterial(getTaillightMaterial('off'));
-    this.csmManager.setupMaterial(getGlbTaillightMaterial('normal'));
-    this.csmManager.setupMaterial(getGlbTaillightMaterial('brake'));
-    this.csmManager.setupMaterial(getGlbTaillightMaterial('off'));
+    const setupCsmMat = (mat: THREE.Material) => this.csmManager.setupMaterial(mat);
+    ArcadeCar.onMaterialCloned = setupCsmMat;
+    setNatureGlbMaterialHook(setupCsmMat);
+    setAerialMaterialHook(setupCsmMat);
+    setVehicleGlbMaterialHook(setupCsmMat);
+    setWeaponViewmodelMaterialHook(setupCsmMat);
+    this.registerAllSharedCsmMaterials();
     preloadVehicleGlbs();
-    const pRider = getSharedRiderMaterials(true);
-    const aRider = getSharedRiderMaterials(false);
-    this.csmManager.setupMaterial(pRider.jacketMat);
-    this.csmManager.setupMaterial(pRider.helmetMat);
-    this.csmManager.setupMaterial(aRider.jacketMat);
-    this.csmManager.setupMaterial(aRider.helmetMat);
-    this.city.streamer?.getAllMaterials().forEach((m) => this.csmManager.setupMaterial(m));
     this.registerNewCarsForCsm();
 
     this.postFX = new PostFXPipeline(this.renderer, this.scene, this.rig.camera, {
@@ -1330,8 +1372,21 @@ export class Game {
   /** Step simulation only from React Three Fiber useFrame (priority 1, before WeaponViewmodel sync) */
   stepExternalFrame(realDt: number): void {
     if (this.disposed) return;
+    const now = performance.now();
+    const unscaledDt = Math.max(0.001, (now - this.lastExternalFrameAt) / 1000);
+    this.lastExternalFrameAt = now;
     const clampedDt = Math.min(Math.max(realDt, 0.001), 0.05);
-    if (!this.paused && !this.waitingForStart && !this.isSoftwareGl && this.adaptiveQuality.sample(realDt)) {
+    if (this.adaptiveWarmupFrames > 0) {
+      if (!this.paused && !this.fullMapOpen && !this.waitingForStart) {
+        this.adaptiveWarmupFrames--;
+      }
+    } else if (
+      !this.paused &&
+      !this.fullMapOpen &&
+      !this.waitingForStart &&
+      !this.isSoftwareGl &&
+      this.adaptiveQuality.sample(unscaledDt)
+    ) {
       this.applyEffectiveQualityFromAdaptive();
     }
     this.deferExternalRender = true;
@@ -1344,14 +1399,19 @@ export class Game {
     if (this.disposed) return;
     this.csmManager?.onContextRestored?.(this.scene);
     this.postFX?.onContextRestored?.();
-    this.atmosphereManager?.setIblEnabled(!this.isSoftwareGl && this.settings.reflectionsQuality !== 'off', this.scene);
+    this.atmosphereManager?.onContextRestored(this.renderer, this.scene);
+    this.lastGraphicsKey = '';
+    this.dirtyPausedFrame = true;
     this.applySettings();
   }
 
   /** Execute single PostFX render pass from React Three Fiber useFrame (priority 3, after WeaponViewmodel sync) */
   renderExternalFrame(): void {
     if (this.disposed) return;
-    if (this.isSoftwareGl && (this.fullMapOpen || this.paused)) return;
+    if (this.fullMapOpen || this.paused) {
+      if (!this.dirtyPausedFrame) return;
+      this.dirtyPausedFrame = false;
+    }
     if (this.isSoftwareGl && this.waitingForStart) {
       if (this.startBackdropRendered) return;
       this.startBackdropRendered = true;
@@ -1407,16 +1467,22 @@ export class Game {
     this.city.streamer?.dispose();
     clearActiveOsmStreamer(this.city.streamer);
     this.city.dispose?.();
+    this.ionianSea?.dispose();
     this.postFX?.dispose();
     this.csmManager?.dispose();
     this.atmosphereManager?.dispose();
     this.atmosphere?.dispose();
     this.nightLighting?.dispose();
     ArcadeCar.onMaterialCloned = null;
+    setNatureGlbMaterialHook(null);
+    setAerialMaterialHook(null);
+    setVehicleGlbMaterialHook(null);
+    setWeaponViewmodelMaterialHook(null);
     footballHudActions.onRematch = undefined;
     footballHudActions.onExit = undefined;
     footballHudActions.onCycleCamera = undefined;
     delete (window as unknown as Record<string, unknown>).__CATANIA_APP__;
+    this.pauseMenu?.dispose?.();
     const pauseEl = this.container.querySelector('#pauseMenu');
     pauseEl?.remove();
   }
@@ -1653,11 +1719,38 @@ export class Game {
     this.pauseMenu?.setSettings({ ...this.settings });
   }
 
-  /** Applies adaptive dynamic resolution & secondary quality overrides without mutating user settings. */
+  /** Re-registers all off-scene & async shared materials with the active CSM instance. */
+  private registerAllSharedCsmMaterials(): void {
+    if (!this.csmManager?.isCsmActive()) return;
+    const setup = (m: THREE.Material) => this.csmManager.setupMaterial(m);
+    setup(getTaillightMaterial('normal'));
+    setup(getTaillightMaterial('brake'));
+    setup(getTaillightMaterial('off'));
+    setup(getGlbTaillightMaterial('normal'));
+    setup(getGlbTaillightMaterial('brake'));
+    setup(getGlbTaillightMaterial('off'));
+    const pRider = getSharedRiderMaterials(true);
+    const aRider = getSharedRiderMaterials(false);
+    setup(pRider.jacketMat);
+    setup(pRider.helmetMat);
+    setup(aRider.jacketMat);
+    setup(aRider.helmetMat);
+    this.city.streamer?.getAllMaterials().forEach(setup);
+    setNatureGlbMaterialHook(setup);
+    setAerialMaterialHook(setup);
+    setVehicleGlbMaterialHook(setup);
+    setWeaponViewmodelMaterialHook(setup);
+  }
+
+  /** Applies adaptive dynamic resolution & secondary quality overrides without triggering shader recompiles. */
   private applyEffectiveQualityFromAdaptive(): void {
     const s = this.settings;
     const pr = computeEffectivePixelRatio(s, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
-    this.renderer.setPixelRatio(pr);
+    if (this.onPixelRatioChange) {
+      this.onPixelRatioChange(pr);
+    } else {
+      this.renderer.setPixelRatio(pr);
+    }
     this.postFX.setSize(window.innerWidth, window.innerHeight, pr);
 
     const effectiveDrawDistance = Math.max(180, s.drawDistance + this.adaptiveQuality.drawDistanceOffset);
@@ -1670,23 +1763,16 @@ export class Game {
     const effectiveWind = !this.isSoftwareGl && s.foliageWind && !this.adaptiveQuality.disableFoliageWind;
     setFoliageWindEnabled(effectiveWind);
 
+    // Toggle bloom cheaply without destroying/rebuilding the composer or CSM shaders mid-gameplay!
     const effectiveBloom = s.bloom && !this.adaptiveQuality.disableBloom;
-    this.postFX.applyPreset(s.graphicsPreset, {
-      aoQuality: s.aoQuality,
-      bloom: effectiveBloom,
-      aaMode: s.aaMode,
-    });
-
-    let effectiveShadowQuality: ShadowQualityMode = s.shadowQuality;
-    if (this.adaptiveQuality.shadowDowngradeSteps > 0) {
-      if (effectiveShadowQuality === 'ultra') effectiveShadowQuality = 'medium';
-      else if (effectiveShadowQuality === 'medium') effectiveShadowQuality = 'low';
-      else effectiveShadowQuality = 'off';
+    this.postFX.setBloomEnabledFast(effectiveBloom);
+    const adaptiveLowPower = this.adaptiveQuality.shadowDowngradeSteps > 0;
+    if (adaptiveLowPower) {
+      this.nightLighting.setLightBudget(1, 1);
     }
-    this.csmManager.setShadowQuality(effectiveShadowQuality, this.scene);
   }
 
-  /** push settings → live engine effects (volumes, granular WebGL2 graphics, shadows, worker draw distance, HUD) */
+  /** push settings → live engine effects (dirty-checked so volume/camera tweaks never rebuild GPU buffers) */
   private applySettings() {
     const s = this.settings;
     syncLegacyGraphicsFlags(s);
@@ -1707,30 +1793,45 @@ export class Game {
     this.adaptiveQuality.setEnabled(!this.isSoftwareGl && s.adaptiveFps);
     const isMobileHost =
       typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    this.csmManager.setMediumShadowMapSize(
-      isMobileHost || this.hardwareProfile.tier !== 'ultra' ? 1024 : 1536,
-      this.scene,
-    );
-    this.applyEffectiveQualityFromAdaptive();
-    this.city.streamer?.getAllMaterials().forEach((m) => this.csmManager.setupMaterial(m));
-    this.csmManager.setupMaterial(getTaillightMaterial('normal'));
-    this.csmManager.setupMaterial(getTaillightMaterial('brake'));
-    this.csmManager.setupMaterial(getTaillightMaterial('off'));
-    const pRider = getSharedRiderMaterials(true);
-    const aRider = getSharedRiderMaterials(false);
-    this.csmManager.setupMaterial(pRider.jacketMat);
-    this.csmManager.setupMaterial(pRider.helmetMat);
-    this.csmManager.setupMaterial(aRider.jacketMat);
-    this.csmManager.setupMaterial(aRider.helmetMat);
-    this.ionianSea.setQuality(s.graphicsPreset);
-    this.atmosphereManager.setIblEnabled(!this.isSoftwareGl && s.reflectionsQuality !== 'off', this.scene);
-    const lowPower =
-      this.isSoftwareGl ||
-      isMobileHost ||
-      this.hardwareProfile.tier === 'low' ||
-      s.graphicsPreset === 'performance';
-    this.nightLighting.setLightBudget(lowPower ? 1 : 3, lowPower ? 1 : 2);
-    this.city.streamer?.setLowPowerMode(lowPower);
+
+    const graphicsKey = [
+      s.graphicsPreset,
+      s.shadowQuality,
+      s.aoQuality,
+      s.bloom ? 1 : 0,
+      s.aaMode,
+      s.resolutionScale,
+      s.drawDistance,
+      s.foliageWind ? 1 : 0,
+      s.reflectionsQuality,
+      s.graphicsProfile,
+    ].join('|');
+
+    if (graphicsKey !== this.lastGraphicsKey) {
+      this.lastGraphicsKey = graphicsKey;
+      this.csmManager.setMediumShadowMapSize(
+        isMobileHost || this.hardwareProfile.tier !== 'ultra' ? 1024 : 1536,
+        this.scene,
+      );
+      this.csmManager.setShadowQuality(s.shadowQuality, this.scene);
+      this.postFX.applyPreset(s.graphicsPreset, {
+        aoQuality: s.aoQuality,
+        bloom: s.bloom && !this.adaptiveQuality.disableBloom,
+        aaMode: s.aaMode,
+      });
+      this.applyEffectiveQualityFromAdaptive();
+      this.registerAllSharedCsmMaterials();
+      this.ionianSea.setQuality(s.graphicsPreset);
+      this.atmosphereManager.setIblMode(this.isSoftwareGl ? 'off' : s.reflectionsQuality, this.scene);
+      const lowPower =
+        this.isSoftwareGl ||
+        isMobileHost ||
+        this.hardwareProfile.tier === 'low' ||
+        s.graphicsProfile === 'performance';
+      this.nightLighting.setLightBudget(lowPower ? 1 : 3, lowPower ? 1 : 2);
+      this.city.streamer?.setLowPowerMode(lowPower);
+      this.dirtyPausedFrame = true;
+    }
 
     if (s.cameraMode !== 'top') {
       this.arrow.group.visible = false;
@@ -2017,7 +2118,7 @@ export class Game {
 
   /** Open or close the full-screen interactive Catania Map popup (pauses simulation cleanly). */
   private setFullMapOpen(open: boolean, lockPointerOnClose = false) {
-    if (this.gameOver && open) return;
+    if ((this.gameOver || this.footballMatch) && open) return;
     if (this.fullMapOpen === open) return;
     if (open && this.paused) {
       this.setPaused(false, false);
@@ -2030,14 +2131,16 @@ export class Game {
       this.input.enabled = false;
       this.input.clear();
       this.gamepad.stopRumble();
-      this.sfx.suspend();
       this.sfx.beep();
+      this.sfx.suspend();
+      this.dirtyPausedFrame = true;
       this.hud.setCrosshair(0, 0, false);
       this.hud.setLockHint(false);
 
       // Refresh district list once streamer has loaded manifest districts
       const districts = this.city.streamer?.getDistricts() ?? [];
-      if (districts.length > 0 && this.mapPlaces.length < 30) {
+      if (districts.length > 0 && !this.mapDistrictsMerged) {
+        this.mapDistrictsMerged = true;
         this.mapPlaces = buildCataniaPlaceCatalog(districts);
       }
       const px = this.held ? this.held.x : this.player.x;
@@ -2068,6 +2171,7 @@ export class Game {
           .map((g) => ({ x: g.x, z: g.z, combat: g.combatState === 'combat' || g.combatState === 'alert' })),
       });
       this.publishFpsHud(true);
+      this.publishDrivingHud(true);
     } else {
       cataniaMapGamepadBridge.panX = 0;
       cataniaMapGamepadBridge.panY = 0;
@@ -2075,10 +2179,14 @@ export class Game {
       updateCataniaMapSnapshot({ open: false });
       this.input.enabled = true;
       this.input.clear();
+      this.clock.last = performance.now();
+      this.lastExternalFrameAt = this.clock.last;
+      this.adaptiveWarmupFrames = 4;
       this.sfx.resume();
       this.sfx.beep();
       if (lockPointerOnClose) this.lockPointer();
       this.publishFpsHud(true);
+      this.publishDrivingHud(true);
     }
   }
 
@@ -2141,6 +2249,7 @@ export class Game {
       this.input.clear();
       this.gamepad.stopRumble();
       this.sfx.suspend();
+      this.dirtyPausedFrame = true;
       this.hud.setCrosshair(0, 0, false);
       this.hud.setLockHint(false);
       this.pauseMenu.setSettings({ ...this.settings });
@@ -2157,6 +2266,9 @@ export class Game {
       this.pauseMenu.hide();
       this.input.enabled = true;
       this.input.clear();
+      this.clock.last = performance.now();
+      this.lastExternalFrameAt = this.clock.last;
+      this.adaptiveWarmupFrames = 4;
       this.sfx.resume();
       if (lockPointerOnResume) this.lockPointer();
     }
@@ -2165,6 +2277,7 @@ export class Game {
       this.publishFootballHud(true);
     }
     this.publishFpsHud(true);
+    this.publishDrivingHud(true);
   }
 
   /** Escape / P closes the pause menu; M transitions directly to the full-screen Catania map */
@@ -2182,13 +2295,16 @@ export class Game {
   private onResize = () => {
     const w = window.innerWidth, h = window.innerHeight;
     const pr = computeEffectivePixelRatio(this.settings, this.isSoftwareGl, this.adaptiveQuality.scaleMultiplier);
-    if (!this.externalLoop) {
+    if (this.onPixelRatioChange) {
+      this.onPixelRatioChange(pr);
+    } else if (!this.externalLoop) {
       this.renderer.setPixelRatio(pr);
       this.renderer.setSize(w, h);
     }
     this.rig.resize(w / h);
     this.postFX.setSize(w, h, pr);
     this.csmManager.onCameraProjectionChanged();
+    this.dirtyPausedFrame = true;
   };
 
   private rayCylinderT(
@@ -3026,6 +3142,7 @@ export class Game {
       }
     };
     collectFireCandidates(this.cars);
+    collectFireCandidates(this.wrecks);
     collectFireCandidates(this.traffic.cars);
     collectFireCandidates(this.police.live);
     collectFireCandidates(this.emergency.activeCars);
@@ -3897,29 +4014,12 @@ export class Game {
     this.lastDrivingHudPushAt = now;
 
     const car = this.held;
-    const labels: Record<string, string> = {
-      taxi: 'TAXI CATANIA',
-      sedan: 'BERLINA GT',
-      sports: 'SPORTIVA V8',
-      gtr: 'NISSAN GT-R R35',
-      lambo: 'LAMBORGHINI AVENTADOR',
-      police: 'VOLANTE POLIZIA',
-      carabinieri: 'GAZZELLA CARABINIERI 112',
-      ambulance: 'AMBULANZA 118',
-      firetruck: 'AUTOPOMPA VIGILI DEL FUOCO 115',
-      garbage: 'COMPATTATORE RIFIUTI',
-      bus: 'AMTS BUS',
-      truck: 'CAMION TIR',
-      van: 'FURGONE',
-      motorcycle: 'SUPERBIKE',
-      scooter: 'VESPA 150',
-    };
     const vehicleLabel =
       car.type === 'sedan' && car.glbModelKey === 'bmw'
         ? 'BMW CABRIO'
         : car.type === 'sedan' && car.glbModelKey === 'chevrolet'
           ? 'CHEVROLET COUPÉ'
-          : (labels[car.type] ?? car.type.toUpperCase());
+          : (VEHICLE_HUD_LABELS[car.type] ?? car.type.toUpperCase());
     publishDrivingHudSnapshot({
       active: true,
       paused: this.paused || this.fullMapOpen,
@@ -4645,18 +4745,20 @@ export class Game {
     }
   }
 
-  /** Tests whether an entity circle (px, pz, entityR) overlaps either chassis circle of vehicle `v`. */
+  /** Tests whether an entity circle (px, pz, entityR) overlaps either chassis circle of vehicle `v` (true zero-GC). */
   private carHitsCircle(
     v: ArcadeCar,
     px: number,
     pz: number,
     entityR: number,
   ): { hit: boolean; nx: number; nz: number } {
+    const out = this._carHitRes;
     const reach = v.bodyRadius + entityR + 3.6;
     const cdx = px - v.x;
     const cdz = pz - v.z;
     if (cdx * cdx + cdz * cdz > reach * reach) {
-      return { hit: false, nx: 0, nz: 0 };
+      out.hit = false;
+      return out;
     }
     const cc = v.collisionCircles;
     for (let i = 0; i < cc.length; i++) {
@@ -4667,10 +4769,14 @@ export class Game {
       const d2 = dx * dx + dz * dz;
       if (d2 < min * min) {
         const d = Math.sqrt(d2) || 1;
-        return { hit: true, nx: dx / d, nz: dz / d };
+        out.hit = true;
+        out.nx = dx / d;
+        out.nz = dz / d;
+        return out;
       }
     }
-    return { hit: false, nx: 0, nz: 0 };
+    out.hit = false;
+    return out;
   }
 
   private checkSingleVehicleHits(v: ArcadeCar) {
@@ -5230,14 +5336,15 @@ export class Game {
     if (emitFx) this.fireT = 0.085;
 
     const processList = (list: ArcadeCar[]) => {
-      for (let i = 0; i < list.length; i++) {
+      for (let i = list.length - 1; i >= 0; i--) {
         const c = list[i];
-        if ((!c.onFire || c.exploded) && !c.isSmoldering) continue;
+        if (!c || ((!c.onFire || c.exploded) && !c.isSmoldering)) continue;
         this.stepSingleCarFire(c, dt, emitFx);
       }
     };
     processList(this.traffic.cars);
     processList(this.cars);
+    processList(this.wrecks);
     processList(this.police.live);
     processList(this.emergency.activeCars);
     processList(this.fireDept.activeCars);
@@ -5479,6 +5586,7 @@ export class Game {
         const r = this.resolvePointVsObstacles(m.x, m.z, 0.55, false);
         if (r.hit) m.setPos(r.x, r.z, this.city.getGroundHeight(r.x, r.z));
         this.scene.add(m.group);
+        this.csmManager?.applyToObject(m.group);
         this.gangs.push(m);
       }
     }
@@ -5516,8 +5624,18 @@ export class Game {
     this.rig.addShake(0.95);
     this.triggerHitStop(0.055, 0.12);
     this.rumble(360, 0.85, 1.0);
+    const wasTrafficOrPolice =
+      this.traffic.cars.includes(car) || this.police.live.includes(car);
     this.traffic.cleanupWrecks();
     if (this.police.live.includes(car)) this.police.removeExploded(car);
+    if (wasTrafficOrPolice && !this.cars.includes(car) && !this.wrecks.includes(car)) {
+      this.wrecks.push(car);
+      while (this.wrecks.length > 10) {
+        const old = this.wrecks.shift()!;
+        old.group.userData.__disposed = true;
+        this.scene.remove(old.group);
+      }
+    }
 
     // 1. Blast shockwave vs pedestrians (fatal inside blastR -> permanent ground bodies; panic within 32m)
     for (let i = 0; i < this.pedestrians.length; i++) {
@@ -5773,7 +5891,10 @@ export class Game {
         paused: true,
         gameOver: this.gameOver,
       });
-      if (!this.isSoftwareGl) this.renderFrame();
+      if (!this.isSoftwareGl && this.dirtyPausedFrame) {
+        this.dirtyPausedFrame = false;
+        this.renderFrame();
+      }
       this.input.frameEnd();
       return;
     }
@@ -5809,7 +5930,10 @@ export class Game {
         paused: true,
         gameOver: this.gameOver,
       });
-      if (!this.isSoftwareGl) this.renderFrame();
+      if (!this.isSoftwareGl && this.dirtyPausedFrame) {
+        this.dirtyPausedFrame = false;
+        this.renderFrame();
+      }
       this.input.frameEnd();
       return;
     }

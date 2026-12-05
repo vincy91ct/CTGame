@@ -459,6 +459,7 @@ export function buildIonianSea(
 export class IonianSea {
   readonly group = new THREE.Group();
   private readonly updateSea: SeaUpdateFn;
+  private readonly seaShaderMat: THREE.ShaderMaterial | null;
   private elapsed = 0;
   private qualityWaveMul = 1.0;
 
@@ -466,10 +467,18 @@ export class IonianSea {
     this.group.name = 'IonianSea';
     this.updateSea = buildIonianSea(this.group, isSoftwareGl);
     this.qualityWaveMul = isSoftwareGl ? 0.65 : 1.0;
+    const surface = this.group.getObjectByName('IonianSeaSurface') as THREE.Mesh | undefined;
+    this.seaShaderMat =
+      surface && surface.material instanceof THREE.ShaderMaterial ? surface.material : null;
   }
 
   setQuality(preset: string): void {
-    this.qualityWaveMul = preset === 'low' ? 0.6 : preset === 'medium' ? 0.85 : 1.0;
+    this.qualityWaveMul =
+      preset === 'performance' || preset === 'low'
+        ? 0.6
+        : preset === 'alto' || preset === 'medio' || preset === 'medium'
+          ? 0.85
+          : 1.0;
   }
 
   update(
@@ -485,10 +494,9 @@ export class IonianSea {
         ? lighting.fogDensity
         : 2.0 / Math.max(lighting.fogFar || 3600, 350);
 
-    // Update shader wave scale gently if material exists
-    const surface = this.group.getObjectByName('IonianSeaSurface') as THREE.Mesh | undefined;
-    if (surface && surface.material instanceof THREE.ShaderMaterial) {
-      surface.material.uniforms.uWaveScale.value =
+    // Update cached shader wave scale uniform without per-frame scene-graph lookup
+    if (this.seaShaderMat?.uniforms?.uWaveScale) {
+      this.seaShaderMat.uniforms.uWaveScale.value =
         Math.min(1.8, Math.max(0.35, 0.55 + waveH * 0.55)) * this.qualityWaveMul;
     }
 
@@ -499,5 +507,29 @@ export class IonianSea {
       lighting.fogColor,
       fogDensity,
     );
+  }
+
+  dispose(): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    this.group.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh) {
+        obj.dispose();
+      }
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry);
+        mesh.geometry.dispose();
+      }
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (m && !disposedMats.has(m)) {
+          disposedMats.add(m);
+          m.dispose();
+        }
+      }
+    });
+    this.group.clear();
   }
 }

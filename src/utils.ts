@@ -10,6 +10,7 @@ export function mulberry32(seed: number) {
 }
 
 export function clamp(v: number, min: number, max: number) {
+  if (!Number.isFinite(v)) return min;
   return v < min ? min : v > max ? max : v;
 }
 

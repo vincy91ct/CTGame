@@ -1,4 +1,5 @@
 import type { AABB, CircleCollider } from './City';
+import { getCircleGrid, getColliderGrid } from './colliderGrid';
 import { CONFIG } from '../config';
 import { mulberry32 } from '../utils';
 import {
@@ -274,25 +275,36 @@ function isBlockedByColliders(
   colliders: readonly AABB[],
   circles: readonly CircleCollider[],
 ): boolean {
-  for (let i = 0; i < colliders.length; i++) {
-    const b = colliders[i];
+  let blocked = false;
+  const colGrid = getColliderGrid(colliders);
+  colGrid.forEachInAABB(x - margin, x + margin, z - margin, z + margin, (b) => {
     if (x < b.minX - margin || x > b.maxX + margin || z < b.minZ - margin || z > b.maxZ + margin) {
-      continue;
+      return;
     }
     if (b.obb) {
-      if (pointInOBB(x, z, b.obb, margin)) return true;
+      if (pointInOBB(x, z, b.obb, margin)) {
+        blocked = true;
+        return true;
+      }
     } else {
+      blocked = true;
       return true;
     }
-  }
-  for (let i = 0; i < circles.length; i++) {
-    const c = circles[i];
+  });
+  if (blocked) return true;
+
+  const circGrid = getCircleGrid(circles);
+  const pad = margin + 4.0;
+  circGrid.forEachInAABB(x - pad, x + pad, z - pad, z + pad, (c) => {
     const r = c.r + margin;
     const dx = x - c.x;
     const dz = z - c.z;
-    if (dx * dx + dz * dz < r * r) return true;
-  }
-  return false;
+    if (dx * dx + dz * dz < r * r) {
+      blocked = true;
+      return true;
+    }
+  });
+  return blocked;
 }
 
 function polygonBounds(poly: readonly Point2D[]): {

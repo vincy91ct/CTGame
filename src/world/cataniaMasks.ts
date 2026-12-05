@@ -205,10 +205,75 @@ export function isGenericLotInLandmark(cx: number, cz: number, w: number, d: num
   return isBoxInLandmarkZone(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, margin);
 }
 
+interface MaskBounds2D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function polyBounds2D(poly: readonly (readonly [number, number])[]): MaskBounds2D {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const x = poly[i][0];
+    const z = poly[i][1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function obbBounds2D(obb: { cx: number; cz: number; halfW: number; halfD: number; cos: number; sin: number }): MaskBounds2D {
+  const rx = Math.abs(obb.cos) * obb.halfW + Math.abs(obb.sin) * obb.halfD;
+  const rz = Math.abs(obb.sin) * obb.halfW + Math.abs(obb.cos) * obb.halfD;
+  return { minX: obb.cx - rx, maxX: obb.cx + rx, minZ: obb.cz - rz, maxZ: obb.cz + rz };
+}
+
+let _maskBoundsCache: {
+  heroRectBounds: MaskBounds2D[];
+  heroPolyBounds: MaskBounds2D[];
+  landmarkBounds: MaskBounds2D[];
+  bibliotecaBounds: MaskBounds2D;
+  union: MaskBounds2D;
+} | null = null;
+
+function getMaskBoundsCache() {
+  if (_maskBoundsCache) return _maskBoundsCache;
+  const union: MaskBounds2D = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  const grow = (b: MaskBounds2D) => {
+    if (b.minX < union.minX) union.minX = b.minX;
+    if (b.maxX > union.maxX) union.maxX = b.maxX;
+    if (b.minZ < union.minZ) union.minZ = b.minZ;
+    if (b.maxZ > union.maxZ) union.maxZ = b.maxZ;
+  };
+  const heroRectBounds = HERO_RECT_OBBS.map((o) => {
+    const b = obbBounds2D(o);
+    grow(b);
+    return b;
+  });
+  const heroPolyBounds = HERO_POLYGONS.map((p) => {
+    const b = polyBounds2D(p);
+    grow(b);
+    return b;
+  });
+  const landmarkBounds = LANDMARK_ZONES.map((lz) => {
+    const spec = STRUCTURE_BY_ID[lz.id];
+    const b = spec?.worldPolygon ? polyBounds2D(spec.worldPolygon) : obbBounds2D(lz.obb);
+    grow(b);
+    return b;
+  });
+  const bibliotecaBounds = polyBounds2D(GIARDINO_BIBLIOTECA_POLYGON);
+  grow(bibliotecaBounds);
+  _maskBoundsCache = { heroRectBounds, heroPolyBounds, landmarkBounds, bibliotecaBounds, union };
+  return _maskBoundsCache;
+}
+
 /**
  * Returns true if an OSM building polygon should be excluded at runtime because it overlaps
  * a standalone handcrafted structure, an Iconic Landmark, or lies in the Ionian Sea.
- * Uses exact 2D polygon checks for irregular footprints so neighboring OSM palazzi stay intact.
+ * Uses precomputed AABB broad-phase rejection + exact 2D polygon checks for irregular footprints.
  */
 export function isPolygonExcludedFromOSM(
   pts: readonly (readonly [number, number])[],
@@ -236,7 +301,17 @@ export function isPolygonExcludedFromOSM(
   const cz = sz / pts.length;
   if (isPointInSea(cx, cz)) return true;
 
+  const cache = getMaskBoundsCache();
+  const u = cache.union;
+  if (maxX < u.minX - margin || minX > u.maxX + margin || maxZ < u.minZ - margin || minZ > u.maxZ + margin) {
+    return false;
+  }
+
   for (let i = 0; i < HERO_RECT_OBBS.length; i++) {
+    const b = cache.heroRectBounds[i];
+    if (maxX < b.minX - margin || minX > b.maxX + margin || maxZ < b.minZ - margin || minZ > b.maxZ + margin) {
+      continue;
+    }
     if (
       pointInOBB(cx, cz, HERO_RECT_OBBS[i], margin) ||
       aabbIntersectsOBB(minX, maxX, minZ, maxZ, HERO_RECT_OBBS[i], margin * 0.5)
@@ -244,27 +319,38 @@ export function isPolygonExcludedFromOSM(
       return true;
     }
   }
-  const insetPts = scalePolygonAboutCenter(pts, 0.90, [cx, cz]);
+
+  let insetPts: (readonly [number, number])[] | null = null;
+  const getInset = () => (insetPts ??= scalePolygonAboutCenter(pts, 0.90, [cx, cz]));
+
   for (let i = 0; i < HERO_POLYGONS.length; i++) {
+    const b = cache.heroPolyBounds[i];
+    if (maxX < b.minX || minX > b.maxX || maxZ < b.minZ || minZ > b.maxZ) continue;
     const poly = HERO_POLYGONS[i];
-    if (pointInPolygon2D(cx, cz, poly) || polygonsIntersect2D(insetPts, poly)) {
+    if (pointInPolygon2D(cx, cz, poly) || polygonsIntersect2D(getInset(), poly)) {
       return true;
     }
   }
   for (let i = 0; i < LANDMARK_ZONES.length; i++) {
+    const b = cache.landmarkBounds[i];
+    if (maxX < b.minX - margin || minX > b.maxX + margin || maxZ < b.minZ - margin || minZ > b.maxZ + margin) {
+      continue;
+    }
     const lz = LANDMARK_ZONES[i];
     const spec = STRUCTURE_BY_ID[lz.id];
     if (spec?.worldPolygon) {
-      if (pointInPolygon2D(cx, cz, spec.worldPolygon) || polygonsIntersect2D(insetPts, spec.worldPolygon)) {
+      if (pointInPolygon2D(cx, cz, spec.worldPolygon) || polygonsIntersect2D(getInset(), spec.worldPolygon)) {
         return true;
       }
     } else if (pointInOBB(cx, cz, lz.obb, margin) || aabbIntersectsOBB(minX, maxX, minZ, maxZ, lz.obb, margin * 0.5)) {
       return true;
     }
   }
+  const bb = cache.bibliotecaBounds;
   if (
-    pointInPolygon2D(cx, cz, GIARDINO_BIBLIOTECA_POLYGON) ||
-    polygonsIntersect2D(insetPts, GIARDINO_BIBLIOTECA_POLYGON)
+    maxX >= bb.minX && minX <= bb.maxX && maxZ >= bb.minZ && minZ <= bb.maxZ &&
+    (pointInPolygon2D(cx, cz, GIARDINO_BIBLIOTECA_POLYGON) ||
+      polygonsIntersect2D(getInset(), GIARDINO_BIBLIOTECA_POLYGON))
   ) {
     return true;
   }

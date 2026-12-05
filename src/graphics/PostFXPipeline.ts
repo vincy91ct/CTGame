@@ -113,8 +113,7 @@ export class PostFXPipeline {
     this.lastWidth = Math.max(1, Math.floor(size.x > 0 ? size.x : fallbackW));
     this.lastHeight = Math.max(1, Math.floor(size.y > 0 ? size.y : fallbackH));
     this.lastPixelRatio = Math.max(0.25, renderer.getPixelRatio());
-
-    this.applyPreset('alto');
+    // Composer is built lazily on first applyPreset() from Game.applySettings() to avoid double FBO churn at boot
   }
 
   private buildComposer(
@@ -125,8 +124,10 @@ export class PostFXPipeline {
   ): void {
     const w = this.lastWidth;
     const h = this.lastHeight;
-    const halfW = Math.max(1, Math.floor(w / 2));
-    const halfH = Math.max(1, Math.floor(h / 2));
+    const physW = Math.max(1, Math.floor(w * this.lastPixelRatio));
+    const physH = Math.max(1, Math.floor(h * this.lastPixelRatio));
+    const halfW = Math.max(1, Math.floor(physW / 2));
+    const halfH = Math.max(1, Math.floor(physH / 2));
 
     this.disposeComposerOnly();
 
@@ -218,7 +219,7 @@ export class PostFXPipeline {
       this.composer.addPass(this.smaaPass);
     }
 
-    this.setSize(w, h, this.lastPixelRatio);
+    this.applyComposerSize(w, h, this.lastPixelRatio);
   }
 
   private rebuildTaggedGtaoCache(): void {
@@ -287,15 +288,20 @@ export class PostFXPipeline {
           : 'smaa');
 
     // Decide whether we can bypass EffectComposer completely (max FPS with native WebGL2 MSAA backbuffer)
-    const needsSmaaPass = aaMode === 'smaa' || (aoOn && aaMode !== 'off');
+    const hasNativeAa = Boolean(this.renderer.getContextAttributes()?.antialias);
+    const wantsMsaa = aaMode === 'msaa2' || aaMode === 'msaa4';
+    const needsSmaaPass =
+      aaMode === 'smaa' ||
+      (aoOn && aaMode !== 'off') ||
+      (wantsMsaa && !bloomOn && !hasNativeAa && this.maxHardwareSamples === 0);
     const desiredFboMsaa =
-      !aoOn && bloomOn && (aaMode === 'msaa2' || aaMode === 'msaa4')
+      !aoOn && (bloomOn || (wantsMsaa && !hasNativeAa)) && wantsMsaa
         ? Math.min(this.maxHardwareSamples, aaMode === 'msaa4' ? 4 : 2)
         : 0;
     const smaaOn = needsSmaaPass || (bloomOn && aaMode !== 'off' && desiredFboMsaa === 0);
 
-    // If neither GTAO, Bloom, nor SMAA is required, render directly to the hardware backbuffer!
-    if (!aoOn && !bloomOn && !smaaOn) {
+    // If neither GTAO, Bloom, SMAA, nor offscreen FBO MSAA is required, render directly to the hardware backbuffer!
+    if (!aoOn && !bloomOn && !smaaOn && desiredFboMsaa === 0) {
       this.activeComposer = false;
       this.currentNeedGtao = false;
       this.currentNeedBloom = false;
@@ -333,25 +339,46 @@ export class PostFXPipeline {
     this.syncNightWeights();
   }
 
+  /** Toggle bloom pass enabled without rebuilding composer or reallocating render targets. */
+  setBloomEnabledFast(enabled: boolean): void {
+    if (this.bloomPass) {
+      this.bloomPass.enabled = enabled;
+    }
+  }
+
   /** Scale GTAO blend intensity and bloom strength smoothly across day/night transitions. */
   setNightWeight(nightWeight: number): void {
     this.nightWeight = THREE.MathUtils.clamp(nightWeight, 0, 1);
     this.syncNightWeights();
   }
 
-  /** Resize composer buffers, full-res passes, and half-res GTAO/Bloom passes. */
-  setSize(width: number, height: number, pixelRatio: number): void {
-    this.lastWidth = Math.max(1, Math.floor(width));
-    this.lastHeight = Math.max(1, Math.floor(height));
-    this.lastPixelRatio = Math.max(0.25, pixelRatio);
-
+  private applyComposerSize(w: number, h: number, pr: number): void {
     if (!this.composer) return;
-    this.composer.setPixelRatio(this.lastPixelRatio);
-    this.composer.setSize(this.lastWidth, this.lastHeight);
-    const halfW = Math.max(1, Math.floor(this.lastWidth / 2));
-    const halfH = Math.max(1, Math.floor(this.lastHeight / 2));
+    // Set _pixelRatio directly before calling setSize once (avoids EffectComposer reallocating RTs twice!)
+    (this.composer as unknown as { _pixelRatio: number })._pixelRatio = pr;
+    this.composer.setSize(w, h);
+    const halfW = Math.max(1, Math.floor((w * pr) / 2));
+    const halfH = Math.max(1, Math.floor((h * pr) / 2));
     this.gtaoPass?.setSize(halfW, halfH);
     this.bloomPass?.setSize(halfW, halfH);
+  }
+
+  /** Resize composer buffers, full-res passes, and half-res GTAO/Bloom passes (no-op if unchanged). */
+  setSize(width: number, height: number, pixelRatio: number): void {
+    const nextW = Math.max(1, Math.floor(width));
+    const nextH = Math.max(1, Math.floor(height));
+    const nextPr = Math.max(0.25, pixelRatio);
+    if (
+      nextW === this.lastWidth &&
+      nextH === this.lastHeight &&
+      Math.abs(nextPr - this.lastPixelRatio) < 1e-4
+    ) {
+      return;
+    }
+    this.lastWidth = nextW;
+    this.lastHeight = nextH;
+    this.lastPixelRatio = nextPr;
+    this.applyComposerSize(nextW, nextH, nextPr);
   }
 
   /** Render the current frame via EffectComposer or direct renderer bypass. */
@@ -435,11 +462,11 @@ export class PostFXPipeline {
     }
     if (this.bloomPass) {
       if (this.currentPreset === 'ultra') {
-        this.bloomPass.strength = THREE.MathUtils.lerp(0.24, 0.38, this.nightWeight);
+        this.bloomPass.strength = THREE.MathUtils.lerp(0.22, 0.30, this.nightWeight);
       } else if (this.currentPreset === 'alto') {
-        this.bloomPass.strength = THREE.MathUtils.lerp(0.20, 0.34, this.nightWeight);
+        this.bloomPass.strength = THREE.MathUtils.lerp(0.18, 0.26, this.nightWeight);
       } else {
-        this.bloomPass.strength = THREE.MathUtils.lerp(0.18, 0.30, this.nightWeight);
+        this.bloomPass.strength = THREE.MathUtils.lerp(0.16, 0.24, this.nightWeight);
       }
     }
   }

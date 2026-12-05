@@ -768,7 +768,7 @@ export class TrafficDirector {
 
   /** Safely wrap/reset a vehicle onto a clear, non-overlapping spot along its polyline route. */
   private placeOnPolylineSafe(car: ArcadeCar, route: PolylineRoute, startSeg: number, startT: number) {
-    const isEmergency = car.type === 'police' || car.type === 'carabinieri';
+    const isEmergency = car.type === 'police' || car.type === 'carabinieri' || car.type === 'ambulance' || car.type === 'firetruck';
     const clearR = Math.max(1.4, car.bodyRadius * 0.85);
     const maxSeg = route.points.length - 1;
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -787,7 +787,7 @@ export class TrafficDirector {
 
   /** Safely wrap/reset a vehicle onto a clear, non-overlapping spot along its axial route. */
   private placeAtCoordSafe(car: ArcadeCar, route: AxialRoute, startPos: number) {
-    const isEmergency = car.type === 'police' || car.type === 'carabinieri';
+    const isEmergency = car.type === 'police' || car.type === 'carabinieri' || car.type === 'ambulance' || car.type === 'firetruck';
     const clearR = Math.max(1.4, car.bodyRadius * 0.85);
     const margin = 12;
     const lo = route.min + margin;
@@ -1013,7 +1013,7 @@ export class TrafficDirector {
 
       const slopeCb = focusDistSq < slopeDistSq ? getGroundY : undefined;
       const steerLerp = 1 - Math.exp(-stepDt * 11.5);
-      const isEmergencyBot = car.type === 'police' || car.type === 'carabinieri';
+      const isEmergencyBot = car.type === 'police' || car.type === 'carabinieri' || car.type === 'ambulance' || car.type === 'firetruck';
       const maxPullOver = clamp(route.halfWidth - Math.abs(route.laneOffset) - 0.95, 0.35, 1.75);
       const maxOvertake = clamp(Math.abs(route.laneOffset) + Math.min(1.4, route.halfWidth * 0.25), 1.4, 2.25);
 

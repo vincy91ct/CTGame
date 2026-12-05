@@ -33,6 +33,7 @@ export interface EmergencyCasualty {
   needsMedicalAttention: boolean;
   reviveByParamedic?: () => void;
   setCarryPosition?: (x: number, y: number, z: number, heading: number) => void;
+  dropFromCarry?: (groundY: number) => void;
   finishLoadedByParamedic?: () => void;
 }
 
@@ -387,7 +388,9 @@ interface AmbulanceUnit {
   state: AmbulanceState;
   target: EmergencyCasualty | null;
   treatTimer: number;
+  treatWalkTimer: number;
   carryTimer: number;
+  reboardTimer: number;
   departTarget: { x: number; z: number };
   departTimer: number;
   stuckT: number;
@@ -462,7 +465,9 @@ export class Emergency118 {
         state: 'standby',
         target: null,
         treatTimer: 0,
+        treatWalkTimer: 0,
         carryTimer: 0,
+        reboardTimer: 0,
         departTarget: { x: 0, z: 0 },
         departTimer: 0,
         stuckT: 0,
@@ -541,7 +546,7 @@ export class Emergency118 {
       this.scanCd = 0.75;
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];
-        if (u.state !== 'standby') continue;
+        if (u.state !== 'standby' || u.car.controlled) continue;
         const pick = this.pickBestCasualty(casualties, focusX, focusZ);
         if (!pick) break;
         this.dispatchUnit(u, pick, info, getGroundY);
@@ -556,18 +561,21 @@ export class Emergency118 {
 
       const car = u.car;
 
-      // If ambulance exploded or was hijacked by player, release target & stow paramedics
+      // If ambulance exploded or was hijacked by player, release target (drop carried body!), stow paramedics & reset to standby
       if (car.exploded || car.controlled) {
         if (u.target) {
+          if (u.state === 'carrying') {
+            const dropY = getGroundY(u.target.x, u.target.z, car.y);
+            u.target.dropFromCarry?.(dropY);
+          }
           u.target.emsClaimed = false;
           u.target = null;
         }
         u.paramedics[0].stow();
         u.paramedics[1].stow();
-        if (car.exploded) {
-          u.state = 'standby';
-          u.light.intensity = 0;
-        }
+        u.state = 'standby';
+        u.light.intensity = 0;
+        car.forceSiren = false;
         continue;
       }
 
@@ -623,18 +631,22 @@ export class Emergency118 {
         }
 
         // Two paramedics walk around any obstacles to opposite sides of the casualty, then kneel and treat
+        u.treatWalkTimer += dt;
         const angleBase = Math.atan2(car.x - tgt.x, car.z - tgt.z);
         let arrivedCount = 0;
         const cityCircles = info.circles ?? this.city.circles;
         for (let pIdx = 0; pIdx < 2; pIdx++) {
           const pm = u.paramedics[pIdx];
           const sideAng = angleBase + (pIdx === 0 ? 0.65 : -0.65);
-          const standX = tgt.x + Math.sin(sideAng) * 1.15;
-          const standZ = tgt.z + Math.cos(sideAng) * 1.15;
+          const rawStandX = tgt.x + Math.sin(sideAng) * 1.15;
+          const rawStandZ = tgt.z + Math.cos(sideAng) * 1.15;
+          const clearSpot = findNearestClearPoint(rawStandX, rawStandZ, info.colliders, 0.5, 4.0, cityCircles);
+          const standX = clearSpot.x;
+          const standZ = clearSpot.z;
           const pGy = getGroundY(pm.x, pm.z, pm.baseGroundY);
           if (pm.state === 'walk_to_patient') {
             const reached = pm.moveToward(dt, standX, standZ, pGy, info.colliders, false, cityCircles);
-            if (reached) pm.state = 'treat';
+            if (reached || u.treatWalkTimer > 12.0) pm.state = 'treat';
           } else {
             pm.treatPose(dt, tgt.x, tgt.z, pGy);
             arrivedCount++;
@@ -707,6 +719,7 @@ export class Emergency118 {
       } else if (u.state === 'reboarding') {
         const gy = getGroundY(car.x, car.z, car.y);
         car.update(dt, { throttle: 0, steer: 0, handbrake: true }, info, gy, getGroundY);
+        u.reboardTimer += dt;
         const rearX = car.x - car.forwardX * 2.8;
         const rearZ = car.z - car.forwardZ * 2.8;
         const cityCircles = info.circles ?? this.city.circles;
@@ -724,12 +737,14 @@ export class Emergency118 {
             false,
             cityCircles,
           );
-          if (back) {
+          if (back || u.reboardTimer > 12.0) {
             pm.stow();
             stowedCount++;
           }
         }
         if (stowedCount === 2) {
+          u.reboardTimer = 0;
+          u.treatWalkTimer = 0;
           this.beginDeparture(u, focusX, focusZ, info);
         }
       } else if (u.state === 'departing') {

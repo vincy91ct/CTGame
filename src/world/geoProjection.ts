@@ -206,8 +206,8 @@ function makeControlPoint(id: string, name: string, lat: number, lon: number): G
     name,
     lat,
     lon,
-    worldX: Math.round(pt.x * 100) / 100,
-    worldZ: Math.round(pt.z * 100) / 100,
+    worldX: pt.x,
+    worldZ: pt.z,
   };
 }
 

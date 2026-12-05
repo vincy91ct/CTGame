@@ -444,6 +444,9 @@ function appendParkPolygon(park: OsmParkRecord, buf: GeoBuilderBuf, y: number) {
 function disposeGroupGeometries(group: THREE.Object3D) {
   group.userData.__disposed = true;
   group.traverse((obj) => {
+    if (obj instanceof THREE.InstancedMesh) {
+      obj.dispose();
+    }
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry && !mesh.userData?.sharedGeometry) mesh.geometry.dispose();
@@ -504,7 +507,13 @@ export class OsmCataniaStreamer {
   private disposed = false;
   private abortController: AbortController | null = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
-  constructor(isSoftwareGl = false, onManifestReady?: (manifest: OsmManifest) => void) {
+  private ownsRoadMaterial = true;
+
+  constructor(
+    isSoftwareGl = false,
+    onManifestReady?: (manifest: OsmManifest) => void,
+    sharedRoadMaterial?: THREE.MeshStandardMaterial,
+  ) {
     this.isSoftwareGl = isSoftwareGl;
     if (isSoftwareGl) {
       this.lod0Radius = 1;
@@ -576,18 +585,24 @@ export class OsmCataniaStreamer {
       metalness: 0.02,
     });
 
-    const asphaltTex = makeAsphaltTexture();
-    asphaltTex.wrapS = THREE.RepeatWrapping;
-    asphaltTex.wrapT = THREE.RepeatWrapping;
-    this.roadMaterial = new THREE.MeshStandardMaterial({
-      map: asphaltTex,
-      color: 0xffffff,
-      roughness: 0.90,
-      metalness: 0.03,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    if (sharedRoadMaterial) {
+      this.roadMaterial = sharedRoadMaterial;
+      this.ownsRoadMaterial = false;
+    } else {
+      const asphaltTex = makeAsphaltTexture();
+      asphaltTex.wrapS = THREE.RepeatWrapping;
+      asphaltTex.wrapT = THREE.RepeatWrapping;
+      this.roadMaterial = new THREE.MeshStandardMaterial({
+        map: asphaltTex,
+        color: 0xffffff,
+        roughness: 0.90,
+        metalness: 0.03,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      this.ownsRoadMaterial = true;
+    }
     this.historicRoadMaterial = getLightweightBasolatoLavicoMaterial(true);
 
     this.cycleMaterial = new THREE.MeshStandardMaterial({
@@ -882,6 +897,18 @@ export class OsmCataniaStreamer {
   setLowPowerMode(lowPower: boolean): void {
     if (this.lowPowerMode === lowPower) return;
     this.lowPowerMode = lowPower;
+    for (const ch of this.chunks.values()) {
+      if (!ch.lod0Group) continue;
+      ch.lod0Group.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh && obj.name.startsWith('osm_park_grass_')) {
+          const fullCount = (obj.userData.fullInstanceCount as number | undefined) ?? obj.count;
+          if (obj.userData.fullInstanceCount === undefined) {
+            obj.userData.fullInstanceCount = fullCount;
+          }
+          obj.count = lowPower ? Math.max(1, Math.floor(fullCount * 0.45)) : fullCount;
+        }
+      });
+    }
     this.chunksDirty = true;
   }
 
@@ -927,7 +954,10 @@ export class OsmCataniaStreamer {
     for (const mat of this.wallMaterials) mat.dispose();
     this.roofMaterial.dispose();
     this.lod1Material.dispose();
-    this.roadMaterial.dispose();
+    if (this.ownsRoadMaterial) {
+      this.roadMaterial.map?.dispose();
+      this.roadMaterial.dispose();
+    }
     this.cycleMaterial.dispose();
     this.parkMaterial.dispose();
   }
@@ -1388,12 +1418,12 @@ export class OsmCataniaStreamer {
     markCollidersDirty(targetColliders);
   }
 
-  /** Ground elevation fallback for OSM Catania outside Hero Zones. */
-  getOsmGroundHeight(x: number, z: number): number {
-    if (!this.manifest) return 0;
+  /** Ground elevation fallback for OSM Catania outside Hero Zones (null if off loaded roads/parks). */
+  getOsmGroundHeight(x: number, z: number): number | null {
+    if (!this.manifest) return null;
     const cs = this.manifest.chunkSize;
     const ch = this.chunks.get(`${Math.floor(x / cs)}_${Math.floor(z / cs)}`);
-    if (!ch || !ch.data) return 0;
+    if (!ch || !ch.data) return null;
 
     // Quick proximity check to loaded OSM roads in this chunk
     for (let i = 0; i < ch.data.r.length; i++) {
@@ -1414,7 +1444,16 @@ export class OsmCataniaStreamer {
         }
       }
     }
-    return 0;
+    // Check loaded OSM parks (rendered at OSM_PARK_Y = 0.10)
+    if (ch.data.p && ch.data.p.length > 0) {
+      for (let i = 0; i < ch.data.p.length; i++) {
+        const fp = ch.data.p[i].fp;
+        if (fp.length >= 3 && pointInPolygon2D(x, z, fp)) {
+          return OSM_PARK_Y;
+        }
+      }
+    }
+    return null;
   }
 
   /**

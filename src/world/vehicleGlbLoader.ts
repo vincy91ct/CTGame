@@ -1445,6 +1445,18 @@ function createEmergencyBlueLightbar(
 
 const templateCache = new Map<GlbModelKey, PreparedGlbVehicleTemplate>();
 const templatePromises = new Map<GlbModelKey, Promise<PreparedGlbVehicleTemplate | null>>();
+let _globalVehicleMaterialHook: ((mat: THREE.Material) => void) | null = null;
+const _appliedVehicleMaterials = new Set<THREE.Material>();
+
+/** Register a global material hook (e.g. CSM setup) for all current & future vehicle GLB materials. */
+export function setVehicleGlbMaterialHook(cb: ((mat: THREE.Material) => void) | null): void {
+  _globalVehicleMaterialHook = cb;
+  if (cb) {
+    for (const mat of _appliedVehicleMaterials) {
+      cb(mat);
+    }
+  }
+}
 
 function canLoadGlbsInRuntime(): boolean {
   return typeof window !== 'undefined' && typeof fetch === 'function';
@@ -1472,12 +1484,14 @@ function loadGlbTemplate(key: GlbModelKey): Promise<PreparedGlbVehicleTemplate |
           resolve(prepared);
         } catch (err) {
           console.warn(`[VehicleGlbLoader] Failed to prepare ${key} GLB:`, err);
+          templatePromises.delete(key);
           resolve(null);
         }
       },
       undefined,
       (err) => {
         console.warn(`[VehicleGlbLoader] Failed to load ${key} GLB from ${url}:`, err);
+        templatePromises.delete(key);
         resolve(null);
       },
     );
@@ -1780,10 +1794,16 @@ export function attachVehicleGlb(
   const paintVariant = options?.paintVariant ?? nextVehiclePaintVariant(modelKey);
   car.glbModelKey = modelKey;
 
+  const combinedOnMat = (mat: THREE.Material) => {
+    _appliedVehicleMaterials.add(mat);
+    options?.onMaterialCreated?.(mat);
+    _globalVehicleMaterialHook?.(mat);
+  };
+
   const cached = templateCache.get(modelKey);
   if (cached) {
     if (!car.group.userData?.__disposed) {
-      applyTemplateToBuiltCar(car, cached, paintVariant, options?.onMaterialCreated);
+      applyTemplateToBuiltCar(car, cached, paintVariant, combinedOnMat);
       options?.onApplied?.();
     }
     return modelKey;
@@ -1793,7 +1813,7 @@ export function attachVehicleGlb(
 
   loadGlbTemplate(modelKey).then((template) => {
     if (!template || car.group.userData?.__disposed) return;
-    applyTemplateToBuiltCar(car, template, paintVariant, options?.onMaterialCreated);
+    applyTemplateToBuiltCar(car, template, paintVariant, combinedOnMat);
     options?.onApplied?.();
   });
 

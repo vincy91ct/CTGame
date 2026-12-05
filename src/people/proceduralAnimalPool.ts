@@ -46,17 +46,24 @@ interface BuildJob {
 }
 
 const MAX_CONCURRENT_BUILDS = 2;
+const BROWSER_DEFER_DIST_SQ = 260 * 260;
 const queue: BuildJob[] = [];
 let activeBuilds = 0;
 let disposed = false;
+let pumpTimer: ReturnType<typeof setTimeout> | null = null;
+let bootReady = typeof window === 'undefined';
 
 // Reference focus point (defaults to Piazza del Duomo origin so Duomo fauna build first)
 let focusX = 0;
 let focusZ = 0;
 
 export function setFaunaBuildFocus(x: number, z: number): void {
+  const movedSq = (x - focusX) * (x - focusX) + (z - focusZ) * (z - focusZ);
   focusX = x;
   focusZ = z;
+  if (bootReady && movedSq > 25 && queue.length > 0 && activeBuilds < MAX_CONCURRENT_BUILDS) {
+    pumpQueue();
+  }
 }
 
 function popNextJob(): BuildJob | undefined {
@@ -66,8 +73,9 @@ function popNextJob(): BuildJob | undefined {
   }
   if (queue.length === 0) return undefined;
 
-  let bestIdx = 0;
+  let bestIdx = -1;
   let bestDistSq = Infinity;
+  const isBrowser = typeof window !== 'undefined';
   for (let i = 0; i < queue.length; i++) {
     const job = queue[i];
     if (job.cancelled) continue;
@@ -79,8 +87,28 @@ function popNextJob(): BuildJob | undefined {
       bestIdx = i;
     }
   }
+  if (bestIdx < 0) return undefined;
+  // In live browser gameplay, avoid spawning workers for animals > 260m away until player approaches
+  if (isBrowser && bestDistSq > BROWSER_DEFER_DIST_SQ) {
+    return undefined;
+  }
   const [picked] = queue.splice(bestIdx, 1);
   return picked?.cancelled ? popNextJob() : picked;
+}
+
+function schedulePump(): void {
+  if (disposed) return;
+  if (!bootReady && typeof window !== 'undefined') {
+    if (pumpTimer === null) {
+      pumpTimer = setTimeout(() => {
+        pumpTimer = null;
+        bootReady = true;
+        pumpQueue();
+      }, 900);
+    }
+    return;
+  }
+  pumpQueue();
 }
 
 function pumpQueue(): void {
@@ -168,7 +196,7 @@ export function enqueueProceduralAnimal(
       }
     };
     queue.push(job);
-    pumpQueue();
+    schedulePump();
   });
 
   return { promise, cancel: cancelFn };
@@ -176,6 +204,11 @@ export function enqueueProceduralAnimal(
 
 export function disposeProceduralAnimalPool(): void {
   disposed = true;
+  if (pumpTimer !== null) {
+    clearTimeout(pumpTimer);
+    pumpTimer = null;
+  }
+  bootReady = typeof window === 'undefined';
   while (queue.length > 0) {
     const job = queue.pop()!;
     job.cancelled = true;

@@ -209,12 +209,15 @@ export function computeUrbanNightFactor(
   nearbyLampCount: number,
   nearestMonumentDist: number,
 ): number {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return 0.5;
+  const safeLampCount = Number.isFinite(nearbyLampCount) ? Math.max(0, nearbyLampCount) : 0;
+  const safeMonumentDist = Number.isFinite(nearestMonumentDist) ? Math.max(0, nearestMonumentDist) : 9999;
   // 1. Ionian Coast / Sea / Volcanic Scogliera / Beaches (naturally unlit & dark!)
   const shoreDist = coastXAtZ(z) - x;
   if (z < 135 && shoreDist < 18) {
     // Rapid drop along real coastline/cliffs into dark Ionian Sea water
     const seaDepth = clamp((18 - shoreDist) / 26, 0, 1);
-    const monumentLift = nearestMonumentDist < 55 ? (1 - nearestMonumentDist / 55) * 0.22 : 0;
+    const monumentLift = safeMonumentDist < 55 ? (1 - safeMonumentDist / 55) * 0.22 : 0;
     return clamp(0.28 * (1 - seaDepth) + 0.06 + monumentLift, 0.05, 0.45);
   }
   // Southern Catania harbor water & Plaia beach (south of Via Dusmet / Porto)
@@ -246,8 +249,8 @@ export function computeUrbanNightFactor(
   }
 
   // 3. Lamp & Monument proximity drive urban brightness organically
-  const lampSignal = clamp(nearbyLampCount / 4.5, 0, 1);
-  const monumentSignal = clamp(1 - (nearestMonumentDist - 24) / 86, 0, 1);
+  const lampSignal = clamp(safeLampCount / 4.5, 0, 1);
+  const monumentSignal = clamp(1 - (safeMonumentDist - 24) / 86, 0, 1);
   // Historic center baseline even in narrow side alleys between streetlamps
   const distFromDuomo = Math.hypot(x, z);
   const historicCore = clamp(1 - (distFromDuomo - 680) / 720, 0, 1);
@@ -258,8 +261,8 @@ export function computeUrbanNightFactor(
 }
 
 const LAMP_CELL_SIZE = 32;
-const LAMP_POOL_COUNT = 4;
-const MONUMENT_POOL_COUNT = 3;
+const LAMP_POOL_COUNT = 3;
+const MONUMENT_POOL_COUNT = 2;
 
 function packLampCell(gx: number, gz: number): number {
   return ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
@@ -364,12 +367,19 @@ export class CataniaNightLighting {
     focusZ: number,
     immediate = false,
   ): number {
-    const activeNight = clamp(nightWeight, 0, 1);
+    if (!Number.isFinite(this.curUrbanFactor)) {
+      this.curUrbanFactor = 0.85;
+    }
+    if (!Number.isFinite(focusX) || !Number.isFinite(focusZ)) {
+      return this.curUrbanFactor;
+    }
+    const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;
+    const activeNight = Number.isFinite(nightWeight) ? clamp(nightWeight, 0, 1) : 0;
 
     // Fast path during full daylight: skip spatial grid scan & sorting; just decay any remaining light intensity to 0
     if (activeNight <= 0.01 && !immediate) {
       let anyLit = false;
-      const lightAlpha = damp(7.0, Math.min(Math.max(dt, 0), 0.1));
+      const lightAlpha = damp(7.0, safeDt);
       for (let i = 0; i < LAMP_POOL_COUNT; i++) {
         const slot = this.lampSlots[i];
         slot.anchor = null;
@@ -506,11 +516,11 @@ export class CataniaNightLighting {
     }
 
     // 3. Smoothly damp urban vs. dark-zone factor
-    const alpha = immediate ? 1 : damp(3.0, Math.min(Math.max(dt, 0), 0.1));
+    const alpha = immediate ? 1 : damp(3.0, safeDt);
     this.curUrbanFactor = THREE.MathUtils.lerp(this.curUrbanFactor, this.lastTargetUrban, alpha);
 
     // 4. Update pooled streetlamp PointLights (NEVER toggle .visible — keeps shader NUM_POINT_LIGHTS constant!)
-    const lightAlpha = immediate ? 1 : damp(7.0, Math.min(Math.max(dt, 0), 0.1));
+    const lightAlpha = immediate ? 1 : damp(7.0, safeDt);
     for (let i = 0; i < LAMP_POOL_COUNT; i++) {
       const slot = this.lampSlots[i];
       if (i >= this.maxActiveLamps) {

@@ -515,6 +515,8 @@ export class HUD {
       clearTimeout(this.multPopTimer);
       this.multPopTimer = null;
     }
+    for (const id of this.toastTimers) clearTimeout(id);
+    this.toastTimers.clear();
     this.restartHandler = null;
     this.minimapClickHandler = null;
     this.root.remove();
@@ -601,6 +603,8 @@ export class HUD {
     this.reloadFill.style.width = rounded + '%';
   }
 
+  private readonly toastTimers = new Set<ReturnType<typeof setTimeout>>();
+
   showToast(text: string) {
     const upper = text.toUpperCase();
     const item = document.createElement('div');
@@ -618,16 +622,29 @@ export class HUD {
     }
 
     requestAnimationFrame(() => item.classList.add('show'));
-    setTimeout(() => {
+    const t1 = setTimeout(() => {
+      this.toastTimers.delete(t1);
       item.classList.remove('show');
-      setTimeout(() => item.remove(), 220);
+      const t2 = setTimeout(() => {
+        this.toastTimers.delete(t2);
+        item.remove();
+      }, 220);
+      this.toastTimers.add(t2);
     }, 2600);
+    this.toastTimers.add(t1);
   }
 
   flashDamage() {
+    // Use Web Animations API instead of offsetWidth read to avoid synchronous layout reflow mid-frame
+    if (typeof this.damageFlashEl.animate === 'function') {
+      this.damageFlashEl.animate(
+        [{ opacity: 0.72 }, { opacity: 0 }],
+        { duration: 360, easing: 'ease-out', fill: 'forwards' },
+      );
+      return;
+    }
     this.damageFlashEl.classList.remove('on');
-    void this.damageFlashEl.offsetWidth;
-    this.damageFlashEl.classList.add('on');
+    requestAnimationFrame(() => this.damageFlashEl.classList.add('on'));
   }
 
   showGameOver(cash: string) {
@@ -778,7 +795,9 @@ export class HUD {
     const hasPulsing =
       state.wantedLevel > 0 ||
       (state.ambulances !== undefined && state.ambulances.length > 0) ||
-      (state.firetrucks !== undefined && state.firetrucks.length > 0);
+      (state.firetrucks !== undefined && state.firetrucks.length > 0) ||
+      (state.enemies !== undefined && state.enemies.length > 0) ||
+      state.objective != null;
     if (
       !jumped &&
       !hasPulsing &&

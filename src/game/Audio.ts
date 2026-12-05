@@ -6,10 +6,16 @@ export class Sfx {
   private lastHonk = 0;
   private masterVolume = 0.9;
   private sfxVolume = 1.0;
+  private userSuspended = false;
 
   /** created lazily on first user gesture */
   ensure() {
-    if (this.ctx) return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended' && !this.userSuspended) {
+        void this.ctx.resume().catch(() => {});
+      }
+      return;
+    }
     const AC = window.AudioContext || (window as any).webkitAudioContext;
     if (!AC) return;
     this.ctx = new AC();
@@ -35,7 +41,7 @@ export class Sfx {
       const g = this.ctx.createGain();
       o.type = 'triangle'; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.22 * rate, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.22 * rate), t + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       o.connect(g); g.connect(this.sfxBus!);
       o.start(t); o.stop(t + d + 0.05);
@@ -52,7 +58,7 @@ export class Sfx {
     o.type = 'sine';
     o.frequency.setValueAtTime(130, t);
     o.frequency.exponentialRampToValueAtTime(42, t + 0.22);
-    g.gain.setValueAtTime(0.5 * Math.min(1.4, strength), t);
+    g.gain.setValueAtTime(Math.max(0.002, 0.5 * Math.min(1.4, strength)), t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
     o.connect(g); g.connect(this.sfxBus!);
     o.start(t); o.stop(t + 0.3);
@@ -806,10 +812,11 @@ export class Sfx {
     }
   }
 
-  /** short UI beep */
+  /** short UI beep (skips when AudioContext is suspended so queued pause beeps never blast on resume!) */
   beep() {
+    if (this.userSuspended) return;
     this.ensure();
-    if (!this.ctx || !this.sfxBus) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
     const t = this.now();
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -834,12 +841,14 @@ export class Sfx {
 
   /** pause the whole audio graph (menu open) */
   suspend() {
-    if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
+    this.userSuspended = true;
+    if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend().catch(() => {});
   }
 
   /** resume the whole audio graph (menu closed) */
   resume() {
-    if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
+    this.userSuspended = false;
+    if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
   }
 
   /** stop all active loops/timers and close the AudioContext on unmount */

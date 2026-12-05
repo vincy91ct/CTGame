@@ -105,7 +105,7 @@ function heightCanvasToNormalTexture(heightCanvas: HTMLCanvasElement, strength =
 
       const idx = (y * w + x) * 4;
       dst[idx] = clampByte((-dx * invLen * 0.5 + 0.5) * 255);
-      dst[idx + 1] = clampByte((-dy * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 1] = clampByte((dy * invLen * 0.5 + 0.5) * 255);
       dst[idx + 2] = clampByte((dz * invLen * 0.5 + 0.5) * 255);
       dst[idx + 3] = 255;
     }
@@ -231,8 +231,10 @@ export function getBasolatoLavicoMaps(): BasolatoMaps {
 }
 
 let _basolatoMat: THREE.MeshStandardMaterial | null = null;
+let _basolatoMatNoOffset: THREE.MeshStandardMaterial | null = null;
 export function getBasolatoLavicoMaterial(polygonOffset = true): THREE.MeshStandardMaterial {
-  if (_basolatoMat && polygonOffset) return _basolatoMat;
+  if (polygonOffset && _basolatoMat) return _basolatoMat;
+  if (!polygonOffset && _basolatoMatNoOffset) return _basolatoMatNoOffset;
   const { map, normalMap, roughnessMap } = getBasolatoLavicoMaps();
   const mat = new THREE.MeshStandardMaterial({
     map,
@@ -246,6 +248,7 @@ export function getBasolatoLavicoMaterial(polygonOffset = true): THREE.MeshStand
       : {}),
   });
   if (polygonOffset) _basolatoMat = mat;
+  else _basolatoMatNoOffset = mat;
   return mat;
 }
 
@@ -598,6 +601,7 @@ export function getBaroquePlasterMaterials(): THREE.MeshStandardMaterial[] {
     const emissiveMap = new THREE.CanvasTexture(emissiveC);
     emissiveMap.wrapS = THREE.RepeatWrapping;
     emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+    emissiveMap.colorSpace = THREE.SRGBColorSpace;
 
     return new THREE.MeshStandardMaterial({
       map,

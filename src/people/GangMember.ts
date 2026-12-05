@@ -714,6 +714,16 @@ export class GangMember {
     this.group.position.set(x, y + 0.72, z);
   }
 
+  /** Drop corpse back onto pavement if ambulance is hijacked or destroyed while carrying. */
+  dropFromCarry(groundY: number) {
+    if (!this.beingCarried) return;
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.baseGroundY = groundY;
+    this.group.position.set(this.x, groundY + 0.14, this.z);
+    this.bloodPool.visible = true;
+  }
+
   /** Hide gang corpse once loaded into the rear of a 118 ambulance. */
   finishLoadedByParamedic() {
     this.loaded = true;

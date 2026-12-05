@@ -930,12 +930,8 @@ export class CataniaAtmosphere {
     const dzArr = this.rainDropsZ;
     const spArr = this.rainDropsSpeed;
 
-    for (let i = 0; i < this.rainCount; i++) {
+    for (let i = 0; i < visibleDrops; i++) {
       const i6 = i * 6;
-      if (i >= visibleDrops) {
-        pos[i6] = pos[i6 + 1] = pos[i6 + 2] = pos[i6 + 3] = pos[i6 + 4] = pos[i6 + 5] = 0;
-        continue;
-      }
       const vy = spArr[i] * (0.85 + this.curRain * 0.35);
       let rx = dxArr[i] + wx * dt;
       let ry = dyArr[i] - vy * dt;
@@ -963,6 +959,7 @@ export class CataniaAtmosphere {
       pos[i6 + 5] = z0 - wz * streakScale;
     }
 
+    this.rainLines.geometry.setDrawRange(0, visibleDrops * 2);
     (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 }

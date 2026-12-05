@@ -187,6 +187,7 @@ export function StartScreenOverlay({
                 className={`start-screen-play-btn ${gpConnected && focusedIdx === 0 ? 'gp-focus' : ''}`}
                 data-testid="start-game-btn"
                 onMouseEnter={() => setFocusedIdx(0)}
+                onFocus={() => setFocusedIdx(0)}
                 onClick={onStart}
                 autoFocus
               >
@@ -198,6 +199,7 @@ export function StartScreenOverlay({
                   className={`start-screen-secondary-btn ${gpConnected && focusedIdx === 1 ? 'gp-focus' : ''}`}
                   data-testid="start-graphics-btn"
                   onMouseEnter={() => setFocusedIdx(1)}
+                  onFocus={() => setFocusedIdx(1)}
                   onClick={onOpenGraphics}
                 >
                   GRAFICA

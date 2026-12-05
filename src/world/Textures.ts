@@ -7,7 +7,7 @@ function canvasOf(w: number, h: number) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   return { c, ctx };
 }
 
@@ -64,10 +64,21 @@ function getOrBuildCanvas(
   return c;
 }
 
+let _defaultAnisotropy = 4;
+
+/** Set texture anisotropy for all cached & future procedural textures (capped to GPU max). */
+export function setTexturesDefaultAnisotropy(aniso: number): void {
+  _defaultAnisotropy = Math.max(1, Math.min(8, Math.floor(aniso)));
+  for (const tex of sharedTextureCache.values()) {
+    tex.anisotropy = _defaultAnisotropy;
+    tex.needsUpdate = true;
+  }
+}
+
 function finish(c: HTMLCanvasElement, repeat = false): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = _defaultAnisotropy;
   if (repeat) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -93,7 +104,7 @@ export function finishDataShared(key: string, c: HTMLCanvasElement, repeat = fal
   if (cached) return cached;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.NoColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = _defaultAnisotropy;
   if (repeat) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -107,8 +118,7 @@ export function finishDataShared(key: string, c: HTMLCanvasElement, repeat = fal
 }
 
 /**
- * Generates a tangent-space normal map canvas from a grayscale height canvas using
- * a 3x3 Sobel gradient filter with optional seamless wrap-around sampling.
+ * Fast inlined 3x3 Sobel tangent-space normal map generator (zero closure calls, direct typed arrays).
  */
 export function buildNormalCanvasFromHeight(
   heightCanvas: HTMLCanvasElement,
@@ -123,39 +133,34 @@ export function buildNormalCanvasFromHeight(
   const dstImg = outCtx.createImageData(w, h);
   const dst = dstImg.data;
 
-  const lum = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) {
-    const p = i * 4;
-    lum[i] = (0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2]) / 255;
+  const total = w * h;
+  const lum = new Float32Array(total);
+  const inv255 = 1 / 255;
+  for (let i = 0, p = 0; i < total; i++, p += 4) {
+    lum[i] = (0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2]) * inv255;
   }
 
-  const sample = (x: number, y: number): number => {
-    let sx = x;
-    let sy = y;
-    if (seamless) {
-      sx = ((x % w) + w) % w;
-      sy = ((y % h) + h) % h;
-    } else {
-      if (sx < 0) sx = 0;
-      else if (sx >= w) sx = w - 1;
-      if (sy < 0) sy = 0;
-      else if (sy >= h) sy = h - 1;
-    }
-    return lum[sy * w + sx];
-  };
-
   const k = strength * 0.25;
+  const wm1 = w - 1;
+  const hm1 = h - 1;
 
   for (let y = 0; y < h; y++) {
+    const yUp = (y > 0 ? y - 1 : seamless ? hm1 : 0) * w;
+    const yMid = y * w;
+    const yDn = (y < hm1 ? y + 1 : seamless ? 0 : hm1) * w;
+
     for (let x = 0; x < w; x++) {
-      const tl = sample(x - 1, y - 1);
-      const tc = sample(x, y - 1);
-      const tr = sample(x + 1, y - 1);
-      const ml = sample(x - 1, y);
-      const mr = sample(x + 1, y);
-      const bl = sample(x - 1, y + 1);
-      const bc = sample(x, y + 1);
-      const br = sample(x + 1, y + 1);
+      const xL = x > 0 ? x - 1 : seamless ? wm1 : 0;
+      const xR = x < wm1 ? x + 1 : seamless ? 0 : wm1;
+
+      const tl = lum[yUp + xL];
+      const tc = lum[yUp + x];
+      const tr = lum[yUp + xR];
+      const ml = lum[yMid + xL];
+      const mr = lum[yMid + xR];
+      const bl = lum[yDn + xL];
+      const bc = lum[yDn + x];
+      const br = lum[yDn + xR];
 
       const gx = tr + 2 * mr + br - (tl + 2 * ml + bl);
       const gy = bl + 2 * bc + br - (tl + 2 * tc + tr);
@@ -163,17 +168,15 @@ export function buildNormalCanvasFromHeight(
       // Canvas Y points down while Three.js tangent-space +V points up
       const nxRaw = -gx * k;
       const nyRaw = gy * k;
-      const nzRaw = 1.0;
-      const invLen = 1 / Math.hypot(nxRaw, nyRaw, nzRaw);
+      const invLen = 1 / Math.sqrt(nxRaw * nxRaw + nyRaw * nyRaw + 1.0);
 
-      const nx = nxRaw * invLen;
-      const ny = nyRaw * invLen;
-      const nz = nzRaw * invLen;
-
-      const idx = (y * w + x) * 4;
-      dst[idx] = Math.max(0, Math.min(255, Math.round((nx * 0.5 + 0.5) * 255)));
-      dst[idx + 1] = Math.max(0, Math.min(255, Math.round((ny * 0.5 + 0.5) * 255)));
-      dst[idx + 2] = Math.max(0, Math.min(255, Math.round((nz * 0.5 + 0.5) * 255)));
+      const idx = (yMid + x) * 4;
+      let r = ((nxRaw * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      let g = ((nyRaw * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      let b = ((invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      dst[idx] = r < 0 ? 0 : r > 255 ? 255 : r;
+      dst[idx + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+      dst[idx + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
       dst[idx + 3] = 255;
     }
   }
@@ -262,22 +265,35 @@ function paintAsphaltBase(
     }
   }
 
-  // Granulometria minerale fine + sassolini vulcanici/calcarei chiari e scuri
+  // Fast typed-array mineral aggregate speckle pass (replaces ~26k ctx.fillRect calls)
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
   const count = Math.floor((w * h) / 10);
   for (let i = 0; i < count; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
+    const px = (rand() * w) | 0;
+    const py = (rand() * h) | 0;
     const v = rand();
-    const s = v > 0.93 ? 1.9 : 0.9 + rand() * 0.85;
-    if (v < 0.48) {
-      ctx.fillStyle = 'rgba(16,18,22,0.24)';
-    } else if (v < 0.88) {
-      ctx.fillStyle = 'rgba(128,136,148,0.14)';
-    } else {
-      ctx.fillStyle = 'rgba(195,200,208,0.16)';
+    const big = v > 0.93;
+    const tr = v < 0.48 ? 16 : v < 0.88 ? 128 : 195;
+    const tg = v < 0.48 ? 18 : v < 0.88 ? 136 : 200;
+    const tb = v < 0.48 ? 22 : v < 0.88 ? 148 : 208;
+    const a = v < 0.48 ? 0.24 : v < 0.88 ? 0.14 : 0.16;
+    const invA = 1 - a;
+    const span = big ? 2 : 1;
+    for (let dy = 0; dy < span; dy++) {
+      const yy = py + dy;
+      if (yy >= h) break;
+      for (let dx = 0; dx < span; dx++) {
+        const xx = px + dx;
+        if (xx >= w) break;
+        const idx = (yy * w + xx) * 4;
+        d[idx] = (d[idx] * invA + tr * a) | 0;
+        d[idx + 1] = (d[idx + 1] * invA + tg * a) | 0;
+        d[idx + 2] = (d[idx + 2] * invA + tb * a) | 0;
+      }
     }
-    ctx.fillRect(x, y, s, s);
   }
+  ctx.putImageData(img, 0, 0);
 
   // Micro-crepe sigillate (molto discrete)
   ctx.strokeStyle = 'rgba(15,17,20,0.32)';
@@ -628,8 +644,13 @@ interface FacadeLayout {
   windows: FacadeWindowCell[];
 }
 
+const facadeLayoutCache = new Map<string, FacadeLayout>();
+
 function buildFacadeLayout(base: string, cols: number, rows: number, litRatio: number): FacadeLayout {
-  const { cBucket, rBucket, seed } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const { cBucket, rBucket, litBucket, seed } = facadeBucketsAndSeed(base, cols, rows, litRatio);
+  const cacheKey = `${base}_${cBucket}x${rBucket}_${litBucket}`;
+  const cached = facadeLayoutCache.get(cacheKey);
+  if (cached) return cached;
   const rand = mulberry32(seed);
   const decoRand = mulberry32(seed ^ 0x517cc1b7);
   const W = 512;
@@ -665,7 +686,9 @@ function buildFacadeLayout(base: string, cols: number, rows: number, litRatio: n
     }
   }
 
-  return { W, H, cBucket, rBucket, mx, my, seed, floorTones, windows };
+  const layout = { W, H, cBucket, rBucket, mx, my, seed, floorTones, windows };
+  facadeLayoutCache.set(cacheKey, layout);
+  return layout;
 }
 
 /** Building facade: textured plaster, floor cornices, recessed reflective/lit windows & shutters */
@@ -1654,16 +1677,33 @@ export function makeAsphaltRoughnessMap(): THREE.CanvasTexture {
       ctx.fillRect(lx - 22, 0, 44, h);
     }
 
-    // Fine aggregate grain (rough mineral bits vs smoother binder)
+    // Fine aggregate grain via direct typed-array pass (replaces ~24k ctx.fillRect calls)
+    const rImg = ctx.getImageData(0, 0, w, h);
+    const rd = rImg.data;
     const count = Math.floor((w * h) / 11);
     for (let i = 0; i < count; i++) {
-      const x = rand() * w;
-      const y = rand() * h;
+      const px = (rand() * w) | 0;
+      const py = (rand() * h) | 0;
       const v = rand();
-      const s = v > 0.92 ? 1.9 : 0.9 + rand() * 0.85;
-      ctx.fillStyle = v < 0.38 ? 'rgba(128,128,128,0.26)' : 'rgba(246,246,246,0.28)';
-      ctx.fillRect(x, y, s, s);
+      const span = v > 0.92 ? 2 : 1;
+      const tv = v < 0.38 ? 128 : 246;
+      const a = v < 0.38 ? 0.26 : 0.28;
+      const invA = 1 - a;
+      for (let dy = 0; dy < span; dy++) {
+        const yy = py + dy;
+        if (yy >= h) break;
+        for (let dx = 0; dx < span; dx++) {
+          const xx = px + dx;
+          if (xx >= w) break;
+          const idx = (yy * w + xx) * 4;
+          const nv = (rd[idx] * invA + tv * a) | 0;
+          rd[idx] = nv;
+          rd[idx + 1] = nv;
+          rd[idx + 2] = nv;
+        }
+      }
     }
+    ctx.putImageData(rImg, 0, 0);
 
     // Sealed tar micro-cracks (smooth glossy tar)
     ctx.strokeStyle = 'rgba(102,102,102,0.42)';
@@ -1707,20 +1747,32 @@ function getAsphaltBumpCanvas(): HTMLCanvasElement {
       );
     }
 
+    const bImg = ctx.getImageData(0, 0, w, h);
+    const bd = bImg.data;
     const count = Math.floor((w * h) / 10);
     for (let i = 0; i < count; i++) {
-      const x = rand() * w;
-      const y = rand() * h;
+      const px = (rand() * w) | 0;
+      const py = (rand() * h) | 0;
       const v = rand();
-      const s = v > 0.93 ? 1.9 : 0.9 + rand() * 0.85;
-      ctx.fillStyle =
-        v < 0.45
-          ? 'rgba(58,58,58,0.3)'
-          : v < 0.88
-            ? 'rgba(176,176,176,0.26)'
-            : 'rgba(220,220,220,0.34)';
-      ctx.fillRect(x, y, s, s);
+      const span = v > 0.93 ? 2 : 1;
+      const tv = v < 0.45 ? 58 : v < 0.88 ? 176 : 220;
+      const a = v < 0.45 ? 0.3 : v < 0.88 ? 0.26 : 0.34;
+      const invA = 1 - a;
+      for (let dy = 0; dy < span; dy++) {
+        const yy = py + dy;
+        if (yy >= h) break;
+        for (let dx = 0; dx < span; dx++) {
+          const xx = px + dx;
+          if (xx >= w) break;
+          const idx = (yy * w + xx) * 4;
+          const nv = (bd[idx] * invA + tv * a) | 0;
+          bd[idx] = nv;
+          bd[idx + 1] = nv;
+          bd[idx + 2] = nv;
+        }
+      }
     }
+    ctx.putImageData(bImg, 0, 0);
 
     ctx.strokeStyle = 'rgba(34,34,34,0.48)';
     ctx.lineWidth = 1.1;

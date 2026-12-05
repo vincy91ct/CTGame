@@ -673,6 +673,30 @@ export interface PreparedNatureTemplate {
 const templateCache = new Map<NatureGlbKey, PreparedNatureTemplate>();
 const inflightLoads = new Map<NatureGlbKey, Promise<PreparedNatureTemplate | null>>();
 const rawSceneLoads = new Map<string, Promise<THREE.Object3D | null>>();
+const preparedMaterialCache = new Map<string, { material: THREE.MeshStandardMaterial; isFoliage: boolean }>();
+let _natureMaterialHook: ((mat: THREE.Material) => void) | null = null;
+let _natureAnisotropy = 4;
+
+/** Register a material hook (e.g. CSM setup) for all cached & future nature GLB materials. */
+export function setNatureGlbMaterialHook(cb: ((mat: THREE.Material) => void) | null): void {
+  _natureMaterialHook = cb;
+  if (cb) {
+    for (const entry of preparedMaterialCache.values()) {
+      cb(entry.material);
+    }
+  }
+}
+
+/** Configure texture anisotropy for loaded nature GLB foliage & bark maps. */
+export function setNatureGlbAnisotropy(aniso: number): void {
+  _natureAnisotropy = Math.max(1, Math.min(8, Math.floor(aniso)));
+  for (const entry of preparedMaterialCache.values()) {
+    if (entry.material.map) {
+      entry.material.map.anisotropy = _natureAnisotropy;
+      entry.material.map.needsUpdate = true;
+    }
+  }
+}
 
 function isBrowserRuntime(): boolean {
   return typeof window !== 'undefined' && typeof fetch === 'function';
@@ -688,6 +712,7 @@ function loadRawGltfScene(url: string): Promise<THREE.Object3D | null> {
       undefined,
       (err) => {
         console.warn(`[natureGlbLoader] Failed loading GLB (${url}):`, err);
+        rawSceneLoads.delete(url);
         resolve(null);
       },
     );
@@ -730,12 +755,17 @@ function prepareNatureMaterial(
   rawMat: THREE.Material,
   spec: NatureGlbSpec,
 ): { material: THREE.MeshStandardMaterial; isFoliage: boolean } {
+  const cacheKey = `${rawMat.uuid}|${spec.windSway ? 1 : 0}|${spec.windAmp}|${spec.windFreq}`;
+  const cached = preparedMaterialCache.get(cacheKey);
+  if (cached) return cached;
+
   const src = rawMat as THREE.MeshStandardMaterial;
   const mat = src.clone();
   const isFoliage = isFoliageMaterialName(mat.name || '', Boolean(mat.transparent || mat.alphaMap));
 
   if (mat.map) {
     mat.map.colorSpace = THREE.SRGBColorSpace;
+    mat.map.anisotropy = _natureAnisotropy;
   }
 
   // Convert alpha-blended foliage cards to crisp depth-writing alpha-test cutout
@@ -760,8 +790,11 @@ function prepareNatureMaterial(
     applyFoliageWindShader(mat, spec.windAmp, spec.windFreq);
   }
 
+  _natureMaterialHook?.(mat);
   mat.needsUpdate = true;
-  return { material: mat, isFoliage };
+  const entry = { material: mat, isFoliage };
+  preparedMaterialCache.set(cacheKey, entry);
+  return entry;
 }
 
 /**
@@ -847,13 +880,17 @@ export function loadNatureGlbTemplate(
 
   const url = NATURE_GLB_URLS[key];
   const promise = loadRawGltfScene(url).then((scene) => {
-    if (!scene) return null;
+    if (!scene) {
+      inflightLoads.delete(key);
+      return null;
+    }
     try {
       const tpl = prepareNatureTemplate(key, scene);
       templateCache.set(key, tpl);
       return tpl;
     } catch (err) {
       console.warn(`[natureGlbLoader] Failed preparing "${key}":`, err);
+      inflightLoads.delete(key);
       return null;
     }
   });

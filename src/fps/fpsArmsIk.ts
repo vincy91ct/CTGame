@@ -248,7 +248,7 @@ export function solveArmIk(
   chain.upper.quaternion.copy(chain.restUpperQuat);
   chain.lower.quaternion.copy(chain.restLowerQuat);
   chain.hand.quaternion.copy(chain.restHandQuat);
-  chain.root.updateMatrixWorld(true);
+  chain.upper.updateMatrixWorld(true);
 
   chain.upper.getWorldPosition(_vUpper);
   chain.lower.getWorldPosition(_vLower);

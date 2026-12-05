@@ -476,6 +476,7 @@ interface FireTruckUnit {
   state: FireTruckState;
   target: ArcadeCar | null;
   extinguishTimer: number;
+  reboardTimer: number;
   sprayFxAccum: number;
   stuckT: number;
   reverseT: number;
@@ -513,6 +514,7 @@ export class Emergency115 {
   private rng = mulberry32(1152026);
   private scanCd = 0;
   private callbacks: Emergency115Callbacks;
+  private readonly _activeCarsBuf: ArcadeCar[] = [];
 
   constructor(city: City, callbacks: Emergency115Callbacks = {}) {
     this.city = city;
@@ -546,6 +548,7 @@ export class Emergency115 {
         state: 'standby',
         target: null,
         extinguishTimer: 0,
+        reboardTimer: 0,
         sprayFxAccum: 0,
         stuckT: 0,
         reverseT: 0,
@@ -565,9 +568,10 @@ export class Emergency115 {
     }
   }
 
-  /** All currently visible 115 fire engines (enterable by player, shown on minimap, collidable) */
+  /** All currently visible 115 fire engines (zero-GC buffer) */
   get activeCars(): ArcadeCar[] {
-    const out: ArcadeCar[] = [];
+    const out = this._activeCarsBuf;
+    out.length = 0;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u.state !== 'standby' || u.car.controlled) {
@@ -792,6 +796,7 @@ export class Emergency115 {
       } else if (u.state === 'reboarding') {
         const gyCar = getGroundY(car.x, car.z, car.y);
         car.update(dt, { throttle: 0, steer: 0, handbrake: true }, info, gyCar, getGroundY);
+        u.reboardTimer += dt;
 
         const cityCircles = info.circles ?? this.city.circles;
         let allBoarded = true;
@@ -803,7 +808,7 @@ export class Emergency115 {
           const doorZ = car.z + car.forwardZ * 1.4 + car.sideZ * side * 1.9;
           const gy = getGroundY(ff.x, ff.z, ff.baseGroundY);
           const arrived = ff.moveToward(dt, doorX, doorZ, gy, info.colliders, cityCircles, 1.35);
-          if (arrived || Math.hypot(ff.x - car.x, ff.z - car.z) < 3.6) {
+          if (arrived || Math.hypot(ff.x - car.x, ff.z - car.z) < 3.6 || u.reboardTimer > 12.0) {
             ff.stow();
           } else {
             allBoarded = false;
@@ -811,6 +816,7 @@ export class Emergency115 {
         }
 
         if (allBoarded) {
+          u.reboardTimer = 0;
           this.beginDeparture(u, focusX, focusZ, info);
         }
       } else if (u.state === 'departing') {

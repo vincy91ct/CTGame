@@ -34,7 +34,12 @@ export default defineConfig(({ command }) => ({
           ) {
             return 'react-vendor';
           }
-          if (norm.includes('/node_modules/procedural-animals/')) return 'animals-vendor';
+          if (
+            norm.includes('/node_modules/procedural-animals/') &&
+            !norm.includes('/species/')
+          ) {
+            return 'animals-core';
+          }
           return 'vendor';
         },
       },

@@ -1242,7 +1242,7 @@ export class Pedestrian {
 
   /** Bullet hit — fatal shots leave permanent bodies on the pavement; grazing hits injure and trigger 118 */
   hitByBullet(dirX: number, dirZ: number, damage = 2): 'injured' | 'dead' {
-    if (this.state === 'dead') return 'dead';
+    if (this.state === 'dead' || this.state === 'loaded') return 'dead';
     this.hp = Math.max(0, this.hp - damage);
     const imp = damage >= 2 ? 3.8 : 2.6;
     if (this.hp <= 0) {
@@ -1255,7 +1255,7 @@ export class Pedestrian {
 
   /** Vehicle impact severity triage: high-speed kills permanently, mid-speed injures for 118, low-speed knocks down */
   hitByVehicle(vx: number, vz: number, speed: number): 'fall' | 'injured' | 'dead' {
-    if (this.state === 'dead') return 'dead';
+    if (this.state === 'dead' || this.state === 'loaded') return 'dead';
     if (speed >= 11.5) {
       this.kill(vx, vz);
       return 'dead';
@@ -1270,7 +1270,7 @@ export class Pedestrian {
 
   /** Transition into critical injured state on the ground awaiting 118 paramedics */
   injure(vx: number, vz: number) {
-    if (this.state === 'dead') return;
+    if (this.state === 'dead' || this.state === 'loaded') return;
     this.state = 'injured';
     this.hp = Math.min(this.hp, 1);
     this.poseSettled = false;
@@ -1288,7 +1288,7 @@ export class Pedestrian {
 
   /** Permanently kill pedestrian — body remains on the ground indefinitely */
   kill(vx: number, vz: number) {
-    if (this.state === 'dead') return;
+    if (this.state === 'dead' || this.state === 'loaded') return;
     this.state = 'dead';
     this.hp = 0;
     this.poseSettled = false;
@@ -1395,6 +1395,16 @@ export class Pedestrian {
     this.body.position.y = 0.22;
     this.body.rotation.x = 1.54 * this.fallSign;
     this.body.rotation.z = 0;
+  }
+
+  /** Drop body cleanly back to street ground if ambulance is hijacked or explodes during carry. */
+  dropFromCarry(groundY: number) {
+    if (!this.beingCarried) return;
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.baseGroundY = groundY;
+    this.group.position.set(this.x, groundY, this.z);
+    this.bloodPool.visible = true;
   }
 
   /** Finalize body transfer into the rear of the 118 ambulance and hide cleanly from the street. */

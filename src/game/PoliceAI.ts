@@ -372,6 +372,16 @@ export class PoliceOfficer {
     this.group.position.set(x, y + 0.72, z);
   }
 
+  /** Drop fallen officer back onto ground if ambulance is hijacked/destroyed mid-carry. */
+  dropFromCarry(groundY: number) {
+    if (!this.beingCarried) return;
+    this.beingCarried = false;
+    this.emsClaimed = false;
+    this.baseGroundY = groundY;
+    this.group.position.set(this.x, groundY + 0.14, this.z);
+    this.bloodPool.visible = true;
+  }
+
   /** Hide fallen officer once loaded into the rear of a 118 ambulance. */
   finishLoadedByParamedic() {
     this.loaded = true;

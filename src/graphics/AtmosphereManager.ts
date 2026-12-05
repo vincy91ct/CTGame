@@ -247,6 +247,7 @@ export class AtmosphereManager {
   private envTarget: THREE.WebGLRenderTarget | null = null;
 
   private iblEnabled = true;
+  private iblStaticOnly = false;
   private forceIblRefresh = true;
   private rendererConfigured = false;
   private elapsed = 0;
@@ -323,7 +324,7 @@ export class AtmosphereManager {
     // Main Sky dome: soft-compress Preetham HDR sky radiance so offscreen HalfFloat EffectComposer
     // preserves rich Mediterranean blue gradients without triggering full-sky UnrealBloom haze.
     this.sky = new Sky();
-    this.sky.scale.setScalar(12000);
+    this.sky.scale.setScalar(5600);
     this.sky.material.depthWrite = false;
     this.sky.frustumCulled = false;
     this.sky.userData.excludeFromGtao = true;
@@ -404,6 +405,30 @@ export class AtmosphereManager {
       if (scene && this.envTarget) {
         scene.environment = this.envTarget.texture;
       }
+    }
+  }
+
+  /** Configure IBL mode ('off' | 'static' | 'dynamic'); 'static' bakes once without periodic PMREM refreshes. */
+  setIblMode(mode: 'off' | 'static' | 'dynamic', scene?: THREE.Scene): void {
+    this.iblStaticOnly = mode === 'static';
+    this.setIblEnabled(mode !== 'off', scene);
+  }
+
+  /** Rebuild PMREM generator and environment target cleanly after WebGL context loss/restore. */
+  onContextRestored(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+    if (this.envTarget) {
+      this.envTarget.dispose();
+      this.envTarget = null;
+    }
+    if (this.pmremGenerator) {
+      this.pmremGenerator.dispose();
+      this.pmremGenerator = null;
+    }
+    this.rendererConfigured = false;
+    this.configureRenderer(renderer);
+    if (this.iblEnabled && !this.isSoftwareGl) {
+      this.forceIblRefresh = true;
+      scene.environment = null;
     }
   }
 
@@ -771,7 +796,7 @@ export class AtmosphereManager {
     const cloudDelta = Math.abs(this.curCloudCover - this.lastIblCloud);
     const stormDelta = Math.abs(this.curStorm - this.lastIblStorm);
 
-    const cooledDown = (this.elapsed - this.lastIblUpdateTime) >= 2.5;
+    const cooledDown = !this.iblStaticOnly && (this.elapsed - this.lastIblUpdateTime) >= 2.5;
     const needsRefresh =
       this.forceIblRefresh ||
       this.envTarget === null ||

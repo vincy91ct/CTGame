@@ -158,6 +158,24 @@ const HELICOPTER_PATROL_ROUTES: readonly PatrolRoute[] = [
   },
 ];
 
+let _aerialMaterialHook: ((mat: THREE.Material) => void) | null = null;
+const _aerialMaterials = new Set<THREE.Material>();
+
+/** Register a material hook (e.g. CSM setup) for all loaded & future aerial/spaceship materials. */
+export function setAerialMaterialHook(cb: ((mat: THREE.Material) => void) | null): void {
+  _aerialMaterialHook = cb;
+  if (cb) {
+    for (const mat of _aerialMaterials) {
+      cb(mat);
+    }
+  }
+}
+
+function registerAerialMat(mat: THREE.Material): void {
+  _aerialMaterials.add(mat);
+  _aerialMaterialHook?.(mat);
+}
+
 function isBrowserRuntime(): boolean {
   return typeof window !== 'undefined' && typeof fetch === 'function';
 }
@@ -184,6 +202,14 @@ function disposeNonSharedObject(root: THREE.Object3D): void {
         continue;
       }
       disposedMats.add(mat);
+      _aerialMaterials.delete(mat);
+      const std = mat as THREE.MeshStandardMaterial;
+      std.map?.dispose();
+      std.normalMap?.dispose();
+      std.roughnessMap?.dispose();
+      std.metalnessMap?.dispose();
+      std.emissiveMap?.dispose();
+      std.aoMap?.dispose();
       mat.dispose();
     }
   });
@@ -217,6 +243,7 @@ function polishMeshMaterials(root: THREE.Object3D, isSoftwareGl: boolean): void 
         mat.metalness = Math.max(mat.metalness, 0.22);
       }
       mat.envMapIntensity = 1.12;
+      registerAerialMat(mat);
       mat.needsUpdate = true;
     }
     obj.castShadow = !isSoftwareGl && !hasTransparentOrEmissive;
@@ -358,6 +385,7 @@ function prepareHelicopterRig(
     mat.roughness = Math.min(0.62, Math.max(0.24, mat.roughness ?? 0.42));
     mat.metalness = Math.max(mat.metalness ?? 0.25, 0.25);
     mat.envMapIntensity = 1.15;
+    registerAerialMat(mat);
 
     const isMain = isUnderNamedNode(src, MAIN_ROTOR_NODE_NAMES);
     const isTail = !isMain && isUnderNamedNode(src, TAIL_ROTOR_NODE_NAMES);
@@ -557,7 +585,7 @@ export function buildCataniaAerialAndAirport(
   for (let bx = -44; bx <= 44; bx += 8) {
     const bollard = new THREE.Mesh(bollardGeo, bollardMat);
     bollard.position.set(bx, 0.52, 25.0);
-    bollard.castShadow = !isSoftwareGl;
+    bollard.castShadow = false;
     apronGroup.add(bollard);
   }
   // Low concrete safety barrier collider along far south edge
@@ -568,28 +596,57 @@ export function buildCataniaAerialAndAirport(
     maxZ: FONTANAROSSA_APRON_CENTER.z + 25.8,
   });
 
-  // Load all 3 parked Spaceship GLBs asynchronously (browser runtime only)
+  // Defer distant Fontanarossa Spaceships & Helicopter GLB downloads slightly so Duomo boot chunks win bandwidth
+  let deferredAerialTimer: ReturnType<typeof setTimeout> | null = null;
   if (isBrowserRuntime()) {
-    const loader = getSharedGltfLoader();
-    for (let i = 0; i < shipAnchors.length; i++) {
-      const { placement, anchor } = shipAnchors[i];
-      const url = AERIAL_GLB_URLS[placement.key];
+    deferredAerialTimer = setTimeout(() => {
+      deferredAerialTimer = null;
+      if (disposed) return;
+      const loader = getSharedGltfLoader();
+      for (let i = 0; i < shipAnchors.length; i++) {
+        const { placement, anchor } = shipAnchors[i];
+        const url = AERIAL_GLB_URLS[placement.key];
+        loader.load(
+          url,
+          (gltf) => {
+            if (disposed) {
+              disposeNonSharedObject(gltf.scene);
+              return;
+            }
+            const normalized = normalizeStaticCraft(gltf.scene, placement.targetLength, isSoftwareGl);
+            anchor.add(normalized);
+          },
+          undefined,
+          (err) => {
+            console.warn(`[aerialAndAirport] Failed to load ${placement.key} GLB:`, err);
+          },
+        );
+      }
       loader.load(
-        url,
+        AERIAL_GLB_URLS.helicopter,
         (gltf) => {
           if (disposed) {
             disposeNonSharedObject(gltf.scene);
             return;
           }
-          const normalized = normalizeStaticCraft(gltf.scene, placement.targetLength, isSoftwareGl);
-          anchor.add(normalized);
+          helicopterRig = prepareHelicopterRig(gltf.scene, isSoftwareGl);
+          // Dispose raw cloned source geometries/materials without touching shared textures
+          gltf.scene.traverse((node) => {
+            const m = node as THREE.Mesh;
+            if (!m.isMesh) return;
+            m.geometry?.dispose();
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) mat?.dispose();
+          });
+          helicopterRig.root.visible = patrolState === 'flying';
+          group.add(helicopterRig.root);
         },
         undefined,
         (err) => {
-          console.warn(`[aerialAndAirport] Failed to load ${placement.key} GLB:`, err);
+          console.warn('[aerialAndAirport] Failed to load Helicopter.glb:', err);
         },
       );
-    }
+    }, 2200);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -615,25 +672,6 @@ export function buildCataniaAerialAndAirport(
   let smoothedRoll = 0;
   const curPos = new THREE.Vector3();
   const nextPos = new THREE.Vector3();
-
-  if (isBrowserRuntime()) {
-    getSharedGltfLoader().load(
-      AERIAL_GLB_URLS.helicopter,
-      (gltf) => {
-        if (disposed) {
-          disposeNonSharedObject(gltf.scene);
-          return;
-        }
-        helicopterRig = prepareHelicopterRig(gltf.scene, isSoftwareGl);
-        helicopterRig.root.visible = patrolState === 'flying';
-        group.add(helicopterRig.root);
-      },
-      undefined,
-      (err) => {
-        console.warn('[aerialAndAirport] Failed to load Helicopter.glb:', err);
-      },
-    );
-  }
 
   const update = (dt: number, elapsed: number, dayFactor: number): void => {
     if (disposed) return;
@@ -710,6 +748,10 @@ export function buildCataniaAerialAndAirport(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    if (deferredAerialTimer !== null) {
+      clearTimeout(deferredAerialTimer);
+      deferredAerialTimer = null;
+    }
     disposeNonSharedObject(group);
     group.clear();
     helicopterRig = null;

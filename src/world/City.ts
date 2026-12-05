@@ -146,6 +146,7 @@ import {
   PLEBISCITO_LANDMARKS,
   PLEBISCITO_POLYLINES,
   plebiscitoGroundHeight,
+  plebiscitoLocationName,
 } from './plebiscito/index';
 import {
   PORTO_SUD_BOUNDS,
@@ -358,9 +359,10 @@ function mergeStaticMeshes(root: THREE.Group) {
     if (Array.isArray(obj.material)) return;
     if (!geo || !geo.attributes.position || !geo.attributes.normal) return;
     const hasUv = !!geo.attributes.uv ? 1 : 0;
+    const hasColor = !!geo.attributes.color ? 1 : 0;
     const excludeGtao =
       obj.userData?.excludeFromGtao === true || obj.material.userData?.excludeFromGtao === true;
-    const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasUv}|${excludeGtao ? 1 : 0}`;
+    const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasUv}|${hasColor}|${excludeGtao ? 1 : 0}`;
     let b = buckets.get(key);
     if (!b) {
       b = {
@@ -385,7 +387,7 @@ function mergeStaticMeshes(root: THREE.Group) {
     for (const m of b.meshes) {
       const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
       for (const attr of Object.keys(g.attributes)) {
-        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv' && attr !== 'color') {
           g.deleteAttribute(attr);
         }
       }
@@ -531,18 +533,25 @@ export function buildCity(isSoftwareGl = false): City {
     group.add(extGround);
   }
 
-  // Shared rain-reactive asphalt material reference (roads themselves come directly from 1:1 real Catania OSM chunks)
+  // Shared rain-reactive asphalt material directly wired into OsmCataniaStreamer roads
   const asphaltTex = makeAsphaltTexture();
-  asphaltTex.repeat.set(1, 1);
+  asphaltTex.wrapS = THREE.RepeatWrapping;
+  asphaltTex.wrapT = THREE.RepeatWrapping;
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughnessMap: makeAsphaltRoughnessMap(),
-    normalMap: makeAsphaltNormalMap(),
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 0.96,
+    ...(isSoftwareGl
+      ? {}
+      : {
+          roughnessMap: makeAsphaltRoughnessMap(),
+          normalMap: makeAsphaltNormalMap(),
+          normalScale: new THREE.Vector2(0.55, 0.55),
+        }),
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.03,
     polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -841,12 +850,16 @@ export function buildCity(isSoftwareGl = false): City {
     ),
   };
   const baseColliderCount = colliders.length;
-  const streamer = new OsmCataniaStreamer(isSoftwareGl, (manifest) => {
-    runtimeBounds.xMin = Math.min(runtimeBounds.xMin, manifest.worldBounds.minX - 60);
-    runtimeBounds.xMax = Math.max(runtimeBounds.xMax, manifest.worldBounds.maxX + 60);
-    runtimeBounds.zMin = Math.min(runtimeBounds.zMin, manifest.worldBounds.minZ - 60);
-    runtimeBounds.zMax = Math.max(runtimeBounds.zMax, manifest.worldBounds.maxZ + 60);
-  });
+  const streamer = new OsmCataniaStreamer(
+    isSoftwareGl,
+    (manifest) => {
+      runtimeBounds.xMin = Math.min(runtimeBounds.xMin, manifest.worldBounds.minX - 60);
+      runtimeBounds.xMax = Math.max(runtimeBounds.xMax, manifest.worldBounds.maxX + 60);
+      runtimeBounds.zMin = Math.min(runtimeBounds.zMin, manifest.worldBounds.minZ - 60);
+      runtimeBounds.zMax = Math.max(runtimeBounds.zMax, manifest.worldBounds.maxZ + 60);
+    },
+    asphaltMat,
+  );
   _activeOsmStreamer = streamer;
   group.add(streamer.group);
 
@@ -1186,6 +1199,20 @@ export function buildCity(isSoftwareGl = false): City {
       dispose: () => {
         natureCollector.dispose();
         (aerialHandle as { dispose?: () => void })?.dispose?.();
+        const disposedGeos = new Set<THREE.BufferGeometry>();
+        group.traverse((obj) => {
+          if (obj instanceof THREE.InstancedMesh) {
+            obj.dispose();
+          }
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh && mesh.geometry && !mesh.userData?.sharedGeometry && !disposedGeos.has(mesh.geometry)) {
+            disposedGeos.add(mesh.geometry);
+            mesh.geometry.dispose();
+          }
+        });
+        asphaltMat.map?.dispose();
+        asphaltMat.dispose();
+        lampPoolMat?.dispose();
       },
       baseColliderCount,
       updateDynamic,
@@ -1289,6 +1316,8 @@ export function getLocationName(x: number, z: number, currentY?: number): string
   if (lmName) return lmName;
 
   // 3b. District, Circonvallazione, Campus & Port toponymy resolvers
+  const plebName = plebiscitoLocationName(x, z);
+  if (plebName) return plebName;
   const borgoName = borgoNordLocationName(x, z);
   if (borgoName) return borgoName;
   const estName = estPicanelloLocationName(x, z);
@@ -1368,7 +1397,7 @@ export function getGroundHeight(x: number, z: number, currentY?: number): number
   // Outside standalone monuments & plazas: defer directly to real 1:1 OSM Catania road/ground height!
   if (_activeOsmStreamer) {
     const osmY = _activeOsmStreamer.getOsmGroundHeight(x, z);
-    if (osmY !== 0.02) return osmY;
+    if (osmY !== null) return osmY;
   }
 
   // Fallback for curved/angled polyline street roadways when streamer chunks are not yet loaded

@@ -10,6 +10,8 @@ export interface ShadowCSMManagerOptions {
   quality?: GraphicsQualityPreset;
   shadowsEnabled?: boolean;
   isSoftwareGl?: boolean;
+  mediumShadowMapSize?: 1024 | 1536;
+  onRebuild?: () => void;
 }
 
 type CompileHook = (
@@ -58,7 +60,8 @@ export class ShadowCSMManager {
 
   private quality: GraphicsQualityPreset;
   private shadowsEnabled: boolean;
-  private mediumShadowMapSize: 1024 | 1536 = 1536;
+  private mediumShadowMapSize: 1024 | 1536 = 1024;
+  private onRebuildCallback: (() => void) | null = null;
   private csm: CSM | null = null;
   private readonly setupMaterials = new Set<THREE.Material>();
 
@@ -68,6 +71,8 @@ export class ShadowCSMManager {
     this.isSoftwareGl = options.isSoftwareGl ?? false;
     this.quality = options.quality ?? 'alto';
     this.shadowsEnabled = options.shadowsEnabled ?? !this.isSoftwareGl;
+    this.mediumShadowMapSize = options.mediumShadowMapSize ?? 1024;
+    this.onRebuildCallback = options.onRebuild ?? null;
 
     if (options.fallbackLight) {
       this.fallbackLight = options.fallbackLight;
@@ -135,12 +140,21 @@ export class ShadowCSMManager {
       parent: this.scene,
       cascades,
       maxFar,
-      mode: 'practical',
+      mode: 'custom',
+      customSplitsCallback: (amount: number, _near: number, _far: number, target: number[]) => {
+        if (amount === 2) {
+          target.push(0.13, 1.0);
+        } else if (amount === 3) {
+          target.push(0.065, 0.28, 1.0);
+        } else {
+          for (let i = 1; i <= amount; i++) target.push(i / amount);
+        }
+      },
       shadowMapSize,
       lightMargin,
       shadowBias,
       lightNear: 1,
-      lightFar: 1600,
+      lightFar: 650,
     });
 
     // CSM constructor initializes fade=false before updateFrustums(); enable and re-fit bounds.
@@ -163,6 +177,7 @@ export class ShadowCSMManager {
         light.shadow.map.dispose();
         light.shadow.map = null;
       }
+      light.dispose();
     }
 
     this.csm.remove();
@@ -201,6 +216,7 @@ export class ShadowCSMManager {
       if (sceneRoot) {
         this.applyToObject(sceneRoot);
       }
+      this.onRebuildCallback?.();
     } else {
       this.attachFallbackLight();
     }

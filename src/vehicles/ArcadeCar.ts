@@ -406,6 +406,8 @@ export class ArcadeCar {
       const attachParent = cp.interiorGroup.userData.attachParent as THREE.Object3D | undefined;
       if (showInterior) {
         cp.interiorGroup.userData.onDashboardMat = (mat: THREE.Material) => ArcadeCar.onMaterialCloned?.(mat);
+        const ensureDash = cp.interiorGroup.userData.ensureDashboardMount as (() => void) | undefined;
+        ensureDash?.();
         if (attachParent && cp.interiorGroup.parent !== attachParent) {
           attachParent.add(cp.interiorGroup);
           cp.interiorGroup.traverse((obj) => {

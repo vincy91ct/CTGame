@@ -304,6 +304,7 @@ export class Input {
   };
 
   private onContextMenu = (e: MouseEvent) => {
+    if (!this._enabled) return;
     e.preventDefault();
   };
 

@@ -26,6 +26,36 @@ import {
 
 const FPS_ARMS_GLB_URL = new URL('../assets/fps/fps-arms.glb', import.meta.url).href;
 
+let _viewmodelMaterialHook: ((mat: THREE.Material) => void) | null = null;
+const _viewmodelMaterials = new Set<THREE.Material>();
+
+/** Register a material callback (e.g. CSM setup) for all current & future viewmodel/arms materials. */
+export function setWeaponViewmodelMaterialHook(cb: ((mat: THREE.Material) => void) | null): void {
+  _viewmodelMaterialHook = cb;
+  if (cb) {
+    for (const mat of _viewmodelMaterials) {
+      cb(mat);
+    }
+  }
+}
+
+function registerViewmodelMat(mat: THREE.Material): void {
+  _viewmodelMaterials.add(mat);
+  _viewmodelMaterialHook?.(mat);
+}
+
+function disposeMaterialWithTextures(mat: THREE.Material): void {
+  _viewmodelMaterials.delete(mat);
+  const std = mat as THREE.MeshStandardMaterial;
+  std.map?.dispose();
+  std.normalMap?.dispose();
+  std.roughnessMap?.dispose();
+  std.metalnessMap?.dispose();
+  std.emissiveMap?.dispose();
+  std.aoMap?.dispose();
+  mat.dispose();
+}
+
 // Persistent scratch math objects (zero allocations inside useFrame)
 const _wpRight = new THREE.Vector3();
 const _wpLeft = new THREE.Vector3();
@@ -103,6 +133,19 @@ export function WeaponViewmodel() {
     fireSample: createFireAnimSample(),
     reloadSample: createReloadAnimSample(),
     locoSample: createLocomotionMotionSample(),
+    locoInput: {
+      time: 0,
+      bobT: 0,
+      speedNorm: 0,
+      sprintBlend: 0,
+      aimBlend: 0,
+      crouchBlend: 0,
+      airBlend: 0,
+      landImpulse: 0,
+      verticalVel: 0,
+      swayX: 0,
+      swayY: 0,
+    },
     leftIkBasePos: new THREE.Vector3(),
   });
 
@@ -115,7 +158,17 @@ export function WeaponViewmodel() {
     loader.load(
       FPS_ARMS_GLB_URL,
       (gltf) => {
-        if (disposed || !armsMountRef.current) return;
+        if (disposed || !armsMountRef.current) {
+          gltf.scene.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const m = obj as THREE.Mesh;
+              m.geometry?.dispose();
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mat of mats) if (mat) disposeMaterialWithTextures(mat);
+            }
+          });
+          return;
+        }
         clonedRoot = cloneSkeleton(gltf.scene);
         clonedRoot.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
@@ -128,7 +181,8 @@ export function WeaponViewmodel() {
             for (const mat of mats) {
               if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
                 const std = mat as THREE.MeshStandardMaterial;
-                std.envMapIntensity = 0.9;
+                std.envMapIntensity = 1.15;
+                registerViewmodelMat(std);
                 std.needsUpdate = true;
               }
             }
@@ -154,7 +208,7 @@ export function WeaponViewmodel() {
             const m = obj as THREE.Mesh;
             m.geometry?.dispose();
             const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mat of mats) mat?.dispose();
+            for (const mat of mats) if (mat) disposeMaterialWithTextures(mat);
           }
         });
       }
@@ -163,24 +217,36 @@ export function WeaponViewmodel() {
 
   const materials = useMemo(() => {
     const gunmetal = new THREE.MeshStandardMaterial({
-      color: 0x4c586b,
-      roughness: 0.42,
-      metalness: 0.36,
+      color: 0x62738c,
+      emissive: 0x1a2332,
+      emissiveIntensity: 0.42,
+      roughness: 0.38,
+      metalness: 0.34,
+      envMapIntensity: 1.35,
     });
     const darkShroud = new THREE.MeshStandardMaterial({
-      color: 0x2b3442,
-      roughness: 0.50,
-      metalness: 0.28,
+      color: 0x3b475c,
+      emissive: 0x121824,
+      emissiveIntensity: 0.36,
+      roughness: 0.46,
+      metalness: 0.26,
+      envMapIntensity: 1.25,
     });
     const brushedSteel = new THREE.MeshStandardMaterial({
-      color: 0xbcc8d8,
-      roughness: 0.26,
-      metalness: 0.54,
+      color: 0xd0dce9,
+      emissive: 0x202a38,
+      emissiveIntensity: 0.28,
+      roughness: 0.24,
+      metalness: 0.50,
+      envMapIntensity: 1.4,
     });
     const grip = new THREE.MeshStandardMaterial({
-      color: 0x1e232c,
-      roughness: 0.84,
+      color: 0x2a3140,
+      emissive: 0x0e131c,
+      emissiveIntensity: 0.3,
+      roughness: 0.80,
       metalness: 0.08,
+      envMapIntensity: 1.1,
     });
     const accentCyan = new THREE.MeshStandardMaterial({
       color: 0x56ecff,
@@ -204,6 +270,12 @@ export function WeaponViewmodel() {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
+    registerViewmodelMat(gunmetal);
+    registerViewmodelMat(darkShroud);
+    registerViewmodelMat(brushedSteel);
+    registerViewmodelMat(grip);
+    registerViewmodelMat(accentCyan);
+    registerViewmodelMat(goldSight);
     return {
       gunmetal,
       darkShroud,
@@ -214,6 +286,15 @@ export function WeaponViewmodel() {
       flashMat,
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      Object.values(materials).forEach((m) => {
+        _viewmodelMaterials.delete(m);
+        m.dispose();
+      });
+    };
+  }, [materials]);
 
   useFrame((_, rawDelta) => {
     const root = rootRef.current;
@@ -273,23 +354,20 @@ export function WeaponViewmodel() {
     a.swayX = lerp(a.swayX, targetSwayX, damp(12, dt));
     a.swayY = lerp(a.swayY, targetSwayY, damp(12, dt));
 
-    // Evaluate AlterunaFPS locomotion, idle, jump/in-air, land, fire & reload curves
-    const loco = evaluateLocomotionMotion(
-      {
-        time: a.time,
-        bobT: a.bobT,
-        speedNorm: moving,
-        sprintBlend: a.sprintBlend,
-        aimBlend: a.aimBlend,
-        crouchBlend: a.crouchSmooth,
-        airBlend: a.airSmooth,
-        landImpulse: a.landSmooth,
-        verticalVel: st.verticalVel,
-        swayX: a.swayX,
-        swayY: a.swayY,
-      },
-      a.locoSample,
-    );
+    // Evaluate AlterunaFPS locomotion, idle, jump/in-air, land, fire & reload curves (zero-GC)
+    const li = a.locoInput;
+    li.time = a.time;
+    li.bobT = a.bobT;
+    li.speedNorm = moving;
+    li.sprintBlend = a.sprintBlend;
+    li.aimBlend = a.aimBlend;
+    li.crouchBlend = a.crouchSmooth;
+    li.airBlend = a.airSmooth;
+    li.landImpulse = a.landSmooth;
+    li.verticalVel = st.verticalVel;
+    li.swayX = a.swayX;
+    li.swayY = a.swayY;
+    const loco = evaluateLocomotionMotion(li, a.locoSample);
     const fire = evaluateFireAnimation(a.fireAnimT, st.weaponId, st.aiming, a.fireSample);
     const reload = evaluateReloadAnimation(st.reloadPct, st.weaponId, st.reloading, a.reloadSample);
 
@@ -405,8 +483,16 @@ export function WeaponViewmodel() {
       flashLightRef.current.intensity = flashOn ? (st.muzzleFlashT / 0.055) * 3.8 : 0;
     }
 
-    // Update world matrices & solve AlterunaFPS 2-bone analytical IK for both rigged arms
+    // Update world matrices & publish exact world-space muzzle position before arm IK
     root.updateMatrixWorld(true);
+    const activeMuzzle = isAr ? arMuzzleRef.current : magMuzzleRef.current;
+    if (activeMuzzle) {
+      activeMuzzle.getWorldPosition(st.muzzleWorldPos);
+      st.muzzleWorldValid = true;
+      if (flashLightRef.current && flashOn) {
+        flashLightRef.current.position.copy(st.muzzleWorldPos);
+      }
+    }
 
     const armsRig = armsRigRef.current;
     if (armsRig) {
@@ -454,53 +540,31 @@ export function WeaponViewmodel() {
         );
       }
     }
-
-    // Publish exact world-space muzzle position so Game.fireBullets() emits tracers from the barrel tip
-    root.updateMatrixWorld(true);
-    const activeMuzzle = isAr ? arMuzzleRef.current : magMuzzleRef.current;
-    if (activeMuzzle) {
-      activeMuzzle.getWorldPosition(st.muzzleWorldPos);
-      st.muzzleWorldValid = true;
-    }
   }, 2);
 
   return (
-    <group ref={rootRef} name="fps-weapon-viewmodel-root" visible={false}>
-      {/* Dedicated camera-space key & fill lights so rigged arms & weapon bevels read cleanly */}
+    <>
+      {/* Permanently visible=true muzzle flash PointLight outside visibility-toggled rootRef (zero WebGL shader recompiles!) */}
       <pointLight
-        color="#e2f0ff"
-        intensity={1.75}
-        distance={2.3}
-        decay={1.6}
-        position={[0.16, 0.26, -0.16]}
+        ref={flashLightRef}
+        color="#ffd08a"
+        intensity={0}
+        distance={4.5}
+        decay={2}
+        visible={true}
+        position={[0, -100, 0]}
       />
-      <pointLight
-        color="#bcd6f2"
-        intensity={0.75}
-        distance={2.0}
-        decay={1.8}
-        position={[-0.24, -0.08, -0.14]}
-      />
-
-      {/* Imported AlterunaFPS rigged 3D arms & 5-finger articulated hands */}
-      <group
-        ref={armsMountRef}
-        name="fps-arms-mount"
-        position={[0, -1.50, 0.14]}
-        rotation={[0, 0, 0]}
-      />
-
-      <group ref={rigRef}>
-        <pointLight
-          ref={flashLightRef}
-          color="#ffd08a"
-          intensity={0}
-          distance={4.5}
-          decay={2}
-          position={[0, 0.05, -0.45]}
+      <group ref={rootRef} name="fps-weapon-viewmodel-root" visible={false}>
+        {/* Imported AlterunaFPS rigged 3D arms & 5-finger articulated hands */}
+        <group
+          ref={armsMountRef}
+          name="fps-arms-mount"
+          position={[0, -1.50, 0.14]}
+          rotation={[0, 0, 0]}
         />
 
-        <group ref={weaponBodyRef}>
+        <group ref={rigRef}>
+          <group ref={weaponBodyRef}>
           {/* ==================== SLOT 0: FUCILE D'ASSALTO MA5 (HALO CLASSIC) ==================== */}
           <group ref={arGroupRef}>
             {/* Main gunmetal lower receiver */}
@@ -675,5 +739,6 @@ export function WeaponViewmodel() {
         </group>
       </group>
     </group>
+    </>
   );
 }

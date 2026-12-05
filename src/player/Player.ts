@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CONFIG } from '../config';
 import { clamp, damp, lerp } from '../utils';
 import { resolveCircleAgainstCollider, type OrientedAABB } from '../world/orientedFrame';
-import { getColliderGrid } from '../world/colliderGrid';
+import { getCircleGrid, getColliderGrid } from '../world/colliderGrid';
 
 export interface PlayerCollisionInfo {
   colliders: OrientedAABB[];
@@ -2180,17 +2180,19 @@ export class Player {
         this.z += hit.pushZ;
       }
     });
-    // collide with circles (trees, planters, cars)
-    for (const c of info.circles) {
+    // collide with circles (trees, planters, cars) via O(1) spatial hash grid
+    const circPad = r + 3.5;
+    getCircleGrid(info.circles).forEachInAABB(this.x - circPad, this.x + circPad, this.z - circPad, this.z + circPad, (c) => {
       const dx = this.x - c.x, dz = this.z - c.z;
-      const d = Math.hypot(dx, dz);
+      const d2 = dx * dx + dz * dz;
       const min = r + c.r;
-      if (d < min && d > 1e-4) {
+      if (d2 < min * min && d2 > 1e-8) {
+        const d = Math.sqrt(d2);
         const pen = min - d;
         this.x += (dx / d) * pen;
         this.z += (dz / d) * pen;
       }
-    }
+    });
 
     // facing: explicit override (shooter modes), else cursor aim (twin-stick),
     // falling back to movement direction

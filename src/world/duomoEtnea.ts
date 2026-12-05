@@ -468,12 +468,15 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 
 
 function pBox(g: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
   const m = mesh(new THREE.BoxGeometry(w, h, d), mat, x, y + h / 2, z);
+  // Skip shadow-casting on thin moldings, trims, risers, and tiny hardware (<0.45m) to cut CSM shadow pass cost
+  m.castShadow = (h >= 0.45 && Math.max(w, d) >= 0.45) || Math.max(w, h, d) >= 1.8;
   g.add(m);
   return m;
 }
 
 function pCyl(g: THREE.Object3D, mat: THREE.Material, rTop: number, rBot: number, h: number, x: number, y: number, z: number, seg = 16): THREE.Mesh {
   const m = mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg), mat, x, y + h / 2, z);
+  m.castShadow = h >= 0.65 && Math.max(rTop, rBot) >= 0.14;
   g.add(m);
   return m;
 }
@@ -1026,12 +1029,12 @@ function addWallFenceSegment(
   copingTop.rotation.y = ang;
   g.add(copingTop);
 
-  // 4. Cancellata barocca in ferro battuto + corrimano e traversa 3D
-  const fMat = gardenFenceMat().clone();
-  fMat.map = gardenFenceMat().map!.clone();
-  fMat.map.repeat.set(Math.max(1, Math.round(len / 2.2)), 1);
-  fMat.map.needsUpdate = true;
-  const fence = mesh(new THREE.PlaneGeometry(len, fenceH), fMat, cx, baseY + wallTopH + fenceH / 2, cz);
+  // 4. Cancellata barocca in ferro battuto (shared material + UV repeat scaling so mergeStaticMeshes batches all fences!)
+  const fenceGeo = new THREE.PlaneGeometry(len, fenceH);
+  const uRep = Math.max(1, Math.round(len / 2.2));
+  const uv = fenceGeo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * uRep);
+  const fence = mesh(fenceGeo, gardenFenceMat(), cx, baseY + wallTopH + fenceH / 2, cz);
   fence.rotation.y = ang;
   fence.castShadow = false;
   g.add(fence);
@@ -3223,12 +3226,12 @@ function addGiardinoFenceRun(
   coping.rotation.y = ang;
   g.add(coping);
 
-  // Airy wrought-iron spear fence above coping (total height ~2.05 m)
-  const fMat = gardenFenceMat().clone();
-  fMat.map = gardenFenceMat().map!.clone();
-  fMat.map.repeat.set(Math.max(1, Math.round(len / 2.0)), 1);
-  fMat.map.needsUpdate = true;
-  const fence = mesh(new THREE.PlaneGeometry(len, 1.38), fMat, cx, baseY + 0.68 + 0.69, cz);
+  // Airy wrought-iron spear fence above coping (shared material + UV repeat scaling for static batching)
+  const fenceGeo = new THREE.PlaneGeometry(len, 1.38);
+  const uRep = Math.max(1, Math.round(len / 2.0));
+  const uv = fenceGeo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * uRep);
+  const fence = mesh(fenceGeo, gardenFenceMat(), cx, baseY + 0.68 + 0.69, cz);
   fence.rotation.y = ang;
   fence.castShadow = false;
   g.add(fence);

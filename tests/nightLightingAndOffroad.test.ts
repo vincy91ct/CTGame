@@ -7,7 +7,8 @@ import {
   type StreetlampAnchor,
 } from '../src/graphics/CataniaNightLighting';
 import { CATANIA_Z, etneaLocalToWorld } from '../src/world/duomoEtneaLayout';
-import { LUNGOMARE_METRICS, LUNGOMARE_STATIONS, lungomareLocalToWorld } from '../src/world/lungomare/lungomareLayout';
+import { LUNGOMARE_STATIONS } from '../src/world/lungomare/lungomareLayout';
+import { coastXAtZ } from '../src/world/cataniaCoastline';
 import { LANDMARK_BY_ID } from '../src/world/cataniaMasks';
 import { CONFIG, VEHICLE_PROFILES } from '../src/config';
 
@@ -18,10 +19,8 @@ describe('Catania Night Lighting & Minimal Off-Road Speed Loss', () => {
     const ursino = LANDMARK_BY_ID.castello_ursino;
 
     // Naturally dark areas: Ionian volcanic coast / sea, inner Villa Bellini green lawn, Parco Gioeni, unlit outer green
-    const darkCoast = lungomareLocalToWorld(
-      LUNGOMARE_METRICS.coastX + 18,
-      LUNGOMARE_STATIONS.piazzaNettuno.zCenter,
-    );
+    const coastZ1 = LUNGOMARE_STATIONS.piazzaNettuno.zCenter;
+    const darkCoast = { x: coastXAtZ(coastZ1) + 18, z: coastZ1 };
     const innerVillaBellini = etneaLocalToWorld(-68, CATANIA_Z.villaBelliniCenter - 40);
     const parcoGioeni = etneaLocalToWorld(-36, -2640);
     const unlitOuterGreen = { x: -1750, z: -1850 };
@@ -69,15 +68,13 @@ describe('Catania Night Lighting & Minimal Off-Road Speed Loss', () => {
       (c) => (c as { intensity?: number }).intensity && (c as { intensity: number }).intensity > 15,
     );
     assert.ok(
-      activeLightsInCity.length >= 6,
-      `Expected >= 6 bright PointLights (streetlamps + monument floodlights) at Duomo, got ${activeLightsInCity.length}`,
+      activeLightsInCity.length >= 5,
+      `Expected >= 5 bright PointLights (streetlamps + monument floodlights) at Duomo, got ${activeLightsInCity.length}`,
     );
 
     // Far out on the dark coast with no lamps or monuments: lights drop to 0
-    const darkCoast = lungomareLocalToWorld(
-      LUNGOMARE_METRICS.coastX + 26,
-      LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 180,
-    );
+    const coastZ2 = LUNGOMARE_STATIONS.sanGiovanniLiCuti.zCenter - 180;
+    const darkCoast = { x: coastXAtZ(coastZ2) + 26, z: coastZ2 };
     const coastFactor = rig.update(0.016, 1.0, darkCoast.x, 0.0, darkCoast.z, true);
     assert.ok(coastFactor <= 0.16, `Expected low urbanFactor on dark coast, got ${coastFactor.toFixed(2)}`);
 

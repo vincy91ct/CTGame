@@ -566,10 +566,14 @@ export class TouchControls {
         pid = null;
         setHeld(false);
       };
+      const forceReset = () => {
+        pid = null;
+        setHeld(false);
+      };
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('lostpointercapture', release);
-      this.holdPointerCleanup.set(btn, release);
+      this.holdPointerCleanup.set(btn, forceReset as unknown as (e: PointerEvent) => void);
     });
 
     // 6. FIFA '98 Stadium Match 4-button arcade cluster
@@ -822,6 +826,7 @@ export class TouchControls {
     this.holdingBrake = false;
     this.holdingHandbrake = false;
     this.holdingNitro = false;
+    this.holdPointerCleanup.forEach((resetFn) => (resetFn as unknown as () => void)());
 
     this.fifaShootPointerId = null;
     this.holdingFifaShoot = false;

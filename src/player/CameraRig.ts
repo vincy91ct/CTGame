@@ -99,11 +99,11 @@ export class CameraRig {
       this.camera = externalCamera;
       this.camera.fov = fov;
       this.camera.aspect = aspect;
-      this.camera.near = 0.065;
-      this.camera.far = 15000;
+      this.camera.near = 0.12;
+      this.camera.far = 6500;
       this.camera.updateProjectionMatrix();
     } else {
-      this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.065, 15000);
+      this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.12, 6500);
     }
     this.camera.rotation.order = 'YXZ';
   }

@@ -1816,14 +1816,29 @@ export function CataniaFullMapModal() {
     handleTeleport(wPt.x, wPt.z, locName);
   };
 
-  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const { sx, sy } = getLocalCanvasXY(e.clientX, e.clientY);
-    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setViewport((prev) =>
-      zoomViewportAt(prev, factor, sx, sy, canvasSize.w, canvasSize.h, CATANIA_MAP_BOUNDS),
-    );
+  const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activeTouchesRef.current.delete(e.pointerId);
+    if (activeTouchesRef.current.size < 2) pinchDistRef.current = null;
+    dragRef.current.active = false;
+    setDragging(false);
   };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const { sx, sy } = getLocalCanvasXY(e.clientX, e.clientY);
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      setViewport((prev) =>
+        zoomViewportAt(prev, factor, sx, sy, canvasSize.w, canvasSize.h, CATANIA_MAP_BOUNDS),
+      );
+    };
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', handleWheel);
+    };
+  }, [canvasSize.w, canvasSize.h]);
 
   const modalContent = (
     <div
@@ -1877,9 +1892,9 @@ export function CataniaFullMapModal() {
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
+              onPointerCancel={onPointerCancel}
+              onLostPointerCapture={onPointerCancel}
               onDoubleClick={onDoubleClick}
-              onWheel={onWheel}
             />
 
             {/* Floating map zoom & center toolbar */}

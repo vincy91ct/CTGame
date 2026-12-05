@@ -193,6 +193,7 @@ export class Animal {
   private _pos3 = new THREE.Vector3();
   private _followPos = new THREE.Vector3();
   private _followVel = new THREE.Vector3();
+  private readonly _followOpts = { heading: 0 };
   private rng: () => number;
   private homeX: number;
   private homeZ: number;
@@ -201,6 +202,7 @@ export class Animal {
   private state: 'wander' | 'flee' | 'sleep' | 'dead' = 'wander';
   private restTimer = 0;
   private checkTimer = 0;
+  private fleeTimer = 0;
   private speed: number;
   private fleeBoost: number;
   private fleeSoundCooldown = 0;
@@ -251,7 +253,10 @@ export class Animal {
       z: homeZ + (rng() - 0.5) * this.radius * 1.4,
     };
 
-    const seedSpec = cfg.seeds[Math.floor(rng() * cfg.seeds.length) % cfg.seeds.length];
+    const matchedSpec = options?.variant
+      ? cfg.seeds.find((s) => s.variant === options.variant)
+      : undefined;
+    const seedSpec = matchedSpec ?? cfg.seeds[Math.floor(rng() * cfg.seeds.length) % cfg.seeds.length];
     const variant = options?.variant ?? seedSpec.variant;
     const targetSize = options?.size ?? getAnimalScaleOverride(species, variant);
 
@@ -337,13 +342,12 @@ export class Animal {
     if (!this.alive) return;
     this.state = 'flee';
     this.restTimer = 0;
+    this.fleeTimer = 3.5 + this.rng() * 2.0;
     const len = Math.hypot(awayX, awayZ) || 1;
     const nx = awayX / len;
     const nz = awayZ / len;
-    this.target = {
-      x: clamp(this.x + nx * 7, this.homeX - this.radius - 1.5, this.homeX + this.radius + 1.5),
-      z: clamp(this.z + nz * 7, this.homeZ - this.radius - 1.5, this.homeZ + this.radius + 1.5),
-    };
+    this.target.x = clamp(this.x + nx * 7, this.homeX - this.radius - 1.5, this.homeX + this.radius + 1.5);
+    this.target.z = clamp(this.z + nz * 7, this.homeZ - this.radius - 1.5, this.homeZ + this.radius + 1.5);
     this.heading = Math.atan2(nx, nz);
 
     if (this.proc) {
@@ -478,6 +482,7 @@ export class Animal {
     }
 
     this.checkTimer -= dt;
+    if (this.fleeTimer > 0) this.fleeTimer = Math.max(0, this.fleeTimer - dt);
     if (this.fleeSoundCooldown > 0) this.fleeSoundCooldown -= dt;
 
     const dx = playerX - this.x;
@@ -487,9 +492,11 @@ export class Animal {
 
     if (distToPlayerSq < fleeRadius * fleeRadius) {
       this.state = 'flee';
+      this.fleeTimer = Math.max(this.fleeTimer, 1.5);
       const ang = Math.atan2(-dx, -dz);
-      this.target = { x: this.x + Math.sin(ang) * 7, z: this.z + Math.cos(ang) * 7 };
-    } else if (this.state === 'flee') {
+      this.target.x = this.x + Math.sin(ang) * 7;
+      this.target.z = this.z + Math.cos(ang) * 7;
+    } else if (this.state === 'flee' && this.fleeTimer <= 0) {
       this.state = 'wander';
       this.pickTarget();
     } else if (this.state === 'sleep') {
@@ -557,7 +564,8 @@ export class Animal {
       this._followVel.set(Math.sin(this.heading) * speed, 0, Math.cos(this.heading) * speed);
     }
 
-    proc.follow(this._followPos, this._followVel, { heading: this.heading });
+    this._followOpts.heading = this.heading;
+    proc.follow(this._followPos, this._followVel, this._followOpts);
 
     if (animate && this.group.visible) {
       proc.update(dt);

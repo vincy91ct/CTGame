@@ -11,6 +11,8 @@ import {
 
 export type CarType = VehicleType;
 
+let _sharedExhaustFlameMat: THREE.MeshBasicMaterial | null = null;
+
 export interface DriverArmsRig {
   /** Forearm+sleeve groups scaled/oriented from fixed shoulders to moving hand grips */
   leftArmPivot: THREE.Group;
@@ -1325,17 +1327,27 @@ function makeCockpitInterior(opts: {
   colMount.add(steeringWheel);
   interiorGroup.add(colMount);
 
-  mountDashboardGlb({
-    dashMount,
-    scaleX,
-    scaleYZ,
-    scaleZ,
-    wheelMeshMount,
-    onMaterialCreated: (mat) => {
-      const hook = interiorGroup.userData.onDashboardMat as ((m: THREE.Material) => void) | undefined;
-      hook?.(mat);
-    },
-  });
+  let dashboardMounted = false;
+  const doMountDashboard = () => {
+    if (dashboardMounted) return;
+    dashboardMounted = true;
+    mountDashboardGlb({
+      dashMount,
+      scaleX,
+      scaleYZ,
+      scaleZ,
+      wheelMeshMount,
+      onMaterialCreated: (mat) => {
+        const hook = interiorGroup.userData.onDashboardMat as ((m: THREE.Material) => void) | undefined;
+        hook?.(mat);
+      },
+    });
+  };
+  interiorGroup.userData.ensureDashboardMount = doMountDashboard;
+  // In headless Node tests mount immediately; in live browser mount lazily on first 1st-person entry (saves 300+ traffic mounts!)
+  if (typeof window === 'undefined') {
+    doMountDashboard();
+  }
 
   // Interior left & right door panels + armrests framing the GLB dashboard wings
   const halfW = dashW * 0.495;
@@ -1365,43 +1377,46 @@ function makeCockpitInterior(opts: {
   const pLen = Math.hypot(roofY - pillarBotY, pillarBotActualZ - pillarTopZ);
   const pAngle = Math.atan2(pillarBotActualZ - pillarTopZ, roofY - pillarBotY);
   const pillarHalfW = dashW * 0.505;
+  const pillarGeo = cachedGeo(`cp_pillar_${(pLen + 0.04).toFixed(2)}`, () => new THREE.BoxGeometry(0.052, pLen + 0.04, 0.062));
+  const armGeo = cachedGeo('cp_mirror_arm', () => new THREE.BoxGeometry(0.18, 0.036, 0.042));
+  const mH = heavy ? 0.30 : 0.12;
+  const mirrorFaceGeo = cachedGeo(`cp_mirror_face_${mH.toFixed(2)}`, () => new THREE.PlaneGeometry(0.10, mH - 0.022));
   for (const sx of [-1, 1]) {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.052, pLen + 0.04, 0.062), trimMat);
+    const pillar = new THREE.Mesh(pillarGeo, trimMat);
     pillar.position.set(sx * pillarHalfW, (roofY + pillarBotY) * 0.5, (pillarBotActualZ + pillarTopZ) * 0.5);
     pillar.rotation.x = -pAngle;
     interiorGroup.add(pillar);
 
     // Exterior side wing mirror with reflective glass pane
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.036, 0.042), trimMat);
+    const arm = new THREE.Mesh(armGeo, trimMat);
     arm.position.set(sx * (pillarHalfW + 0.09), pillarBotY + 0.14, dashZ + 0.10);
     interiorGroup.add(arm);
-    const mH = heavy ? 0.30 : 0.12;
     const mirrorHousing = new THREE.Mesh(roundedBox(0.12, mH, 0.078, 1, 0.02), trimMat);
     mirrorHousing.position.set(sx * (pillarHalfW + 0.20), pillarBotY + (heavy ? 0.24 : 0.16), dashZ + 0.10);
     interiorGroup.add(mirrorHousing);
-    const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.10, mH - 0.022), mirrorGlassMat);
+    const mirrorFace = new THREE.Mesh(mirrorFaceGeo, mirrorGlassMat);
     mirrorFace.position.set(sx * (pillarHalfW + 0.20), pillarBotY + (heavy ? 0.24 : 0.16), dashZ + 0.058);
     mirrorFace.rotation.y = Math.PI;
     interiorGroup.add(mirrorFace);
   }
 
   // Sleek upper roof header + sporty tinted sun-strip + tucked rear-view mirror (forward of driver eye)
-  const header = new THREE.Mesh(new THREE.BoxGeometry(dashW + 0.08, 0.068, 0.14), trimMat);
+  const header = new THREE.Mesh(cachedGeo(`cp_header_${dashW.toFixed(2)}`, () => new THREE.BoxGeometry(dashW + 0.08, 0.068, 0.14)), trimMat);
   header.position.set(0, roofY, roofZ);
   interiorGroup.add(header);
 
-  const sunStrip = new THREE.Mesh(new THREE.PlaneGeometry(dashW - 0.04, 0.062), sunStripMat);
+  const sunStrip = new THREE.Mesh(cachedGeo(`cp_sunstrip_${dashW.toFixed(2)}`, () => new THREE.PlaneGeometry(dashW - 0.04, 0.062)), sunStripMat);
   sunStrip.position.set(0, roofY - 0.048, pillarTopZ + 0.032);
   sunStrip.rotation.x = -pAngle;
   interiorGroup.add(sunStrip);
 
-  const rvStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.038, 6), trimMat);
+  const rvStalk = new THREE.Mesh(cachedGeo('cp_rv_stalk', () => new THREE.CylinderGeometry(0.008, 0.008, 0.038, 6)), trimMat);
   rvStalk.position.set(0, roofY - 0.038, roofZ + 0.04);
   interiorGroup.add(rvStalk);
   const rvBody = new THREE.Mesh(roundedBox(0.20, 0.050, 0.030, 1, 0.010), trimMat);
   rvBody.position.set(0, roofY - 0.064, roofZ + 0.032);
   interiorGroup.add(rvBody);
-  const rvGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.180, 0.038), mirrorGlassMat);
+  const rvGlass = new THREE.Mesh(cachedGeo('cp_rv_glass', () => new THREE.PlaneGeometry(0.180, 0.038)), mirrorGlassMat);
   rvGlass.position.set(0, roofY - 0.064, roofZ + 0.016);
   rvGlass.rotation.y = Math.PI;
   interiorGroup.add(rvGlass);
@@ -3699,14 +3714,16 @@ export function buildCar(type: CarType): BuiltCar {
     g.translate(0, 0, -0.36);
     return g;
   });
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x38e8ff,
-    transparent: true,
-    opacity: 0.9,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+  const flameMat =
+    _sharedExhaustFlameMat ??
+    (_sharedExhaustFlameMat = new THREE.MeshBasicMaterial({
+      color: 0x38e8ff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }));
   const exhaustFlames: THREE.Mesh[] = [];
   const isTwoWheel = type === 'motorcycle' || type === 'scooter';
   const flameOffsetsX = isTwoWheel ? [-0.22] : [-car.dims.width * 0.24, car.dims.width * 0.24];

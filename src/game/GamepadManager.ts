@@ -962,12 +962,15 @@ export class GamepadManager {
           (res as Promise<string>).catch(() => {});
         }
       } else if (typeof act.playEffect === 'function') {
-        act.playEffect('dual-rumble', {
+        const res = act.playEffect('dual-rumble', {
           startDelay: 0,
           duration: 1,
           weakMagnitude: 0,
           strongMagnitude: 0,
         });
+        if (res && typeof (res as Promise<string>).catch === 'function') {
+          (res as Promise<string>).catch(() => {});
+        }
       }
     } catch {
       /* ignore */

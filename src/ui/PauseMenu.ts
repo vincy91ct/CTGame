@@ -676,7 +676,9 @@ export class PauseMenu {
       } else {
         this.resetArmed = true;
         target.textContent = 'Clicca ancora per confermare';
-        setTimeout(() => {
+        if (this.resetTimer) clearTimeout(this.resetTimer);
+        this.resetTimer = setTimeout(() => {
+          this.resetTimer = null;
           this.resetArmed = false;
           const b = this.root.querySelector('[data-action="reset-settings"]');
           if (b) b.textContent = 'Ripristina predefinite';
@@ -1160,6 +1162,16 @@ export class PauseMenu {
       b.classList.toggle('active', active);
       b.setAttribute('aria-checked', String(active));
     });
+  }
+
+  private resetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  dispose() {
+    if (this.resetTimer) {
+      clearTimeout(this.resetTimer);
+      this.resetTimer = null;
+    }
+    this.root.remove();
   }
 
   private paintRangeValue(el: HTMLInputElement) {

@@ -80,7 +80,7 @@ function FpsWorldBridge({
   onGameError,
   onContextRecovered,
 }: WorldBridgeProps) {
-  const { gl, scene, camera, invalidate } = useThree();
+  const { gl, scene, camera, invalidate, setDpr } = useThree();
   const gameRef = useRef<Game | null>(null);
   const softTimerRef = useRef<number | null>(null);
   const activeSyncRef = useRef<WebGLSync | null>(null);
@@ -166,6 +166,7 @@ function FpsWorldBridge({
             camera: camera as THREE.PerspectiveCamera,
             externalLoop: true,
             hardwareProfile,
+            onPixelRatioChange: (pr) => setDpr(pr),
           });
           if (cancelledRef.current) {
             game.dispose();
@@ -179,6 +180,13 @@ function FpsWorldBridge({
               window.clearTimeout(softTimerRef.current);
               softTimerRef.current = null;
               softScheduledRef.current = false;
+            }
+            if (activeSyncRef.current) {
+              try {
+                const webgl = gl.getContext() as WebGL2RenderingContext;
+                webgl.deleteSync(activeSyncRef.current);
+              } catch { /* ignore */ }
+              activeSyncRef.current = null;
             }
             invalidate();
           };
@@ -230,7 +238,7 @@ function FpsWorldBridge({
       resetFootballHudSnapshot();
       resetCataniaMapStore();
     };
-  }, [gl, scene, camera, hostContainer, hardwareProfile, invalidate, onSoftwareDetected, onGameReady, onGameError, onContextRecovered]);
+  }, [gl, scene, camera, hostContainer, hardwareProfile, invalidate, setDpr, onSoftwareDetected, onGameReady, onGameError, onContextRecovered]);
 
   // Priority 1: Step simulation + CameraRig + weapon state
   useFrame((_, delta) => {
@@ -350,7 +358,7 @@ export function App({ hostContainer }: { hostContainer: HTMLElement }) {
                 powerPreference: 'high-performance',
               }}
               dpr={isSoftware ? 0.75 : [1, 2]}
-              camera={{ fov: 62, near: 0.065, far: 15000 }}
+              camera={{ fov: 62, near: 0.12, far: 6500 }}
               frameloop={isSoftware ? 'demand' : 'always'}
             >
               <FpsWorldBridge
